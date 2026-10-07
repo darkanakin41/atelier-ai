@@ -21,12 +21,15 @@ export function readGitStatus(folder: string, remoteHost?: string): Promise<Reco
   return invoke<Record<string, string>>(cmd, args);
 }
 
-// Diff paths are repo-root relative; `repoPrefix` (`git rev-parse
-// --show-prefix` form: "" or "sub/dir/") maps them onto the workspace folder.
-// A local diff covers the whole repo, so a path outside the folder climbs out
-// with `..` rather than needing the repo root's own OS-specific spelling.
-export function repoPathToFolderPath(repoPath: string, repoPrefix: string): string {
-  if (repoPath.startsWith(repoPrefix)) return repoPath.slice(repoPrefix.length);
+// Diff paths are repo-root relative; `repoPrefix` ("" or "sub/dir/") locates
+// `folder` inside the repo. A local diff covers the whole repo, so paths
+// outside `folder` resolve by trimming its trailing segments.
+export function diffPathToFilePath(folder: string, repoPath: string, repoPrefix: string): string {
+  let base = folder.replace(/[\\/]+$/, "");
+  if (repoPath.startsWith(repoPrefix)) return `${base}/${repoPath.slice(repoPrefix.length)}`;
   const depth = repoPrefix.split("/").filter(Boolean).length;
-  return "../".repeat(depth) + repoPath;
+  for (let i = 0; i < depth; i++) {
+    base = base.slice(0, Math.max(base.lastIndexOf("/"), base.lastIndexOf("\\")));
+  }
+  return `${base}/${repoPath}`;
 }

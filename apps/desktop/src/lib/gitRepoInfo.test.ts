@@ -3,7 +3,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 const mocks = vi.hoisted(() => ({ invoke: vi.fn() }));
 vi.mock("@tauri-apps/api/core", () => ({ invoke: mocks.invoke }));
 
-import { readGitRepoInfo, readGitStatus, repoPathToFolderPath, type GitRepoInfo } from "./gitRepoInfo";
+import { readGitRepoInfo, readGitStatus, diffPathToFilePath, type GitRepoInfo } from "./gitRepoInfo";
 
 beforeEach(() => {
   mocks.invoke.mockReset();
@@ -62,20 +62,24 @@ describe("readGitStatus", () => {
   });
 });
 
-describe("repoPathToFolderPath", () => {
-  it("returns the path unchanged when the folder is the repo root", () => {
-    expect(repoPathToFolderPath("src/a.ts", "")).toBe("src/a.ts");
+describe("diffPathToFilePath", () => {
+  it("joins the path onto the folder when the folder is the repo root", () => {
+    expect(diffPathToFilePath("/repo", "src/a.ts", "")).toBe("/repo/src/a.ts");
   });
 
   it("strips the folder's prefix from a path inside it", () => {
-    expect(repoPathToFolderPath("packages/app/src/a.ts", "packages/app/")).toBe("src/a.ts");
+    expect(diffPathToFilePath("/repo/packages/app/", "packages/app/src/a.ts", "packages/app/")).toBe("/repo/packages/app/src/a.ts");
   });
 
-  it("climbs out of the folder for a path elsewhere in the repo", () => {
-    expect(repoPathToFolderPath("README.md", "packages/app/")).toBe("../../README.md");
+  it("resolves a path elsewhere in the repo against the repo root, without '..' segments", () => {
+    expect(diffPathToFilePath("/repo/packages/app", "README.md", "packages/app/")).toBe("/repo/README.md");
+  });
+
+  it("trims Windows-separated folder segments too", () => {
+    expect(diffPathToFilePath("C:\\repo\\packages\\app", "README.md", "packages/app/")).toBe("C:\\repo/README.md");
   });
 
   it("does not treat a sibling sharing the prefix's leading characters as inside the folder", () => {
-    expect(repoPathToFolderPath("packages/application/a.ts", "packages/app/")).toBe("../../packages/application/a.ts");
+    expect(diffPathToFilePath("/repo/packages/app", "packages/application/a.ts", "packages/app/")).toBe("/repo/packages/application/a.ts");
   });
 });
