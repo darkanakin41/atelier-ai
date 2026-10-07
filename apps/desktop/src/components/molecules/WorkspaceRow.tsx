@@ -4,7 +4,6 @@ import { ContextMenu, ContextMenuTrigger } from "@/components/ui/context-menu";
 import { Input } from "@/components/ui/input";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { IconButton } from "@/components/atoms/IconButton";
-import { FocusableTooltipTarget } from "@/components/atoms/FocusableTooltipTarget";
 import { WorkspaceAvatar } from "@/components/atoms/WorkspaceAvatar";
 import { StatusDot } from "@/components/atoms/StatusDot";
 import { TruncatedText } from "@/components/atoms/TruncatedText";
@@ -103,6 +102,8 @@ export function WorkspaceRow({ workspace, active, sessionCount, status, blockedC
     workspace.sessionCount,
   );
 
+  const blockedLabel = `${blockedCount} session${blockedCount !== 1 ? "s" : ""} need you`;
+
   return (
     <li className="animate-slide-up" style={style}>
       <ContextMenu>
@@ -112,8 +113,9 @@ export function WorkspaceRow({ workspace, active, sessionCount, status, blockedC
             onClick={onOpen}
             data-ws-btn
             data-workspace-name={workspace.name}
+            aria-current={active ? "page" : undefined}
             className={cn(
-              "flex w-full items-center gap-2 rounded-md px-3 py-2 text-left text-base transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring",
+              "flex w-full items-center gap-2 rounded-md px-3 py-2 text-left text-base transition-colors focus-ring",
               active
                 ? "bg-muted text-foreground"
                 : "text-muted-foreground hover:bg-surface-2 hover:text-foreground",
@@ -135,14 +137,14 @@ export function WorkspaceRow({ workspace, active, sessionCount, status, blockedC
             {blockedCount > 0 ? (
               <Tooltip>
                 <TooltipTrigger asChild>
-                  <FocusableTooltipTarget data-badge="blocked" className={BLOCKED_BADGE_CLASSES}>
+                  <span data-badge="blocked" role="img" aria-label={blockedLabel} className={BLOCKED_BADGE_CLASSES}>
                     {blockedCount}
-                  </FocusableTooltipTarget>
+                  </span>
                 </TooltipTrigger>
-                <TooltipContent>{`${blockedCount} session${blockedCount !== 1 ? "s" : ""} need you`}</TooltipContent>
+                <TooltipContent>{blockedLabel}</TooltipContent>
               </Tooltip>
             ) : hasExited ? (
-              <span data-badge="exited" className="inline-flex size-3 items-center justify-center rounded-full bg-destructive text-micro font-bold text-destructive-foreground leading-none select-none">×</span>
+              <span data-badge="exited" role="img" aria-label="All sessions exited" title="All sessions exited" className="inline-flex size-3 items-center justify-center rounded-full bg-destructive text-xs font-bold text-destructive-foreground leading-none select-none">×</span>
             ) : (status === "done" || hasUnread) ? (
               <StatusDot
                 status="done"
@@ -154,9 +156,9 @@ export function WorkspaceRow({ workspace, active, sessionCount, status, blockedC
             {workspace.muted && (
               <Tooltip>
                 <TooltipTrigger asChild>
-                  <FocusableTooltipTarget>
-                    <BellOff className="size-2.5 text-subtle-foreground" />
-                  </FocusableTooltipTarget>
+                  <span>
+                    <BellOff className="size-2.5 text-subtle-foreground" role="img" aria-label="Notifications muted" />
+                  </span>
                 </TooltipTrigger>
                 <TooltipContent>Notifications muted</TooltipContent>
               </Tooltip>
@@ -165,9 +167,9 @@ export function WorkspaceRow({ workspace, active, sessionCount, status, blockedC
             {hasFlagged && (
               <Tooltip>
                 <TooltipTrigger asChild>
-                  <FocusableTooltipTarget>
-                    <Bookmark className={`size-2.5 ${FLAGGED_COLOR}`} />
-                  </FocusableTooltipTarget>
+                  <span>
+                    <Bookmark className={`size-2.5 ${FLAGGED_COLOR}`} role="img" aria-label="Flagged for follow-up" />
+                  </span>
                 </TooltipTrigger>
                 <TooltipContent>Flagged for follow-up</TooltipContent>
               </Tooltip>

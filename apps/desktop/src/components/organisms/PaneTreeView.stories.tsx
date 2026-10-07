@@ -10,7 +10,7 @@ const leaf = (id: string, name: string): LeafNode => ({
 
 function renderLeaf(l: LeafNode) {
   return (
-    <div className="flex h-full w-full items-center justify-center border border-border bg-muted/10 font-mono text-micro text-muted-foreground">
+    <div className="flex h-full w-full items-center justify-center border border-border bg-muted/10 font-mono text-xs text-muted-foreground">
       {l.session.name ?? l.session.sessionId}
     </div>
   );

@@ -35,7 +35,7 @@ export function FormRow({ label, htmlFor, groupLabel, helper, children }: Props)
         </Eyebrow>
       )}
       {children}
-      {helper && <p className="font-mono text-micro text-subtle-foreground">{helper}</p>}
+      {helper && <p className="font-mono text-xs text-subtle-foreground">{helper}</p>}
     </div>
   );
 }

@@ -18,7 +18,7 @@ export function DashboardAttentionRow({ sessionName, workspaceName, projectName,
     >
       <StatusDot status="blocked" />
       <TruncatedText value={sessionName} className="font-mono text-xs font-medium" />
-      <TruncatedText value={location} className="ml-auto font-mono text-micro text-subtle-foreground" />
+      <TruncatedText value={location} className="ml-auto font-mono text-xs text-subtle-foreground" />
     </button>
   );
 }

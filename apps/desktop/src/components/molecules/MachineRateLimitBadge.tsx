@@ -15,7 +15,6 @@ export function MachineRateLimitBadge({ label, status }: { label: string; status
     <Chip
       tone={RATE_LIMIT_TONE[level]}
       variant="text"
-      size="sm"
       className="font-mono"
       title={`${label}: ${pct}% of Claude rate-limit window${resetText}`}
     >

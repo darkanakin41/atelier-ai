@@ -137,7 +137,7 @@ export function GitPanel({ folder, remoteHost, workspaceId, refreshToken }: Prop
       <ConsoleCardHeader label="Git" className="flex shrink-0 items-center justify-between">
         <div className="flex items-center gap-1">
           {info.branch && (
-            <Chip tone="muted" variant="outline" size="2xs" className="font-mono" title={`Current branch: ${info.branch}`}>
+            <Chip tone="muted" variant="outline" className="font-mono" title={`Current branch: ${info.branch}`}>
               {info.branch}
             </Chip>
           )}
@@ -145,7 +145,6 @@ export function GitPanel({ folder, remoteHost, workspaceId, refreshToken }: Prop
             <Chip
               tone="warning"
               variant="outline"
-              size="2xs"
               className="font-mono"
               title={`${info.dirtyCount} uncommitted file${info.dirtyCount === 1 ? "" : "s"}`}
             >

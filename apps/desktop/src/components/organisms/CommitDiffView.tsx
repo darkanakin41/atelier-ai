@@ -26,9 +26,9 @@ export function CommitDiffView({ files, onBack }: Props) {
     <div className="flex min-h-0 flex-1 flex-col gap-1.5">
       <IconButton icon={ArrowLeft} label="Back to commit log" size="sm" onClick={onBack} className="self-start" />
       {files === null ? (
-        <p className="font-mono text-micro text-subtle-foreground">Loading diff…</p>
+        <p className="font-mono text-xs text-subtle-foreground">Loading diff…</p>
       ) : list.length === 0 ? (
-        <p className="font-mono text-micro text-subtle-foreground">No changes in this commit.</p>
+        <p className="font-mono text-xs text-subtle-foreground">No changes in this commit.</p>
       ) : (
         <div className="flex min-h-0 flex-1 flex-col gap-1">
           <div className="flex max-h-32 flex-col overflow-y-auto">
@@ -44,7 +44,7 @@ export function CommitDiffView({ files, onBack }: Props) {
             ))}
           </div>
           {selected.hunks.length === 0 ? (
-            <p className="px-1 py-1 font-mono text-micro text-subtle-foreground">No hunks (rename only).</p>
+            <p className="px-1 py-1 font-mono text-xs text-subtle-foreground">No hunks (rename only).</p>
           ) : (
             <DiffHunkList hunks={selected.hunks} layout="unified" path={selected.path} />
           )}

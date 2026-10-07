@@ -145,7 +145,7 @@ export function GitRebaseSection({ folder, remoteHost, onChanged }: Props) {
   if (checkFailed) {
     return (
       <div className="flex flex-col gap-2">
-        <p className="font-mono text-micro text-subtle-foreground">Couldn&rsquo;t determine rebase state.</p>
+        <p className="font-mono text-xs text-subtle-foreground">Couldn&rsquo;t determine rebase state.</p>
         <Button type="button" variant="secondary" size="sm" className="self-start" onClick={retry}>
           Retry
         </Button>
@@ -156,7 +156,7 @@ export function GitRebaseSection({ folder, remoteHost, onChanged }: Props) {
   if (rebaseState.inProgress && rebaseState.conflicted) {
     return (
       <div className="flex flex-col gap-2">
-        <p className="font-mono text-micro text-foreground">Rebase paused on a conflict.</p>
+        <p className="font-mono text-xs text-foreground">Rebase paused on a conflict.</p>
         <ConflictResolutionPanel
           key={conflictRound}
           folder={folder}
@@ -171,7 +171,7 @@ export function GitRebaseSection({ folder, remoteHost, onChanged }: Props) {
   if (rebaseState.inProgress) {
     return (
       <div className="flex flex-col gap-2">
-        <p className="font-mono text-micro text-foreground">Rebase in progress.</p>
+        <p className="font-mono text-xs text-foreground">Rebase in progress.</p>
         <div className="flex items-center gap-1.5">
           <Button type="button" variant="secondary" size="sm" disabled={continuing} onClick={handleContinueClick}>
             Continue
@@ -204,7 +204,7 @@ export function GitRebaseSection({ folder, remoteHost, onChanged }: Props) {
         Load commits
       </Button>
       {plan && plan.length === 0 && (
-        <p className="font-mono text-micro text-subtle-foreground">No commits between {base.trim()} and HEAD.</p>
+        <p className="font-mono text-xs text-subtle-foreground">No commits between {base.trim()} and HEAD.</p>
       )}
       {plan && plan.length > 0 && (
         <>

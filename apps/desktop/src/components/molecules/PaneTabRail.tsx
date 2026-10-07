@@ -96,7 +96,6 @@ export function PaneTabRail({ tabs, activeTab, onSelect, utility, collapsed }: P
                 data-testid="pane-tab-badge"
                 tone="neutral"
                 variant="outline"
-                size="2xs"
                 className="font-mono tabular-nums"
                 aria-label={`${tab.badge} changed`}
               >

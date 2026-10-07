@@ -69,7 +69,7 @@ export function AccountPicker({ workspaceId, remoteHost, accountId }: Props) {
                 aria-label={a.email ? `${a.label} ${a.email}` : a.label}
               >
                 <span className="truncate">{a.label}</span>
-                {a.email && <span className="truncate text-micro text-muted-foreground">{a.email}</span>}
+                {a.email && <span className="truncate text-xs text-muted-foreground">{a.email}</span>}
               </div>
             </SelectItem>
           ))}

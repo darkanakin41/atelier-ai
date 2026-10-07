@@ -190,10 +190,7 @@ export function Dashboard({ onClose, onOpenProject, onOpenFolder, onOpenRemoteFo
   return (
     <div className="relative flex h-full w-full flex-col overflow-y-auto px-6 py-10 md:px-12">
       {confirmDialogJsx}
-      <h1
-        className="mb-1 font-mono text-micro font-medium tracking-[0.25em] uppercase"
-        style={{ color: "var(--primary-dim)" }}
-      >
+      <h1 className="mb-1 font-mono text-xs font-medium tracking-[0.25em] text-muted-foreground uppercase">
         Dashboard
       </h1>
       <h2 className="mb-5 text-xl font-semibold tracking-tight">Your projects</h2>

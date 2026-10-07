@@ -48,6 +48,8 @@ type SidebarProps = {
   // while its pane tree is actually in view, not while Settings/Dashboard/a
   // Project screen covers it.
   isWorkspaceView: boolean;
+  // The project whose screen is the current main view, if any.
+  activeProjectId?: string;
 };
 
 export function Sidebar({
@@ -59,6 +61,7 @@ export function Sidebar({
   blockedSessionCount,
   onGoToNextBlocked,
   isWorkspaceView,
+  activeProjectId,
 }: SidebarProps) {
   const workspaces = useWorkspaces((s) => s.workspaces);
   const activeId = useWorkspaces((s) => s.activeId);
@@ -261,6 +264,7 @@ export function Sidebar({
                   type="button"
                   onClick={() => onOpenWorkspace(ws.id)}
                   aria-label={blocked > 0 ? `${ws.name}, ${blocked} blocked` : ws.name}
+                  aria-current={active ? "page" : undefined}
                   className={cn(
                     "relative rounded-md p-1 transition-colors",
                     active ? "bg-primary/10" : "hover:bg-surface-2",
@@ -272,7 +276,7 @@ export function Sidebar({
                       data-testid="rail-blocked-badge"
                       className={cn(
                         BLOCKED_BADGE_CLASSES,
-                        "absolute -top-0.5 -right-0.5 min-w-[0.9rem] rounded-full px-0.5 text-center text-[9px] leading-[0.9rem]",
+                        "absolute -top-0.5 -right-0.5 min-w-[0.9rem] rounded-full px-0.5 text-center text-xs leading-[0.9rem]",
                       )}
                     >
                       {blocked}
@@ -306,7 +310,7 @@ export function Sidebar({
                 // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex
                 tabIndex={0}
                 aria-label={attention.rollup}
-                className="sticky top-0 z-10 mb-1 rounded-md border border-border px-1 font-mono text-micro font-semibold tabular-nums text-subtle-foreground"
+                className="sticky top-0 z-10 mb-1 rounded-md border border-border px-1 font-mono text-xs font-semibold tabular-nums text-subtle-foreground"
               >
                 {attention.total}
               </span>
@@ -330,7 +334,7 @@ export function Sidebar({
   return (
     <aside ref={asideRef} aria-label="Projects" className="flex h-full shrink-0 flex-col bg-card" style={{ width }}>
       <div className="flex items-center justify-between px-4 pt-4 pb-1">
-        <span className="text-micro font-medium tracking-[0.2em] text-subtle-foreground uppercase">
+        <span className="text-xs font-medium tracking-[0.2em] text-subtle-foreground uppercase">
           Projects
         </span>
         {newWorkspaceButton("bottom")}
@@ -345,13 +349,13 @@ export function Sidebar({
           {attention.rollup}
         </button>
       ) : (
-        <div className="w-full px-4 py-1 font-mono text-micro text-subtle-foreground">
+        <div className="w-full px-4 py-1 font-mono text-xs text-subtle-foreground">
           {attention.rollup}
         </div>
       ))}
 
       <div className="px-3 pb-1">
-        <div className="flex items-center gap-1.5 rounded-md border border-border bg-muted/20 px-2 py-1">
+        <div className="flex items-center gap-1.5 rounded-md border border-border bg-muted/20 px-2 py-1 focus-ring">
           <Search className="size-2.5 shrink-0 text-subtle-foreground" />
           <input
             ref={filterInputRef}
@@ -362,14 +366,14 @@ export function Sidebar({
             onChange={(e) => setFilter(e.target.value)}
             onKeyDown={onFormEscape(() => setFilter(""))}
             placeholder="Filter…"
-            className="min-w-0 flex-1 bg-transparent font-mono text-micro text-foreground outline-none placeholder:text-subtle-foreground"
+            className="min-w-0 flex-1 bg-transparent font-mono text-xs text-foreground outline-none placeholder:text-subtle-foreground"
           />
           {filter && (
             <>
               <span
                 role="status"
                 aria-label={`${matchCount} match${matchCount === 1 ? "" : "es"}`}
-                className="shrink-0 font-mono text-micro text-subtle-foreground tabular-nums"
+                className="shrink-0 font-mono text-xs text-subtle-foreground tabular-nums"
               >
                 {matchCount}
               </span>
@@ -421,6 +425,7 @@ export function Sidebar({
                     onToggle={() => toggleGroup(group.key)}
                     host={group.host}
                     onOpen={() => onOpenProject(group.key)}
+                    current={group.key === activeProjectId}
                     panelId={panelId}
                     toggleId={groupToggleId(group.key)}
                   />

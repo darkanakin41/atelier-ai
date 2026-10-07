@@ -41,7 +41,7 @@ export function CommandPaletteGhostItem({ item, isActive, matchIndices, onActiva
         >
           {highlightMatch(item.name, matchIndices)}
         </span>
-        <TruncatedText value={item.folder} className="block font-mono text-micro text-muted-foreground" />
+        <TruncatedText value={item.folder} className="block font-mono text-xs text-muted-foreground" />
       </span>
       {item.remoteHost && <RemoteHostIcon host={item.remoteHost} />}
     </button>

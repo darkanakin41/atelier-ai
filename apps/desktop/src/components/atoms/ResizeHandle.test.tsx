@@ -10,9 +10,14 @@ const overlayCount = (cursor: string) =>
   ).length;
 
 describe("ResizeHandle", () => {
+  it("is a separator named by its label", () => {
+    const { getByRole } = render(<ResizeHandle label="Resize sidebar" onResize={vi.fn()} />);
+    expect(getByRole("separator", { name: "Resize sidebar" })).toBeInTheDocument();
+  });
+
   it("emits horizontal (clientX) deltas while dragging", () => {
     const onResize = vi.fn();
-    const { getByRole } = render(<ResizeHandle onResize={onResize} value={200} min={140} max={400} />);
+    const { getByRole } = render(<ResizeHandle label="Resize sidebar" onResize={onResize} value={200} min={140} max={400} />);
     const handle = getByRole("separator");
     expect(handle.getAttribute("aria-orientation")).toBe("vertical");
 
@@ -27,7 +32,7 @@ describe("ResizeHandle", () => {
   it("emits vertical (clientY) deltas when orientation=vertical", () => {
     const onResize = vi.fn();
     const { getByRole } = render(
-      <ResizeHandle onResize={onResize} orientation="vertical" value={200} min={140} max={400} />,
+      <ResizeHandle label="Resize sidebar" onResize={onResize} orientation="vertical" value={200} min={140} max={400} />,
     );
     const handle = getByRole("separator");
     expect(handle.getAttribute("aria-orientation")).toBe("horizontal");
@@ -44,16 +49,16 @@ describe("ResizeHandle", () => {
   // Without an explicit full-cross-axis class, the handle collapses to zero
   // length on that axis and becomes unhittable.
   it("fills its own cross axis so it doesn't collapse in a centered wrapper", () => {
-    const { getByRole, rerender } = render(<ResizeHandle onResize={vi.fn()} />);
+    const { getByRole, rerender } = render(<ResizeHandle label="Resize sidebar" onResize={vi.fn()} />);
     expect(getByRole("separator").className).toContain("h-full");
 
-    rerender(<ResizeHandle onResize={vi.fn()} orientation="vertical" />);
+    rerender(<ResizeHandle label="Resize sidebar" onResize={vi.fn()} orientation="vertical" />);
     expect(getByRole("separator").className).toContain("w-full");
   });
 
   it("adds an overlay during drag and tears it down (with listeners) on mouseup", () => {
     const onResize = vi.fn();
-    const { getByRole } = render(<ResizeHandle onResize={onResize} value={200} min={140} max={400} />);
+    const { getByRole } = render(<ResizeHandle label="Resize sidebar" onResize={onResize} value={200} min={140} max={400} />);
     const handle = getByRole("separator");
 
     fireEvent.mouseDown(handle, { clientX: 0 });
@@ -69,7 +74,7 @@ describe("ResizeHandle", () => {
 
   it("is focusable and exposes aria-value* for the current bounds", () => {
     const onResize = vi.fn();
-    const { getByRole } = render(<ResizeHandle onResize={onResize} value={250} min={140} max={400} />);
+    const { getByRole } = render(<ResizeHandle label="Resize sidebar" onResize={onResize} value={250} min={140} max={400} />);
     const handle = getByRole("separator");
 
     expect(handle.getAttribute("tabindex")).toBe("0");
@@ -80,7 +85,7 @@ describe("ResizeHandle", () => {
 
   it("is not a tab stop when value/min/max aren't provided", () => {
     const onResize = vi.fn();
-    const { getByRole } = render(<ResizeHandle onResize={onResize} />);
+    const { getByRole } = render(<ResizeHandle label="Resize sidebar" onResize={onResize} />);
     const handle = getByRole("separator");
 
     expect(handle).not.toHaveAttribute("tabindex");
@@ -92,7 +97,7 @@ describe("ResizeHandle", () => {
 
   it("steps the size by +/-16px on ArrowRight/ArrowLeft and prevents default", () => {
     const onResize = vi.fn();
-    const { getByRole } = render(<ResizeHandle onResize={onResize} value={200} min={140} max={400} />);
+    const { getByRole } = render(<ResizeHandle label="Resize sidebar" onResize={onResize} value={200} min={140} max={400} />);
     const handle = getByRole("separator");
 
     expect(fireEvent.keyDown(handle, { key: "ArrowRight" })).toBe(false); // false = preventDefault() was called
@@ -105,7 +110,7 @@ describe("ResizeHandle", () => {
   it("steps with ArrowUp/ArrowDown instead when orientation=vertical", () => {
     const onResize = vi.fn();
     const { getByRole } = render(
-      <ResizeHandle onResize={onResize} orientation="vertical" value={200} min={140} max={400} />,
+      <ResizeHandle label="Resize sidebar" onResize={onResize} orientation="vertical" value={200} min={140} max={400} />,
     );
     const handle = getByRole("separator");
 
@@ -123,7 +128,7 @@ describe("ResizeHandle", () => {
 
   it("ignores other keys", () => {
     const onResize = vi.fn();
-    const { getByRole } = render(<ResizeHandle onResize={onResize} value={200} min={140} max={400} />);
+    const { getByRole } = render(<ResizeHandle label="Resize sidebar" onResize={onResize} value={200} min={140} max={400} />);
     const handle = getByRole("separator");
 
     fireEvent.keyDown(handle, { key: "Enter" });

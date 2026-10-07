@@ -77,21 +77,21 @@ export function ConflictResolutionPanel({ folder, remoteHost, onResolved, onAbor
   const resolvable = files.filter((f) => f.resolvable);
 
   if (files.length === 0) {
-    return <p className="font-mono text-micro text-subtle-foreground">No conflicts to resolve.</p>;
+    return <p className="font-mono text-xs text-subtle-foreground">No conflicts to resolve.</p>;
   }
 
   return (
     <div className="flex flex-col gap-3">
       {unresolvable.length > 0 && (
         <div className="flex flex-col gap-2 rounded border border-signal-amber/30 bg-signal-amber-glow p-2">
-          <p className="font-mono text-micro text-foreground">
+          <p className="font-mono text-xs text-foreground">
             {unresolvable.length} file{unresolvable.length === 1 ? "" : "s"} can't be resolved here:
           </p>
           <ul className="flex flex-col gap-1.5">
             {unresolvable.map((file) => (
               <li key={file.path} className="flex flex-col gap-0.5">
-                <span className="truncate font-mono text-micro text-foreground">{file.path}</span>
-                <span className="font-mono text-micro text-subtle-foreground">{file.reason}</span>
+                <span className="truncate font-mono text-xs text-foreground">{file.path}</span>
+                <span className="font-mono text-xs text-subtle-foreground">{file.reason}</span>
               </li>
             ))}
           </ul>
@@ -104,7 +104,7 @@ export function ConflictResolutionPanel({ folder, remoteHost, onResolved, onAbor
       )}
       {resolvable.map((file) => (
         <div key={file.path} className="flex flex-col gap-1.5">
-          <span className="truncate font-mono text-micro font-semibold text-foreground">{file.path}</span>
+          <span className="truncate font-mono text-xs font-semibold text-foreground">{file.path}</span>
           {file.hunks.map((hunk) => (
             <ConflictHunkRow key={hunk.id} hunk={hunk} disabled={busy} onPick={(side) => handlePick(file.path, hunk.id, side)} />
           ))}

@@ -135,20 +135,20 @@ export function WorkspaceConfigPanel({ workspaceId, folder, remoteHost, onRun }:
                   Environment variables
                 </Eyebrow>
                 {remoteHost && (
-                  <p className="font-mono text-micro text-subtle-foreground">
+                  <p className="font-mono text-xs text-subtle-foreground">
                     Sent to {remoteHost} as shell exports — visible to other users on a shared host via its process list.
                   </p>
                 )}
                 <EnvVarEditor rows={envRows} onChange={setEnvRows} />
                 {badEnvKeys.length > 0 && (
-                  <p className="font-mono text-micro text-destructive">
+                  <p className="font-mono text-xs text-destructive">
                     Invalid for remote — must start with a letter or underscore, then letters/digits/underscores: {badEnvKeys.join(", ")}
                   </p>
                 )}
                 {inheritedOnlyRows.map(([key, value]) => (
                   <div key={key} className="flex items-center gap-1.5">
                     <Chip tone="info">From project</Chip>
-                    <p className="flex-1 truncate font-mono text-micro text-muted-foreground" title={`${key}=${value}`}>
+                    <p className="flex-1 truncate font-mono text-xs text-muted-foreground" title={`${key}=${value}`}>
                       {key}=<span className="text-subtle-foreground">{value}</span>
                     </p>
                     <Button
@@ -177,7 +177,7 @@ export function WorkspaceConfigPanel({ workspaceId, folder, remoteHost, onRun }:
                 placeholder="npm run dev"
               />
               {saveError && (
-                <p className="font-mono text-micro text-destructive">{saveError}</p>
+                <p className="font-mono text-xs text-destructive">{saveError}</p>
               )}
               <div className="flex gap-1.5">
                 <Button size="xs" onClick={() => void handleSave()} disabled={saving || badEnvKeys.length > 0}>
@@ -196,7 +196,7 @@ export function WorkspaceConfigPanel({ workspaceId, folder, remoteHost, onRun }:
                     <div key={key} className="flex items-center gap-1.5">
                       <p
                         className={cn(
-                          "truncate font-mono text-micro",
+                          "truncate font-mono text-xs",
                           workspaceEnvKeys.has(key) ? "text-muted-foreground" : "text-subtle-foreground",
                         )}
                         title={`${key}=${value}`}
@@ -209,7 +209,7 @@ export function WorkspaceConfigPanel({ workspaceId, folder, remoteHost, onRun }:
                 </div>
               )}
               {runnable.length === 0 ? (
-                <p className={cn("px-3 py-2 font-mono text-micro text-subtle-foreground", CONSOLE_ROW_DIVIDER)}>
+                <p className={cn("px-3 py-2 font-mono text-xs text-subtle-foreground", CONSOLE_ROW_DIVIDER)}>
                   No setup or run command yet.
                 </p>
               ) : (

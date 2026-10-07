@@ -61,7 +61,7 @@ export function CodeSearchBar({
   }
 
   return (
-    <div className="flex shrink-0 items-center gap-1.5 border-b border-border bg-muted/20 px-2 py-1">
+    <div className="flex shrink-0 items-center gap-1.5 border-b border-border bg-muted/20 px-2 py-1 focus-ring">
       <Search className="size-2.5 shrink-0 text-subtle-foreground" />
       <input
         ref={inputRef}
@@ -71,9 +71,9 @@ export function CodeSearchBar({
         onKeyDown={handleKeyDown}
         placeholder="Find in file"
         aria-label="Find in file"
-        className="min-w-0 flex-1 bg-transparent font-mono text-micro text-foreground outline-none placeholder:text-subtle-foreground"
+        className="min-w-0 flex-1 bg-transparent font-mono text-xs text-foreground outline-none placeholder:text-subtle-foreground"
       />
-      <span className="shrink-0 font-mono text-micro text-subtle-foreground">
+      <span className="shrink-0 font-mono text-xs text-subtle-foreground">
         {searchStatusText(status, query, matchCount, currentIndex)}
       </span>
       <TooltipIconButton

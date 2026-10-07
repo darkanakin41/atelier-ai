@@ -5,7 +5,7 @@ type Props = { oldLineno?: number | null; newLineno?: number | null };
 // split view can show a single number instead of a redundant blank pair.
 export function LineNumberGutter({ oldLineno, newLineno }: Props) {
   return (
-    <span className="flex shrink-0 select-none gap-1 pr-2 font-mono text-micro tabular-nums text-subtle-foreground">
+    <span className="flex shrink-0 select-none gap-1 pr-2 font-mono text-xs tabular-nums text-subtle-foreground">
       {oldLineno !== undefined && <span className="w-8 text-right">{oldLineno ?? ""}</span>}
       {newLineno !== undefined && <span className="w-8 text-right">{newLineno ?? ""}</span>}
     </span>

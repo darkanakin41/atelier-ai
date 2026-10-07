@@ -18,13 +18,13 @@ export class ErrorBoundary extends Component<Props, State> {
           <Eyebrow as="p" size="md" className="font-semibold text-destructive">
             {this.props.label ?? "Error"}
           </Eyebrow>
-          <p className="max-w-xs text-center font-mono text-micro text-subtle-foreground">
+          <p className="max-w-xs text-center font-mono text-xs text-subtle-foreground">
             {this.state.error.message}
           </p>
           <button
             type="button"
             onClick={() => this.setState({ error: null })}
-            className="mt-1 rounded-md border border-border px-2 py-1 font-mono text-micro text-subtle-foreground transition-colors hover:bg-muted/30 hover:text-foreground"
+            className="mt-1 rounded-md border border-border px-2 py-1 font-mono text-xs text-subtle-foreground transition-colors hover:bg-muted/30 hover:text-foreground"
           >
             Retry
           </button>

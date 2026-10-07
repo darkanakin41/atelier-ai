@@ -375,7 +375,7 @@ export const SessionPane = memo(function SessionPane({
               if (e.key === "Escape") { setEditing(false); }
               e.stopPropagation();
             }}
-            className="min-w-16 max-w-64 flex-1 bg-transparent font-mono text-micro font-medium tracking-wider outline-none"
+            className="min-w-16 max-w-64 flex-1 bg-transparent font-mono text-xs font-medium tracking-wider px-1 focus-ring"
             style={{ color: isActive ? "var(--primary)" : undefined }}
           />
         ) : (
@@ -383,7 +383,7 @@ export const SessionPane = memo(function SessionPane({
             <TooltipTrigger asChild>
               <button
                 type="button"
-                className="group flex items-center select-none font-mono text-micro font-medium tracking-wider cursor-text"
+                className="group flex items-center select-none font-mono text-xs font-medium tracking-wider cursor-text"
                 style={{ color: isActive ? "var(--primary)" : undefined }}
                 onDoubleClick={() => { setDraft(label); setEditing(true); }}
                 onKeyDown={(e) => {
@@ -564,7 +564,7 @@ export const SessionPane = memo(function SessionPane({
           >
             <label
               htmlFor={`handoff-note-${session.sessionId}`}
-              className="font-mono text-micro tracking-wider text-muted-foreground uppercase"
+              className="font-mono text-xs tracking-wider text-muted-foreground uppercase"
             >
               Handoff note
             </label>
@@ -575,12 +575,12 @@ export const SessionPane = memo(function SessionPane({
               onChange={(e) => setNoteDraft(e.target.value)}
               rows={3}
               placeholder="What's left, what to watch for…"
-              className="w-full resize-none rounded-md border border-border/40 bg-background p-1.5 text-xs outline-none focus:border-border"
+              className="w-full resize-none rounded-md border border-border/40 bg-background p-1.5 text-xs focus-ring"
             />
             <button
               type="button"
               onClick={handleSaveNote}
-              className="self-end rounded-md border border-border/40 px-2 py-0.5 text-micro font-medium transition-colors hover:bg-surface-1"
+              className="self-end rounded-md border border-border/40 px-2 py-0.5 text-xs font-medium transition-colors hover:bg-surface-1"
             >
               Save
             </button>

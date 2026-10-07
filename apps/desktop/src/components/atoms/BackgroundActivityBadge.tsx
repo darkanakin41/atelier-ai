@@ -21,7 +21,7 @@ export function BackgroundActivityBadge({ sources }: Props) {
           className="inline-flex items-center gap-0.5 shrink-0 text-subtle-foreground"
         >
           <Activity className="size-2.5" />
-          {sources.length > 1 && <span className="text-micro font-mono leading-none">{sources.length}</span>}
+          {sources.length > 1 && <span className="text-xs font-mono leading-none">{sources.length}</span>}
         </span>
       </TooltipTrigger>
       <TooltipContent>{label}</TooltipContent>

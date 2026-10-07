@@ -62,7 +62,7 @@ export function CollapsibleSection({
         <Chevron className="size-3 shrink-0 text-faint-foreground" />
         <Eyebrow as="span" tone="section">{title}</Eyebrow>
         {collapsed && summary && (
-          <span className="truncate font-mono text-micro normal-case tracking-normal text-subtle-foreground">
+          <span className="truncate font-mono text-xs normal-case tracking-normal text-subtle-foreground">
             {summary}
           </span>
         )}

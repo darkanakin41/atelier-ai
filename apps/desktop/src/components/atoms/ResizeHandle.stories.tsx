@@ -6,7 +6,7 @@ const meta = {
   title: "Atoms/ResizeHandle",
   component: ResizeHandle,
   tags: ["autodocs"],
-  args: { onResize: fn() },
+  args: { label: "Resize panel", onResize: fn() },
   parameters: { layout: "padded" },
   decorators: [
     (Story) => (

@@ -39,14 +39,14 @@ export function AgentInstallHint({ agentId, otherAgentAvailable, onRecheck }: Pr
 
   return (
     <InlineBanner tone="attention" role="status" className="flex-col items-stretch gap-2 rounded-md border px-3 py-2 text-left">
-      <p className="font-mono text-micro text-foreground">
+      <p className="font-mono text-xs text-foreground">
         {label} isn't installed on this machine.{" "}
         {otherAgentAvailable
           ? "Install it, or pick an installed agent below."
           : "Install it, then check again — a session can't start without an agent CLI."}
       </p>
       <div className="flex items-center gap-1.5 rounded-md border border-border bg-surface-1 px-2 py-1">
-        <code className="min-w-0 flex-1 select-text truncate font-mono text-micro">{command}</code>
+        <code className="min-w-0 flex-1 select-text truncate font-mono text-xs">{command}</code>
         <IconButton icon={Copy} label="Copy install command" size="sm" onClick={handleCopy} />
       </div>
       <div className="flex items-center gap-3">
@@ -56,12 +56,12 @@ export function AgentInstallHint({ agentId, otherAgentAvailable, onRecheck }: Pr
         <button
           type="button"
           onClick={() => void openUrl(docsUrl)}
-          className="font-mono text-micro underline underline-offset-2 text-subtle-foreground hover:text-foreground"
+          className="font-mono text-xs underline underline-offset-2 text-subtle-foreground hover:text-foreground"
         >
           {label} install guide
         </button>
         {checkedOnce && !checking && (
-          <span className="font-mono text-micro text-subtle-foreground">Still not found.</span>
+          <span className="font-mono text-xs text-subtle-foreground">Still not found.</span>
         )}
       </div>
     </InlineBanner>

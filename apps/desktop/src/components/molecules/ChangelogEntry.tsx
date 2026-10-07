@@ -22,7 +22,7 @@ export function ChangelogEntry({ entry, isNew = false }: { entry: ChangelogEntry
         ) : (
           <span className="font-mono text-xs font-semibold text-foreground">{entry.version}</span>
         )}
-        <span className="font-mono text-micro text-subtle-foreground">{entry.date}</span>
+        <span className="font-mono text-xs text-subtle-foreground">{entry.date}</span>
         {isNew && (
           <Chip tone="info" variant="filled">
             NEW

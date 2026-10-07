@@ -27,7 +27,7 @@ export function RootSwitcher({ roots, activeRoot, onSelect }: Props) {
                 onClick={() => onSelect(root)}
                 aria-current={active ? "true" : undefined}
                 className={cn(
-                  "max-w-[45%] shrink-0 truncate rounded-full px-2 py-0.5 font-mono text-micro tracking-[0.03em] transition-colors",
+                  "max-w-[45%] shrink-0 truncate rounded-full px-2 py-0.5 font-mono text-xs tracking-[0.03em] transition-colors",
                   active
                     ? "bg-muted text-foreground"
                     : "text-muted-foreground hover:bg-surface-1 hover:text-foreground",

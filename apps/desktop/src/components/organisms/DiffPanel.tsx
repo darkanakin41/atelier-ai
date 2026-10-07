@@ -175,7 +175,7 @@ export function DiffPanel({ files, status, error, scope, onScopeChange, updatedA
         <div className="flex items-center gap-1.5">
           <IconButton icon={RefreshCw} label="Refresh diff" size="sm" onClick={onRefresh} disabled={refreshing} />
           {updatedAt !== null && (
-            <span className="font-mono text-micro text-subtle-foreground">Updated {formatRelativeTime(updatedAt)}</span>
+            <span className="font-mono text-xs text-subtle-foreground">Updated {formatRelativeTime(updatedAt)}</span>
           )}
         </div>
         <SegmentedControl value={scope} options={SCOPE_OPTIONS} onChange={onScopeChange} labels={SCOPE_LABELS} />
@@ -217,6 +217,7 @@ export function DiffPanel({ files, status, error, scope, onScopeChange, updatedA
             </div>
           </ConsoleCard>
           <ResizeHandle
+            label="Resize file list"
             onResize={(delta) =>
               setFileListWidth((w) => Math.max(FILE_LIST_MIN_WIDTH, Math.min(FILE_LIST_MAX_WIDTH, w + delta)))
             }
@@ -236,7 +237,7 @@ export function DiffPanel({ files, status, error, scope, onScopeChange, updatedA
             </ConsoleCardHeader>
             {selected.hunks.length === 0 ? (
               <div className="flex-1 overflow-y-auto">
-                <p className="px-4 py-3 font-mono text-micro text-subtle-foreground">No hunks (rename only).</p>
+                <p className="px-4 py-3 font-mono text-xs text-subtle-foreground">No hunks (rename only).</p>
               </div>
             ) : (
               <DiffHunkList hunks={selected.hunks} layout={effectiveLayout} path={selected.path} />

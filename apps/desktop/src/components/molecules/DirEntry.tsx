@@ -22,7 +22,7 @@ export function DirEntry({ name, onNavigate, selected = false }: Props) {
         )}
       >
         <Folder className="size-3 shrink-0 text-subtle-foreground group-hover:text-muted-foreground" />
-        <TruncatedText value={name} className="flex-1 font-mono text-micro" />
+        <TruncatedText value={name} className="flex-1 font-mono text-xs" />
         {name !== ".." && <ChevronRight className="size-2.5 shrink-0 text-faint-foreground" />}
       </button>
     </li>

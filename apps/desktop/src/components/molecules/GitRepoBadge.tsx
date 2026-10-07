@@ -1,7 +1,6 @@
 import { Chip } from "@/components/atoms/Chip";
 import type { GitRepoInfo } from "@/lib/gitRepoInfo";
 import { revealWorkspacePanelTab } from "@/lib/workspacePanelTab";
-import { cn } from "@/lib/utils";
 
 type Props = {
   info: GitRepoInfo;
@@ -21,7 +20,7 @@ export function GitRepoBadge({ info, workspaceId, folder, onOpenWorkspace }: Pro
   const chips = (
     <>
       {info.branch && (
-        <Chip tone="muted" variant="outline" size="2xs" className="font-mono" title={`Branch: ${info.branch}`}>
+        <Chip tone="muted" variant="outline" className="font-mono" title={`Branch: ${info.branch}`}>
           {info.branch}
         </Chip>
       )}
@@ -29,7 +28,6 @@ export function GitRepoBadge({ info, workspaceId, folder, onOpenWorkspace }: Pro
         <Chip
           tone="warning"
           variant="outline"
-          size="2xs"
           className="font-mono"
           title={`${info.dirtyCount} uncommitted file${info.dirtyCount === 1 ? "" : "s"}`}
         >
@@ -51,10 +49,7 @@ export function GitRepoBadge({ info, workspaceId, folder, onOpenWorkspace }: Pro
         onOpenWorkspace(workspaceId);
       }}
       aria-label="Open workspace and jump to the Git Panel"
-      className={cn(
-        "flex shrink-0 items-center gap-1 rounded-full outline-none",
-        "focus-visible:ring-1 focus-visible:ring-ring",
-      )}
+      className="flex shrink-0 items-center gap-1 rounded-full focus-ring"
     >
       {chips}
     </button>

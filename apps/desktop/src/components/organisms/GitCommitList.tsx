@@ -173,7 +173,7 @@ export function GitCommitList({ folder, remoteHost, onChanged }: Props) {
   if (cherryPickCheckFailed) {
     return (
       <div className="flex flex-col gap-2">
-        <p className="font-mono text-micro text-subtle-foreground">Couldn&rsquo;t determine cherry-pick state.</p>
+        <p className="font-mono text-xs text-subtle-foreground">Couldn&rsquo;t determine cherry-pick state.</p>
         <Button type="button" variant="secondary" size="sm" className="self-start" onClick={retry}>
           Retry
         </Button>
@@ -184,7 +184,7 @@ export function GitCommitList({ folder, remoteHost, onChanged }: Props) {
   if (cherryPickState.inProgress && cherryPickState.conflicted) {
     return (
       <div className="flex flex-col gap-2">
-        <p className="font-mono text-micro text-foreground">Cherry-pick paused on a conflict.</p>
+        <p className="font-mono text-xs text-foreground">Cherry-pick paused on a conflict.</p>
         <ConflictResolutionPanel
           key={conflictRound}
           folder={folder}
@@ -199,7 +199,7 @@ export function GitCommitList({ folder, remoteHost, onChanged }: Props) {
   if (cherryPickState.inProgress) {
     return (
       <div className="flex flex-col gap-2">
-        <p className="font-mono text-micro text-foreground">Cherry-pick in progress.</p>
+        <p className="font-mono text-xs text-foreground">Cherry-pick in progress.</p>
         <div className="flex items-center gap-1.5">
           <Button type="button" variant="secondary" size="sm" disabled={continuing} onClick={handleContinueClick}>
             Continue
@@ -230,7 +230,7 @@ export function GitCommitList({ folder, remoteHost, onChanged }: Props) {
   }
 
   if (commits.length === 0) {
-    return <p className="font-mono text-micro text-subtle-foreground">Nothing here yet.</p>;
+    return <p className="font-mono text-xs text-subtle-foreground">Nothing here yet.</p>;
   }
 
   return (
@@ -242,11 +242,11 @@ export function GitCommitList({ folder, remoteHost, onChanged }: Props) {
             onClick={() => handleSelect(commit.hash)}
             className="flex min-w-0 flex-1 flex-col gap-0.5 text-left"
           >
-            <div className="flex items-center gap-1.5 font-mono text-micro">
+            <div className="flex items-center gap-1.5 font-mono text-xs">
               <span className="text-subtle-foreground">{commit.hash.slice(0, 7)}</span>
               <span className="truncate text-foreground">{commit.message}</span>
             </div>
-            <div className="flex items-center gap-1.5 font-mono text-micro text-subtle-foreground">
+            <div className="flex items-center gap-1.5 font-mono text-xs text-subtle-foreground">
               <span>{commit.author}</span>
               <span title={commit.date}>{formatRelativeTime(Date.parse(commit.date))}</span>
             </div>
@@ -263,7 +263,7 @@ export function GitCommitList({ folder, remoteHost, onChanged }: Props) {
           </Button>
         </div>
       ))}
-      {loadingMore && <p className="px-1 py-1 font-mono text-micro text-subtle-foreground">Loading…</p>}
+      {loadingMore && <p className="px-1 py-1 font-mono text-xs text-subtle-foreground">Loading…</p>}
     </div>
   );
 }

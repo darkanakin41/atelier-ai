@@ -728,7 +728,7 @@ export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
       {hoveredLink && (
         <div
           role="tooltip"
-          className="pointer-events-none absolute z-30 flex max-w-[80%] flex-col rounded-md bg-popover px-2 py-1 font-mono text-micro text-popover-foreground shadow-[var(--elevation-2)]"
+          className="pointer-events-none absolute z-30 flex max-w-[80%] flex-col rounded-md bg-popover px-2 py-1 font-mono text-xs text-popover-foreground shadow-[var(--elevation-2)]"
           style={{
             top: hoveredLink.y + 16,
             ...(hoveredLink.x > hoveredLink.width / 2
@@ -761,7 +761,7 @@ export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
 
       {copyMode && (
         <div
-          className="pointer-events-none absolute left-3 top-2 z-20 flex items-center gap-1.5 rounded-md bg-card/95 px-2 py-1 font-mono text-micro tracking-widest shadow-[var(--elevation-2)] backdrop-blur-sm"
+          className="pointer-events-none absolute left-3 top-2 z-20 flex items-center gap-1.5 rounded-md bg-card/95 px-2 py-1 font-mono text-xs tracking-widest shadow-[var(--elevation-2)] backdrop-blur-sm"
           style={{
             color: "var(--primary)",
           }}

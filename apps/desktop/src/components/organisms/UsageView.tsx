@@ -279,6 +279,7 @@ export function UsageView({ onClose }: Props) {
               <Button
                 key={w.id}
                 variant={range === w.id ? "default" : "outline"}
+                aria-pressed={range === w.id}
                 size="xs"
                 onClick={() => setRange(w.id)}
               >
@@ -311,10 +312,10 @@ export function UsageView({ onClose }: Props) {
                       dir={sort.dir}
                       onClick={() => toggleSort("accountLabel")}
                     />
-                    <th className="px-2 py-1.5 text-left font-mono text-micro tracking-[0.1em] text-muted-foreground uppercase">
+                    <th className="px-2 py-1.5 text-left font-mono text-xs tracking-[0.1em] text-muted-foreground uppercase">
                       Machine
                     </th>
-                    <th className="px-2 py-1.5 text-left font-mono text-micro tracking-[0.1em] text-muted-foreground uppercase">
+                    <th className="px-2 py-1.5 text-left font-mono text-xs tracking-[0.1em] text-muted-foreground uppercase">
                       Model(s)
                     </th>
                     <SortableHeader
@@ -377,7 +378,7 @@ export function UsageView({ onClose }: Props) {
                 <tfoot className="sticky bottom-0 bg-card">
                   <tr className="border-t border-border font-semibold">
                     <td className="px-1 py-1.5" aria-hidden="true" />
-                    <td className="px-2 py-1.5 font-mono text-micro text-muted-foreground uppercase" colSpan={4}>
+                    <td className="px-2 py-1.5 font-mono text-xs text-muted-foreground uppercase" colSpan={4}>
                       Total
                     </td>
                     <td className="px-2 py-1.5 text-right font-mono text-xs tabular-nums text-foreground">
@@ -396,17 +397,17 @@ export function UsageView({ onClose }: Props) {
             )}
 
             {pending > 0 && (
-              <p className="px-1 py-2 font-mono text-micro text-subtle-foreground">
+              <p className="px-1 py-2 font-mono text-xs text-subtle-foreground">
                 Loading {pending} machine{pending > 1 ? "s" : ""}…
               </p>
             )}
             {pending === 0 && sortedRows.length === 0 && (
-              <p className="px-1 py-3 font-mono text-micro text-subtle-foreground">
+              <p className="px-1 py-3 font-mono text-xs text-subtle-foreground">
                 {range === "today" ? "No sessions ran today." : `No sessions ran in ${WINDOW_LABELS[range]}.`}
               </p>
             )}
             {errored > 0 && (
-              <p className="px-1 font-mono text-micro text-destructive">
+              <p className="px-1 font-mono text-xs text-destructive">
                 Couldn't reach {erroredLabels.join(", ")} — totals below exclude them.{" "}
                 <button type="button" className="underline" onClick={() => resolveMachines(hosts)}>
                   Retry

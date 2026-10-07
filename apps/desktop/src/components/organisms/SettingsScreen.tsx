@@ -131,7 +131,7 @@ export function SettingsScreen({
             >
               +
             </Button>
-            <span className="font-mono text-micro text-subtle-foreground">px</span>
+            <span className="font-mono text-xs text-subtle-foreground">px</span>
             <Button
               variant="ghost"
               size="icon-xs"
@@ -280,7 +280,7 @@ export function SettingsScreen({
             onChange={(v) => settings.update({ billingPlan: v })}
             labels={{ subscription: "Subscription", apiCredits: "API credits" }}
           />
-          <p className="font-mono text-micro text-subtle-foreground">
+          <p className="font-mono text-xs text-subtle-foreground">
             Subscription leads with quota, since dollar figures are only an equivalent estimate. API credits leads with cost.
           </p>
         </div>
@@ -365,7 +365,7 @@ export function SettingsScreen({
               <h1 ref={headingRef} tabIndex={-1} className="font-mono text-xs font-semibold tracking-[0.2em] uppercase outline-none">
                 Settings
               </h1>
-              <p className="font-mono text-micro text-subtle-foreground">Changes apply immediately.</p>
+              <p className="font-mono text-xs text-subtle-foreground">Changes apply immediately.</p>
             </div>
             <div className="relative w-64">
               <Search
@@ -413,7 +413,7 @@ export function SettingsScreen({
             {searching ? (
               <div className="flex flex-col gap-10">
                 {matchingSections.length === 0 && (
-                  <p className="font-mono text-micro text-subtle-foreground">No settings match “{query.trim()}”.</p>
+                  <p className="font-mono text-xs text-subtle-foreground">No settings match “{query.trim()}”.</p>
                 )}
                 {SETTINGS_TABS.map((tab) => {
                   const sections = matchingSections.filter((s) => s.tab === tab.id);

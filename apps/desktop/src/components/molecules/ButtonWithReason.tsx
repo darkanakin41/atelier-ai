@@ -16,7 +16,7 @@ export function ButtonWithReason({ disabled, disabledReason, containerClassName,
     <div className={cn("flex flex-col gap-1", containerClassName)}>
       <Button {...props} disabled={disabled} aria-describedby={showReason ? hintId : undefined} />
       {showReason && (
-        <p id={hintId} className="font-mono text-micro text-subtle-foreground">
+        <p id={hintId} className="font-mono text-xs text-subtle-foreground">
           {disabledReason}
         </p>
       )}

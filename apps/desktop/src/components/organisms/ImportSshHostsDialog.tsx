@@ -80,7 +80,7 @@ export function ImportSshHostsDialog({ open, onOpenChange }: Props) {
           </div>
         )}
         {status === "ready" && candidates.length === 0 && (
-          <p className="font-mono text-micro text-subtle-foreground">
+          <p className="font-mono text-xs text-subtle-foreground">
             {totalHostsFound === 0
               ? "~/.ssh/config has no hosts."
               : "Every host in ~/.ssh/config is already registered."}

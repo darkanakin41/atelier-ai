@@ -60,7 +60,7 @@ export function WorkspaceGroupDialog({ workspace, open, onOpenChange }: Props) {
           <DialogTitle className="font-mono text-xs font-semibold tracking-[0.2em] uppercase">
             Move to project
           </DialogTitle>
-          <p className="font-mono text-micro text-muted-foreground">
+          <p className="font-mono text-xs text-muted-foreground">
             Choose the project this workspace belongs to.
           </p>
         </DialogHeader>

@@ -52,7 +52,7 @@ export function SkillDetail({
       <button
         type="button"
         onClick={onBack}
-        className="flex items-center gap-1 px-3 py-2 font-mono text-micro text-muted-foreground hover:text-foreground"
+        className="flex items-center gap-1 px-3 py-2 font-mono text-xs text-muted-foreground hover:text-foreground"
       >
         <ChevronLeft className="size-3" /> back
       </button>
@@ -61,7 +61,7 @@ export function SkillDetail({
         <div>
           <h2 className="text-base text-foreground">{skill.name}</h2>
           {skill.description && (
-            <p className="mt-0.5 font-mono text-micro text-muted-foreground">{skill.description}</p>
+            <p className="mt-0.5 font-mono text-xs text-muted-foreground">{skill.description}</p>
           )}
         </div>
         <Chip data-testid="skill-scope" tone="info" className="mt-0.5 shrink-0 font-mono uppercase tracking-[0.1em]">
@@ -69,7 +69,7 @@ export function SkillDetail({
         </Chip>
       </div>
 
-      <ConsoleCard className="mt-3 px-4 font-mono text-micro">
+      <ConsoleCard className="mt-3 px-4 font-mono text-xs">
         {locationRow("skill-loc-user", "User ~/", !!skill.user?.present)}
         {locationRow("skill-loc-project", "Project ./", !!skill.project?.present)}
         {locationRow("skill-loc-plugin", "Plugin", !!skill.plugin?.present)}
@@ -79,7 +79,7 @@ export function SkillDetail({
         <button
           type="button"
           onClick={onInsertIntoTerminal}
-          className="flex items-center gap-1.5 rounded-sm border border-border bg-surface-1 px-3 py-2 text-left font-mono text-micro hover:bg-surface-2"
+          className="flex items-center gap-1.5 rounded-sm border border-border bg-surface-1 px-3 py-2 text-left font-mono text-xs hover:bg-surface-2"
         >
           <TerminalSquare className="size-3 shrink-0" /> Insert /{skill.name} into terminal
         </button>
@@ -87,7 +87,7 @@ export function SkillDetail({
           <button
             type="button"
             onClick={onOpenInEditor}
-            className="flex items-center gap-1.5 rounded-sm border border-border bg-surface-1 px-3 py-2 text-left font-mono text-micro hover:bg-surface-2"
+            className="flex items-center gap-1.5 rounded-sm border border-border bg-surface-1 px-3 py-2 text-left font-mono text-xs hover:bg-surface-2"
           >
             <FileEdit className="size-3 shrink-0" /> Open in editor
           </button>
@@ -96,7 +96,7 @@ export function SkillDetail({
           <button
             type="button"
             onClick={onRevealInFolder}
-            className="flex items-center gap-1.5 rounded-sm border border-border bg-surface-1 px-3 py-2 text-left font-mono text-micro hover:bg-surface-2"
+            className="flex items-center gap-1.5 rounded-sm border border-border bg-surface-1 px-3 py-2 text-left font-mono text-xs hover:bg-surface-2"
           >
             <FolderOpen className="size-3 shrink-0" /> Reveal in folder
           </button>
@@ -107,11 +107,11 @@ export function SkillDetail({
         {contentStatus === "loading" ? (
           <LoadingState className="px-0" />
         ) : contentStatus === "error" ? (
-          <p className="font-mono text-micro text-destructive">Couldn't load SKILL.md.</p>
+          <p className="font-mono text-xs text-destructive">Couldn't load SKILL.md.</p>
         ) : content ? (
           <Markdown>{content}</Markdown>
         ) : (
-          <p className="font-mono text-micro text-subtle-foreground">No SKILL.md in this skill.</p>
+          <p className="font-mono text-xs text-subtle-foreground">No SKILL.md in this skill.</p>
         )}
       </div>
     </div>

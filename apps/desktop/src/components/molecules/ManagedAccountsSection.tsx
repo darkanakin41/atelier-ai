@@ -68,7 +68,7 @@ export function ManagedAccountsSection({ host }: { host?: string }) {
     <div className="flex flex-col gap-1.5">
       <Eyebrow tone="field">Saved logins Atelier can swap in</Eyebrow>
       {showSharedIdentityNote && (
-        <p className="rounded border border-signal-amber/30 bg-signal-amber-glow px-2 py-1.5 font-mono text-micro text-signal-amber">
+        <p className="rounded border border-signal-amber/30 bg-signal-amber-glow px-2 py-1.5 font-mono text-xs text-signal-amber">
           Sessions on this machine share one login. Launching a workspace with a different account will switch it
           for all of them.
         </p>
@@ -89,13 +89,13 @@ export function ManagedAccountsSection({ host }: { host?: string }) {
               badge={a.id === activeId ? <Chip tone="success">ACTIVE</Chip> : undefined}
               footnote={
                 <>
-                  <span className="font-mono text-micro text-subtle-foreground">
+                  <span className="font-mono text-xs text-subtle-foreground">
                     Last used {formatRelativeTime(new Date(a.createdAt).getTime())}
                   </span>
                   {deleteErrors[a.id] != null && (
                     <Tooltip>
                       <TooltipTrigger asChild>
-                        <FocusableTooltipTarget className="w-fit font-mono text-micro text-destructive">
+                        <FocusableTooltipTarget className="w-fit font-mono text-xs text-destructive">
                           Delete failed.
                         </FocusableTooltipTarget>
                       </TooltipTrigger>

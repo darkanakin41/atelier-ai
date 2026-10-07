@@ -19,7 +19,7 @@ export function ChangelogPanel() {
 
   if (!latest) {
     return (
-      <p className="px-1 py-3 font-mono text-micro text-subtle-foreground">No changelog available.</p>
+      <p className="px-1 py-3 font-mono text-xs text-subtle-foreground">No changelog available.</p>
     );
   }
 
@@ -29,7 +29,7 @@ export function ChangelogPanel() {
         <Eyebrow tone="section">
           Current version
         </Eyebrow>
-        <span className="rounded-md border border-border px-1.5 py-0.5 font-mono text-micro text-foreground">
+        <span className="rounded-md border border-border px-1.5 py-0.5 font-mono text-xs text-foreground">
           {latest.version}
         </span>
       </div>
@@ -49,7 +49,7 @@ export function ChangelogPanel() {
           href={`${projectUrl}/-/blob/main/CHANGELOG.md`}
           target="_blank"
           rel="noreferrer"
-          className="flex items-center gap-1 self-start font-mono text-micro text-subtle-foreground hover:text-foreground hover:underline"
+          className="flex items-center gap-1 self-start font-mono text-xs text-subtle-foreground hover:text-foreground hover:underline"
         >
           View full changelog
           <ExternalLink className="size-2.5" />

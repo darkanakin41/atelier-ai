@@ -6,7 +6,7 @@ describe("ConsoleCardHeader", () => {
   it("renders a static div header with the shared label styling when no onToggle is given", () => {
     render(<ConsoleCardHeader label="Files" />);
     const label = screen.getByText("Files");
-    expect(label.className).toContain("text-micro");
+    expect(label.className).toContain("text-xs");
     expect(label.className).toContain("uppercase");
     expect(label.className).toContain("font-medium");
     expect(label.className).toContain("text-muted-foreground");

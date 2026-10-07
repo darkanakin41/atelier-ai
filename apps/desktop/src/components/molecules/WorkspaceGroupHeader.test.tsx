@@ -22,10 +22,19 @@ describe("WorkspaceGroupHeader", () => {
     expect(container.querySelector(".lucide-chevron-down")).not.toBeInTheDocument();
   });
 
+  it("marks the open-project button aria-current only when current", () => {
+    const { rerender } = render(
+      <WorkspaceGroupHeader label="Work Laptop" count={1} collapsed={false} onToggle={vi.fn()} onOpen={vi.fn()} current />,
+    );
+    expect(screen.getByRole("button", { current: "page" })).toHaveTextContent("Work Laptop");
+    rerender(<WorkspaceGroupHeader label="Work Laptop" count={1} collapsed={false} onToggle={vi.fn()} onOpen={vi.fn()} />);
+    expect(screen.queryByRole("button", { current: "page" })).toBeNull();
+  });
+
   it("calls onToggle when the chevron is clicked", () => {
     const onToggle = vi.fn();
     render(<WorkspaceGroupHeader label="Work Laptop" count={1} collapsed={false} onToggle={onToggle} />);
-    fireEvent.click(screen.getByRole("button", { name: "Collapse" }));
+    fireEvent.click(screen.getByRole("button", { name: "Collapse Work Laptop" }));
     expect(onToggle).toHaveBeenCalledOnce();
   });
 
@@ -86,14 +95,14 @@ describe("WorkspaceGroupHeader", () => {
     const { rerender } = render(
       <WorkspaceGroupHeader label="Work Laptop" count={1} collapsed={false} onToggle={vi.fn()} panelId="group-panel" />,
     );
-    let toggle = screen.getByRole("button", { name: "Collapse" });
+    let toggle = screen.getByRole("button", { name: "Collapse Work Laptop" });
     expect(toggle).toHaveAttribute("aria-expanded", "true");
     expect(toggle).toHaveAttribute("aria-controls", "group-panel");
 
     rerender(
       <WorkspaceGroupHeader label="Work Laptop" count={1} collapsed={true} onToggle={vi.fn()} panelId="group-panel" />,
     );
-    toggle = screen.getByRole("button", { name: "Expand" });
+    toggle = screen.getByRole("button", { name: "Expand Work Laptop" });
     expect(toggle).toHaveAttribute("aria-expanded", "false");
   });
 
@@ -101,6 +110,6 @@ describe("WorkspaceGroupHeader", () => {
     render(
       <WorkspaceGroupHeader label="Work Laptop" count={1} collapsed={true} onToggle={vi.fn()} panelId="group-panel" />,
     );
-    expect(screen.getByRole("button", { name: "Expand" })).not.toHaveAttribute("aria-controls");
+    expect(screen.getByRole("button", { name: "Expand Work Laptop" })).not.toHaveAttribute("aria-controls");
   });
 });

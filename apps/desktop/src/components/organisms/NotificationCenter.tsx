@@ -5,7 +5,6 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { EmptyState } from "@/components/atoms/EmptyState";
-import { FocusableTooltipTarget } from "@/components/atoms/FocusableTooltipTarget";
 import { StatusDot } from "@/components/atoms/StatusDot";
 import { TruncatedText } from "@/components/atoms/TruncatedText";
 import { cn } from "@/lib/utils";
@@ -117,7 +116,7 @@ export function NotificationCenter() {
               <Bell className="size-4" />
               {unreadCount > 0 && (
                 <span
-                  className="absolute -right-0.5 -top-0.5 flex h-3.5 min-w-3.5 items-center justify-center rounded-full bg-destructive px-0.5 text-micro font-medium leading-none text-destructive-foreground"
+                  className="absolute -right-0.5 -top-0.5 flex h-3.5 min-w-3.5 items-center justify-center rounded-full bg-destructive px-0.5 text-xs font-medium leading-none text-destructive-foreground"
                   aria-label={`${unreadCount} unread notifications`}
                 >
                   {unreadCount > 9 ? "9+" : unreadCount}
@@ -153,8 +152,9 @@ export function NotificationCenter() {
               key={f.value}
               type="button"
               onClick={() => setFilter(f.value)}
+              aria-pressed={filter === f.value}
               className={cn(
-                "rounded-full px-2 py-0.5 text-micro font-medium transition-colors",
+                "rounded-full px-2 py-0.5 text-xs font-medium transition-colors",
                 filter === f.value ? "bg-accent text-foreground" : "text-muted-foreground hover:text-foreground",
               )}
             >
@@ -189,7 +189,7 @@ export function NotificationCenter() {
                   />
                   <TruncatedText value={group.name} className="flex-1 text-xs font-medium text-foreground" />
                   {group.unread > 0 && (
-                    <span className="ml-1 shrink-0 rounded-full bg-primary/20 px-1.5 text-micro font-semibold leading-4 text-primary">
+                    <span className="ml-1 shrink-0 rounded-full bg-primary/20 px-1.5 text-xs font-semibold leading-4 text-primary">
                       {group.unread}
                     </span>
                   )}
@@ -199,6 +199,8 @@ export function NotificationCenter() {
                     {group.events.map((event) => {
                       const unread = isEventUnread(event, sessionStatusMap, sessionUnreadMap);
                       const stale = isEventStale(event, sessionStatusMap);
+                      const fullTime = new Date(event.timestamp).toLocaleString();
+                      const fullTimeId = `notification-time-${event.id}`;
                       return (
                       <div
                         key={event.id}
@@ -208,6 +210,7 @@ export function NotificationCenter() {
                         <button
                           type="button"
                           onClick={() => onJump(event)}
+                          aria-describedby={fullTimeId}
                           className="flex flex-1 items-start gap-2 rounded-md py-0.5 text-left hover:bg-accent"
                         >
                           <StatusDot status={toStatus(event.type)} className="mt-1.5" />
@@ -225,12 +228,16 @@ export function NotificationCenter() {
                             />
                             <Tooltip>
                               <TooltipTrigger asChild>
-                                <FocusableTooltipTarget className="text-micro text-muted-foreground">
+                                <time
+                                  dateTime={new Date(event.timestamp).toISOString()}
+                                  className="text-xs text-muted-foreground"
+                                >
                                   {formatRelativeTime(event.timestamp)}
-                                </FocusableTooltipTarget>
+                                </time>
                               </TooltipTrigger>
-                              <TooltipContent>{new Date(event.timestamp).toLocaleString()}</TooltipContent>
+                              <TooltipContent>{fullTime}</TooltipContent>
                             </Tooltip>
+                            <span id={fullTimeId} className="sr-only">{fullTime}</span>
                           </span>
                         </button>
                         <button

@@ -57,7 +57,7 @@ export function RecentCard({ snapshot, exists, running, pinned, index, onOpen, o
               <Pin className="size-2.5 shrink-0" style={{ color: "var(--primary)" }} />
             )}
           </div>
-          <TruncatedText value={folderLabel} className="mt-0.5 pl-3.5 font-mono text-micro text-subtle-foreground" />
+          <TruncatedText value={folderLabel} className="mt-0.5 pl-3.5 font-mono text-xs text-subtle-foreground" />
         </button>
         <button
           type="button"

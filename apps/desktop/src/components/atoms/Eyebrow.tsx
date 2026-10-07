@@ -10,8 +10,8 @@ type Props<T extends ElementType> = {
 } & Omit<ComponentPropsWithoutRef<T>, "as" | "size" | "tone">;
 
 const SIZE_CLASS: Record<"sm" | "md", string> = {
-  sm: "text-micro tracking-[0.15em]",
-  md: "text-micro tracking-[0.12em]",
+  sm: "text-xs tracking-[0.15em]",
+  md: "text-xs tracking-[0.12em]",
 };
 
 // Mirrors the two color roles the deleted fieldLabelClass/sectionLabelClass

@@ -752,14 +752,14 @@ function App() {
               type="button"
               aria-label="Atelier, go to Dashboard"
               onClick={goToDashboard}
-              className="rounded-sm font-mono text-micro font-semibold tracking-[0.25em] uppercase hover:opacity-80 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
-              style={{ color: "var(--primary-dim)" }}
+              className="rounded-sm font-mono text-xs font-semibold tracking-[0.25em] uppercase hover:opacity-80 focus-ring"
+              style={{ color: "var(--primary)" }}
             >
               ATELIER
             </button>
             {import.meta.env.DEV && (
               <span
-                className="rounded-md px-1 font-mono text-micro font-semibold tracking-[0.15em] uppercase"
+                className="rounded-md px-1 font-mono text-xs font-semibold tracking-[0.15em] uppercase"
                 style={{ background: "var(--primary-glow)", color: "var(--primary)" }}
               >
                 DEV
@@ -775,7 +775,7 @@ function App() {
               <span aria-hidden="true">
                 <MachineIndicator host={toolbarWorkspace.remoteHost} className="size-3 shrink-0" />
               </span>
-              <span className="font-mono text-micro">{toolbarWorkspace.remoteHost ?? "local"}</span>
+              <span className="font-mono text-xs">{toolbarWorkspace.remoteHost ?? "local"}</span>
             </span>
           )}
         </div>
@@ -881,9 +881,11 @@ function App() {
           blockedSessionCount={blockedSessionCount}
           onGoToNextBlocked={focusNextBlockedSession}
           isWorkspaceView={isWorkspaceView}
+          activeProjectId={mainView.kind === "project" ? mainView.projectId : undefined}
         />
         {!sidebarCollapsed && (
           <ResizeHandle
+            label="Resize sidebar"
             onResize={handleSidebarResize}
             value={effectiveSidebarWidth}
             min={SIDEBAR_WIDTH_MIN}
@@ -966,7 +968,7 @@ function App() {
                  */}
                 {resizeMode && activeLayout && isWorkspaceView && (
                   <div
-                    className="pointer-events-none absolute left-3 top-3 z-[100] flex items-center gap-1.5 rounded-md bg-card/95 px-2 py-1 font-mono text-micro tracking-widest shadow-[var(--elevation-2)] backdrop-blur-sm"
+                    className="pointer-events-none absolute left-3 top-3 z-[100] flex items-center gap-1.5 rounded-md bg-card/95 px-2 py-1 font-mono text-xs tracking-widest shadow-[var(--elevation-2)] backdrop-blur-sm"
                     style={{
                       color: "var(--primary)",
                     }}
@@ -1060,6 +1062,7 @@ function App() {
           ) : (
             <>
               <ResizeHandle
+                label="Resize workspace panel"
                 onResize={handlePanelResize}
                 value={panelWidth}
                 min={PANEL_WIDTH_MIN}

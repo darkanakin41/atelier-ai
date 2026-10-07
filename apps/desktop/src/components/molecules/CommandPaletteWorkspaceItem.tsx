@@ -44,7 +44,7 @@ export function CommandPaletteWorkspaceItem({ item, isActive, matchIndices, onAc
         >
           <span className="truncate">{highlightMatch(item.name, matchIndices)}</span>
         </span>
-        <TruncatedText value={folderLabel} className="block font-mono text-micro text-muted-foreground" />
+        <TruncatedText value={folderLabel} className="block font-mono text-xs text-muted-foreground" />
       </span>
       {item.remoteHost && <RemoteHostIcon host={item.remoteHost} />}
     </button>

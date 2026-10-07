@@ -22,7 +22,7 @@ export function SkillList({ rows, status, onSelect, onRefresh }: Props) {
   return (
     <div className="flex flex-1 flex-col overflow-hidden">
       <div className="flex shrink-0 items-center gap-1.5 px-3 pb-1 pt-2">
-        <div className="flex flex-1 items-center gap-1.5 rounded-md border border-border bg-muted/20 px-2 py-1">
+        <div className="flex flex-1 items-center gap-1.5 rounded-md border border-border bg-muted/20 px-2 py-1 focus-ring">
           <Search className="size-2.5 shrink-0 text-subtle-foreground" />
           <input
             id="skills-filter"
@@ -31,7 +31,7 @@ export function SkillList({ rows, status, onSelect, onRefresh }: Props) {
             value={filter}
             onChange={(e) => setFilter(e.target.value)}
             placeholder="Filter…"
-            className="min-w-0 flex-1 bg-transparent font-mono text-micro text-foreground outline-none placeholder:text-subtle-foreground"
+            className="min-w-0 flex-1 bg-transparent font-mono text-xs text-foreground outline-none placeholder:text-subtle-foreground"
           />
         </div>
         <button
@@ -50,11 +50,11 @@ export function SkillList({ rows, status, onSelect, onRefresh }: Props) {
         ) : status === "error" ? (
           <ConsoleCard>
             <div className="flex flex-col items-start gap-1.5 px-3 py-2">
-              <p className="font-mono text-micro text-destructive">Couldn't load skills.</p>
+              <p className="font-mono text-xs text-destructive">Couldn't load skills.</p>
               <button
                 type="button"
                 onClick={onRefresh}
-                className="font-mono text-micro text-muted-foreground underline underline-offset-2 hover:text-foreground"
+                className="font-mono text-xs text-muted-foreground underline underline-offset-2 hover:text-foreground"
               >
                 Retry
               </button>

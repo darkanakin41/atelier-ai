@@ -41,7 +41,7 @@ export function MachineCard({ row, host, onEditHost, onRemoveHost }: Props) {
             <div className="flex items-center justify-between gap-2">
               <TruncatedText
                 value={`${host.user ? `${host.user}@` : ""}${host.hostname}${host.port ? `:${host.port}` : ""}`}
-                className="font-mono text-micro text-muted-foreground"
+                className="font-mono text-xs text-muted-foreground"
               />
               <div className="flex gap-1">
                 <Button variant="ghost" size="icon-xs" onClick={onEditHost} aria-label={`Edit ${host.alias}`}>

@@ -568,7 +568,7 @@ export function FileExplorer({
                   type="button"
                   onClick={() => jumpToPath(segmentPath)}
                   title={segment}
-                  className="min-w-0 truncate font-mono text-micro text-muted-foreground transition-colors hover:text-foreground"
+                  className="min-w-0 truncate font-mono text-xs text-muted-foreground transition-colors hover:text-foreground"
                 >
                   {segment}
                 </button>
@@ -590,7 +590,7 @@ export function FileExplorer({
       </ConsoleCardHeader>
 
       <div className="shrink-0 px-3 pb-1 pt-2">
-        <div className="flex items-center gap-1.5 rounded-md border border-border bg-muted/20 px-2 py-1">
+        <div className="flex items-center gap-1.5 rounded-md border border-border bg-muted/20 px-2 py-1 focus-ring">
           <Search className="size-2.5 shrink-0 text-subtle-foreground" />
           <input
             ref={filterInputRef}
@@ -600,7 +600,7 @@ export function FileExplorer({
             value={filter}
             onChange={(e) => setFilter(e.target.value)}
             placeholder="Filter…"
-            className="min-w-0 flex-1 bg-transparent font-mono text-micro text-foreground outline-none placeholder:text-subtle-foreground"
+            className="min-w-0 flex-1 bg-transparent font-mono text-xs text-foreground outline-none placeholder:text-subtle-foreground"
           />
         </div>
       </div>
@@ -640,7 +640,7 @@ export function FileExplorer({
                       >
                         <Chevron className="size-2.5 shrink-0 text-faint-foreground" />
                         <Clock className="size-2.5 shrink-0" />
-                        <span className="font-mono text-micro tracking-[0.15em] uppercase">Recent</span>
+                        <span className="font-mono text-xs tracking-[0.15em] uppercase">Recent</span>
                       </button>
                     );
                   })()}
@@ -736,7 +736,7 @@ export function FileExplorer({
                         <button
                           type="button"
                           style={rowIndent(item.depth)}
-                          className="flex h-full w-full items-center pr-4 text-left font-mono text-micro text-destructive"
+                          className="flex h-full w-full items-center pr-4 text-left font-mono text-xs text-destructive"
                         >
                           Error reading directory.
                         </button>
@@ -752,7 +752,7 @@ export function FileExplorer({
                   {item.kind === "dir-empty" && item.path.length > 0 && (
                     <p
                       style={rowIndent(item.depth)}
-                      className="flex h-full w-full items-center pr-4 font-mono text-micro text-subtle-foreground"
+                      className="flex h-full w-full items-center pr-4 font-mono text-xs text-subtle-foreground"
                     >
                       {item.filtered ? "No matches." : "Empty."}
                     </p>

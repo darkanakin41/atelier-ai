@@ -3,6 +3,7 @@ import { useCallback, useRef } from "react";
 const KEYBOARD_STEP = 16;
 
 type Props = {
+  label: string;
   // Pixel delta along the resize axis since the last move (positive = right/down).
   onResize: (delta: number) => void;
   // "horizontal" → side-by-side panes, drag left/right (col-resize).
@@ -14,7 +15,7 @@ type Props = {
   max?: number;
 };
 
-export function ResizeHandle({ onResize, orientation = "horizontal", value, min, max }: Props) {
+export function ResizeHandle({ label, onResize, orientation = "horizontal", value, min, max }: Props) {
   const onResizeRef = useRef(onResize);
   onResizeRef.current = onResize;
   const vertical = orientation === "vertical";
@@ -76,12 +77,13 @@ export function ResizeHandle({ onResize, orientation = "horizontal", value, min,
     // as interactive, but the keyboard support above (arrow keys) is real.
     // eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions
     <div
-      className={`group shrink-0 flex items-stretch outline-none focus-visible:ring-1 focus-visible:ring-primary/60 ${
+      className={`group shrink-0 flex items-stretch focus-ring ${
         vertical
           ? "cursor-row-resize h-3 w-full flex-col"
           : "cursor-col-resize w-3 h-full"
       }`}
       role="separator"
+      aria-label={label}
       aria-orientation={vertical ? "horizontal" : "vertical"}
       // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex
       tabIndex={keyboardOperable ? 0 : undefined}

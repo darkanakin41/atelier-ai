@@ -512,22 +512,22 @@ describe("Sidebar (expanded) grouping", () => {
     const { container } = render(<Sidebar {...EXPANDED_PROPS} />);
     expect(container.querySelector('[data-ws-id="ws-1"]')).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: "Collapse" }));
+    fireEvent.click(screen.getByRole("button", { name: /^Collapse / }));
     expect(container.querySelector('[data-ws-id="ws-1"]')).not.toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: "Expand" }));
+    fireEvent.click(screen.getByRole("button", { name: /^Expand / }));
     expect(container.querySelector('[data-ws-id="ws-1"]')).toBeInTheDocument();
   });
 
   it("persists a collapsed group across a remount (#274)", () => {
     mockWorkspaces = [makeWorkspace({ id: "ws-1", folder: "/home/me/atelier-ai" })];
     const { container, unmount } = render(<Sidebar {...EXPANDED_PROPS} />);
-    fireEvent.click(screen.getByRole("button", { name: "Collapse" }));
+    fireEvent.click(screen.getByRole("button", { name: /^Collapse / }));
     expect(container.querySelector('[data-ws-id="ws-1"]')).not.toBeInTheDocument();
     unmount();
 
     const { container: remounted } = render(<Sidebar {...EXPANDED_PROPS} />);
-    expect(screen.getByRole("button", { name: "Expand" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^Expand / })).toBeInTheDocument();
     expect(remounted.querySelector('[data-ws-id="ws-1"]')).not.toBeInTheDocument();
   });
 
@@ -535,14 +535,14 @@ describe("Sidebar (expanded) grouping", () => {
     mockWorkspaces = [makeWorkspace({ id: "ws-1", folder: "/home/me/atelier-ai" })];
     render(<Sidebar {...EXPANDED_PROPS} />);
 
-    const toggle = screen.getByRole("button", { name: "Collapse" });
+    const toggle = screen.getByRole("button", { name: /^Collapse / });
     expect(toggle).toHaveAttribute("aria-expanded", "true");
     const panelId = toggle.getAttribute("aria-controls");
     expect(panelId).toBeTruthy();
     expect(document.getElementById(panelId!)).toBeInTheDocument();
 
     fireEvent.click(toggle);
-    const collapsedToggle = screen.getByRole("button", { name: "Expand" });
+    const collapsedToggle = screen.getByRole("button", { name: /^Expand / });
     expect(collapsedToggle).toHaveAttribute("aria-expanded", "false");
     expect(collapsedToggle).not.toHaveAttribute("aria-controls");
     expect(document.getElementById(panelId!)).not.toBeInTheDocument();
@@ -588,7 +588,7 @@ describe("Sidebar (expanded) grouping", () => {
     mockProjects = [{ id: "p1", name: "Group One" }];
     mockWorkspaces = [makeWorkspace({ id: "ws-1", name: "Alpha", folder: "/home/me/alpha", projectId: "p1" })];
     render(<Sidebar {...EXPANDED_PROPS} />);
-    fireEvent.click(screen.getByRole("button", { name: "Collapse" }));
+    fireEvent.click(screen.getByRole("button", { name: /^Collapse / }));
     rowProps.length = 0;
 
     fireEvent.change(screen.getByLabelText("Filter workspaces"), { target: { value: "alpha" } });
@@ -598,8 +598,6 @@ describe("Sidebar (expanded) grouping", () => {
   });
 
   it("leaves a collapsed group collapsed when it has no match, even while another group matches", () => {
-    // Named so alphabetical group sort (groupWorkspaces sorts by label)
-    // puts the no-match group first, matching the "Collapse" button index below.
     mockProjects = [
       { id: "p1", name: "AAA No Match Group" },
       { id: "p2", name: "ZZZ Match Group" },
@@ -609,8 +607,7 @@ describe("Sidebar (expanded) grouping", () => {
       makeWorkspace({ id: "ws-2", name: "Alpha", folder: "/home/me/alpha", projectId: "p2" }),
     ];
     render(<Sidebar {...EXPANDED_PROPS} />);
-    // Collapse the "No Match Group" (the first "Collapse" toggle button).
-    fireEvent.click(screen.getAllByRole("button", { name: "Collapse" })[0]);
+    fireEvent.click(screen.getByRole("button", { name: "Collapse AAA No Match Group" }));
     rowProps.length = 0;
 
     fireEvent.change(screen.getByLabelText("Filter workspaces"), { target: { value: "alpha" } });
@@ -790,5 +787,26 @@ describe("Sidebar active highlight vs. isWorkspaceView (gitlab#276)", () => {
     mockActiveId = "ws-1";
     render(<Sidebar {...DEFAULT_PROPS} isWorkspaceView={false} />);
     expect(screen.getByRole("button", { name: "My Project" })).not.toHaveClass("bg-primary/10");
+  });
+
+  it("collapsed: marks only the active, in-view workspace's avatar as aria-current", () => {
+    mockWorkspaces = [makeWorkspace({ id: "ws-1", name: "My Project" })];
+    mockActiveId = "ws-1";
+    const { rerender } = render(<Sidebar {...DEFAULT_PROPS} isWorkspaceView />);
+    expect(screen.getByRole("button", { name: "My Project" })).toHaveAttribute("aria-current", "page");
+    rerender(<Sidebar {...DEFAULT_PROPS} isWorkspaceView={false} />);
+    expect(screen.getByRole("button", { name: "My Project" })).not.toHaveAttribute("aria-current");
+  });
+
+  it("expanded: marks the project whose screen is showing as aria-current", () => {
+    mockProjects = [{ id: "p1", name: "Group One" }, { id: "p2", name: "Group Two" }];
+    mockWorkspaces = [
+      makeWorkspace({ id: "ws-1", projectId: "p1" }),
+      makeWorkspace({ id: "ws-2", projectId: "p2" }),
+    ];
+    render(<Sidebar {...EXPANDED_PROPS} isWorkspaceView={false} activeProjectId="p2" />);
+    const current = screen.getAllByRole("button", { current: "page" });
+    expect(current).toHaveLength(1);
+    expect(current[0]).toHaveTextContent("Group Two");
   });
 });

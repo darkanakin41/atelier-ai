@@ -19,11 +19,13 @@ describe("DiffFileListItem", () => {
   it("applies selected styling when selected is true", () => {
     render(<DiffFileListItem path="src/a.rs" status="M" selected={true} onSelect={() => {}} />);
     expect(screen.getByRole("button").className.split(" ")).toContain("bg-surface-2");
+    expect(screen.getByRole("button")).toHaveAttribute("aria-current", "true");
   });
 
   it("does not apply selected styling when selected is false", () => {
     render(<DiffFileListItem path="src/a.rs" status="M" selected={false} onSelect={() => {}} />);
     expect(screen.getByRole("button").className.split(" ")).not.toContain("bg-surface-2");
+    expect(screen.getByRole("button")).not.toHaveAttribute("aria-current");
   });
 
   it("calls onSelect (not onOpenFile) on a plain click even when onOpenFile is provided", () => {

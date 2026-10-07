@@ -31,7 +31,7 @@ export function OnboardingTips({ onDismiss }: Props) {
           {TIPS.map(({ id, description }) => (
             <li key={id} className="flex items-center gap-2">
               <ShortcutKeys keys={getShortcut(id).keys} />
-              <span className="font-mono text-micro text-muted-foreground">{description}</span>
+              <span className="font-mono text-xs text-muted-foreground">{description}</span>
             </li>
           ))}
         </ul>

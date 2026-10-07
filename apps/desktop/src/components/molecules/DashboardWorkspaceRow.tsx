@@ -22,8 +22,8 @@ export function DashboardWorkspaceRow({ name, projectName, status, meta, onOpen 
     >
       <StatusDot status={status} />
       <TruncatedText value={name} className="font-mono text-xs font-medium" />
-      <TruncatedText value={projectName} className="font-mono text-micro text-subtle-foreground" />
-      <span className="ml-auto shrink-0 font-mono text-micro text-subtle-foreground">{meta}</span>
+      <TruncatedText value={projectName} className="font-mono text-xs text-subtle-foreground" />
+      <span className="ml-auto shrink-0 font-mono text-xs text-subtle-foreground">{meta}</span>
     </button>
   );
 }

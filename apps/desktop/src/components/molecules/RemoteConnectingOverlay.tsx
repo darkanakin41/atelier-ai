@@ -27,7 +27,7 @@ export function RemoteConnectingOverlay({ host, onCancel }: Props) {
           Connecting to {host}… <span className="tabular-nums">{elapsedS}s</span>
         </span>
         {elapsedS >= SLOW_CONNECT_HINT_AFTER_S && (
-          <p className="font-mono text-micro text-muted-foreground">
+          <p className="font-mono text-xs text-muted-foreground">
             Still waiting for SSH — check the host is reachable and your network/VPN.
           </p>
         )}

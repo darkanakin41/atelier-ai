@@ -14,11 +14,11 @@ export function ErrorBanner({ message, onDismiss, wrap = false }: Props) {
   return (
     <InlineBanner tone="danger" onDismiss={onDismiss} dismissLabel="Dismiss error">
       {wrap ? (
-        <span role="alert" className="min-w-0 flex-1 whitespace-normal break-words font-mono text-micro text-destructive">
+        <span role="alert" className="min-w-0 flex-1 whitespace-normal break-words font-mono text-xs text-destructive">
           {message}
         </span>
       ) : (
-        <TruncatedText value={message} role="alert" className="flex-1 font-mono text-micro text-destructive" />
+        <TruncatedText value={message} role="alert" className="flex-1 font-mono text-xs text-destructive" />
       )}
     </InlineBanner>
   );

@@ -126,7 +126,7 @@ export function NewWorkspaceDialog({ open, onOpenChange, onLaunch }: Props) {
           <DialogTitle className="font-mono text-xs font-semibold tracking-[0.2em] uppercase">
             New workspace
           </DialogTitle>
-          <DialogDescription className="font-mono text-micro">
+          <DialogDescription className="font-mono text-xs">
             Pick a machine and a folder, then launch an agent in it.
           </DialogDescription>
         </DialogHeader>
@@ -150,7 +150,7 @@ export function NewWorkspaceDialog({ open, onOpenChange, onLaunch }: Props) {
         </FormRow>
 
         {checkingRepo && (
-          <p className="font-mono text-micro text-subtle-foreground">Checking repository…</p>
+          <p className="font-mono text-xs text-subtle-foreground">Checking repository…</p>
         )}
         {repoRoot && (
           <section className="flex flex-col gap-1.5">

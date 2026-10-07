@@ -48,7 +48,7 @@ export function UsageWarningBadge({ indicator, onClick }: { indicator: UsageIndi
     <Tooltip>
       <TooltipTrigger asChild>
         <button type="button" onClick={onClick} className="inline-flex">
-          <Chip tone={RATE_LIMIT_TONE[indicator.level]} variant="filled" size="sm" className="gap-1 tabular-nums">
+          <Chip tone={RATE_LIMIT_TONE[indicator.level]} variant="filled" className="gap-1 tabular-nums">
             {indicator.level !== "ok" && <span aria-hidden="true">⚠</span>}
             <span>{pct}%</span>
             {reset && <span className="text-subtle-foreground">· {reset}</span>}

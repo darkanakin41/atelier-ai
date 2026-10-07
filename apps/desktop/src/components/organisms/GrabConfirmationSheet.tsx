@@ -304,7 +304,7 @@ export function GrabConfirmationSheet({
                       the keyboard. Naming that here, rather than only in code comments, is what
                       keeps it from reading as a silent gap: annotation is strictly optional, so
                       no task is blocked by it. */}
-                  <p className="font-mono text-micro text-muted-foreground">
+                  <p className="font-mono text-xs text-muted-foreground">
                     Annotation is optional — Copy and Attach work with or without marks.
                   </p>
                 </>
@@ -322,28 +322,28 @@ export function GrabConfirmationSheet({
             <Eyebrow tone="field">Page</Eyebrow>
             <TruncatedText value={pageContext.title || pageContext.url} className="font-mono text-xs text-foreground" />
             {pageContext.title && (
-              <TruncatedText value={pageContext.url} className="font-mono text-micro text-muted-foreground" />
+              <TruncatedText value={pageContext.url} className="font-mono text-xs text-muted-foreground" />
             )}
           </div>
 
           <div className="flex flex-col gap-1">
             <Eyebrow tone="field">Selected element</Eyebrow>
             <TruncatedText value={selection.selector} className="font-mono text-xs text-foreground" />
-            <span className="font-mono text-micro text-muted-foreground">
+            <span className="font-mono text-xs text-muted-foreground">
               role: {selection.accessibility.role ?? "—"} · name: {selection.accessibility.accessibleName ?? "—"} ·{" "}
               {Math.round(selection.width)}×{Math.round(selection.height)}
             </span>
             {selection.reactComponentName && (
               <TruncatedText
                 value={`component: ${selection.reactComponentName}${selection.reactSourceFile ? ` (${selection.reactSourceFile})` : ""}`}
-                className="font-mono text-micro text-muted-foreground"
+                className="font-mono text-xs text-muted-foreground"
               />
             )}
           </div>
 
           <div className="flex flex-col gap-1">
             <Eyebrow tone="field">HTML snippet</Eyebrow>
-            <pre className="max-h-32 overflow-auto whitespace-pre-wrap break-all rounded-md border border-border bg-muted/30 p-2 font-mono text-micro text-foreground">
+            <pre className="max-h-32 overflow-auto whitespace-pre-wrap break-all rounded-md border border-border bg-muted/30 p-2 font-mono text-xs text-foreground">
               <code>{selection.htmlSnippet}</code>
             </pre>
           </div>
@@ -355,7 +355,7 @@ export function GrabConfirmationSheet({
             <ul className="grid grid-cols-2 gap-x-2 gap-y-0.5 pt-1">
               {Object.entries(selection.computedStyles).map(([key, value]) => (
                 <li key={key}>
-                  <TruncatedText value={`${key}: ${value}`} className="block font-mono text-micro text-muted-foreground" />
+                  <TruncatedText value={`${key}: ${value}`} className="block font-mono text-xs text-muted-foreground" />
                 </li>
               ))}
             </ul>
@@ -367,7 +367,7 @@ export function GrabConfirmationSheet({
               <ul className="flex flex-col gap-0.5">
                 {selection.nearbyText.map((text, i) => (
                   <li key={i}>
-                    <TruncatedText value={text} className="block font-mono text-micro text-muted-foreground" />
+                    <TruncatedText value={text} className="block font-mono text-xs text-muted-foreground" />
                   </li>
                 ))}
               </ul>
@@ -429,7 +429,7 @@ export function GrabConfirmationSheet({
               <summary className="cursor-pointer">
                 <Eyebrow tone="field">Preview message</Eyebrow>
               </summary>
-              <pre className="max-h-48 overflow-auto whitespace-pre-wrap break-all rounded-md border border-border bg-muted/30 p-2 pt-1 font-mono text-micro text-foreground">
+              <pre className="max-h-48 overflow-auto whitespace-pre-wrap break-all rounded-md border border-border bg-muted/30 p-2 pt-1 font-mono text-xs text-foreground">
                 <code>{previewMarkdown}</code>
               </pre>
             </details>
@@ -439,7 +439,7 @@ export function GrabConfirmationSheet({
         {error && <ErrorBanner message={error} onDismiss={onDismissError} />}
 
         <SheetFooter className="gap-2">
-          <p className="font-mono text-micro text-muted-foreground">
+          <p className="font-mono text-xs text-muted-foreground">
             Attach inserts this into the focused pane — it is not sent until you submit it there.
           </p>
           <div className="flex flex-wrap justify-end gap-2">
@@ -467,7 +467,7 @@ export function GrabConfirmationSheet({
               {attachTargetLabel ? `Attach to ${attachTargetLabel}` : "Attach to AI"}
             </Button>
             {!attachTargetPtyId && (
-              <p className="text-center font-mono text-micro text-muted-foreground">
+              <p className="text-center font-mono text-xs text-muted-foreground">
                 Focus a terminal pane first
               </p>
             )}

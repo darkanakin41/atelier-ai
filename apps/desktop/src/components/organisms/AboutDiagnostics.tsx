@@ -38,7 +38,7 @@ export function AboutDiagnostics() {
     <div className="flex flex-col gap-3 border-b border-border/40 pb-6">
       <Eyebrow tone="section">Diagnostics</Eyebrow>
       {diagnostics ? (
-        <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 font-mono text-micro text-subtle-foreground">
+        <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 font-mono text-xs text-subtle-foreground">
           <dt>Version</dt>
           <dd className="text-foreground">
             {diagnostics.version} ({diagnostics.commitHash})
@@ -49,7 +49,7 @@ export function AboutDiagnostics() {
           </dd>
         </dl>
       ) : (
-        <p className="font-mono text-micro text-subtle-foreground">
+        <p className="font-mono text-xs text-subtle-foreground">
           {failed ? "Couldn't load diagnostics." : "Loading diagnostics…"}
         </p>
       )}
