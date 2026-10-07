@@ -4,6 +4,7 @@ import { GripVertical, Download, X, RotateCcw, Maximize2, Minimize2, SplitSquare
 import { useEffect, useMemo, useRef, memo } from "react";
 import { save } from "@tauri-apps/plugin-dialog";
 import { cn } from "@/lib/utils";
+import { withShortcut } from "@/lib/shortcuts";
 import { FLAGGED_COLOR } from "@/lib/flagColors";
 import { writeTextFile } from "@/lib/localFile";
 import { IconButton } from "@/components/atoms/IconButton";
@@ -126,7 +127,7 @@ export const SessionPane = memo(function SessionPane({
   );
   const handleHeaderControlKeyDown = (i: number) => (e: React.KeyboardEvent) => {
     if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
-    // Ctrl+Alt+ArrowRight is the global split-pane shortcut (useGlobalShortcuts);
+    // Alt+Shift+ArrowRight is the global split-pane shortcut (useGlobalShortcuts);
     // don't also steal it to move the roving tab stop when a header control has focus.
     if (e.ctrlKey || e.altKey || e.metaKey) return;
     e.preventDefault();
@@ -414,7 +415,7 @@ export const SessionPane = memo(function SessionPane({
               {...rovingTabProps(1)}
             />
           </TooltipTrigger>
-          <TooltipContent>Split right</TooltipContent>
+          <TooltipContent>{withShortcut("Split right", "split-right")}</TooltipContent>
         </Tooltip>
         <Tooltip>
           <TooltipTrigger asChild>
@@ -426,7 +427,7 @@ export const SessionPane = memo(function SessionPane({
               {...rovingTabProps(2)}
             />
           </TooltipTrigger>
-          <TooltipContent>Split down</TooltipContent>
+          <TooltipContent>{withShortcut("Split down", "split-down")}</TooltipContent>
         </Tooltip>
         <Tooltip>
           <TooltipTrigger asChild>
@@ -438,7 +439,7 @@ export const SessionPane = memo(function SessionPane({
               {...rovingTabProps(3)}
             />
           </TooltipTrigger>
-          <TooltipContent>{isFullscreen ? "Exit fullscreen" : "Fullscreen"}</TooltipContent>
+          <TooltipContent>{withShortcut(isFullscreen ? "Exit fullscreen" : "Fullscreen", "fullscreen-pane")}</TooltipContent>
         </Tooltip>
         <Tooltip>
           <TooltipTrigger asChild>
@@ -451,7 +452,7 @@ export const SessionPane = memo(function SessionPane({
               {...rovingTabProps(4)}
             />
           </TooltipTrigger>
-          <TooltipContent>Close session</TooltipContent>
+          <TooltipContent>{withShortcut("Close session", "close-pane")}</TooltipContent>
         </Tooltip>
         <div className="w-px h-3 bg-border/40 mx-0.5 shrink-0" />
 

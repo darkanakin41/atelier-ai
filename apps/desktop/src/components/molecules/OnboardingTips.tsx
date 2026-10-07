@@ -1,11 +1,12 @@
-import { Kbd } from "@/components/atoms/Kbd";
 import { Eyebrow } from "@/components/atoms/Eyebrow";
 import { InlineBanner } from "@/components/molecules/InlineBanner";
+import { ShortcutKeys } from "@/components/molecules/ShortcutKeys";
+import { getShortcut, type ShortcutId } from "@/lib/shortcuts";
 
-const TIPS: { keys: string[]; description: string }[] = [
-  { keys: ["Ctrl", "K"], description: "Command palette" },
-  { keys: ["?"], description: "All keyboard shortcuts" },
-  { keys: ["Ctrl", "Enter"], description: "Jump to the next session that needs you" },
+const TIPS: { id: ShortcutId; description: string }[] = [
+  { id: "command-palette", description: "Command palette (Ctrl+K only outside a terminal)" },
+  { id: "show-shortcuts", description: "All keyboard shortcuts" },
+  { id: "next-blocked", description: "Jump to the next session that needs you" },
 ];
 
 type Props = {
@@ -27,13 +28,9 @@ export function OnboardingTips({ onDismiss }: Props) {
           Tips
         </Eyebrow>
         <ul className="flex flex-col gap-1">
-          {TIPS.map(({ keys, description }) => (
-            <li key={description} className="flex items-center gap-2">
-              <span className="flex items-center gap-1">
-                {keys.map((key) => (
-                  <Kbd key={key}>{key}</Kbd>
-                ))}
-              </span>
+          {TIPS.map(({ id, description }) => (
+            <li key={id} className="flex items-center gap-2">
+              <ShortcutKeys keys={getShortcut(id).keys} />
               <span className="font-mono text-micro text-muted-foreground">{description}</span>
             </li>
           ))}

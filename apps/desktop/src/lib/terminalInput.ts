@@ -1,3 +1,5 @@
+import { isReservedForShell, matchesShortcut } from "@/lib/shortcuts";
+
 // Soft newline (insert a line break without submitting). Matches the binding
 // Claude Code's `/terminal-setup` installs for terminals that don't negotiate
 // the kitty keyboard protocol (e.g. Alacritty): Shift+Enter -> ESC + CR.
@@ -35,38 +37,30 @@ export function extractDroppedFilePath(dataTransfer: Pick<DataTransfer, "types" 
 }
 
 export function isSoftNewline(e: KeyboardEvent): boolean {
-  return e.key === "Enter" && e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey;
+  return matchesShortcut("soft-newline", e);
 }
 
 export function isPasteShortcut(e: KeyboardEvent): boolean {
-  return e.ctrlKey && !e.shiftKey && !e.altKey && !e.metaKey && (e.key === "v" || e.key === "V");
-}
-
-function isCtrlShiftLetter(e: KeyboardEvent, letter: string): boolean {
-  return e.ctrlKey && e.shiftKey && !e.altKey && !e.metaKey && e.key.toLowerCase() === letter;
+  return matchesShortcut("paste", e);
 }
 
 export function isCopySelectionShortcut(e: KeyboardEvent): boolean {
-  return isCtrlShiftLetter(e, "c");
+  return matchesShortcut("copy-selection", e);
 }
 
 export function isTextPasteShortcut(e: KeyboardEvent): boolean {
-  return isCtrlShiftLetter(e, "v");
+  return matchesShortcut("paste-text", e);
 }
 
 export type FontZoomAction = "in" | "out" | "reset";
 
-// Shift is allowed so Ctrl+Shift+= ("+") zooms in too, and so layouts that
-// need Shift to reach a digit (e.g. AZERTY's "0") still match.
 export function fontZoomAction(e: KeyboardEvent): FontZoomAction | null {
   if (!e.ctrlKey || e.altKey || e.metaKey) return null;
-  if (e.key === "=" || e.key === "+" || e.code === "NumpadAdd") return "in";
-  if (e.key === "-" || e.code === "NumpadSubtract") return "out";
-  if (e.key === "0" || e.code === "Numpad0") return "reset";
+  if (matchesShortcut("zoom-in", e) || e.code === "NumpadAdd") return "in";
+  if (matchesShortcut("zoom-out", e) || e.code === "NumpadSubtract") return "out";
+  if (matchesShortcut("zoom-reset", e) || e.code === "Numpad0") return "reset";
   return null;
 }
-
-export const IS_MAC = typeof navigator !== "undefined" && /Mac/i.test(navigator.userAgent);
 
 export function isLinkActivation(e: Pick<MouseEvent, "ctrlKey" | "metaKey">, isMac: boolean): boolean {
   return isMac ? e.metaKey : e.ctrlKey;
@@ -81,12 +75,13 @@ export function linkOpenHint(isMac: boolean): string {
 // stopPropagation — so it cannot ALSO bubble to the window keydown listener,
 // which would otherwise run the shortcut a second time once the handler has
 // moved focus to a newly-created pane (the window guard checks activeElement and
-// no longer matches the original terminal). Returns true when consumed.
+// no longer matches the original terminal). Chords reserved for the shell
+// (Ctrl+K/P/F) are never offered to onShortcut. Returns true when consumed.
 export function consumeAppShortcut(
   e: KeyboardEvent,
   onShortcut: ((e: KeyboardEvent) => boolean) | undefined,
 ): boolean {
-  if ((e.ctrlKey || e.altKey || e.metaKey) && onShortcut?.(e)) {
+  if ((e.ctrlKey || e.altKey || e.metaKey) && !isReservedForShell(e) && onShortcut?.(e)) {
     e.preventDefault();
     e.stopPropagation();
     return true;

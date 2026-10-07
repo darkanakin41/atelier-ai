@@ -151,6 +151,14 @@ For `init`, we used `-t vite -b radix -p nova -y -f` once at scaffold time — s
 
 Custom commands don't need a capability entry — only plugin commands and core APIs do.
 
+### A new keyboard shortcut
+
+1. Add an entry to `SHORTCUTS` in `apps/desktop/src/lib/shortcuts.ts`: a unique `id`, a `label`, a `scope` (picks its group in the shortcuts modal) and `keys` (e.g. `["Ctrl+Shift+Y"]`, alternatives allowed). The registry test fails on a duplicate chord or on any Ctrl+Alt chord, since Ctrl+Alt is AltGr on non-US layouts.
+2. Handle it: app-wide actions go in `useGlobalShortcuts` (`if (is("your-id")) { ... }`). If the action can't run in the current state, return `unavailable("why")` rather than `false`. Keys that act only inside a focused terminal go in `Terminal.tsx`'s key handler via `matchesShortcut`.
+3. Display-only entries (mouse gestures, mode keys like `hjkl`) need nothing more: they just show up in `ShortcutsModal`.
+4. Show the chord in any tooltip or palette hint with `withShortcut(label, id)` / `shortcutHint(id)`. Never hard-code the chord text.
+5. Before binding a plain `Ctrl+<letter>`, remember a focused terminal routes modifier chords to the app first, and those letters are shell control bytes. Prefer `Ctrl+Shift+<letter>`, or add the chord to the `shell-keys` entry if the terminal must keep it.
+
 ### A new shadcn component
 
 ```sh

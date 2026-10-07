@@ -104,11 +104,19 @@ describe("consumeAppShortcut", () => {
     expect(e.preventDefault).toHaveBeenCalledOnce();
   });
 
-  it("consumes an Alt-modified shortcut (e.g. Ctrl+Alt+ArrowRight split)", () => {
+  it("consumes an Alt-modified shortcut (e.g. Alt+Shift+ArrowRight split)", () => {
     const onShortcut = vi.fn(() => true);
-    const e = makeEvent({ ctrlKey: true, altKey: true, key: "ArrowRight" });
+    const e = makeEvent({ altKey: true, shiftKey: true, key: "ArrowRight" });
     expect(consumeAppShortcut(e, onShortcut)).toBe(true);
     expect(e.stopPropagation).toHaveBeenCalledOnce();
+  });
+
+  it.each(["k", "p", "f"])("leaves Ctrl+%s to the shell without asking onShortcut", (k) => {
+    const onShortcut = vi.fn(() => true);
+    const e = makeEvent({ ctrlKey: true, key: k });
+    expect(consumeAppShortcut(e, onShortcut)).toBe(false);
+    expect(onShortcut).not.toHaveBeenCalled();
+    expect(e.preventDefault).not.toHaveBeenCalled();
   });
 
   it("does not stop the event when the shortcut is not handled (passes through to PTY)", () => {

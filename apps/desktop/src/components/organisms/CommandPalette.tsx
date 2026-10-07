@@ -42,6 +42,7 @@ import { useProjects } from "@/store/projects";
 import { useRecentFiles, type RecentFile } from "@/store/recentFiles";
 import { useWorkspaceFileIndex } from "@/store/workspaceFileIndex";
 import { fuzzyMatch } from "@/lib/fuzzyMatch";
+import { matchesShortcut, shortcutHint } from "@/lib/shortcuts";
 import { revealWorkspacePanelTab } from "@/lib/workspacePanelTab";
 import { sessionKindLabel } from "@/lib/sessionKindIcon";
 import type { SessionStatus } from "@/lib/sessionStatus";
@@ -508,7 +509,7 @@ export function CommandPalette({
   const goToNextBlockedAction = mkAction(
     "go-to-next-blocked",
     "Go to next agent that needs you",
-    "Ctrl+Enter",
+    shortcutHint("next-blocked"),
     ArrowRightCircle,
     onGoToNextBlocked,
   );
@@ -551,28 +552,28 @@ export function CommandPalette({
   );
 
   const allActions: ActionItem[] = [
-    mkAction("settings", "Open Settings", "", Settings, onOpenSettings),
-    mkAction("dashboard", "Dashboard", "Ctrl+Shift+N", LayoutDashboard, onOpenDashboard),
+    mkAction("settings", "Open Settings", shortcutHint("settings"), Settings, onOpenSettings),
+    mkAction("dashboard", "Dashboard", shortcutHint("dashboard"), LayoutDashboard, onOpenDashboard),
     mkAction("usage", "Usage", "", Activity, onOpenUsage),
     ...(sessionActionsEnabled
       ? [
-          mkAction("new-terminal", "New terminal", "Ctrl+Shift+S", SquareTerminal, onNewTerminalSession),
-          mkAction("new-agent-session", "New agent session", "Ctrl+Shift+T", Bot, onNewAgentSession),
+          mkAction("new-terminal", "New terminal", shortcutHint("new-terminal-session"), SquareTerminal, onNewTerminalSession),
+          mkAction("new-agent-session", "New agent session", shortcutHint("new-agent-session"), Bot, onNewAgentSession),
         ]
       : []),
     ...(sessionActionsEnabled && hasFocusedSession
       ? [
-          mkAction("split-horizontal", "Split pane right", "Ctrl+Alt+→", SplitSquareHorizontal, onSplitHorizontal),
-          mkAction("split-vertical", "Split pane down", "Ctrl+Alt+↓", SplitSquareVertical, onSplitVertical),
+          mkAction("split-horizontal", "Split pane right", shortcutHint("split-right"), SplitSquareHorizontal, onSplitHorizontal),
+          mkAction("split-vertical", "Split pane down", shortcutHint("split-down"), SplitSquareVertical, onSplitVertical),
           mkAction("split-horizontal-terminal", "Split pane right as terminal", "", SplitSquareHorizontal, onSplitHorizontalTerminal),
           mkAction("split-vertical-terminal", "Split pane down as terminal", "", SplitSquareVertical, onSplitVerticalTerminal),
-          mkAction("close-pane", "Close pane", "", X, onCloseFocusedPane),
+          mkAction("close-pane", "Close pane", shortcutHint("close-pane"), X, onCloseFocusedPane),
         ]
       : []),
     ...(sessionActionsEnabled && canReorganizeLayout
       ? [mkAction("reorganize-layout", "Reorganize panes", "", LayoutGrid, onReorganizeLayout)]
       : []),
-    mkAction("shortcuts", "Show Keyboard Shortcuts", "?", CircleHelp, onShowShortcuts),
+    mkAction("shortcuts", "Show Keyboard Shortcuts", shortcutHint("show-shortcuts"), CircleHelp, onShowShortcuts),
     ...workspaceActions,
     ...settingsActions,
     // Ranked first among actions whenever something needs you (see needsYouItems
@@ -721,7 +722,7 @@ export function CommandPalette({
     } else if (e.key === "End" && !trimmedQuery) {
       e.preventDefault();
       navigate(lastIndex);
-    } else if (isPlainCtrl && e.key === "k") {
+    } else if (matchesShortcut("command-palette", e)) {
       // The palette owns keyboard input while open (see useGlobalShortcuts),
       // so it must handle its own toggle-closed here rather than relying on
       // the global handler, which never sees this keydown while the search

@@ -1115,11 +1115,21 @@ describe("Terminal focus ring", () => {
 describe("Terminal find bar", () => {
   function openSearch() {
     act(() => {
-      h.customKeyEventHandler?.({ type: "keydown", ctrlKey: true, key: "f", preventDefault: () => {} } as unknown as KeyboardEvent);
+      h.customKeyEventHandler?.({ type: "keydown", ctrlKey: true, shiftKey: true, altKey: false, metaKey: false, key: "F", preventDefault: () => {} } as unknown as KeyboardEvent);
     });
   }
 
-  it("Ctrl+F opens the find bar with Previous/Next/Close controls", () => {
+  it("leaves plain Ctrl+F to the shell", () => {
+    render(<Terminal {...baseProps} />);
+    let passedThrough: boolean | undefined;
+    act(() => {
+      passedThrough = h.customKeyEventHandler?.({ type: "keydown", ctrlKey: true, shiftKey: false, altKey: false, metaKey: false, key: "f", preventDefault: () => {} } as unknown as KeyboardEvent);
+    });
+    expect(passedThrough).toBe(true);
+    expect(screen.queryByRole("textbox", { name: "Search terminal" })).not.toBeInTheDocument();
+  });
+
+  it("Ctrl+Shift+F opens the find bar with Previous/Next/Close controls", () => {
     const { getByRole } = render(<Terminal {...baseProps} />);
     openSearch();
 
@@ -1128,7 +1138,7 @@ describe("Terminal find bar", () => {
     expect(getByRole("button", { name: "Close (Escape)" })).toBeInTheDocument();
   });
 
-  it("Ctrl+F re-focuses the input when the find bar is already open", () => {
+  it("Ctrl+Shift+F re-focuses the input when the find bar is already open", () => {
     render(<Terminal {...baseProps} />);
     openSearch();
     const input = screen.getByRole("textbox", { name: "Search terminal" });

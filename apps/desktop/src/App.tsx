@@ -50,6 +50,7 @@ import { useElementWidth } from "@/lib/useElementWidth";
 import { SIDEBAR_WIDTH_MIN, resolveResponsiveLayout } from "@/lib/responsiveLayout";
 import { useAppBootstrap } from "@/lib/useAppBootstrap";
 import { useGlobalShortcuts } from "@/lib/useGlobalShortcuts";
+import { withShortcut } from "@/lib/shortcuts";
 import { useTrayLifecycle } from "@/lib/useTrayLifecycle";
 import { useTraySync } from "@/lib/useTraySync";
 import { CHANGELOG_ENTRIES } from "@/lib/changelog";
@@ -528,6 +529,8 @@ function App() {
     addSession: launchAgentSession,
     addTerminalSession,
     goToDashboard,
+    openSettings,
+    openWorkspace: handleOpenWorkspace,
     splitPane,
     focusAdjacentPane,
     closeSession,
@@ -684,7 +687,7 @@ function App() {
                 onClick={goToDashboard}
               />
             </TooltipTrigger>
-            <TooltipContent>Dashboard (Ctrl+Shift+N)</TooltipContent>
+            <TooltipContent>{withShortcut("Dashboard", "dashboard")}</TooltipContent>
           </Tooltip>
           <div className="flex items-center gap-1.5 border-l border-border/60 pl-1.5">
             <button
@@ -721,7 +724,7 @@ function App() {
                     : blockedSessionLabel(blockedSessionCount)}
                 </button>
               </TooltipTrigger>
-              <TooltipContent>Jump to the next session that needs you (Ctrl+Enter)</TooltipContent>
+              <TooltipContent>{withShortcut("Jump to the next session that needs you", "next-blocked")}</TooltipContent>
             </Tooltip>
           )}
           <UsageWarningBadge indicator={usageWarning} onClick={openUsage} />
@@ -737,7 +740,7 @@ function App() {
                 onClick={() => openSettings()}
               />
             </TooltipTrigger>
-            <TooltipContent>Settings{hasNewVersion ? ` — what's new in v${currentVersion}` : ""}</TooltipContent>
+            <TooltipContent>{withShortcut("Settings", "settings")}{hasNewVersion ? ` — what's new in v${currentVersion}` : ""}</TooltipContent>
           </Tooltip>
           <Tooltip>
             <TooltipTrigger asChild>
@@ -748,7 +751,7 @@ function App() {
                 onClick={() => setShortcutsOpen(true)}
               />
             </TooltipTrigger>
-            <TooltipContent>Keyboard shortcuts (?)</TooltipContent>
+            <TooltipContent>{withShortcut("Keyboard shortcuts", "show-shortcuts")}</TooltipContent>
           </Tooltip>
           <div className="ml-1 border-l border-border/60 pl-1">
             <WindowControls />
@@ -804,7 +807,7 @@ function App() {
                         onClick={() => activeId && addTerminalSession(activeId)}
                       />
                     </TooltipTrigger>
-                    <TooltipContent>New terminal (Ctrl+Shift+S)</TooltipContent>
+                    <TooltipContent>{withShortcut("New terminal", "new-terminal-session")}</TooltipContent>
                   </Tooltip>
                   <Tooltip>
                     <TooltipTrigger asChild>
@@ -815,7 +818,7 @@ function App() {
                         onClick={() => activeId && void launchAgentSession(activeId)}
                       />
                     </TooltipTrigger>
-                    <TooltipContent>New agent session (Ctrl+Shift+T)</TooltipContent>
+                    <TooltipContent>{withShortcut("New agent session", "new-agent-session")}</TooltipContent>
                   </Tooltip>
                   {activeId && (
                     <LaunchPopover
@@ -874,7 +877,7 @@ function App() {
                     onClick={togglePanel}
                   />
                 </TooltipTrigger>
-                <TooltipContent>{panelHidden ? "Show panel" : "Hide panel"} (Ctrl+Shift+B)</TooltipContent>
+                <TooltipContent>{withShortcut(panelHidden ? "Show panel" : "Hide panel", "toggle-panel")}</TooltipContent>
               </Tooltip>
             </div>
             )}
