@@ -2354,8 +2354,10 @@ describe("navbar — Settings and version buttons", () => {
     act(() => { commandPaletteApi.props?.onOpenSettings("usage"); });
     expect(screen.getByTestId("settings-screen").getAttribute("data-active-tab")).toBe("usage");
 
+    // By label, not role+name: the breadcrumb's own "Settings" segment button
+    // shares the merged top bar while Settings is open.
     const header = document.querySelector<HTMLElement>("header[data-tauri-drag-region]")!;
-    fireEvent.click(within(header).getByRole("button", { name: "Settings" }));
+    fireEvent.click(within(header).getByLabelText("Settings"));
 
     expect(screen.getByTestId("settings-screen").getAttribute("data-active-tab")).toBe("usage");
   });
@@ -2503,6 +2505,17 @@ describe("toolbar breadcrumb", () => {
     renderApp();
     const breadcrumb = screen.getByRole("navigation", { name: "Breadcrumb" });
     expect(within(breadcrumb).getByText("Dashboard")).toBeInTheDocument();
+  });
+
+  it("renders the breadcrumb and workspace toolbar inside the single title bar, centred in its own drag region (#528)", () => {
+    mockStore.workspaces = [WORKBENCH];
+    mockStore.activeId = WORKBENCH.id;
+    mockStore.layouts = { [WORKBENCH.id]: { activeSessionId: "s1", root: leafRoot("working") } };
+    renderApp();
+    const header = document.querySelector<HTMLElement>("header[data-tauri-drag-region]")!;
+    expect(within(header).getByRole("navigation", { name: "Breadcrumb" })).toBeInTheDocument();
+    expect(within(header).getByTestId("workspace-toolbar")).toBeInTheDocument();
+    expect(screen.getByRole("navigation", { name: "Breadcrumb" }).closest("[data-tauri-drag-region]")).not.toBe(header);
   });
 
   it("shows Workspace > Session and the host chip in workspace view", () => {

@@ -1,5 +1,5 @@
 import type { LucideIcon } from "lucide-react";
-import { SlidersHorizontal, Server, Bell, Info } from "lucide-react";
+import { SlidersHorizontal, Server, Bell, Keyboard, Info } from "lucide-react";
 
 export type SettingsTabDef = { id: string; label: string; icon: LucideIcon };
 
@@ -13,6 +13,7 @@ export const SETTINGS_TABS: SettingsTabDef[] = [
   { id: "general", label: "General", icon: SlidersHorizontal },
   { id: "machines", label: "Machines", icon: Server },
   { id: "notifications", label: "Notifications", icon: Bell },
+  { id: "keyboard", label: "Keyboard", icon: Keyboard },
   { id: "about", label: "About", icon: Info },
 ];
 

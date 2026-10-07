@@ -367,14 +367,9 @@ describe("SettingsScreen — existing settings", () => {
     expect(onClose).not.toHaveBeenCalled();
   });
 
-  it("renders as an accessible dialog named Settings", () => {
+  it("renders inline as a main view rather than a modal dialog (#528)", () => {
     renderSettings();
-    expect(screen.getByRole("dialog", { name: "Settings" })).toBeInTheDocument();
-  });
-
-  it("moves focus inside the dialog on open", () => {
-    renderSettings();
-    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Back" }));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
   it("does not steal focus back after closing, so the caller's own refocus (e.g. back to the terminal) sticks", async () => {
@@ -789,5 +784,77 @@ describe("SettingsScreen — Escape with a nested Select open (gitlab#367)", () 
 
     expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
     expect(onClose).not.toHaveBeenCalled();
+  });
+});
+
+describe("SettingsScreen — Keyboard tab (#528)", () => {
+  it("lists the shortcut registry with its key chords", () => {
+    renderSettings(vi.fn(), "keyboard");
+    expect(screen.getByRole("tab", { name: "Keyboard" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByText("Command palette")).toBeInTheDocument();
+    expect(screen.getByText("Workspace list (when focused)")).toBeInTheDocument();
+  });
+});
+
+describe("SettingsScreen — search (#528)", () => {
+  function search(text: string) {
+    fireEvent.change(screen.getByRole("searchbox", { name: "Search settings" }), { target: { value: text } });
+  }
+
+  it("filters to the sections matching the query, with no tab selected", () => {
+    renderSettings();
+    search("scrollback");
+    expect(screen.getByLabelText("Scrollback")).toBeInTheDocument();
+    expect(screen.queryByLabelText("Terminal font size")).not.toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "General" })).toHaveAttribute("aria-selected", "false");
+  });
+
+  it("shows sections from tabs other than the active one", () => {
+    renderSettings();
+    search("play sound");
+    expect(screen.getByLabelText("Play sound")).toBeInTheDocument();
+    expect(screen.queryByLabelText("Scrollback")).not.toBeInTheDocument();
+  });
+
+  it("lists only the matching shortcuts when the query names a shortcut", () => {
+    renderSettings();
+    search("command palette");
+    expect(screen.getByText("Command palette")).toBeInTheDocument();
+    expect(screen.queryByText("Fuzzy file open")).not.toBeInTheDocument();
+  });
+
+  it("says so when nothing matches", () => {
+    renderSettings();
+    search("zzzz-nothing");
+    expect(screen.getByText("No settings match \u201czzzz-nothing\u201d.")).toBeInTheDocument();
+  });
+
+  it("restores the active tab once the query is cleared", () => {
+    renderSettings();
+    search("scrollback");
+    search("");
+    expect(screen.getByLabelText("Terminal font size")).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "General" })).toHaveAttribute("aria-selected", "true");
+  });
+
+  it("Escape in the search box clears the query without leaving Settings", async () => {
+    const onClose = vi.fn();
+    const user = userEvent.setup();
+    renderSettings(onClose);
+    const box = screen.getByRole("searchbox", { name: "Search settings" });
+    search("scrollback");
+    box.focus();
+    await user.keyboard("{Escape}");
+    expect(box).toHaveValue("");
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it("picking a tab while searching clears the query and switches to it", async () => {
+    const user = userEvent.setup();
+    renderSettings();
+    search("scrollback");
+    await user.click(screen.getByRole("tab", { name: "Notifications" }));
+    expect(screen.getByRole("searchbox", { name: "Search settings" })).toHaveValue("");
+    expect(screen.getByRole("tab", { name: "Notifications" })).toHaveAttribute("aria-selected", "true");
   });
 });

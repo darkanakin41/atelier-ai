@@ -86,9 +86,8 @@ const SENSOR_OPTIONS = { activationConstraint: { distance: 5 } };
 // coordinate-getter helper (#409).
 const KEYBOARD_SENSOR_OPTIONS = { coordinateGetter: sortableKeyboardCoordinates };
 
-// Shared by the Dashboard and Project overlays — both sit above the workspace
-// pane tree at the same layer. Settings itself is now a portaled Radix Dialog
-// rather than sharing this classname (see #302).
+// Shared by every non-workspace main view (Dashboard, Project, Usage,
+// Settings) — all sit above the workspace pane tree at the same layer.
 const MAIN_VIEW_OVERLAY_CLASSNAME = "absolute inset-0 z-40 bg-background";
 
 const SIDEBAR_WIDTH_MAX = 400;
@@ -671,8 +670,8 @@ function App() {
   return (
     <TooltipProvider>
     <main className="flex h-screen flex-col bg-background">
-      <header data-tauri-drag-region className="flex h-10 shrink-0 items-center justify-between border-b border-border bg-card/60 px-4">
-        <div className="flex items-center gap-1.5">
+      <header data-tauri-drag-region className="flex h-10 shrink-0 items-center gap-3 border-b border-border bg-card/60 px-4">
+        <div className="flex shrink-0 items-center gap-1.5">
           <Tooltip>
             <TooltipTrigger asChild>
               <IconButton
@@ -717,7 +716,106 @@ function App() {
           </div>
         </div>
 
-        <div className="flex items-center gap-1.5">
+        <div data-tauri-drag-region className="flex min-w-0 flex-1 items-center justify-center gap-3">
+          {breadcrumbSegments.length > 0 && <Breadcrumb segments={breadcrumbSegments} />}
+          {toolbarWorkspace && (
+            <span className="hidden items-center gap-1 text-subtle-foreground sm:flex">
+              <span aria-hidden="true">
+                <MachineIndicator host={toolbarWorkspace.remoteHost} className="size-3 shrink-0" />
+              </span>
+              <span className="font-mono text-micro">{toolbarWorkspace.remoteHost ?? "local"}</span>
+            </span>
+          )}
+        </div>
+
+        <div className="flex shrink-0 items-center gap-1.5">
+          {toolbarWorkspace && (
+          <div className="mr-1 flex items-center gap-1.5 border-r border-border/60 pr-2" data-testid="workspace-toolbar">
+            {activeLayout && (
+              <>
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <IconButton
+                      size="lg"
+                      icon={SquareTerminal}
+                      label="New terminal"
+                      onClick={() => activeId && addTerminalSession(activeId)}
+                    />
+                  </TooltipTrigger>
+                  <TooltipContent>{withShortcut("New terminal", "new-terminal-session")}</TooltipContent>
+                </Tooltip>
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <IconButton
+                      size="lg"
+                      icon={Plus}
+                      label="New agent session"
+                      onClick={() => activeId && void launchAgentSession(activeId)}
+                    />
+                  </TooltipTrigger>
+                  <TooltipContent>{withShortcut("New agent session", "new-agent-session")}</TooltipContent>
+                </Tooltip>
+                {activeId && (
+                  <LaunchPopover
+                    agentId={toolbarWorkspace.agentId}
+                    defaults={resolveInheritedLaunchDefaults(
+                      globalLaunchDefaults,
+                      activeWorkspaceProject?.launchDefaults,
+                      toolbarWorkspace.launchDefaults,
+                    )}
+                    onLaunch={(opts) => void launchAgentSession(activeId, opts)}
+                    onSaveDefault={(opts) => updateLaunchDefaults(activeId, opts)}
+                  />
+                )}
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <IconButton
+                      size="lg"
+                      icon={Globe}
+                      label="Open browser pane"
+                      onClick={() => {
+                        if (!activeId) return;
+                        revealWorkspacePanelTab(activeId, "preview");
+                        openPreviewPane(activeId);
+                      }}
+                    />
+                  </TooltipTrigger>
+                  <TooltipContent>Open browser pane</TooltipContent>
+                </Tooltip>
+                {canReorganizeLayout && (
+                  <Tooltip>
+                    <TooltipTrigger asChild>
+                      <IconButton
+                        size="lg"
+                        icon={LayoutGrid}
+                        label="Reorganize panes"
+                        onClick={withActiveWorkspace(reorganizeLayout)}
+                      />
+                    </TooltipTrigger>
+                    <TooltipContent>Reorganize panes into a grid</TooltipContent>
+                  </Tooltip>
+                )}
+              </>
+            )}
+            <WorkspaceSettingsButton
+              workspace={toolbarWorkspace}
+              icon={MoreHorizontal}
+              label="Workspace actions"
+              tooltip="Workspace actions"
+            />
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <IconButton
+                  size="lg"
+                  icon={panelHidden ? PanelRightOpen : PanelRightClose}
+                  label={panelHidden ? "Show panel" : "Hide panel"}
+                  onClick={togglePanel}
+                />
+              </TooltipTrigger>
+              <TooltipContent>{withShortcut(panelHidden ? "Show panel" : "Hide panel", "toggle-panel")}</TooltipContent>
+            </Tooltip>
+          </div>
+          )}
           {blockedSessionCount > 0 && (
             <Tooltip>
               <TooltipTrigger asChild>
@@ -787,110 +885,6 @@ function App() {
         )}
 
         <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
-        {breadcrumbSegments.length > 0 && (
-          <div className="flex h-9 shrink-0 items-center justify-between border-b border-border bg-card/40 px-4">
-            <div className="flex min-w-0 items-center gap-3">
-              <Breadcrumb segments={breadcrumbSegments} />
-              {toolbarWorkspace && (
-                <span className="hidden items-center gap-1 text-subtle-foreground sm:flex">
-                  <span aria-hidden="true">
-                    <MachineIndicator host={toolbarWorkspace.remoteHost} className="size-3 shrink-0" />
-                  </span>
-                  <span className="font-mono text-micro">{toolbarWorkspace.remoteHost ?? "local"}</span>
-                </span>
-              )}
-            </div>
-
-            {toolbarWorkspace && (
-            <div className="flex shrink-0 items-center gap-1.5" data-testid="workspace-toolbar">
-              {activeLayout && (
-                <>
-                  <Tooltip>
-                    <TooltipTrigger asChild>
-                      <IconButton
-                        size="lg"
-                        icon={SquareTerminal}
-                        label="New terminal"
-                        onClick={() => activeId && addTerminalSession(activeId)}
-                      />
-                    </TooltipTrigger>
-                    <TooltipContent>{withShortcut("New terminal", "new-terminal-session")}</TooltipContent>
-                  </Tooltip>
-                  <Tooltip>
-                    <TooltipTrigger asChild>
-                      <IconButton
-                        size="lg"
-                        icon={Plus}
-                        label="New agent session"
-                        onClick={() => activeId && void launchAgentSession(activeId)}
-                      />
-                    </TooltipTrigger>
-                    <TooltipContent>{withShortcut("New agent session", "new-agent-session")}</TooltipContent>
-                  </Tooltip>
-                  {activeId && (
-                    <LaunchPopover
-                      agentId={toolbarWorkspace.agentId}
-                      defaults={resolveInheritedLaunchDefaults(
-                        globalLaunchDefaults,
-                        activeWorkspaceProject?.launchDefaults,
-                        toolbarWorkspace.launchDefaults,
-                      )}
-                      onLaunch={(opts) => void launchAgentSession(activeId, opts)}
-                      onSaveDefault={(opts) => updateLaunchDefaults(activeId, opts)}
-                    />
-                  )}
-                  <Tooltip>
-                    <TooltipTrigger asChild>
-                      <IconButton
-                        size="lg"
-                        icon={Globe}
-                        label="Open browser pane"
-                        onClick={() => {
-                          if (!activeId) return;
-                          revealWorkspacePanelTab(activeId, "preview");
-                          openPreviewPane(activeId);
-                        }}
-                      />
-                    </TooltipTrigger>
-                    <TooltipContent>Open browser pane</TooltipContent>
-                  </Tooltip>
-                  {canReorganizeLayout && (
-                    <Tooltip>
-                      <TooltipTrigger asChild>
-                        <IconButton
-                          size="lg"
-                          icon={LayoutGrid}
-                          label="Reorganize panes"
-                          onClick={withActiveWorkspace(reorganizeLayout)}
-                        />
-                      </TooltipTrigger>
-                      <TooltipContent>Reorganize panes into a grid</TooltipContent>
-                    </Tooltip>
-                  )}
-                </>
-              )}
-              <WorkspaceSettingsButton
-                workspace={toolbarWorkspace}
-                icon={MoreHorizontal}
-                label="Workspace actions"
-                tooltip="Workspace actions"
-              />
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <IconButton
-                    size="lg"
-                    icon={panelHidden ? PanelRightOpen : PanelRightClose}
-                    label={panelHidden ? "Show panel" : "Hide panel"}
-                    onClick={togglePanel}
-                  />
-                </TooltipTrigger>
-                <TooltipContent>{withShortcut(panelHidden ? "Show panel" : "Hide panel", "toggle-panel")}</TooltipContent>
-              </Tooltip>
-            </div>
-            )}
-          </div>
-        )}
-
         <div className="relative flex flex-1 overflow-hidden">
         <section
           className="relative flex min-w-0 flex-1 flex-col overflow-hidden"
@@ -904,11 +898,13 @@ function App() {
             ) : (
               <>
                 {mainView.kind === "settings" && (
-                  <SettingsScreen
-                    onClose={() => { closeMainView(); focusActiveTerminalIfWorkspace(true); }}
-                    activeTab={mainView.tab}
-                    onTabChange={goToSettingsTab}
-                  />
+                  <div className={MAIN_VIEW_OVERLAY_CLASSNAME}>
+                    <SettingsScreen
+                      onClose={() => { closeMainView(); focusActiveTerminalIfWorkspace(true); }}
+                      activeTab={mainView.tab}
+                      onTabChange={goToSettingsTab}
+                    />
+                  </div>
                 )}
 
                 {mainView.kind === "project" && (
