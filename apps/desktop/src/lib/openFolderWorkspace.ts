@@ -4,12 +4,16 @@ import { findOrCreateProjectByFolder } from "@/store/workspaces";
 import { useProjects } from "@/store/projects";
 import { projectLabel } from "@/lib/workspaceGroups";
 import { basename } from "@/lib/basename";
+import { createGitWorktree } from "@/lib/gitWorktrees";
+import { resolveWorktreePath } from "@/lib/worktreePath";
 import type { AgentId } from "@/lib/agents";
 import type { GitWorktreeInfo } from "@/lib/gitRepoInfo";
 
-// Shared by the first-run Dashboard and the sidebar's empty state so the two
-// entry points read as the same action.
 export const OPEN_FOLDER_LABEL = "Open a folder…";
+
+// Shared by every entry point to the New workspace dialog (sidebar, toolbar,
+// command palette) so they read as the same action.
+export const NEW_WORKSPACE_LABEL = "New workspace…";
 
 type CreateWorkspace = (input: {
   name: string;
@@ -34,11 +38,11 @@ export async function openFolderAsWorkspace(
   return id;
 }
 
-// Remote counterpart of openFolderAsWorkspace: the folder was already picked
-// on `remoteHost` (via RemoteFolderPicker), so there's no dialog to open.
-export async function openRemoteFolderAsWorkspace(
+// The folder was already picked (on `remoteHost` via RemoteFolderPicker, or
+// locally by the caller), so there's no dialog to open.
+export async function openPickedFolderAsWorkspace(
   folder: string,
-  remoteHost: string,
+  remoteHost: string | undefined,
   agentId: AgentId,
   createWorkspace: CreateWorkspace,
 ): Promise<string> {
@@ -54,7 +58,7 @@ export async function launchRemoteFolderAsWorkspace(
   launch: (workspaceId: string) => void,
 ): Promise<void> {
   try {
-    launch(await openRemoteFolderAsWorkspace(folder, remoteHost, agentId, createWorkspace));
+    launch(await openPickedFolderAsWorkspace(folder, remoteHost, agentId, createWorkspace));
   } catch {
     toast.error(`Couldn't open the folder on ${remoteHost}`);
   }
@@ -126,4 +130,30 @@ export async function createWorktreeWorkspace(
     remoteHost: project.host,
     projectId: project.id,
   });
+}
+
+export type NewWorkspaceDraft = {
+  folder: string;
+  remoteHost?: string;
+  agentId: AgentId;
+  worktree?: { branch: string; path: string };
+};
+
+// The New workspace dialog's create step. With a worktree, the branch is cut
+// off `folder` first and the workspace opens on the new worktree, which joins
+// the repo's own project — same as opening an existing worktree.
+export async function createWorkspaceFromDraft(
+  { folder, remoteHost, agentId, worktree }: NewWorkspaceDraft,
+  createWorkspace: CreateWorkspace,
+): Promise<string> {
+  if (!worktree) return openPickedFolderAsWorkspace(folder, remoteHost, agentId, createWorkspace);
+  const path = resolveWorktreePath(folder, worktree.path);
+  await createGitWorktree(folder, path, worktree.branch, remoteHost);
+  const projectId = await findOrCreateProjectByFolder(folder, agentId, remoteHost);
+  return createWorktreeWorkspace(
+    { id: projectId, host: remoteHost, defaultAgentId: agentId },
+    { path, branch: worktree.branch },
+    useProjects.getState().addFolder,
+    createWorkspace,
+  );
 }

@@ -8,7 +8,7 @@ import {
   type DragEndEvent,
 } from "@dnd-kit/core";
 import { sortableKeyboardCoordinates } from "@dnd-kit/sortable";
-import { Plus, SquareTerminal, PanelRightClose, PanelRightOpen, PanelLeftClose, PanelLeftOpen, LayoutDashboard, CircleHelp, Globe, Settings, MoreHorizontal, LayoutGrid } from "lucide-react";
+import { Plus, SquareTerminal, PanelRightClose, PanelRightOpen, PanelLeftClose, PanelLeftOpen, LayoutDashboard, CircleHelp, Globe, Settings, MoreHorizontal, LayoutGrid, FolderPlus } from "lucide-react";
 import { toast } from "sonner";
 import { IconButton } from "@/components/atoms/IconButton";
 import { Toaster } from "@/components/ui/sonner";
@@ -35,6 +35,7 @@ import { ProjectScreen } from "@/components/organisms/ProjectScreen";
 import { UsageView } from "@/components/organisms/UsageView";
 import { CommandPalette } from "@/components/organisms/CommandPalette";
 import { ShortcutsModal } from "@/components/organisms/ShortcutsModal";
+import { NewWorkspaceDialog } from "@/components/organisms/NewWorkspaceDialog";
 import { NotificationCenter } from "@/components/organisms/NotificationCenter";
 import { useConfirm } from "@/lib/useConfirm";
 import { LaunchPopover } from "@/components/molecules/LaunchPopover";
@@ -69,7 +70,7 @@ import { useSettings } from "@/store/settings";
 import { useClaudeAccounts } from "@/store/claudeAccounts";
 import { useActiveAccountLabel } from "@/lib/useActiveAccountLabel";
 import { hostKeyFor, hasLiveAgentSessionsOnHost, confirmAccountSwitchIfNeeded } from "@/lib/accountSwitchWarning";
-import { openFolderAsWorkspace, launchRemoteFolderAsWorkspace } from "@/lib/openFolderWorkspace";
+import { openFolderAsWorkspace, launchRemoteFolderAsWorkspace, NEW_WORKSPACE_LABEL } from "@/lib/openFolderWorkspace";
 import { focusActivePane } from "@/lib/paneFocusRegistry";
 import type { AgentId, LaunchOptions } from "@/lib/agents";
 import { WindowControls } from "@/components/molecules/WindowControls";
@@ -206,6 +207,7 @@ function App() {
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [paletteInitialQuery, setPaletteInitialQuery] = useState<string | undefined>(undefined);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const [newWorkspaceOpen, setNewWorkspaceOpen] = useState(false);
   const layout = useSettings((s) => s.layout);
   const updateLayout = useSettings((s) => s.updateLayout);
   // Collapsed by default with no active workspace; otherwise scoped to the
@@ -478,9 +480,10 @@ function App() {
   // store's open(), which seeds layouts[id] — addSession needs that layout
   // entry to exist or it silently no-ops.
   const launchNewWorkspace = useCallback(
-    (id: string) => {
+    (id: string, opts?: LaunchOptions) => {
       handleOpenWorkspace(id);
-      addSession(id);
+      if (opts) addSession(id, opts);
+      else addSession(id);
     },
     [handleOpenWorkspace, addSession],
   );
@@ -768,7 +771,7 @@ function App() {
 
       <div ref={layoutRowRef} className="flex flex-1 overflow-hidden">
         <Sidebar
-          onNewWorkspace={() => void handleOpenFolder()}
+          onNewWorkspace={() => setNewWorkspaceOpen(true)}
           onOpenWorkspace={handleOpenWorkspace}
           width={effectiveSidebarWidth}
           collapsed={sidebarCollapsed}
@@ -803,6 +806,12 @@ function App() {
 
             {toolbarWorkspace && (
             <div className="flex shrink-0 items-center gap-1.5" data-testid="workspace-toolbar">
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <IconButton size="lg" icon={FolderPlus} label="New workspace" onClick={() => setNewWorkspaceOpen(true)} />
+                </TooltipTrigger>
+                <TooltipContent>{NEW_WORKSPACE_LABEL}</TooltipContent>
+              </Tooltip>
               {activeLayout && (
                 <>
                   <Tooltip>
@@ -1080,6 +1089,7 @@ function App() {
         onOpenSettings={(tab) => { openSettings(tab); setPaletteOpen(false); }}
         onOpenProject={(id) => { openProject(id); setPaletteOpen(false); }}
         onShowShortcuts={() => { setShortcutsOpen(true); setPaletteOpen(false); }}
+        onNewWorkspace={() => setNewWorkspaceOpen(true)}
         sessionActionsEnabled={isWorkbenchSpace && !!activeId}
         hasFocusedSession={!!activeSessionId}
         activeWorkspace={activeWorkspace}
@@ -1095,6 +1105,7 @@ function App() {
         blockedSessionCount={blockedSessionCount}
         onGoToNextBlocked={focusNextBlockedSession}
       />
+      <NewWorkspaceDialog open={newWorkspaceOpen} onOpenChange={setNewWorkspaceOpen} onLaunch={launchNewWorkspace} />
       <ShortcutsModal open={shortcutsOpen} onClose={() => { setShortcutsOpen(false); focusActiveTerminalIfWorkspace(isWorkspaceView); }} />
       {quitConfirmDialogJsx}
       {closePaneConfirmDialogJsx}

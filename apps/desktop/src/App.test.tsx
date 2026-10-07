@@ -235,7 +235,7 @@ vi.mock("@/lib/highlight", () => ({ getHljs: vi.fn(() => Promise.resolve()) }));
 
 // --- Heavy child component stubs ---
 const sidebarApi = vi.hoisted(() => ({
-  props: undefined as undefined | { onOpenProject: (projectId: string) => void; isWorkspaceView: boolean; collapsed: boolean; width: number },
+  props: undefined as undefined | { onOpenProject: (projectId: string) => void; onNewWorkspace: () => void; isWorkspaceView: boolean; collapsed: boolean; width: number },
 }));
 vi.mock("@/components/Sidebar", () => ({
   Sidebar: (props: typeof sidebarApi.props) => {
@@ -320,6 +320,16 @@ vi.mock("@/components/organisms/UsageView", () => ({
 const openFolderWorkspaceApi = vi.hoisted(() => ({ openFolderAsWorkspace: vi.fn() }));
 vi.mock("@/lib/openFolderWorkspace", () => ({
   openFolderAsWorkspace: (...args: unknown[]) => openFolderWorkspaceApi.openFolderAsWorkspace(...args),
+  NEW_WORKSPACE_LABEL: "New workspace…",
+}));
+const newWorkspaceDialogApi = vi.hoisted(() => ({
+  props: undefined as undefined | { open: boolean; onLaunch: (id: string, opts: Record<string, unknown>) => void },
+}));
+vi.mock("@/components/organisms/NewWorkspaceDialog", () => ({
+  NewWorkspaceDialog: (props: typeof newWorkspaceDialogApi.props) => {
+    newWorkspaceDialogApi.props = props;
+    return null;
+  },
 }));
 const paneApi = vi.hoisted(() => ({
   onExitById: {} as Record<string, (code: number, elapsedMs: number) => void>,
@@ -525,6 +535,15 @@ describe("isWorkbenchSpace — header controls visibility", () => {
     expect(within(toolbar).getByRole("button", { name: /New terminal/i })).toBeInTheDocument();
     expect(within(toolbar).getByRole("button", { name: /New agent session/i })).toBeInTheDocument();
     expect(within(toolbar).getByRole("button", { name: /Show panel|Hide panel/i })).toBeInTheDocument();
+  });
+
+  it("the toolbar's New workspace button opens the New workspace dialog", () => {
+    mockStore.workspaces = [WORKBENCH];
+    mockStore.activeId = WORKBENCH.id;
+    mockStore.layouts = { [WORKBENCH.id]: LAYOUT };
+    renderApp();
+    fireEvent.click(within(screen.getByTestId("workspace-toolbar")).getByRole("button", { name: "New workspace" }));
+    expect(newWorkspaceDialogApi.props?.open).toBe(true);
   });
 
   it("hides panel-toggle button when no workspace is active (launcher screen)", () => {
@@ -2316,6 +2335,17 @@ describe("navbar — Settings and version buttons", () => {
     expect(mockStore.open.mock.invocationCallOrder[0]).toBeLessThan(
       mockStore.addSession.mock.invocationCallOrder[0],
     );
+  });
+
+  it("the sidebar's New workspace opens the dialog, whose launch opens the workspace and starts a session with its options", () => {
+    render(<App />);
+    expect(newWorkspaceDialogApi.props?.open).toBe(false);
+    act(() => { sidebarApi.props?.onNewWorkspace(); });
+    expect(newWorkspaceDialogApi.props?.open).toBe(true);
+
+    act(() => { newWorkspaceDialogApi.props?.onLaunch("new-ws-id", { planMode: true }); });
+    expect(mockStore.open).toHaveBeenCalledWith("new-ws-id");
+    expect(mockStore.addSession).toHaveBeenCalledWith("new-ws-id", { planMode: true });
   });
 
   it("cold-start: a cancelled folder picker opens nothing and adds no session", async () => {

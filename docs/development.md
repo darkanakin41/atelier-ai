@@ -183,7 +183,7 @@ A menu opened from a button (e.g. a "…" overflow) is a `DropdownMenu` (`ui/dro
 Remote hosts are explicitly registered, not auto-discovered — no host is
 registered by default. `store/sshHosts.ts` (`useSshHosts`, persisted via
 `LazyStore("ssh-hosts.json")`) is the single source of truth for every host
-list in the app (Machines tab, Usage tab, New Workspace host picker). The
+list in the app (Machines tab, Usage tab, the New workspace dialog's machine picker). The
 `SshHostsTab` organism manages the registry: "Add host" opens `SshHostDialog`
 for manual entry (alias/hostname/user/port/identity file, edit and remove
 supported); "Import from SSH config" opens `ImportSshHostsDialog`, which calls

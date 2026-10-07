@@ -64,6 +64,7 @@ describe("GitWorktreeList", () => {
     expect(screen.getByText(/main worktree/)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Remove" })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Open /repo-main as workspace" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Launch agent in /repo-main" })).toBeInTheDocument();
   });
 
   describe("create", () => {
@@ -210,11 +211,12 @@ describe("GitWorktreeList", () => {
       await waitFor(() => expect(mockWorkspacesState.create).toHaveBeenCalled());
     });
 
-    it("adds the worktree to this workspace's project, creates a workspace, opens it and starts a session", async () => {
+    it("adds the worktree to this workspace's project, creates a workspace and opens it without starting a session", async () => {
       renderList();
       await userEvent.click(screen.getByRole("button", { name: "Open /repo-wt-a as workspace" }));
 
-      await waitFor(() => expect(mockWorkspacesState.addSession).toHaveBeenCalledWith("ws-new"));
+      await waitFor(() => expect(mockWorkspacesState.open).toHaveBeenCalledWith("ws-new"));
+      expect(mockWorkspacesState.addSession).not.toHaveBeenCalled();
       expect(mockProjectsState.addFolder).toHaveBeenCalledWith("p1", "/repo-wt-a");
       expect(mockWorkspacesState.create).toHaveBeenCalledWith({
         name: "feature-a",
@@ -224,6 +226,22 @@ describe("GitWorktreeList", () => {
         projectId: "p1",
       });
       expect(mockWorkspacesState.open).toHaveBeenCalledWith("ws-new");
+    });
+
+    it("Launch creates the workspace and starts an agent session in it", async () => {
+      renderList();
+      await userEvent.click(screen.getByRole("button", { name: "Launch agent in /repo-wt-a" }));
+      await waitFor(() => expect(mockWorkspacesState.addSession).toHaveBeenCalledWith("ws-new"));
+      expect(mockWorkspacesState.open).toHaveBeenCalledWith("ws-new");
+    });
+
+    it("Launch on a worktree that already has a workspace starts a session there", async () => {
+      mockWorkspacesState.workspaces.push({ id: "ws-a", folder: "/repo-wt-a", projectId: "p1" });
+      renderList();
+      await userEvent.click(screen.getByRole("button", { name: "Launch agent in /repo-wt-a" }));
+      expect(mockWorkspacesState.open).toHaveBeenCalledWith("ws-a");
+      expect(mockWorkspacesState.addSession).toHaveBeenCalledWith("ws-a");
+      expect(mockWorkspacesState.create).not.toHaveBeenCalled();
     });
 
     it("surfaces a failed workspace creation as a toast error", async () => {

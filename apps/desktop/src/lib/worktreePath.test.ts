@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { deriveWorktreePath, isSameFolderPath } from "./worktreePath";
+import { deriveWorktreePath, isSameFolderPath, resolveWorktreePath } from "./worktreePath";
 
 describe("deriveWorktreePath", () => {
   it("places the worktree next to the repo, named after the repo and branch", () => {
@@ -39,5 +39,34 @@ describe("isSameFolderPath", () => {
   it("keeps POSIX paths case-sensitive and tells different folders apart", () => {
     expect(isSameFolderPath("/Repo-wt", "/repo-wt")).toBe(false);
     expect(isSameFolderPath("/repo-wt", "/repo-wt-2")).toBe(false);
+  });
+});
+
+describe("resolveWorktreePath", () => {
+  it("resolves a sibling path against a POSIX folder", () => {
+    expect(resolveWorktreePath("/home/me/atelier", "../atelier-fix")).toBe("/home/me/atelier-fix");
+  });
+
+  it("keeps the folder's backslashes and ignores a trailing separator", () => {
+    expect(resolveWorktreePath("C:\\code\\atelier\\", "../atelier-fix")).toBe("C:\\code\\atelier-fix");
+  });
+
+  it("resolves against a ~-relative remote folder", () => {
+    expect(resolveWorktreePath("~/projects/api", "../api-fix")).toBe("~/projects/api-fix");
+  });
+
+  it("descends into nested and dot segments", () => {
+    expect(resolveWorktreePath("/repo", "./wt/./fix")).toBe("/repo/wt/fix");
+  });
+
+  it("never climbs above the root", () => {
+    expect(resolveWorktreePath("/repo", "../../../x")).toBe("/x");
+  });
+
+  it("keeps absolute paths as typed", () => {
+    expect(resolveWorktreePath("/repo", "/tmp/wt")).toBe("/tmp/wt");
+    expect(resolveWorktreePath("/repo", "~/wt")).toBe("~/wt");
+    expect(resolveWorktreePath("C:\\repo", "D:\\wt")).toBe("D:\\wt");
+    expect(resolveWorktreePath("C:\\repo", "\\\\server\\wt")).toBe("\\\\server\\wt");
   });
 });

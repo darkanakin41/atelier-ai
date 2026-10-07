@@ -100,6 +100,7 @@ const DEFAULT_PROPS = {
   onOpenUsage: vi.fn(),
   onOpenSettings: vi.fn(),
   onShowShortcuts: vi.fn(),
+  onNewWorkspace: vi.fn(),
   sessionActionsEnabled: false,
   hasFocusedSession: false,
   onNewTerminalSession: vi.fn(),
@@ -168,6 +169,7 @@ beforeEach(() => {
   DEFAULT_PROPS.onOpenUsage.mockClear();
   DEFAULT_PROPS.onOpenSettings.mockClear();
   DEFAULT_PROPS.onShowShortcuts.mockClear();
+  DEFAULT_PROPS.onNewWorkspace.mockClear();
   DEFAULT_PROPS.onNewTerminalSession.mockClear();
   DEFAULT_PROPS.onNewAgentSession.mockClear();
   DEFAULT_PROPS.onSplitHorizontal.mockClear();
@@ -661,6 +663,13 @@ describe("CommandPalette", () => {
     render(<CommandPalette {...DEFAULT_PROPS} />);
     fireEvent.click(screen.getByText("Show Keyboard Shortcuts"));
     expect(DEFAULT_PROPS.onShowShortcuts).toHaveBeenCalledTimes(1);
+    expect(DEFAULT_PROPS.onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("clicking New workspace calls onNewWorkspace and closes", () => {
+    render(<CommandPalette {...DEFAULT_PROPS} />);
+    fireEvent.click(screen.getByText("New workspace…"));
+    expect(DEFAULT_PROPS.onNewWorkspace).toHaveBeenCalledTimes(1);
     expect(DEFAULT_PROPS.onClose).toHaveBeenCalledTimes(1);
   });
 

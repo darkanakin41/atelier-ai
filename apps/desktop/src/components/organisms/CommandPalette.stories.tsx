@@ -28,6 +28,7 @@ const meta = {
     onOpenUsage: fn(),
     onOpenSettings: fn(),
     onShowShortcuts: fn(),
+    onNewWorkspace: fn(),
     sessionActionsEnabled: true,
     hasFocusedSession: true,
     onNewTerminalSession: fn(),

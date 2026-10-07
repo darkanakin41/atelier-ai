@@ -363,8 +363,19 @@ describe("Sidebar (expanded) empty state", () => {
     mockProjects = [];
     mockWorkspaces = [];
     render(<Sidebar {...EXPANDED_PROPS} />);
-    screen.getByText("Open a folder…").click();
+    screen.getByText("New workspace…").click();
     expect(DEFAULT_PROPS.onNewWorkspace).toHaveBeenCalled();
+  });
+
+  it("the header's + button triggers onNewWorkspace, expanded or collapsed", () => {
+    mockProjects = [];
+    mockWorkspaces = [];
+    const { unmount } = render(<Sidebar {...EXPANDED_PROPS} />);
+    screen.getByRole("button", { name: "New workspace" }).click();
+    unmount();
+    render(<Sidebar {...DEFAULT_PROPS} collapsed />);
+    screen.getByRole("button", { name: "New workspace" }).click();
+    expect(DEFAULT_PROPS.onNewWorkspace).toHaveBeenCalledTimes(2);
   });
 
   it("labels the aside landmark", () => {

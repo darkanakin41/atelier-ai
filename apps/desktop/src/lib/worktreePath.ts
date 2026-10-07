@@ -22,3 +22,18 @@ export function isSameFolderPath(a: string, b: string): boolean {
   };
   return normalize(a) === normalize(b);
 }
+
+// Turns the form's folder-relative worktree path ("../repo-feature") into the
+// concrete one the new workspace opens on, keeping the folder's separator
+// style. Absolute paths (POSIX, "~", drive letter, UNC) are kept as typed.
+export function resolveWorktreePath(folder: string, path: string): string {
+  if (/^([A-Za-z]:|[/\\~])/.test(path)) return path;
+  const sep = folder.includes("\\") ? "\\" : "/";
+  const parts = folder.replace(/[/\\]+$/, "").split(/[/\\]/);
+  for (const segment of path.split(/[/\\]/)) {
+    if (segment === "" || segment === ".") continue;
+    if (segment !== "..") parts.push(segment);
+    else if (parts.length > 1) parts.pop();
+  }
+  return parts.join(sep);
+}
