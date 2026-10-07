@@ -51,8 +51,8 @@ export function RebasePlanRow({ hash, message, action, index, total, disabled, o
         </Button>
       </div>
       <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-        <span className="font-mono text-micro text-subtle-foreground">{hash.slice(0, 7)}</span>
-        <span className="truncate font-mono text-micro text-foreground">{message}</span>
+        <span className="font-mono text-xs text-subtle-foreground">{hash.slice(0, 7)}</span>
+        <span className="truncate font-mono text-xs text-foreground">{message}</span>
       </div>
       <label htmlFor={selectId} className="sr-only">
         Action for commit {hash.slice(0, 7)}
@@ -62,7 +62,7 @@ export function RebasePlanRow({ hash, message, action, index, total, disabled, o
         value={action}
         disabled={disabled}
         onChange={(e) => onActionChange(e.target.value as RebaseAction)}
-        className="rounded border border-border/60 bg-transparent px-1 py-0.5 font-mono text-micro text-foreground disabled:opacity-60"
+        className="rounded border border-border/60 bg-transparent px-1 py-0.5 font-mono text-xs text-foreground disabled:opacity-60"
       >
         {ACTIONS.map((a) => (
           <option key={a} value={a}>

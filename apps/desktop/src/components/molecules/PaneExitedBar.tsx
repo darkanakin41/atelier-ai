@@ -7,13 +7,13 @@ type Props = {
 };
 
 const ACTION_CLASSES =
-  "shrink-0 rounded-md border border-border/40 px-1.5 py-px font-mono text-micro font-medium transition-colors hover:bg-surface-1";
+  "shrink-0 rounded-md border border-border/40 px-1.5 py-px font-mono text-xs font-medium transition-colors hover:bg-surface-1";
 
 export function PaneExitedBar({ exitCode, onRestart, onClose }: Props) {
   const failed = exitCode !== undefined && exitCode !== 0;
   return (
     <InlineBanner tone={failed ? "danger" : "neutral"}>
-      <span role="status" className="flex-1 truncate font-mono text-micro text-foreground">
+      <span role="status" className="flex-1 truncate font-mono text-xs text-foreground">
         {exitCode === undefined ? "Process exited (code unknown)" : `Process exited (code ${exitCode})`}
       </span>
       <button type="button" onClick={(e) => { e.stopPropagation(); onRestart(); }} className={ACTION_CLASSES}>

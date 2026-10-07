@@ -40,7 +40,7 @@ export function SessionLedgerRow({ row, shareOfCost, plan }: { row: SessionRow; 
             {row.models.map((m) => (
               <span
                 key={m}
-                className="rounded-md px-1.5 py-0.5 font-mono text-micro"
+                className="rounded-md px-1.5 py-0.5 font-mono text-xs"
                 style={{ backgroundColor: `color-mix(in srgb, ${tierChartColor(m)} 12%, transparent)`, color: tierChartColor(m) }}
               >
                 {modelLabel(m)}
@@ -72,20 +72,20 @@ export function SessionLedgerRow({ row, shareOfCost, plan }: { row: SessionRow; 
             <span className="relative">{fmtCost(row.cost.total)}</span>
           )}
           {plan === "subscription" && !row.cost.hasUnpriced && (
-            <div className="relative font-mono text-micro text-subtle-foreground">API value</div>
+            <div className="relative font-mono text-xs text-subtle-foreground">API value</div>
           )}
         </td>
         <td className="px-2 py-1.5 text-right font-mono text-xs tabular-nums text-muted-foreground">
           {row.totals.messages}
         </td>
-        <td className="px-2 py-1.5 font-mono text-micro text-subtle-foreground">{row.lastActive}</td>
+        <td className="px-2 py-1.5 font-mono text-xs text-subtle-foreground">{row.lastActive}</td>
       </tr>
       {expanded && (
         <tr className="border-b border-border/50 bg-muted/10">
           <td colSpan={LEDGER_COLUMN_COUNT} className="px-4 py-2">
             <div className="flex flex-col gap-1.5">
               {dayBreakdownRows(row).map(({ date, models }) => (
-                <div key={date} className="flex items-center gap-3 font-mono text-micro">
+                <div key={date} className="flex items-center gap-3 font-mono text-xs">
                   <span className="w-24 shrink-0 text-subtle-foreground">{date}</span>
                   <div className="flex flex-1 flex-wrap gap-2">
                     {models.map((m) => {

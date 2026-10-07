@@ -104,14 +104,14 @@ export function GitStashList({ folder, remoteHost, onChanged }: Props) {
   return (
     <div className="flex flex-col gap-2">
       {stashes.length === 0 ? (
-        <p className="font-mono text-micro text-subtle-foreground">Nothing here yet.</p>
+        <p className="font-mono text-xs text-subtle-foreground">Nothing here yet.</p>
       ) : (
         <ul className={cn("flex flex-col gap-0.5", SCROLLABLE_LIST)}>
           {stashes.map((stash) => (
             <li key={stash.index} className="flex items-center justify-between gap-2 px-1 py-0.5">
               <div className="flex min-w-0 flex-col">
-                <span className="truncate font-mono text-micro text-foreground">{stash.message}</span>
-                <span className="truncate font-mono text-micro text-subtle-foreground">stash@{`{${stash.index}}`}</span>
+                <span className="truncate font-mono text-xs text-foreground">{stash.message}</span>
+                <span className="truncate font-mono text-xs text-subtle-foreground">stash@{`{${stash.index}}`}</span>
               </div>
               <div className="flex shrink-0 items-center gap-1">
                 <Button type="button" variant="secondary" size="xs" disabled={busy} onClick={() => handleApply(stash)}>
@@ -127,7 +127,7 @@ export function GitStashList({ folder, remoteHost, onChanged }: Props) {
       )}
       <form onSubmit={handleCreate} className="flex flex-col gap-1.5">
         <div className="flex flex-col gap-1">
-          <Label htmlFor={messageInputId} className="font-mono text-micro text-subtle-foreground">
+          <Label htmlFor={messageInputId} className="font-mono text-xs text-subtle-foreground">
             Message (optional)
           </Label>
           <Input

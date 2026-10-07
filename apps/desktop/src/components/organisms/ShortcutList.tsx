@@ -21,7 +21,7 @@ export function ShortcutList({ groups, className }: Props) {
                 key={shortcut.id}
                 className="flex items-center justify-between gap-4 border-b border-border/40 py-1.5 last:border-0"
               >
-                <span className="font-mono text-micro text-muted-foreground">{shortcut.label}</span>
+                <span className="font-mono text-xs text-muted-foreground">{shortcut.label}</span>
                 <ShortcutKeys keys={shortcut.keys} />
               </li>
             ))}

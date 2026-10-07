@@ -53,9 +53,9 @@ export function CommandPaletteMruItem({ item, isActive, matchIndices, onActivate
         >
           {highlightMatch(sessionName, matchIndices)}
         </span>
-        <TruncatedText value={item.workspaceName} className="block font-mono text-micro text-muted-foreground" />
+        <TruncatedText value={item.workspaceName} className="block font-mono text-xs text-muted-foreground" />
       </span>
-      <span className="shrink-0 font-mono text-micro text-subtle-foreground">
+      <span className="shrink-0 font-mono text-xs text-subtle-foreground">
         {formatRelativeTime(item.timestamp)}
       </span>
     </button>

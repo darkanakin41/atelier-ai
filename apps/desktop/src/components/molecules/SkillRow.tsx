@@ -28,7 +28,7 @@ export function SkillRow({ skill, onSelect }: Props) {
         </span>
       </div>
       {skill.description && (
-        <span className="line-clamp-1 font-mono text-micro text-subtle-foreground">
+        <span className="line-clamp-1 font-mono text-xs text-subtle-foreground">
           {skill.description}
         </span>
       )}

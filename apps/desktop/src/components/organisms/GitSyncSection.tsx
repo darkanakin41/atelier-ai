@@ -94,12 +94,12 @@ export function GitSyncSection({ folder, remoteHost, onChanged, status, onReload
         <div className="flex items-center gap-1">
           <AheadBehindChips ahead={status.ahead} behind={status.behind} />
           {status.ahead === 0 && status.behind === 0 && (
-            <span className="font-mono text-micro text-subtle-foreground">Up to date with upstream</span>
+            <span className="font-mono text-xs text-subtle-foreground">Up to date with upstream</span>
           )}
         </div>
       )}
       {status != null && !status.hasUpstream && (
-        <p className="font-mono text-micro text-subtle-foreground">No upstream configured.</p>
+        <p className="font-mono text-xs text-subtle-foreground">No upstream configured.</p>
       )}
       <div className="flex items-center gap-1.5">
         <Button
@@ -132,7 +132,7 @@ export function GitSyncSection({ folder, remoteHost, onChanged, status, onReload
       </div>
       {diverged && !resolvingConflicts && (
         <div className="flex flex-col gap-1.5 rounded border border-signal-amber/30 bg-signal-amber-glow p-2">
-          <p className="font-mono text-micro text-foreground">Your branch and the remote have diverged.</p>
+          <p className="font-mono text-xs text-foreground">Your branch and the remote have diverged.</p>
           <Button type="button" variant="secondary" size="sm" disabled={busy !== null} onClick={handleMergeAndResolve} className="self-start">
             Merge &amp; resolve conflicts
           </Button>

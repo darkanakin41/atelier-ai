@@ -18,7 +18,7 @@ export function ToggleRow({ id, label, checked, disabled, helper, onChange }: {
         />
       </div>
       {helper && (
-        <p id={`${id}-helper`} className="font-mono text-micro text-subtle-foreground">
+        <p id={`${id}-helper`} className="font-mono text-xs text-subtle-foreground">
           {helper}
         </p>
       )}

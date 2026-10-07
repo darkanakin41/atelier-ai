@@ -49,7 +49,7 @@ export function PreviewBrowserPathRow({ value, onChange }: Props) {
           Browse…
         </Button>
       </div>
-      <p className="font-mono text-micro text-subtle-foreground">
+      <p className="font-mono text-xs text-subtle-foreground">
         Overrides automatic browser detection used by the browser pane. Takes effect the next
         time a browser is launched (existing sessions keep the browser already launched).
       </p>

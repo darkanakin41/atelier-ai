@@ -43,7 +43,7 @@ export function GitBranchList({ folder, remoteHost, onCheckedOut }: Props) {
   }
 
   if (branches.length === 0) {
-    return <p className="font-mono text-micro text-subtle-foreground">Nothing here yet.</p>;
+    return <p className="font-mono text-xs text-subtle-foreground">Nothing here yet.</p>;
   }
 
   return (
@@ -55,7 +55,7 @@ export function GitBranchList({ folder, remoteHost, onCheckedOut }: Props) {
             disabled={branch.isCurrent || checkingOut === branch.name}
             onClick={() => handleCheckout(branch)}
             className={cn(
-              "w-full truncate rounded px-1 py-0.5 text-left font-mono text-micro",
+              "w-full truncate rounded px-1 py-0.5 text-left font-mono text-xs",
               branch.isCurrent
                 ? "font-semibold text-foreground"
                 : "text-subtle-foreground hover:bg-surface-2 disabled:opacity-60",

@@ -15,7 +15,7 @@ export function WorktreeFields({ branch, path, onBranchChange, onPathChange }: P
   return (
     <>
       <div className="flex flex-col gap-1">
-        <Label htmlFor={branchInputId} className="font-mono text-micro text-subtle-foreground">
+        <Label htmlFor={branchInputId} className="font-mono text-xs text-subtle-foreground">
           Branch
         </Label>
         <Input
@@ -26,7 +26,7 @@ export function WorktreeFields({ branch, path, onBranchChange, onPathChange }: P
         />
       </div>
       <div className="flex flex-col gap-1">
-        <Label htmlFor={pathInputId} className="font-mono text-micro text-subtle-foreground">
+        <Label htmlFor={pathInputId} className="font-mono text-xs text-subtle-foreground">
           Path
         </Label>
         <Input

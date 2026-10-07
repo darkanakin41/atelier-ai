@@ -41,7 +41,7 @@ export function GitGraphSection({ folder, remoteHost }: Props) {
   if (commits === null) return null;
 
   if (commits.length === 0) {
-    return <p className="font-mono text-micro text-subtle-foreground">Nothing here yet.</p>;
+    return <p className="font-mono text-xs text-subtle-foreground">Nothing here yet.</p>;
   }
 
   const nodes = layoutCommitGraph(commits);
@@ -101,7 +101,7 @@ export function GitGraphSection({ folder, remoteHost }: Props) {
             className="flex flex-col justify-center gap-0.5 px-1"
             style={{ height: ROW_HEIGHT }}
           >
-            <div className="flex items-center gap-1.5 font-mono text-micro">
+            <div className="flex items-center gap-1.5 font-mono text-xs">
               <span className="text-subtle-foreground">{node.commit.hash.slice(0, 7)}</span>
               {node.commit.refs.map((ref) => (
                 <Chip key={ref} tone="info" variant="outline" size="2xs" className="font-mono">
@@ -110,7 +110,7 @@ export function GitGraphSection({ folder, remoteHost }: Props) {
               ))}
               <span className="truncate text-foreground">{node.commit.message}</span>
             </div>
-            <div className="flex items-center gap-1.5 font-mono text-micro text-subtle-foreground">
+            <div className="flex items-center gap-1.5 font-mono text-xs text-subtle-foreground">
               <span>{node.commit.author}</span>
               <span title={node.commit.date}>{formatRelativeTime(Date.parse(node.commit.date))}</span>
             </div>

@@ -6,7 +6,7 @@ type Props = {
   onSelectCommit: (commitHash: string) => void;
 };
 
-const CELL_CLASS = "w-32 shrink-0 select-none truncate pl-2 pr-2 font-mono text-micro leading-5";
+const CELL_CLASS = "w-32 shrink-0 select-none truncate pl-2 pr-2 font-mono text-xs leading-5";
 
 export function BlameGutterCell({ blame, loading, onSelectCommit }: Props) {
   if (loading || !blame) {

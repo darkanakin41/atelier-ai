@@ -28,7 +28,7 @@ export function SessionStatsChip({ stats, working, className }: Props) {
         </span>
       </TooltipTrigger>
       <TooltipContent>
-        <dl className="grid grid-cols-[auto_auto] gap-x-3 gap-y-0.5 font-mono text-micro">
+        <dl className="grid grid-cols-[auto_auto] gap-x-3 gap-y-0.5 font-mono text-xs">
           {breakdown.map((r) => (
             <div key={r.label} className="contents">
               <dt className="opacity-70">{r.label}</dt>

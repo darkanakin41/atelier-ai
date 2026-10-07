@@ -22,7 +22,7 @@ function deltaLine(pctChange: number | null) {
   const arrow = up ? "▲" : "▼";
   const color = up ? "var(--flame)" : "var(--pulse)";
   return (
-    <span className="font-mono text-micro" style={{ color }}>
+    <span className="font-mono text-xs" style={{ color }}>
       {arrow} {Math.abs(Math.round(pctChange))}% vs previous period
     </span>
   );
@@ -56,7 +56,7 @@ export function UsageStatTiles({
       footer={
         <div className="flex flex-col gap-1">
           {deltaLine(tokens.pctChange)}
-          <span className="font-mono text-micro text-subtle-foreground">{Math.round(cacheHitRatePct)}% cache hits</span>
+          <span className="font-mono text-xs text-subtle-foreground">{Math.round(cacheHitRatePct)}% cache hits</span>
         </div>
       }
     />
@@ -71,13 +71,13 @@ export function UsageStatTiles({
         quota ? (
           <div className="flex flex-col gap-1">
             <QuotaMeter percent={quota.percent} />
-            <span className="font-mono text-micro text-subtle-foreground">
+            <span className="font-mono text-xs text-subtle-foreground">
               {quota.windowLabel}
               {quota.resetsText ? ` · resets ${quota.resetsText}` : ""}
             </span>
           </div>
         ) : (
-          <span className="font-mono text-micro text-subtle-foreground">No quota data</span>
+          <span className="font-mono text-xs text-subtle-foreground">No quota data</span>
         )
       }
     />
@@ -89,7 +89,7 @@ export function UsageStatTiles({
       label="Active sessions"
       value={String(activeSessions)}
       footer={
-        <span className="font-mono text-micro text-subtle-foreground">
+        <span className="font-mono text-xs text-subtle-foreground">
           {workingSessions} working · {blockedSessions} blocked
         </span>
       }

@@ -371,7 +371,7 @@ export function CodeViewer({ sessionId, filename, path, folder, remoteHost, hide
         {!hideHeader && (
           <Tooltip>
             <TooltipTrigger asChild>
-              <FocusableTooltipTarget className="min-w-0 flex-1 truncate font-mono text-micro text-muted-foreground">
+              <FocusableTooltipTarget className="min-w-0 flex-1 truncate font-mono text-xs text-muted-foreground">
                 {filename}
               </FocusableTooltipTarget>
             </TooltipTrigger>
@@ -448,7 +448,7 @@ export function CodeViewer({ sessionId, filename, path, folder, remoteHost, hide
       )}
 
       {blameOn && blameState.status === "error" && (
-        <p className="px-3 py-1 font-mono text-micro text-destructive" title={blameState.message}>
+        <p className="px-3 py-1 font-mono text-xs text-destructive" title={blameState.message}>
           Blame unavailable: {blameState.message}
         </p>
       )}
@@ -476,11 +476,11 @@ export function CodeViewer({ sessionId, filename, path, folder, remoteHost, hide
           <img src={imageDataUrl} alt={filename} className="max-h-full max-w-full object-contain" />
         </div>
       ) : isBinary ? (
-        <p className="px-3 py-2 font-mono text-micro text-muted-foreground">
+        <p className="px-3 py-2 font-mono text-xs text-muted-foreground">
           Binary file — preview not available
         </p>
       ) : error ? (
-        <p className="px-3 py-2 font-mono text-micro text-destructive" title={error}>
+        <p className="px-3 py-2 font-mono text-xs text-destructive" title={error}>
           {error}
         </p>
       ) : showRendered ? (
@@ -523,11 +523,11 @@ export function CodeViewer({ sessionId, filename, path, folder, remoteHost, hide
                     onSelectCommit={openBlameCommit}
                   />
                 )}
-                <span className="w-8 shrink-0 select-none pl-2 pr-3 text-right font-mono text-micro leading-5 text-subtle-foreground">
+                <span className="w-8 shrink-0 select-none pl-2 pr-3 text-right font-mono text-xs leading-5 text-subtle-foreground">
                   {vItem.index + 1}
                 </span>
                 <span
-                  className="pr-4 font-mono text-micro leading-5 whitespace-pre"
+                  className="pr-4 font-mono text-xs leading-5 whitespace-pre"
                   dangerouslySetInnerHTML={{ __html: markLine(vItem.index, lines[vItem.index] || " ") }}
                 />
               </div>

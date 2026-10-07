@@ -113,14 +113,14 @@ export function GitWorktreeList({ folder, remoteHost, workspaceId, worktrees, re
   return (
     <div className="flex flex-col gap-2">
       {worktrees.length === 0 ? (
-        <p className="font-mono text-micro text-subtle-foreground">Nothing here yet.</p>
+        <p className="font-mono text-xs text-subtle-foreground">Nothing here yet.</p>
       ) : (
         <ul className={cn("flex flex-col gap-0.5", SCROLLABLE_LIST)}>
           {worktrees.map((worktree) => (
             <li key={worktree.path} className="flex items-center justify-between gap-2 px-1 py-0.5">
               <div className="flex min-w-0 flex-col">
-                <span className="truncate font-mono text-micro text-foreground">{worktree.path}</span>
-                <span className="truncate font-mono text-micro text-subtle-foreground">
+                <span className="truncate font-mono text-xs text-foreground">{worktree.path}</span>
+                <span className="truncate font-mono text-xs text-subtle-foreground">
                   {worktree.branch ?? "(detached)"}
                   {worktree.isMain && " · main worktree"}
                 </span>

@@ -144,7 +144,7 @@ export function WorkspaceRow({ workspace, active, sessionCount, status, blockedC
                 <TooltipContent>{blockedLabel}</TooltipContent>
               </Tooltip>
             ) : hasExited ? (
-              <span data-badge="exited" role="img" aria-label="All sessions exited" title="All sessions exited" className="inline-flex size-3 items-center justify-center rounded-full bg-destructive text-micro font-bold text-destructive-foreground leading-none select-none">×</span>
+              <span data-badge="exited" role="img" aria-label="All sessions exited" title="All sessions exited" className="inline-flex size-3 items-center justify-center rounded-full bg-destructive text-xs font-bold text-destructive-foreground leading-none select-none">×</span>
             ) : (status === "done" || hasUnread) ? (
               <StatusDot
                 status="done"

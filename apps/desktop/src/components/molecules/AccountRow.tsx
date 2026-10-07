@@ -42,22 +42,22 @@ export function AccountRow({ label, dot, caption, lines, placeholder, errorToolt
           <TruncatedText value={label} className="font-mono text-xs text-foreground" />
           {badge}
         </div>
-        {caption && <span className="font-mono text-micro text-subtle-foreground">{caption}</span>}
+        {caption && <span className="font-mono text-xs text-subtle-foreground">{caption}</span>}
         {lines && lines.length > 0 ? (
           lines.map((line, i) => (
-            <TruncatedText key={i} value={line} className={cn("font-mono text-micro", LINE_TONE[Math.min(i, LINE_TONE.length - 1)])} />
+            <TruncatedText key={i} value={line} className={cn("font-mono text-xs", LINE_TONE[Math.min(i, LINE_TONE.length - 1)])} />
           ))
         ) : errorTooltip ? (
           <Tooltip>
             <TooltipTrigger asChild>
-              <FocusableTooltipTarget className="w-fit truncate font-mono text-micro text-subtle-foreground">
+              <FocusableTooltipTarget className="w-fit truncate font-mono text-xs text-subtle-foreground">
                 {placeholder}
               </FocusableTooltipTarget>
             </TooltipTrigger>
             <TooltipContent>{errorTooltip}</TooltipContent>
           </Tooltip>
         ) : placeholder ? (
-          <span className="font-mono text-micro text-subtle-foreground">{placeholder}</span>
+          <span className="font-mono text-xs text-subtle-foreground">{placeholder}</span>
         ) : null}
         {footnote}
       </div>

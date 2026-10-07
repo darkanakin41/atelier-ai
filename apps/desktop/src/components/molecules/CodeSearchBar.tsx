@@ -71,9 +71,9 @@ export function CodeSearchBar({
         onKeyDown={handleKeyDown}
         placeholder="Find in file"
         aria-label="Find in file"
-        className="min-w-0 flex-1 bg-transparent font-mono text-micro text-foreground outline-none placeholder:text-subtle-foreground"
+        className="min-w-0 flex-1 bg-transparent font-mono text-xs text-foreground outline-none placeholder:text-subtle-foreground"
       />
-      <span className="shrink-0 font-mono text-micro text-subtle-foreground">
+      <span className="shrink-0 font-mono text-xs text-subtle-foreground">
         {searchStatusText(status, query, matchCount, currentIndex)}
       </span>
       <TooltipIconButton

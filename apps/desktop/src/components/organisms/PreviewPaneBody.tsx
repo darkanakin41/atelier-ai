@@ -181,7 +181,7 @@ export function PreviewPaneBody({ paneId, workspaceId, folder, url, detectedUrl,
               className={cn(ICON_HIT, "text-subtle-foreground transition-colors hover:text-foreground disabled:pointer-events-none disabled:opacity-30")}
               aria-label="Go back"
             >
-              <span className="text-micro">‹</span>
+              <span className="text-xs">‹</span>
             </button>
           </TooltipTrigger>
           <TooltipContent>Back</TooltipContent>
@@ -195,7 +195,7 @@ export function PreviewPaneBody({ paneId, workspaceId, folder, url, detectedUrl,
               className={cn(ICON_HIT, "text-subtle-foreground transition-colors hover:text-foreground disabled:pointer-events-none disabled:opacity-30")}
               aria-label="Go forward"
             >
-              <span className="text-micro">›</span>
+              <span className="text-xs">›</span>
             </button>
           </TooltipTrigger>
           <TooltipContent>Forward</TooltipContent>
@@ -208,7 +208,7 @@ export function PreviewPaneBody({ paneId, workspaceId, folder, url, detectedUrl,
               className={cn(ICON_HIT, "text-subtle-foreground transition-colors hover:text-foreground")}
               aria-label="Reload browser"
             >
-              <span className="text-micro">⟳</span>
+              <span className="text-xs">⟳</span>
             </button>
           </TooltipTrigger>
           <TooltipContent>Reload</TooltipContent>
@@ -221,7 +221,7 @@ export function PreviewPaneBody({ paneId, workspaceId, folder, url, detectedUrl,
           defaultValue={url ?? detectedUrl ?? ""}
           placeholder="http://localhost:3000"
           onKeyDown={(e) => { if (e.key === "Enter") handleNavigate(); }}
-          className="min-w-0 flex-1 bg-transparent font-mono text-micro text-foreground focus-ring placeholder:text-subtle-foreground"
+          className="min-w-0 flex-1 bg-transparent font-mono text-xs text-foreground focus-ring placeholder:text-subtle-foreground"
         />
         {resolvedUrl && (
           <Tooltip>
@@ -272,7 +272,7 @@ export function PreviewPaneBody({ paneId, workspaceId, folder, url, detectedUrl,
           </TooltipTrigger>
           <TooltipContent>{grabArmed ? "Exit grab mode (G)" : "Enter grab mode (G)"}</TooltipContent>
         </Tooltip>
-        <span className="ml-1 shrink-0 font-mono text-micro uppercase tracking-wider text-subtle-foreground">
+        <span className="ml-1 shrink-0 font-mono text-xs uppercase tracking-wider text-subtle-foreground">
           {STATUS_LABEL[status]}
         </span>
       </div>
@@ -298,12 +298,12 @@ export function PreviewPaneBody({ paneId, workspaceId, folder, url, detectedUrl,
           <StatusDot tone="pulse" />
           <TruncatedText
             value={`Dev server detected — ${detectedUrl.replace(/^https?:\/\//, "")}`}
-            className="flex-1 font-mono text-micro text-pulse"
+            className="flex-1 font-mono text-xs text-pulse"
           />
           <button
             type="button"
             onClick={() => onOpenUrl(detectedUrl)}
-            className="font-mono text-micro text-foreground underline transition-colors hover:text-pulse"
+            className="font-mono text-xs text-foreground underline transition-colors hover:text-pulse"
             aria-label={`Open ${detectedUrl}`}
           >
             Open
@@ -311,7 +311,7 @@ export function PreviewPaneBody({ paneId, workspaceId, folder, url, detectedUrl,
           <button
             type="button"
             onClick={() => void openUrl(detectedUrl)}
-            className="font-mono text-micro text-foreground underline transition-colors hover:text-pulse"
+            className="font-mono text-xs text-foreground underline transition-colors hover:text-pulse"
             aria-label={`Open ${detectedUrl} in default browser`}
           >
             Open in browser
@@ -336,7 +336,7 @@ export function PreviewPaneBody({ paneId, workspaceId, folder, url, detectedUrl,
             className="max-h-full max-w-full rounded-md border border-border object-contain"
           />
         ) : (
-          <p className="text-center font-mono text-micro text-subtle-foreground">
+          <p className="text-center font-mono text-xs text-subtle-foreground">
             {status === "connected"
               ? "Waiting for a frame…"
               : "The page renders in a separate browser window — use Grab (G) or Bring window to front to work with it."}

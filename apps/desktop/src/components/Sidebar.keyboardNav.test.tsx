@@ -139,7 +139,7 @@ describe("Sidebar keyboard navigation (#282)", () => {
     fireEvent.keyDown(newWorkspaceButton, { key: "ArrowLeft" });
 
     expect(screen.getByText("Empty Project")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Collapse" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^Collapse / })).toBeInTheDocument();
   });
 
   it("Space on a focused row is left to the browser's native activation, not swallowed as type-ahead", () => {

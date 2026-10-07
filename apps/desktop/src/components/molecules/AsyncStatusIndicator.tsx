@@ -34,7 +34,7 @@ export function AsyncStatusIndicator({ status, error, className, onRetry, retryD
     <div className={cn("flex items-center gap-2 px-3 py-2", className)}>
       <Tooltip>
         <TooltipTrigger asChild>
-          <FocusableTooltipTarget className="min-w-0 flex-1 truncate font-mono text-micro text-destructive">
+          <FocusableTooltipTarget className="min-w-0 flex-1 truncate font-mono text-xs text-destructive">
             {headline}
           </FocusableTooltipTarget>
         </TooltipTrigger>

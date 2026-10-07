@@ -9,7 +9,7 @@ export function UsageWorkspaceRollup({ rollup, selected, onSelect }: {
 
   return (
     <div className="flex flex-col gap-2">
-      <span className="font-mono text-micro tracking-[0.1em] text-muted-foreground uppercase">Cost by workspace</span>
+      <span className="font-mono text-xs tracking-[0.1em] text-muted-foreground uppercase">Cost by workspace</span>
       <div className="flex flex-col gap-1.5">
         {rollup.map((r) => {
           const pct = (r.cost / maxCost) * 100;

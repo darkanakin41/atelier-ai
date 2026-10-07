@@ -12,7 +12,7 @@ export function HandoffNoteBanner({ note, onDismiss }: Props) {
   return (
     <InlineBanner tone="info" onDismiss={onDismiss} dismissLabel="Dismiss handoff note">
       <StickyNote className="size-3 shrink-0 text-sky" />
-      <TruncatedText value={note} role="status" className="flex-1 font-mono text-micro text-foreground" />
+      <TruncatedText value={note} role="status" className="flex-1 font-mono text-xs text-foreground" />
     </InlineBanner>
   );
 }

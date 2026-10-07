@@ -656,7 +656,7 @@ export function WorkspacePanel({
       {jbError && <ErrorBanner message={jbError} onDismiss={() => setJbError(null)} wrap />}
       {jbHint && (
         <div className="mx-3 mb-1 mt-2 shrink-0 rounded-md border border-border bg-muted/20 px-2 py-1.5">
-          <p className="font-mono text-micro leading-relaxed text-muted-foreground">
+          <p className="font-mono text-xs leading-relaxed text-muted-foreground">
             Gateway opened. New Connection → SSH:<br />
             <span className="text-foreground">{remoteHost}</span>
             <br />
@@ -680,7 +680,7 @@ export function WorkspacePanel({
               value={filter}
               onChange={(e) => setFilter(e.target.value)}
               placeholder="Filter…"
-              className="min-w-0 flex-1 bg-transparent font-mono text-micro text-foreground outline-none placeholder:text-subtle-foreground"
+              className="min-w-0 flex-1 bg-transparent font-mono text-xs text-foreground outline-none placeholder:text-subtle-foreground"
             />
           </div>
         </div>

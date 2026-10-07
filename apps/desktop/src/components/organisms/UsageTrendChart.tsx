@@ -39,7 +39,7 @@ export function UsageTrendChart({ days, metric, onMetricChange }: {
   return (
     <div className="flex flex-col gap-2">
       <div className="flex items-center justify-between">
-        <span className="font-mono text-micro tracking-[0.1em] text-muted-foreground uppercase">Daily trend</span>
+        <span className="font-mono text-xs tracking-[0.1em] text-muted-foreground uppercase">Daily trend</span>
         <SegmentedControl
           value={metric}
           options={["cost", "tokens"] as const}
@@ -114,7 +114,7 @@ export function UsageTrendChart({ days, metric, onMetricChange }: {
           i % 7 === 0 ? (
             <span
               key={day.date}
-              className="absolute -translate-x-1/2 font-mono text-micro text-subtle-foreground"
+              className="absolute -translate-x-1/2 font-mono text-xs text-subtle-foreground"
               style={{ left: `${((i + 0.5) / Math.max(1, days.length)) * 100}%` }}
             >
               {weekdayLabel(day.date)}

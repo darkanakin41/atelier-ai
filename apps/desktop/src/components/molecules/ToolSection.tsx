@@ -27,7 +27,7 @@ export function ToolSection({ label, status, error, collapsed, isEmpty, emptyLab
           ) : status === "error" ? (
             <AsyncStatusIndicator status="error" error={error} onRetry={onRetry} className="border-t border-border/60" />
           ) : isEmpty ? (
-            <p className="border-t border-border/60 px-3 py-2 font-mono text-micro text-subtle-foreground">{emptyLabel}</p>
+            <p className="border-t border-border/60 px-3 py-2 font-mono text-xs text-subtle-foreground">{emptyLabel}</p>
           ) : (
             <ul className="flex flex-col">{children}</ul>
           )}

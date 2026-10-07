@@ -73,14 +73,14 @@ export function DiffHunkList({ hunks, layout, path }: Props) {
 
   function renderRow(row: DiffRow) {
     if (row.kind === "hunk-header") {
-      return <div className="bg-muted/30 px-3 py-1.5 font-mono text-micro text-muted-foreground">{row.header}</div>;
+      return <div className="bg-muted/30 px-3 py-1.5 font-mono text-xs text-muted-foreground">{row.header}</div>;
     }
     if (row.kind === "unified-line") {
       const { line } = row;
       return (
         <div
           data-testid="diff-line-unified"
-          className={cn("flex gap-2 border-l-2 px-2.5 py-px font-mono text-micro", LINE_BG[line.origin])}
+          className={cn("flex gap-2 border-l-2 px-2.5 py-px font-mono text-xs", LINE_BG[line.origin])}
           style={{ borderLeftColor: LINE_ACCENT[line.origin] }}
         >
           <LineNumberGutter oldLineno={line.oldLineno} newLineno={line.newLineno} />
@@ -104,7 +104,7 @@ export function DiffHunkList({ hunks, layout, path }: Props) {
     return (
       <div
         data-testid={testId}
-        className={cn("flex w-1/2 border-l-2 px-2.5 py-px font-mono text-micro", line && LINE_BG[line.origin])}
+        className={cn("flex w-1/2 border-l-2 px-2.5 py-px font-mono text-xs", line && LINE_BG[line.origin])}
         style={{ borderLeftColor: line ? LINE_ACCENT[line.origin] : "transparent" }}
       >
         {line && gutter}

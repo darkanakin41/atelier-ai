@@ -91,7 +91,7 @@ export function DashboardFirstRun({ onOpenFolder, onOpenRemoteFolder, onImportWo
           </Button>
         </div>
         {selectedAgentMissing && (
-          <p id="first-run-open-hint" className="font-mono text-micro text-subtle-foreground">
+          <p id="first-run-open-hint" className="font-mono text-xs text-subtle-foreground">
             {installedAgents.length > 0
               ? "Pick an installed agent to open a local folder."
               : `Install ${AGENTS[agentId].label} to open a local folder.`}
@@ -111,7 +111,7 @@ export function DashboardFirstRun({ onOpenFolder, onOpenRemoteFolder, onImportWo
                 }}
                 onCancel={closeRemotePicker}
               />
-              <p className="font-mono text-micro text-subtle-foreground">
+              <p className="font-mono text-xs text-subtle-foreground">
                 Starts {AGENTS[defaultAgentId].label} on {pickingHost}.
               </p>
             </>
@@ -126,7 +126,7 @@ export function DashboardFirstRun({ onOpenFolder, onOpenRemoteFolder, onImportWo
           )}
         </div>
       ) : (
-        <p className="font-mono text-micro text-subtle-foreground">
+        <p className="font-mono text-xs text-subtle-foreground">
           Working on a remote machine?{" "}
           <button
             type="button"

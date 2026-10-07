@@ -31,7 +31,7 @@ export function SkillList({ rows, status, onSelect, onRefresh }: Props) {
             value={filter}
             onChange={(e) => setFilter(e.target.value)}
             placeholder="Filter…"
-            className="min-w-0 flex-1 bg-transparent font-mono text-micro text-foreground outline-none placeholder:text-subtle-foreground"
+            className="min-w-0 flex-1 bg-transparent font-mono text-xs text-foreground outline-none placeholder:text-subtle-foreground"
           />
         </div>
         <button
@@ -50,11 +50,11 @@ export function SkillList({ rows, status, onSelect, onRefresh }: Props) {
         ) : status === "error" ? (
           <ConsoleCard>
             <div className="flex flex-col items-start gap-1.5 px-3 py-2">
-              <p className="font-mono text-micro text-destructive">Couldn't load skills.</p>
+              <p className="font-mono text-xs text-destructive">Couldn't load skills.</p>
               <button
                 type="button"
                 onClick={onRefresh}
-                className="font-mono text-micro text-muted-foreground underline underline-offset-2 hover:text-foreground"
+                className="font-mono text-xs text-muted-foreground underline underline-offset-2 hover:text-foreground"
               >
                 Retry
               </button>

@@ -116,7 +116,7 @@ export function NotificationCenter() {
               <Bell className="size-4" />
               {unreadCount > 0 && (
                 <span
-                  className="absolute -right-0.5 -top-0.5 flex h-3.5 min-w-3.5 items-center justify-center rounded-full bg-destructive px-0.5 text-micro font-medium leading-none text-destructive-foreground"
+                  className="absolute -right-0.5 -top-0.5 flex h-3.5 min-w-3.5 items-center justify-center rounded-full bg-destructive px-0.5 text-xs font-medium leading-none text-destructive-foreground"
                   aria-label={`${unreadCount} unread notifications`}
                 >
                   {unreadCount > 9 ? "9+" : unreadCount}
@@ -154,7 +154,7 @@ export function NotificationCenter() {
               onClick={() => setFilter(f.value)}
               aria-pressed={filter === f.value}
               className={cn(
-                "rounded-full px-2 py-0.5 text-micro font-medium transition-colors",
+                "rounded-full px-2 py-0.5 text-xs font-medium transition-colors",
                 filter === f.value ? "bg-accent text-foreground" : "text-muted-foreground hover:text-foreground",
               )}
             >
@@ -189,7 +189,7 @@ export function NotificationCenter() {
                   />
                   <TruncatedText value={group.name} className="flex-1 text-xs font-medium text-foreground" />
                   {group.unread > 0 && (
-                    <span className="ml-1 shrink-0 rounded-full bg-primary/20 px-1.5 text-micro font-semibold leading-4 text-primary">
+                    <span className="ml-1 shrink-0 rounded-full bg-primary/20 px-1.5 text-xs font-semibold leading-4 text-primary">
                       {group.unread}
                     </span>
                   )}
@@ -225,7 +225,7 @@ export function NotificationCenter() {
                             />
                             <Tooltip>
                               <TooltipTrigger asChild>
-                                <span className="text-micro text-muted-foreground">
+                                <span className="text-xs text-muted-foreground">
                                   {formatRelativeTime(event.timestamp)}
                                 </span>
                               </TooltipTrigger>

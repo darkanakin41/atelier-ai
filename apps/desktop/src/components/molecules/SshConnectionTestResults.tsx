@@ -14,7 +14,7 @@ export function SshConnectionTestResults({ rows }: Props) {
       {rows.map(({ id, label, outcome }) => {
         const Icon = ICON[outcome.status];
         return (
-          <li key={id} className="flex items-start gap-2 font-mono text-micro">
+          <li key={id} className="flex items-start gap-2 font-mono text-xs">
             <Chip tone={TONE[outcome.status]} variant="text" className="mt-px">
               <Icon aria-hidden className="size-3" />
             </Chip>

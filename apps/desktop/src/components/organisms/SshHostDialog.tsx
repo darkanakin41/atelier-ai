@@ -51,7 +51,7 @@ function toHost(values: SshHostFormValues, host?: RegisteredSshHost): Registered
 }
 
 function fieldError(message: string | undefined) {
-  return message && <p className="font-mono text-micro text-destructive">{message}</p>;
+  return message && <p className="font-mono text-xs text-destructive">{message}</p>;
 }
 
 type Props = {
@@ -230,7 +230,7 @@ export function SshHostDialog({ open, onOpenChange, host }: Props) {
           </div>
 
           {followsSshConfig && (
-            <p className="font-mono text-micro text-subtle-foreground">
+            <p className="font-mono text-xs text-subtle-foreground">
               Follows ~/.ssh/config for this alias; edit a field to override.
             </p>
           )}
@@ -250,7 +250,7 @@ export function SshHostDialog({ open, onOpenChange, host }: Props) {
             <div className="flex flex-col gap-1.5">
               <SshConnectionTestResults rows={sshCheckRows(testResult, agentBinary)} />
               {!followsSshConfig && (
-                <p className="font-mono text-micro text-subtle-foreground">
+                <p className="font-mono text-xs text-subtle-foreground">
                   Connects with the hostname, user and port above; empty fields fall back to ~/.ssh/config for the
                   alias.
                 </p>

@@ -23,7 +23,7 @@ export function StatusBar({ sessionCount, activeModel, activeIdentity, sessionSt
   return (
     <div
       className={cn(
-        "h-5 flex items-center px-3 gap-4 border-t border-border/50 bg-surface-1 text-micro font-mono text-muted-foreground shrink-0 select-none",
+        "h-5 flex items-center px-3 gap-4 border-t border-border/50 bg-surface-1 text-xs font-mono text-muted-foreground shrink-0 select-none",
         hidden && "invisible",
       )}
       aria-hidden={hidden}

@@ -27,7 +27,7 @@ export function CommandPaletteModeLegend({ activeMode, workspaceAvailable }: Pro
             key={prefix}
             aria-disabled={isDisabled}
             className={cn(
-              "flex items-center gap-1 text-micro",
+              "flex items-center gap-1 text-xs",
               isActive ? "text-foreground" : isDisabled ? "text-faint-foreground" : "text-subtle-foreground",
             )}
           >

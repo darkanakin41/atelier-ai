@@ -44,7 +44,7 @@ export function IdentityFileField({ value, onChange, onValidate, error }: Props)
           Browse…
         </Button>
       </div>
-      {error && <p className="font-mono text-micro text-destructive">{error}</p>}
+      {error && <p className="font-mono text-xs text-destructive">{error}</p>}
     </div>
   );
 }

@@ -222,28 +222,28 @@ export function RemoteFolderPicker({ host, initialPath = "~", onSelect, onEditHo
         className="h-44 overflow-y-auto rounded-md border border-border bg-muted/20 focus-ring"
       >
         {state.status === "loading" && (
-          <div className="sticky top-0 z-10 flex items-center gap-2 border-b border-border bg-surface-1/95 px-2 py-1.5 font-mono text-micro backdrop-blur-sm">
+          <div className="sticky top-0 z-10 flex items-center gap-2 border-b border-border bg-surface-1/95 px-2 py-1.5 font-mono text-xs backdrop-blur-sm">
             <Loader2 className="size-3 shrink-0 animate-spin text-subtle-foreground" />
             <TruncatedText value={`listing ${browsePath}…`} className="flex-1 text-subtle-foreground" />
-            <Button variant="ghost" size="sm" className="h-5 px-1.5 text-micro" onClick={cancelLoad}>
+            <Button variant="ghost" size="sm" className="h-5 px-1.5 text-xs" onClick={cancelLoad}>
               Cancel
             </Button>
           </div>
         )}
 
         {listError && (
-          <div className="sticky top-0 z-10 flex flex-col gap-1 border-b border-border bg-surface-1/95 px-2 py-1.5 font-mono text-micro backdrop-blur-sm">
+          <div className="sticky top-0 z-10 flex flex-col gap-1 border-b border-border bg-surface-1/95 px-2 py-1.5 font-mono text-xs backdrop-blur-sm">
             <div className="flex items-center gap-2">
               <AlertCircle className="size-3 shrink-0 text-destructive" />
               <TruncatedText
                 value={describeRemoteLsError(listError.kind, host, listError.path)}
                 className="flex-1 text-destructive"
               />
-              <Button variant="ghost" size="sm" className="h-5 px-1.5 text-micro" onClick={retry}>
+              <Button variant="ghost" size="sm" className="h-5 px-1.5 text-xs" onClick={retry}>
                 Retry
               </Button>
               {onEditHost && listError.kind === "unreachable" && (
-                <Button variant="ghost" size="sm" className="h-5 px-1.5 text-micro" onClick={onEditHost}>
+                <Button variant="ghost" size="sm" className="h-5 px-1.5 text-xs" onClick={onEditHost}>
                   Edit host…
                 </Button>
               )}
@@ -259,7 +259,7 @@ export function RemoteFolderPicker({ host, initialPath = "~", onSelect, onEditHo
           <ul className={cn("p-1", isTransient && "pointer-events-none opacity-40")}>
             {canAscend(browsePath) && <DirEntry name=".." onNavigate={() => navigate("..")} />}
             {dirs.length === 0 && state.status === "ok" && (
-              <li className="px-2 py-1.5 font-mono text-micro text-subtle-foreground">No subfolders</li>
+              <li className="px-2 py-1.5 font-mono text-xs text-subtle-foreground">No subfolders</li>
             )}
             {dirs.map((dir, index) => (
               <DirEntry

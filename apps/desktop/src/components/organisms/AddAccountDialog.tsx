@@ -181,7 +181,7 @@ export function AddAccountDialog({ open, onOpenChange, host, onAccountAdded }: P
           <DialogTitle className="font-mono text-xs font-semibold tracking-[0.2em] uppercase">
             Add Claude account
           </DialogTitle>
-          <p className="font-mono text-micro text-muted-foreground">
+          <p className="font-mono text-xs text-muted-foreground">
             {step === "label" ? (
               <>
                 Atelier saves a copy of this login and swaps it in when a workspace selects it. Your skills, MCP
@@ -211,9 +211,9 @@ export function AddAccountDialog({ open, onOpenChange, host, onAccountAdded }: P
                   if (e.key === "Enter" && trimmedLabel && !isDuplicateLabel && !busy) void startLogin();
                 }}
               />
-              {labelError && <p className="font-mono text-micro text-destructive">{labelError}</p>}
+              {labelError && <p className="font-mono text-xs text-destructive">{labelError}</p>}
             </div>
-            {error && <p className="font-mono text-micro text-destructive">{error}</p>}
+            {error && <p className="font-mono text-xs text-destructive">{error}</p>}
             <Button onClick={() => void startLogin()} disabled={!trimmedLabel || isDuplicateLabel || busy}>
               {busy ? "Starting…" : "Continue to login"}
             </Button>
@@ -236,7 +236,7 @@ export function AddAccountDialog({ open, onOpenChange, host, onAccountAdded }: P
                 />
               )}
             </div>
-            {error && <p className="font-mono text-micro text-destructive">{error}</p>}
+            {error && <p className="font-mono text-xs text-destructive">{error}</p>}
             <Button onClick={() => accountId && void finish(accountId)} disabled={busy}>
               {busy ? "Checking…" : "I've finished logging in"}
             </Button>

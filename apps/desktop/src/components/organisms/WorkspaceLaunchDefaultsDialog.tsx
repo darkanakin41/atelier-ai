@@ -35,7 +35,7 @@ export function WorkspaceLaunchDefaultsDialog({ workspace, open, onOpenChange }:
           <DialogTitle className="font-mono text-xs font-semibold tracking-[0.2em] uppercase">
             Launch defaults
           </DialogTitle>
-          <p className="font-mono text-micro text-muted-foreground">
+          <p className="font-mono text-xs text-muted-foreground">
             Applied to every new session launched in this workspace.
           </p>
         </DialogHeader>

@@ -297,12 +297,12 @@ export function ProjectScreen({ projectId, onClose, onBackToDashboard, onOpenWor
           className="h-9 max-w-sm text-xl font-semibold"
           aria-label="Project name"
         />
-        <span className="flex items-center gap-1 font-mono text-micro text-subtle-foreground">
+        <span className="flex items-center gap-1 font-mono text-xs text-subtle-foreground">
           <MachineIndicator host={project.host} className="size-3.5" />
           {project.host ?? "This machine"}
         </span>
-        <span className="font-mono text-micro text-faint-foreground">·</span>
-        <span className="font-mono text-micro text-subtle-foreground">
+        <span className="font-mono text-xs text-faint-foreground">·</span>
+        <span className="font-mono text-xs text-subtle-foreground">
           {workspaces.length} workspace{workspaces.length === 1 ? "" : "s"}
         </span>
       </div>
@@ -338,12 +338,12 @@ export function ProjectScreen({ projectId, onClose, onBackToDashboard, onOpenWor
               );
             })}
             {proj.folders.length === 0 && (
-              <p className="font-mono text-micro text-subtle-foreground">
+              <p className="font-mono text-xs text-subtle-foreground">
                 No folders yet. Add the repo you want the agent to work in.
               </p>
             )}
             {proj.host && proj.folders.length > 0 && (
-              <p className="font-mono text-micro text-subtle-foreground">
+              <p className="font-mono text-xs text-subtle-foreground">
                 Git details unavailable for remote projects.
               </p>
             )}
@@ -455,7 +455,7 @@ export function ProjectScreen({ projectId, onClose, onBackToDashboard, onOpenWor
           )}
 
           {workspaces.length === 0 && !creatingWorkspace && (
-            <p className="font-mono text-micro text-subtle-foreground">
+            <p className="font-mono text-xs text-subtle-foreground">
               No workspaces yet — a workspace is one folder plus one agent.
             </p>
           )}
@@ -492,7 +492,7 @@ export function ProjectScreen({ projectId, onClose, onBackToDashboard, onOpenWor
         <section className="flex flex-col gap-2">
           <Eyebrow as="h2" tone="section">Recent</Eyebrow>
           {recentHistory.length === 0 ? (
-            <p className="font-mono text-micro text-subtle-foreground">Workspaces you open show up here.</p>
+            <p className="font-mono text-xs text-subtle-foreground">Workspaces you open show up here.</p>
           ) : (
             <ul className="flex flex-col">
               {recentHistory.map((entry, i) => (
@@ -527,7 +527,7 @@ export function ProjectScreen({ projectId, onClose, onBackToDashboard, onOpenWor
 
           <div className={cn("px-3 py-3", CONSOLE_ROW_DIVIDER)}>
             <CollapsibleSection title="Environment variables" defaultCollapsed summary={envSummary}>
-              <p className="font-mono text-micro text-muted-foreground">
+              <p className="font-mono text-xs text-muted-foreground">
                 Inherited by every workspace in this project — a workspace's own variables override these.
               </p>
               <EnvVarEditor rows={envRows} onChange={(rows) => void saveEnv(rows)} />
@@ -536,7 +536,7 @@ export function ProjectScreen({ projectId, onClose, onBackToDashboard, onOpenWor
 
           <div className={cn("px-3 py-3", CONSOLE_ROW_DIVIDER)}>
             <CollapsibleSection title="Launch defaults" defaultCollapsed summary={launchSummary}>
-              <p className="font-mono text-micro text-muted-foreground">
+              <p className="font-mono text-xs text-muted-foreground">
                 Inherited by every workspace in this project — a workspace's own launch defaults override these.
               </p>
               <LaunchControls
