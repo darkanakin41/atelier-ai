@@ -9,6 +9,8 @@ import { Terminal } from "@/components/Terminal";
 import { CodeViewer } from "@/components/organisms/CodeViewer";
 import { quotePathForShell } from "@/lib/terminalInput";
 import type { Session } from "@/store/workspaces";
+import { useSessionStats } from "@/store/sessionStats";
+import type { SessionStats } from "@/lib/sessionStats";
 
 const mockDndContext = vi.hoisted(() => ({
   active: null as null | { id: string; rect: { current: { translated: { left: number; top: number; width: number; height: number } | null } } },
@@ -1284,5 +1286,40 @@ describe("SessionPane starting indicator", () => {
     // it and hide it. Regression guard for that specific shape, not just that
     // Terminal renders (which the old overlay also satisfied).
     expect(screen.getByText("Starting…").closest("[class*='absolute']")).toBeNull();
+  });
+});
+
+describe("SessionPane session stats chip (#529)", () => {
+  afterEach(() => useSessionStats.setState({ byId: {} }));
+
+  const stats: SessionStats = {
+    startedAt: null,
+    lastPromptAt: null,
+    lastTurnDurationMs: null,
+    lastTurnEndedAt: null,
+    latestModel: "claude-sonnet-5",
+    latestContextTokens: 20_000,
+    days: [],
+  };
+
+  it("shows the chip for a Claude pane once its transcript stats are known, hidden at narrow widths", () => {
+    useSessionStats.setState({ byId: { "cs-1": stats } });
+    const { container } = render(<SessionPane {...baseProps} session={makeSession({ claudeSessionId: "cs-1" })} />);
+    expect(screen.getByText("ctx 10% · $0.00")).toBeInTheDocument();
+    expect(container.querySelector('[data-badge="session-stats"]')).toHaveClass("hidden", "@md:inline-flex");
+  });
+
+  it("shows nothing before the transcript exists", () => {
+    useSessionStats.setState({ byId: { "cs-1": null } });
+    const { container } = render(<SessionPane {...baseProps} session={makeSession({ claudeSessionId: "cs-1" })} />);
+    expect(container.querySelector('[data-badge="session-stats"]')).toBeNull();
+  });
+
+  it("shows nothing for a non-Claude agent", () => {
+    useSessionStats.setState({ byId: { "cs-1": stats } });
+    const { container } = render(
+      <SessionPane {...baseProps} agentId="pi" session={makeSession({ claudeSessionId: "cs-1" })} />,
+    );
+    expect(container.querySelector('[data-badge="session-stats"]')).toBeNull();
   });
 });
