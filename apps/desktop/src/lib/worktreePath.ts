@@ -1,15 +1,16 @@
 import { basename } from "@/lib/basename";
 
-// A sibling of the repo, named "<repo>-<branch>" with the branch's slashes
-// and other path-hostile characters folded into dashes — so "feature/login"
-// in "atelier" suggests "../atelier-feature-login".
-export function deriveWorktreePath(folder: string, branch: string): string {
+// A sibling of the repo root, named "<repo>-<branch>" with the branch's
+// slashes and other path-hostile characters folded into dashes — so
+// "feature/login" in "atelier" suggests "../atelier-feature-login" (relative
+// to the repo root; see repoRootOf).
+export function deriveWorktreePath(repoRoot: string, branch: string): string {
   const slug = branch
     .trim()
     .replace(/[^A-Za-z0-9._-]+/g, "-")
     .replace(/^[-.]+|[-.]+$/g, "");
   if (!slug) return "";
-  return `../${basename(folder)}-${slug}`;
+  return `../${basename(repoRoot)}-${slug}`;
 }
 
 // Git (and git2) report worktree paths with forward slashes, while a workspace
@@ -23,7 +24,8 @@ export function isSameFolderPath(a: string, b: string): boolean {
   return normalize(a) === normalize(b);
 }
 
-const HOME_PATH = /^~(?:[/\\]|$)/;
+// remote_path_arg (ssh.rs) only expands "~" and "~/…", not "~\…".
+const HOME_PATH = /^~(?:\/|$)/;
 
 // "~" only means home on a remote host (the ssh shell expands it); locally
 // git2 would create a literal "~" folder, and "~user" is quoted verbatim
@@ -49,4 +51,13 @@ export function resolveWorktreePath(folder: string, path: string): string {
     else if (parts.length > rootLength) parts.pop();
   }
   return parts.join(sep);
+}
+
+// The repo root of a folder `repoPrefix` ("" or "sub/dir/", from GitRepoInfo)
+// deep inside it. Worktree paths derive and resolve against this, so a
+// workspace on a subfolder still gets a sibling of the repo root rather than
+// a folder inside the main checkout.
+export function repoRootOf(folder: string, repoPrefix: string): string {
+  const depth = repoPrefix.split("/").filter(Boolean).length;
+  return depth ? resolveWorktreePath(folder, "../".repeat(depth)) : folder;
 }

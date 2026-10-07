@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { deriveWorktreePath, isSameFolderPath, resolveWorktreePath, worktreePathError } from "./worktreePath";
+import { deriveWorktreePath, isSameFolderPath, repoRootOf, resolveWorktreePath, worktreePathError } from "./worktreePath";
 
 describe("deriveWorktreePath", () => {
   it("places the worktree next to the repo, named after the repo and branch", () => {
@@ -95,5 +95,25 @@ describe("worktreePathError", () => {
     expect(worktreePathError("~", "box")).toBeNull();
     expect(worktreePathError("~/x", "box")).toBeNull();
     expect(worktreePathError("~bob/x", "box")).toBe("Only ~ or ~/… is supported");
+  });
+
+  it("refuses a backslash home path on a remote host, which ssh wouldn't expand", () => {
+    expect(worktreePathError("~\\x", "box")).toBe("Only ~ or ~/… is supported");
+  });
+});
+
+describe("repoRootOf", () => {
+  it("is the folder itself at the repo root", () => {
+    expect(repoRootOf("/repo", "")).toBe("/repo");
+  });
+
+  it("strips the prefix of a subfolder workspace", () => {
+    expect(repoRootOf("/repo/apps/web", "apps/web/")).toBe("/repo");
+    expect(repoRootOf("~/src/repo/apps/web/", "apps/web/")).toBe("~/src/repo");
+  });
+
+  it("derives and resolves a subfolder's worktree as a sibling of the repo root", () => {
+    const root = repoRootOf("/repo/apps/web", "apps/web/");
+    expect(resolveWorktreePath(root, deriveWorktreePath(root, "feat"))).toBe("/repo-feat");
   });
 });

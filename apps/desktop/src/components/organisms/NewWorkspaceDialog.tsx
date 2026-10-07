@@ -15,7 +15,8 @@ import { useSettings } from "@/store/settings";
 import { useWorkspaces } from "@/store/workspaces";
 import { createWorkspaceFromDraft } from "@/lib/openFolderWorkspace";
 import { useWorktreeDraft } from "@/lib/useWorktreeDraft";
-import { worktreePathError } from "@/lib/worktreePath";
+import { repoRootOf, worktreePathError } from "@/lib/worktreePath";
+import { readGitRepoInfo } from "@/lib/gitRepoInfo";
 import { parseError } from "@/lib/error";
 import type { AgentId, LaunchOptions } from "@/lib/agents";
 
@@ -38,8 +39,25 @@ export function NewWorkspaceDialog({ open, onOpenChange, onLaunch }: Props) {
   const [launching, setLaunching] = useState(false);
   // The state alone can't stop a second click landing before the re-render.
   const launchingRef = useRef(false);
-  const worktree = useWorktreeDraft(folder);
+  // Set once the picked folder is known to be in a git repo; worktree paths
+  // derive and resolve against it so they land beside the repo root.
+  const [repoRoot, setRepoRoot] = useState<string | null>(null);
+  const worktree = useWorktreeDraft(repoRoot ?? folder);
   const resetWorktree = worktree.reset;
+
+  useEffect(() => {
+    setRepoRoot(null);
+    if (!folder) return;
+    let cancelled = false;
+    readGitRepoInfo(folder, host)
+      .then((info) => {
+        if (!cancelled && info.isRepo) setRepoRoot(repoRootOf(folder, info.repoPrefix));
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [folder, host]);
 
   useEffect(() => {
     if (!open) return;
@@ -51,7 +69,7 @@ export function NewWorkspaceDialog({ open, onOpenChange, onLaunch }: Props) {
     resetWorktree();
   }, [open, resetWorktree]);
 
-  const branch = worktree.branch.trim();
+  const branch = repoRoot ? worktree.branch.trim() : "";
   const worktreePath = worktree.path.trim();
   const disabledReason = !folder
     ? "Pick a folder"
@@ -72,7 +90,12 @@ export function NewWorkspaceDialog({ open, onOpenChange, onLaunch }: Props) {
     setLaunching(true);
     try {
       const id = await createWorkspaceFromDraft(
-        { folder, remoteHost: host, agentId, worktree: branch ? { branch, path: worktreePath } : undefined },
+        {
+          folder,
+          remoteHost: host,
+          agentId,
+          worktree: branch && repoRoot ? { branch, path: worktreePath, repoRoot } : undefined,
+        },
         createWorkspace,
       );
       onOpenChange(false);
@@ -117,7 +140,7 @@ export function NewWorkspaceDialog({ open, onOpenChange, onLaunch }: Props) {
           />
         </FormRow>
 
-        {folder && (
+        {repoRoot && (
           <section className="flex flex-col gap-1.5">
             <Eyebrow as="h3" tone="field">
               New worktree (optional)

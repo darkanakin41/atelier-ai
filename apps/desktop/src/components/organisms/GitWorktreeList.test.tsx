@@ -30,7 +30,7 @@ const WORKTREES: GitWorktreeInfo[] = [
 ];
 
 function renderList(props: Partial<React.ComponentProps<typeof GitWorktreeList>> = {}) {
-  return render(<GitWorktreeList folder="/repo" workspaceId="ws-1" worktrees={WORKTREES} {...props} />);
+  return render(<GitWorktreeList folder="/repo" workspaceId="ws-1" worktrees={WORKTREES} repoPrefix="" {...props} />);
 }
 
 beforeEach(() => {
@@ -113,6 +113,27 @@ describe("GitWorktreeList", () => {
           branch: "feature-new",
           host: "dev.example.com",
         }),
+      );
+    });
+
+    it("places a subfolder workspace's worktree beside the repo root, not inside the checkout", async () => {
+      renderList({ worktrees: [], folder: "/repo/apps/web", repoPrefix: "apps/web/" });
+      await userEvent.type(screen.getByLabelText("Branch"), "feat");
+      expect(screen.getByLabelText("Path")).toHaveValue("../repo-feat");
+      await userEvent.click(screen.getByRole("button", { name: "Create worktree" }));
+      await waitFor(() =>
+        expect(mockInvoke).toHaveBeenCalledWith("create_git_worktree", { folder: "/repo/apps/web", path: "/repo-feat", branch: "feat" }),
+      );
+    });
+
+    it("passes a remote ~/ path through unchanged", async () => {
+      renderList({ worktrees: [], remoteHost: "box" });
+      await userEvent.type(screen.getByLabelText("Branch"), "feat");
+      await userEvent.clear(screen.getByLabelText("Path"));
+      await userEvent.type(screen.getByLabelText("Path"), "~/wt");
+      await userEvent.click(screen.getByRole("button", { name: "Create worktree" }));
+      await waitFor(() =>
+        expect(mockInvoke).toHaveBeenCalledWith("create_remote_git_worktree", { folder: "/repo", path: "~/wt", branch: "feat", host: "box" }),
       );
     });
 

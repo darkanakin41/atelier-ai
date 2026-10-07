@@ -139,7 +139,8 @@ export type NewWorkspaceDraft = {
   folder: string;
   remoteHost?: string;
   agentId: AgentId;
-  worktree?: { branch: string; path: string };
+  // `path` is relative to `repoRoot` (the picked folder's repo root) unless absolute.
+  worktree?: { branch: string; path: string; repoRoot: string };
 };
 
 // The New workspace dialog's create step. With a worktree, the branch is cut
@@ -150,7 +151,7 @@ export async function createWorkspaceFromDraft(
   createWorkspace: CreateWorkspace,
 ): Promise<string> {
   if (!worktree) return openPickedFolderAsWorkspace(folder, remoteHost, agentId, createWorkspace);
-  const path = resolveWorktreePath(folder, worktree.path);
+  const path = resolveWorktreePath(worktree.repoRoot, worktree.path);
   await createGitWorktree(folder, path, worktree.branch, remoteHost);
   // The worktree now exists on disk, so a retry would fail with "already
   // exists" — name it so the user can open it from the Git panel instead.

@@ -17,7 +17,7 @@ vi.mock("@tauri-apps/plugin-store", () => ({
 import { GitPanel } from "./GitPanel";
 
 const NOT_A_REPO = { isRepo: false, branch: null, dirtyCount: 0, worktrees: [] };
-const A_REPO = { isRepo: true, branch: "main", dirtyCount: 0, worktrees: [] };
+const A_REPO = { isRepo: true, branch: "main", dirtyCount: 0, worktrees: [], repoPrefix: "" };
 
 function section(title: string) {
   return screen.getByRole("button", { name: new RegExp(`^${title}`) });

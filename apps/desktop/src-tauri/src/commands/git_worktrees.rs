@@ -8,10 +8,10 @@ use std::path::Path;
 // one off HEAD when no branch by that name exists yet.
 pub(crate) fn create_git_worktree_blocking(folder: &str, path: &str, branch: &str) -> Result<(), AppError> {
     let repo = git2::Repository::discover(folder)?;
-    // A relative `path` (the form's own placeholder is "../my-worktree")
-    // resolves against the repo's own workdir, matching `git -C folder
-    // worktree add ../x` — not against this process's own CWD, which
-    // `git2`/`Path` would otherwise silently do.
+    // The frontend resolves paths against the repo root before calling
+    // (`resolveWorktreePath`), so `path` normally arrives absolute. A
+    // relative one still resolves against the repo's own workdir rather
+    // than this process's CWD, which `git2`/`Path` would otherwise use.
     let base = repo.workdir().map(Path::to_path_buf).unwrap_or_else(|| Path::new(folder).to_path_buf());
     let wt_path = if Path::new(path).is_relative() { base.join(path) } else { Path::new(path).to_path_buf() };
     let name = wt_path

@@ -4,7 +4,7 @@ import { parseError } from "@/lib/error";
 import type { GitWorktreeInfo } from "@/lib/gitRepoInfo";
 import { createGitWorktree, removeGitWorktree } from "@/lib/gitWorktrees";
 import { createWorktreeWorkspace } from "@/lib/openFolderWorkspace";
-import { isSameFolderPath, resolveWorktreePath, worktreePathError } from "@/lib/worktreePath";
+import { isSameFolderPath, repoRootOf, resolveWorktreePath, worktreePathError } from "@/lib/worktreePath";
 import { useWorktreeDraft } from "@/lib/useWorktreeDraft";
 import { useConfirm } from "@/lib/useConfirm";
 import { SCROLLABLE_LIST } from "@/lib/consoleStyles";
@@ -20,12 +20,15 @@ type Props = {
   remoteHost?: string;
   workspaceId: string;
   worktrees: GitWorktreeInfo[];
+  /** GitRepoInfo.repoPrefix: where `folder` sits inside the repo, so new worktrees land beside the repo root. */
+  repoPrefix: string;
   /** Called after a successful create or remove, so the parent owning `worktrees` can re-read them. */
   onChanged?: () => void;
 };
 
-export function GitWorktreeList({ folder, remoteHost, workspaceId, worktrees, onChanged }: Props) {
-  const draft = useWorktreeDraft(folder);
+export function GitWorktreeList({ folder, remoteHost, workspaceId, worktrees, repoPrefix, onChanged }: Props) {
+  const repoRoot = repoRootOf(folder, repoPrefix);
+  const draft = useWorktreeDraft(repoRoot);
   const { branch, path } = draft;
   const [creating, setCreating] = useState(false);
   const [removing, setRemoving] = useState<string | null>(null);
@@ -44,7 +47,7 @@ export function GitWorktreeList({ folder, remoteHost, workspaceId, worktrees, on
     if (cannotCreate) return;
     setCreating(true);
     try {
-      await createGitWorktree(folder, resolveWorktreePath(folder, path.trim()), branch.trim(), remoteHost);
+      await createGitWorktree(folder, resolveWorktreePath(repoRoot, path.trim()), branch.trim(), remoteHost);
       draft.reset();
       onChanged?.();
     } catch (err) {

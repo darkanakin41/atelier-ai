@@ -2,7 +2,8 @@ import { describe, it, expect, vi, beforeAll, beforeEach } from "vitest";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
-const { openDialog, mockCreateFromDraft, mockToastError, mockCreate, settingsState, sshState } = vi.hoisted(() => ({
+const { openDialog, mockCreateFromDraft, mockReadRepoInfo, mockToastError, mockCreate, settingsState, sshState } = vi.hoisted(() => ({
+  mockReadRepoInfo: vi.fn(),
   openDialog: vi.fn(),
   mockCreateFromDraft: vi.fn(),
   mockToastError: vi.fn(),
@@ -28,6 +29,7 @@ vi.mock("@/components/RemoteFolderPicker", () => ({
   ),
 }));
 vi.mock("@/lib/openFolderWorkspace", () => ({ createWorkspaceFromDraft: mockCreateFromDraft }));
+vi.mock("@/lib/gitRepoInfo", () => ({ readGitRepoInfo: mockReadRepoInfo }));
 vi.mock("@/store/settings", () => ({
   useSettings: (sel: (s: typeof settingsState) => unknown) => sel(settingsState),
 }));
@@ -51,6 +53,7 @@ beforeAll(() => {
 beforeEach(() => {
   openDialog.mockReset().mockResolvedValue("C:/code/app");
   mockCreateFromDraft.mockReset().mockResolvedValue("ws-new");
+  mockReadRepoInfo.mockReset().mockResolvedValue({ isRepo: true, repoPrefix: "" });
   mockToastError.mockReset();
 });
 
@@ -120,7 +123,7 @@ describe("NewWorkspaceDialog", () => {
 
     await waitFor(() =>
       expect(mockCreateFromDraft).toHaveBeenCalledWith(
-        { folder: "C:/code/app", remoteHost: undefined, agentId: "codex", worktree: { branch: "feat/x", path: "../app-feat-x" } },
+        { folder: "C:/code/app", remoteHost: undefined, agentId: "codex", worktree: { branch: "feat/x", path: "../app-feat-x", repoRoot: "C:/code/app" } },
         mockCreate,
       ),
     );
@@ -190,6 +193,57 @@ describe("NewWorkspaceDialog", () => {
     rerender(<NewWorkspaceDialog open {...props} />);
     expect(screen.queryByText("C:/code/app")).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Choose folder…" })).toBeInTheDocument();
+  });
+
+  it("derives a subfolder's worktree beside the repo root", async () => {
+    mockReadRepoInfo.mockResolvedValue({ isRepo: true, repoPrefix: "apps/web/" });
+    openDialog.mockResolvedValue("/repo/apps/web");
+    renderDialog();
+    await userEvent.click(screen.getByRole("button", { name: "Choose folder…" }));
+    await userEvent.type(await screen.findByLabelText("Branch"), "feat");
+    expect(mockReadRepoInfo).toHaveBeenCalledWith("/repo/apps/web", undefined);
+    expect(screen.getByLabelText("Path")).toHaveValue("../repo-feat");
+    await userEvent.click(screen.getByRole("button", { name: "Launch" }));
+    await waitFor(() =>
+      expect(mockCreateFromDraft).toHaveBeenCalledWith(
+        expect.objectContaining({ folder: "/repo/apps/web", worktree: { branch: "feat", path: "../repo-feat", repoRoot: "/repo" } }),
+        mockCreate,
+      ),
+    );
+  });
+
+  it("offers no worktree for a folder outside a git repo", async () => {
+    mockReadRepoInfo.mockResolvedValue({ isRepo: false, repoPrefix: "" });
+    renderDialog();
+    await pickLocalFolder();
+    await waitFor(() => expect(mockReadRepoInfo).toHaveBeenCalled());
+    expect(screen.queryByLabelText("Branch")).not.toBeInTheDocument();
+  });
+
+  it("on a remote host, accepts ~/ worktree paths but refuses ~user", async () => {
+    renderDialog();
+    await userEvent.click(screen.getByRole("combobox", { name: "MACHINE" }));
+    await userEvent.click(screen.getByRole("option", { name: "prod" }));
+    await userEvent.click(screen.getByRole("button", { name: "remote picker" }));
+    await userEvent.type(await screen.findByLabelText("Branch"), "feat");
+    await userEvent.clear(screen.getByLabelText("Path"));
+    await userEvent.type(screen.getByLabelText("Path"), "~bob/x");
+    expect(screen.getByRole("button", { name: "Launch" })).toBeDisabled();
+    expect(screen.getByText("Only ~ or ~/… is supported")).toBeInTheDocument();
+    await userEvent.clear(screen.getByLabelText("Path"));
+    await userEvent.type(screen.getByLabelText("Path"), "~/wt");
+    expect(screen.getByRole("button", { name: "Launch" })).toBeEnabled();
+  });
+
+  it("can launch again after a failed launch", async () => {
+    mockCreateFromDraft.mockRejectedValueOnce(new Error("boom"));
+    const { onLaunch } = renderDialog();
+    await pickLocalFolder();
+    await userEvent.click(screen.getByRole("button", { name: "Launch" }));
+    await waitFor(() => expect(mockToastError).toHaveBeenCalled());
+    await userEvent.click(screen.getByRole("button", { name: "Launch" }));
+    await waitFor(() => expect(onLaunch).toHaveBeenCalledWith("ws-new", {}));
+    expect(mockCreateFromDraft).toHaveBeenCalledTimes(2);
   });
 
   it("keeps the dialog open and toasts when creation fails", async () => {

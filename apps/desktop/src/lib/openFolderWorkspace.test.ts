@@ -266,7 +266,7 @@ describe("createWorkspaceFromDraft", () => {
 
   it("creates the worktree at the resolved path and opens a workspace on it in the repo's project", async () => {
     await createWorkspaceFromDraft(
-      { folder: "~/src/api", remoteHost: "box", agentId: "codex", worktree: { branch: "feat/x", path: "../api-feat-x" } },
+      { folder: "~/src/api", remoteHost: "box", agentId: "codex", worktree: { branch: "feat/x", path: "../api-feat-x", repoRoot: "~/src/api" } },
       createWorkspace,
     );
     expect(mockCreateGitWorktree).toHaveBeenCalledWith("~/src/api", "~/src/api-feat-x", "feat/x", "box");
@@ -281,17 +281,26 @@ describe("createWorkspaceFromDraft", () => {
     });
   });
 
+  it("resolves the worktree against the repo root for a subfolder workspace, keeping the subfolder as the git target", async () => {
+    await createWorkspaceFromDraft(
+      { folder: "/repo/apps/web", agentId: "claude", worktree: { branch: "feat", path: "../repo-feat", repoRoot: "/repo" } },
+      createWorkspace,
+    );
+    expect(mockCreateGitWorktree).toHaveBeenCalledWith("/repo/apps/web", "/repo-feat", "feat", undefined);
+    expect(createWorkspace).toHaveBeenCalledWith(expect.objectContaining({ folder: "/repo-feat" }));
+  });
+
   it("names the leftover worktree when a step after creating it fails", async () => {
     createWorkspace.mockRejectedValueOnce(new Error("disk full"));
     await expect(
-      createWorkspaceFromDraft({ folder: "/src/repo", agentId: "claude", worktree: { branch: "b", path: "../repo-b" } }, createWorkspace),
+      createWorkspaceFromDraft({ folder: "/src/repo", agentId: "claude", worktree: { branch: "b", path: "../repo-b", repoRoot: "/src/repo" } }, createWorkspace),
     ).rejects.toThrow("Worktree created at /src/repo-b, but its workspace wasn't: disk full");
   });
 
   it("creates no workspace when the worktree can't be created", async () => {
     mockCreateGitWorktree.mockRejectedValueOnce(new Error("branch exists"));
     await expect(
-      createWorkspaceFromDraft({ folder: "/repo", agentId: "claude", worktree: { branch: "b", path: "../repo-b" } }, createWorkspace),
+      createWorkspaceFromDraft({ folder: "/repo", agentId: "claude", worktree: { branch: "b", path: "../repo-b", repoRoot: "/repo" } }, createWorkspace),
     ).rejects.toThrow("branch exists");
     expect(createWorkspace).not.toHaveBeenCalled();
   });
