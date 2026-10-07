@@ -597,7 +597,7 @@ pub async fn preview_ssh_forward_close(id: String, map: State<'_, SshForwardMap>
     .map_err(|e| e.to_string())
 }
 
-#[derive(Serialize, Debug, PartialEq)]
+#[derive(Serialize, Debug, PartialEq, Clone)]
 pub struct SshHost {
     pub alias: String,
     pub hostname: Option<String>,
@@ -650,18 +650,40 @@ fn parse_ssh_config(content: &str) -> Vec<SshHost> {
     hosts
 }
 
+struct CachedSshConfig {
+    path: PathBuf,
+    stamp: (std::time::SystemTime, u64),
+    hosts: Vec<SshHost>,
+}
+
+/// Keyed by the file's mtime and size, so an unmarked legacy registry row
+/// (see `follows_ssh_config`) doesn't re-read and re-parse the config on every
+/// ssh command, yet an edit to it is picked up on the next one.
+static SSH_CONFIG_CACHE: Mutex<Option<CachedSshConfig>> = Mutex::new(None);
+
+fn read_ssh_config_cached(path: &Path, cache: &Mutex<Option<CachedSshConfig>>) -> Vec<SshHost> {
+    let Ok(meta) = std::fs::metadata(path) else {
+        return vec![];
+    };
+    let Ok(modified) = meta.modified() else {
+        return std::fs::read_to_string(path).map(|c| parse_ssh_config(&c)).unwrap_or_default();
+    };
+    let stamp = (modified, meta.len());
+    let mut guard = cache.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(cached) = guard.as_ref().filter(|c| c.path == path && c.stamp == stamp) {
+        return cached.hosts.clone();
+    }
+    let hosts = std::fs::read_to_string(path).map(|c| parse_ssh_config(&c)).unwrap_or_default();
+    *guard = Some(CachedSshConfig { path: path.to_path_buf(), stamp, hosts: hosts.clone() });
+    hosts
+}
+
 #[tauri::command]
 pub fn read_ssh_hosts() -> Vec<SshHost> {
     let home = std::env::var("USERPROFILE")
         .or_else(|_| std::env::var("HOME"))
         .unwrap_or_default();
-    let config_path = Path::new(&home).join(".ssh").join("config");
-
-    let Ok(content) = std::fs::read_to_string(&config_path) else {
-        return vec![];
-    };
-
-    parse_ssh_config(&content)
+    read_ssh_config_cached(&Path::new(&home).join(".ssh").join("config"), &SSH_CONFIG_CACHE)
 }
 
 /// Turns a finished `find` process into the sorted list of child directory names,
@@ -1502,6 +1524,24 @@ mod tests {
         assert!(!follows_ssh_config(None, &target, || vec![config_host("lab", "10.0.0.1", None, None)]));
         assert!(follows_ssh_config(Some("ssh-config"), &target, Vec::new));
         assert!(!follows_ssh_config(Some("manual"), &target, Vec::new));
+    }
+
+    #[test]
+    fn ssh_config_cache_reuses_the_parse_until_the_file_changes() {
+        let path = std::env::temp_dir().join(format!("atelier-ssh-config-cache-{}", std::process::id()));
+        let cache = Mutex::new(None);
+        std::fs::write(&path, "Host prod\n  HostName 10.0.0.1\n").unwrap();
+        let first = read_ssh_config_cached(&path, &cache);
+        assert_eq!(first, vec![config_host("prod", "10.0.0.1", None, None)]);
+
+        cache.lock().unwrap().as_mut().unwrap().hosts[0].alias = "from-cache".into();
+        assert_eq!(read_ssh_config_cached(&path, &cache)[0].alias, "from-cache", "unchanged file must not be re-parsed");
+
+        std::fs::write(&path, "Host lab\n  HostName 10.0.0.222\n").unwrap();
+        assert_eq!(read_ssh_config_cached(&path, &cache), vec![config_host("lab", "10.0.0.222", None, None)]);
+
+        std::fs::remove_file(&path).unwrap();
+        assert_eq!(read_ssh_config_cached(&path, &cache), vec![]);
     }
 
     #[test]

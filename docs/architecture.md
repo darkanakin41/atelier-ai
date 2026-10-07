@@ -198,7 +198,10 @@ SSH host options and connection test (`src/commands/ssh.rs`, `src/commands/ssh_c
   are passed as overrides. Rows saved before `source` existed have no marker:
   `follows_ssh_config` treats them as imported while `parse_ssh_config` still
   resolves the alias to exactly the stored values (the config is only read for
-  unmarked rows). Every field is validated at both boundaries:
+  unmarked rows, and its parse is cached by file mtime and size).
+  The dialog shows "Follows ~/.ssh/config for this alias; edit a field to
+  override" for an untouched imported row, since the values it displays are
+  the import-time snapshot, not what ssh uses. Every field is validated at both boundaries:
   `lib/sshHostValidation.ts` in the dialog, and again whenever Rust reads the
   registry (`is_safe_ssh_token`-based `is_valid_ssh_hostname`: letters,
   digits, `.-_:`, ≤253 chars; `is_valid_ssh_user`: letters, digits, `.-_@`,
@@ -219,22 +222,28 @@ SSH host options and connection test (`src/commands/ssh.rs`, `src/commands/ssh_c
   Tests the dialog's current (possibly unsaved) values, resolved like the
   registry's (an imported, untouched row leaves its target to the config) but
   checked with the same validators and rejected instead of dropped
-  (`probe_options`), so a pass always refers to the target on screen; the
-  dialog disables the button while any of them is invalid. One fresh ssh
+  (`probe_options`), so a manual row's pass refers to the target on screen
+  (for an untouched imported row it refers to what `~/.ssh/config` resolves,
+  which the dialog notes: "Follows ~/.ssh/config for this alias; edit a field
+  to override"); the dialog disables the button while any value is invalid. One fresh ssh
   round trip with `BatchMode=yes` (fails instead of prompting),
   `ControlMaster=no`/`ControlPath=none` (neither Atelier's sockets nor a user-config
   master can hide an auth problem), the shared `ConnectTimeout=5`, and a 15 s
   overall kill timeout (a blocking rc file would otherwise hang it). Host keys
   use the same `StrictHostKeyChecking=accept-new` as panes, so testing a new
   host trusts its key exactly as opening a pane would. The probe runs with
-  `-v`: when ssh logs "Permanently added", the connection check passes with
-  "…; new host key trusted (<type> <fingerprint>)" (from ssh's `Server host
-  key:` line) so the user can verify it. Only stderr before ssh's
-  "Authenticated to" line is read for this, since anything after it is the
-  remote side's. A changed key is still refused by ssh, and with exit status
-  255 (ssh's own, so remote output can't fake it) the check fails with "Host
-  key changed since it was trusted — verify it before reconnecting". `debug`
-  lines are skipped when picking ssh's last stderr line as a failure reason. On
+  `-v`: the connection check passes with "…; new host key trusted (<type>
+  <fingerprint>)" so the user can verify it, but only when ssh logged a line
+  starting `Warning: Permanently added` and a `debug1: Server host key:` line,
+  both before an `Authenticated to` line it also logged (fails closed;
+  anything after that line may be the remote side's stderr). A changed key is
+  still refused by ssh; with exit status 255 and the warning before any
+  `Authenticated to`, the check fails with "Host key changed since it was
+  trusted — verify it before reconnecting". These checks make the messages
+  hard, not impossible, for the server to fake (an sshd Banner is also
+  pre-auth). `debug`, `Authenticated to`, `Transferred:` and `Bytes per
+  second:` lines are skipped when picking ssh's last stderr line as a failure
+  reason. On
   timeout the output so far is kept: with the auth marker present the
   connection passes and the agent check fails with "Login shell didn't
   finish within 15s"; without it the connection fails as timed out. The

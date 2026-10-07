@@ -112,35 +112,48 @@ fn run_with_timeout(mut cmd: Command, timeout: Duration) -> Result<ProbeOutput, 
     })
 }
 
+const AUTHENTICATED_PREFIX: &str = "Authenticated to";
+
+/// `-v` noise that can trail a failure (session stats, the auth notice).
+const VERBOSE_PREFIXES: [&str; 4] = ["debug", AUTHENTICATED_PREFIX, "Transferred:", "Bytes per second:"];
+
 fn decisive_line(stderr: &str) -> Option<&str> {
     stderr
         .lines()
         .map(str::trim)
-        .filter(|line| !line.is_empty() && !line.starts_with("debug"))
+        .filter(|line| !line.is_empty() && !VERBOSE_PREFIXES.iter().any(|prefix| line.starts_with(prefix)))
         .last()
 }
 
-/// Only ssh's own exit status (255) counts, so remote output can't fake it.
-/// ssh's last line, "Host key verification failed.", doesn't say why.
-fn host_key_failure(output: &ProbeOutput) -> Option<String> {
-    (output.status.code() == Some(255) && output.stderr.contains("REMOTE HOST IDENTIFICATION HAS CHANGED"))
-        .then(|| "Host key changed since it was trusted — verify it before reconnecting".into())
+/// stderr lines before ssh's "Authenticated to" notice, and whether that
+/// notice appeared. Everything after it may be the remote side's stderr.
+fn pre_auth_lines(stderr: &str) -> (Vec<&str>, bool) {
+    let mut lines = stderr.lines().map(str::trim);
+    let pre_auth = lines.by_ref().take_while(|line| !line.starts_with(AUTHENTICATED_PREFIX)).collect();
+    let authenticated = stderr.lines().map(str::trim).any(|line| line.starts_with(AUTHENTICATED_PREFIX));
+    (pre_auth, authenticated)
 }
 
-/// The key ssh just added to known_hosts under `accept-new`, if any. Only
-/// lines before "Authenticated to" are read: anything after is the remote
-/// side's stderr, which could otherwise forge one.
+/// ssh's last line, "Host key verification failed.", doesn't say why. Requiring
+/// ssh's own exit status (255) and a pre-auth warning makes this hard for
+/// remote output to trigger, not impossible (an sshd Banner is pre-auth too).
+fn host_key_failure(output: &ProbeOutput) -> Option<String> {
+    let (pre_auth, _) = pre_auth_lines(&output.stderr);
+    (output.status.code() == Some(255)
+        && pre_auth.iter().any(|line| line.contains("REMOTE HOST IDENTIFICATION HAS CHANGED")))
+    .then(|| "Host key changed since it was trusted — verify it before reconnecting".into())
+}
+
+/// The key ssh just added to known_hosts under `accept-new`. Fails closed:
+/// reported only when ssh logged both the "Permanently added" warning and the
+/// key's fingerprint before an "Authenticated to" notice it also logged.
 fn newly_trusted_host_key(stderr: &str) -> Option<String> {
-    let pre_auth: Vec<&str> =
-        stderr.lines().map(str::trim).take_while(|line| !line.starts_with("Authenticated to")).collect();
-    if !pre_auth.iter().any(|line| line.contains("Permanently added")) {
+    let (pre_auth, authenticated) = pre_auth_lines(stderr);
+    if !authenticated || !pre_auth.iter().any(|line| line.starts_with("Warning: Permanently added")) {
         return None;
     }
-    let key = pre_auth.iter().find_map(|line| line.strip_prefix("debug1: Server host key: "));
-    Some(match key {
-        Some(key) => format!("new host key trusted ({key})"),
-        None => "new host key trusted".into(),
-    })
+    let key = pre_auth.iter().find_map(|line| line.strip_prefix("debug1: Server host key: "))?;
+    Some(format!("new host key trusted ({key})"))
 }
 
 fn parse_probe_output(output: &ProbeOutput, agent_binary: &str) -> (CheckOutcome, CheckOutcome) {
@@ -381,13 +394,36 @@ mod tests {
     }
 
     #[test]
-    fn parse_reports_a_new_host_key_even_without_its_fingerprint() {
-        let stderr = "Warning: Permanently added '10.0.0.1' (ED25519) to the list of known hosts.\n";
-        let out = output(0, "__ATELIER_SSH_OK__\n", stderr);
+    fn newly_trusted_host_key_fails_closed_without_every_piece_of_evidence() {
+        let added = "Warning: Permanently added '10.0.0.1' (ED25519) to the list of known hosts.";
+        let key = "debug1: Server host key: ssh-ed25519 SHA256:abc123";
+        let auth = "Authenticated to 10.0.0.1 ([10.0.0.1]:22) using \"publickey\".";
         assert_eq!(
-            parse_probe_output(&out, "claude").0,
-            CheckOutcome::Pass("Authenticated without a prompt; new host key trusted".into())
+            newly_trusted_host_key(&[key, added, auth].join("\n")),
+            Some("new host key trusted (ssh-ed25519 SHA256:abc123)".into())
         );
+        assert_eq!(newly_trusted_host_key(&[key, added].join("\n")), None, "no Authenticated to");
+        assert_eq!(newly_trusted_host_key(&[added, auth].join("\n")), None, "no fingerprint");
+        assert_eq!(newly_trusted_host_key(&[key, auth].join("\n")), None, "no new key");
+        let banner = "Banner: Warning: Permanently added nothing";
+        assert_eq!(newly_trusted_host_key(&[key, banner, auth].join("\n")), None, "not at line start");
+    }
+
+    #[test]
+    fn decisive_line_skips_verbose_session_lines_after_a_post_auth_failure() {
+        let stderr = "Authenticated to 10.0.0.1 ([10.0.0.1]:22) using \"publickey\".\n\
+            bash: /bin/zsh: No such file or directory\n\
+            debug1: Exit status 127\n\
+            Transferred: sent 2804, received 2508 bytes, in 0.2 seconds\n\
+            Bytes per second: sent 14066.1, received 12581.3\n";
+        assert_eq!(decisive_line(stderr), Some("bash: /bin/zsh: No such file or directory"));
+    }
+
+    #[test]
+    fn a_changed_key_warning_after_authentication_is_not_trusted() {
+        let stderr = "Authenticated to 10.0.0.1 ([10.0.0.1]:22) using \"publickey\".\n\
+            @    WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED!     @\nHost key verification failed.\n";
+        assert_eq!(host_key_failure(&output(255, "", stderr)), None);
     }
 
     #[test]

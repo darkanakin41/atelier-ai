@@ -420,6 +420,20 @@ describe("SshHostDialog", () => {
     );
   });
 
+  it("notes that an untouched imported host follows ~/.ssh/config, until a field is edited", async () => {
+    const note = "Follows ~/.ssh/config for this alias; edit a field to override.";
+    const user = userEvent.setup();
+    render(<SshHostDialog open onOpenChange={vi.fn()} host={{ ...PROD_WITH_KEY, source: "ssh-config" }} />);
+    expect(screen.getByText(note)).toBeInTheDocument();
+    await user.type(screen.getByLabelText("Port"), "2");
+    expect(screen.queryByText(note)).not.toBeInTheDocument();
+  });
+
+  it("doesn't show the ~/.ssh/config note for a manual host", () => {
+    render(<SshHostDialog open onOpenChange={vi.fn()} host={{ ...PROD_WITH_KEY, source: "manual" }} />);
+    expect(screen.queryByText("Follows ~/.ssh/config for this alias; edit a field to override.")).not.toBeInTheDocument();
+  });
+
   it("keeps a legacy row's missing source while its target is untouched", async () => {
     const user = userEvent.setup();
     render(<SshHostDialog open onOpenChange={vi.fn()} host={PROD_WITH_KEY} />);

@@ -112,6 +112,7 @@ export function SshHostDialog({ open, onOpenChange, host }: Props) {
   };
   const identityFile = values.identityFile.trim() || undefined;
   const alias = values.alias.trim();
+  const followsSshConfig = toHost(values, host).source === "ssh-config";
   const hasTargetError = !!errors.user || !!errors.port || (!!values.hostname.trim() && !!errors.hostname);
   const testDisabledReason = !alias
     ? "Enter an alias to test it"
@@ -228,6 +229,12 @@ export function SshHostDialog({ open, onOpenChange, host }: Props) {
             {fieldError(visibleError("port"))}
           </div>
 
+          {followsSshConfig && (
+            <p className="font-mono text-micro text-subtle-foreground">
+              Follows ~/.ssh/config for this alias; edit a field to override.
+            </p>
+          )}
+
           <IdentityFileField
             value={values.identityFile}
             onChange={(path) => {
@@ -242,9 +249,12 @@ export function SshHostDialog({ open, onOpenChange, host }: Props) {
           {testResult && (
             <div className="flex flex-col gap-1.5">
               <SshConnectionTestResults rows={sshCheckRows(testResult, agentBinary)} />
-              <p className="font-mono text-micro text-subtle-foreground">
-                Connects with the hostname, user and port above; empty fields fall back to ~/.ssh/config for the alias.
-              </p>
+              {!followsSshConfig && (
+                <p className="font-mono text-micro text-subtle-foreground">
+                  Connects with the hostname, user and port above; empty fields fall back to ~/.ssh/config for the
+                  alias.
+                </p>
+              )}
             </div>
           )}
           {fieldError(testError)}
