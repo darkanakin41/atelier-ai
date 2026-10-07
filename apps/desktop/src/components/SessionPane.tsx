@@ -375,7 +375,7 @@ export const SessionPane = memo(function SessionPane({
               if (e.key === "Escape") { setEditing(false); }
               e.stopPropagation();
             }}
-            className="min-w-16 max-w-64 flex-1 bg-transparent font-mono text-xs font-medium tracking-wider focus-ring"
+            className="min-w-16 max-w-64 flex-1 bg-transparent font-mono text-xs font-medium tracking-wider px-1 focus-ring"
             style={{ color: isActive ? "var(--primary)" : undefined }}
           />
         ) : (

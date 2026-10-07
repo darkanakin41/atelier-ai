@@ -22,7 +22,6 @@ export function GitStatusChip({ status, className }: Props) {
       tone="custom"
       variant="filled"
       shape="square"
-      size="xs"
       className={cn("font-bold leading-none", className)}
       style={{ color, backgroundColor: `color-mix(in srgb, ${color} 16%, transparent)` }}
     >

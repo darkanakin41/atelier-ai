@@ -4,16 +4,6 @@ import { cn } from "@/lib/utils";
 export type ChipTone = "neutral" | "muted" | "success" | "warning" | "danger" | "info" | "custom";
 export type ChipVariant = "outline" | "filled" | "ghost" | "text";
 export type ChipShape = "pill" | "square";
-export type ChipSize = "2xs" | "xs" | "sm" | "md";
-
-// All sizes share text-xs, the floor for informative text.
-const SIZE_CLASSES: Record<ChipSize, string> = {
-  "2xs": "text-xs",
-  xs: "text-xs",
-  sm: "text-xs",
-  md: "text-xs",
-};
-
 const TONE_TEXT: Record<ChipTone, string> = {
   neutral: "text-muted-foreground",
   muted: "text-subtle-foreground",
@@ -50,14 +40,12 @@ type ChipProps = ComponentProps<"span"> & {
   tone?: ChipTone;
   variant?: ChipVariant;
   shape?: ChipShape;
-  size?: ChipSize;
 };
 
 export function Chip({
   tone = "neutral",
   variant = "outline",
   shape = "pill",
-  size = "2xs",
   className,
   ...props
 }: ChipProps) {
@@ -65,11 +53,10 @@ export function Chip({
     <span
       data-tone={tone}
       className={cn(
-        "inline-flex shrink-0 items-center",
+        "inline-flex shrink-0 items-center text-xs",
         shape === "square"
           ? cn("size-[15px] justify-center rounded-sm", variant === "outline" && "border")
           : cn("rounded-full", VARIANT_PADDING[variant]),
-        SIZE_CLASSES[size],
         TONE_TEXT[tone],
         variant === "outline" && TONE_BORDER[tone],
         variant === "filled" && TONE_FILL[tone],

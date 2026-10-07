@@ -30,7 +30,7 @@ export function StatusBar({ sessionCount, activeModel, activeIdentity, sessionSt
     >
       <span>{sessionCount} session{sessionCount !== 1 ? "s" : ""}</span>
       {activeIdentity && (
-        <Chip tone="info" variant="outline" size="md">
+        <Chip tone="info" variant="outline">
           {activeIdentity}
         </Chip>
       )}

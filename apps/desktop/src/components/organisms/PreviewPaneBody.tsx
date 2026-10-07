@@ -171,7 +171,7 @@ export function PreviewPaneBody({ paneId, workspaceId, folder, url, detectedUrl,
 
   return (
     <div className="flex flex-1 flex-col">
-      <div className="flex shrink-0 items-center gap-1 border-b border-border px-2 py-1">
+      <div className="flex shrink-0 items-center gap-1 border-b border-border px-2 py-1 focus-ring">
         <Tooltip>
           <TooltipTrigger asChild>
             <button
@@ -221,7 +221,7 @@ export function PreviewPaneBody({ paneId, workspaceId, folder, url, detectedUrl,
           defaultValue={url ?? detectedUrl ?? ""}
           placeholder="http://localhost:3000"
           onKeyDown={(e) => { if (e.key === "Enter") handleNavigate(); }}
-          className="min-w-0 flex-1 bg-transparent font-mono text-xs text-foreground focus-ring placeholder:text-subtle-foreground"
+          className="min-w-0 flex-1 bg-transparent font-mono text-xs text-foreground outline-none placeholder:text-subtle-foreground"
         />
         {resolvedUrl && (
           <Tooltip>

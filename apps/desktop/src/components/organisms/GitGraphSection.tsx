@@ -104,7 +104,7 @@ export function GitGraphSection({ folder, remoteHost }: Props) {
             <div className="flex items-center gap-1.5 font-mono text-xs">
               <span className="text-subtle-foreground">{node.commit.hash.slice(0, 7)}</span>
               {node.commit.refs.map((ref) => (
-                <Chip key={ref} tone="info" variant="outline" size="2xs" className="font-mono">
+                <Chip key={ref} tone="info" variant="outline" className="font-mono">
                   {ref}
                 </Chip>
               ))}

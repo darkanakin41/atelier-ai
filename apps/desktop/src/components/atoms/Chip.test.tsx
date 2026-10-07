@@ -73,8 +73,8 @@ describe("Chip", () => {
     expect(screen.getByText("Label")).toHaveClass("custom-class");
   });
 
-  it.each(["2xs", "xs", "sm", "md"] as const)("keeps size %s on the text-xs floor", (size) => {
-    render(<Chip size={size}>Label</Chip>);
+  it("sits on the text-xs floor", () => {
+    render(<Chip>Label</Chip>);
     expect(screen.getByText("Label")).toHaveClass("text-xs");
   });
 });

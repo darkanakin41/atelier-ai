@@ -199,6 +199,8 @@ export function NotificationCenter() {
                     {group.events.map((event) => {
                       const unread = isEventUnread(event, sessionStatusMap, sessionUnreadMap);
                       const stale = isEventStale(event, sessionStatusMap);
+                      const fullTime = new Date(event.timestamp).toLocaleString();
+                      const fullTimeId = `notification-time-${event.id}`;
                       return (
                       <div
                         key={event.id}
@@ -208,6 +210,7 @@ export function NotificationCenter() {
                         <button
                           type="button"
                           onClick={() => onJump(event)}
+                          aria-describedby={fullTimeId}
                           className="flex flex-1 items-start gap-2 rounded-md py-0.5 text-left hover:bg-accent"
                         >
                           <StatusDot status={toStatus(event.type)} className="mt-1.5" />
@@ -225,12 +228,16 @@ export function NotificationCenter() {
                             />
                             <Tooltip>
                               <TooltipTrigger asChild>
-                                <span className="text-xs text-muted-foreground">
+                                <time
+                                  dateTime={new Date(event.timestamp).toISOString()}
+                                  className="text-xs text-muted-foreground"
+                                >
                                   {formatRelativeTime(event.timestamp)}
-                                </span>
+                                </time>
                               </TooltipTrigger>
-                              <TooltipContent>{new Date(event.timestamp).toLocaleString()}</TooltipContent>
+                              <TooltipContent>{fullTime}</TooltipContent>
                             </Tooltip>
+                            <span id={fullTimeId} className="sr-only">{fullTime}</span>
                           </span>
                         </button>
                         <button

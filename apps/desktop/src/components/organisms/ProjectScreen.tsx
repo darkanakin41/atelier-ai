@@ -298,7 +298,7 @@ export function ProjectScreen({ projectId, onClose, onBackToDashboard, onOpenWor
           aria-label="Project name"
         />
         <span className="flex items-center gap-1 font-mono text-xs text-subtle-foreground">
-          <MachineIndicator host={project.host} className="size-3.5" />
+          <MachineIndicator host={project.host} className="size-3.5" decorative />
           {project.host ?? "This machine"}
         </span>
         <span className="font-mono text-xs text-faint-foreground">·</span>

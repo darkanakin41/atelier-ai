@@ -157,7 +157,7 @@ export function WorkspaceRow({ workspace, active, sessionCount, status, blockedC
               <Tooltip>
                 <TooltipTrigger asChild>
                   <span>
-                    <BellOff className="size-2.5 text-subtle-foreground" aria-label="Notifications muted" />
+                    <BellOff className="size-2.5 text-subtle-foreground" role="img" aria-label="Notifications muted" />
                   </span>
                 </TooltipTrigger>
                 <TooltipContent>Notifications muted</TooltipContent>
@@ -168,7 +168,7 @@ export function WorkspaceRow({ workspace, active, sessionCount, status, blockedC
               <Tooltip>
                 <TooltipTrigger asChild>
                   <span>
-                    <Bookmark className={`size-2.5 ${FLAGGED_COLOR}`} aria-label="Flagged for follow-up" />
+                    <Bookmark className={`size-2.5 ${FLAGGED_COLOR}`} role="img" aria-label="Flagged for follow-up" />
                   </span>
                 </TooltipTrigger>
                 <TooltipContent>Flagged for follow-up</TooltipContent>

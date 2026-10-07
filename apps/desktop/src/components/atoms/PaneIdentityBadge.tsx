@@ -11,7 +11,6 @@ export function PaneIdentityBadge({ identity }: Props) {
   return (
     <Chip
       variant="ghost"
-      size="md"
       className="gap-1 font-mono transition-colors"
       title={identity.label}
     >

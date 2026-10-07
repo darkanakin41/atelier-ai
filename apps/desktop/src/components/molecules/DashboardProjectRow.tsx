@@ -21,7 +21,7 @@ export function DashboardProjectRow({ name, host, workspaceCount, agentIds, onOp
       onClick={onOpen}
       className="flex w-full items-center gap-2 rounded-md border border-border bg-card/40 px-3 py-2 text-left transition-colors hover:bg-surface-1"
     >
-      <MachineIndicator host={host} className="size-3.5 shrink-0 text-subtle-foreground" />
+      <MachineIndicator host={host} className="size-3.5 shrink-0 text-subtle-foreground" decorative={!!host} />
       <TruncatedText value={name} className="text-sm font-semibold" />
       {host && <TruncatedText value={host} className="font-mono text-xs text-subtle-foreground" />}
       <span className="ml-auto shrink-0 font-mono text-xs text-subtle-foreground">

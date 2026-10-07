@@ -770,7 +770,7 @@ export function CommandPalette({
               onChange={(e) => setQuery(e.target.value)}
               onKeyDown={handleKeyDown}
               placeholder="Search, or use > # / ! …"
-              className="flex-1 bg-transparent text-sm text-foreground focus-ring placeholder:text-subtle-foreground"
+              className="flex-1 bg-transparent text-sm text-foreground outline-none placeholder:text-subtle-foreground"
             />
             <kbd className="rounded-md border border-border px-1.5 font-mono text-micro text-subtle-foreground">
               ESC

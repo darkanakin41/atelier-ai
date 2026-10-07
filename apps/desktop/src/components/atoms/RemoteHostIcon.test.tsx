@@ -21,7 +21,12 @@ describe("RemoteHostIcon", () => {
   it("is not focusable and names the host on the icon", () => {
     const { container } = renderWithTooltip(<RemoteHostIcon host="prod" />);
     expect(container.querySelector("[tabindex]")).toBeNull();
-    expect(container.querySelector(".lucide-server")).toHaveAttribute("aria-label", "prod");
+    expect(screen.getByRole("img", { name: "prod" })).toBeInTheDocument();
+  });
+
+  it("stays silent when decorative, for callers that already show the host as text", () => {
+    renderWithTooltip(<RemoteHostIcon host="prod" decorative />);
+    expect(screen.queryByRole("img")).toBeNull();
   });
 
   it("applies a custom className to the icon", () => {

@@ -20,7 +20,7 @@ export function GitRepoBadge({ info, workspaceId, folder, onOpenWorkspace }: Pro
   const chips = (
     <>
       {info.branch && (
-        <Chip tone="muted" variant="outline" size="2xs" className="font-mono" title={`Branch: ${info.branch}`}>
+        <Chip tone="muted" variant="outline" className="font-mono" title={`Branch: ${info.branch}`}>
           {info.branch}
         </Chip>
       )}
@@ -28,7 +28,6 @@ export function GitRepoBadge({ info, workspaceId, folder, onOpenWorkspace }: Pro
         <Chip
           tone="warning"
           variant="outline"
-          size="2xs"
           className="font-mono"
           title={`${info.dirtyCount} uncommitted file${info.dirtyCount === 1 ? "" : "s"}`}
         >

@@ -235,7 +235,7 @@ vi.mock("@/lib/highlight", () => ({ getHljs: vi.fn(() => Promise.resolve()) }));
 
 // --- Heavy child component stubs ---
 const sidebarApi = vi.hoisted(() => ({
-  props: undefined as undefined | { onOpenProject: (projectId: string) => void; onNewWorkspace: () => void; isWorkspaceView: boolean; collapsed: boolean; width: number },
+  props: undefined as undefined | { onOpenProject: (projectId: string) => void; onNewWorkspace: () => void; isWorkspaceView: boolean; activeProjectId?: string; collapsed: boolean; width: number },
 }));
 vi.mock("@/components/Sidebar", () => ({
   Sidebar: (props: typeof sidebarApi.props) => {
@@ -2514,6 +2514,18 @@ describe("navbar — Settings and version buttons", () => {
 
     fireEvent.click(within(header).getByRole("button", { name: "Dashboard" }));
     expect(sidebarApi.props?.isWorkspaceView).toBe(false);
+  });
+
+  it("passes the open project's id to the Sidebar only while its screen is showing", () => {
+    render(<App />);
+    expect(sidebarApi.props?.activeProjectId).toBeUndefined();
+
+    fireEvent.click(screen.getByText("open-project-p1"));
+    expect(sidebarApi.props?.activeProjectId).toBe("p1");
+
+    const header = document.querySelector<HTMLElement>("header[data-tauri-drag-region]")!;
+    fireEvent.click(within(header).getByRole("button", { name: "Dashboard" }));
+    expect(sidebarApi.props?.activeProjectId).toBeUndefined();
   });
 });
 

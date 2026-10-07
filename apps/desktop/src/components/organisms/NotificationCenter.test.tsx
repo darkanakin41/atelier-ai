@@ -269,6 +269,16 @@ describe("NotificationCenter", () => {
     expect(jump.querySelector("[tabindex]")).toBeNull();
   });
 
+  it("gives the jump button the absolute timestamp as its description", () => {
+    const event = makeEvent({ id: "e1", type: "done", message: "Finished" });
+    mockNotifications.state.events = [event];
+    render(<NotificationCenter />);
+    openPanel();
+    const jump = screen.getByText("Finished").closest("button")!;
+    expect(jump).toHaveAccessibleDescription(new Date(event.timestamp).toLocaleString());
+    expect(jump.querySelector("time")).toHaveAttribute("dateTime", new Date(event.timestamp).toISOString());
+  });
+
   it("shows a filtered-empty state when events exist but none match the filter", () => {
     mockNotifications.state.events = [makeEvent({ id: "e1", type: "blocked", message: "Blocked one" })];
     render(<NotificationCenter />);

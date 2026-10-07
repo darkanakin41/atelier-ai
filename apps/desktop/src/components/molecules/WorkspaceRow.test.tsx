@@ -194,9 +194,10 @@ describe("WorkspaceRow", () => {
     expect(button.querySelector("[tabindex]")).toBeNull();
     expect(container.querySelectorAll("button")).toHaveLength(1);
     expect(screen.getByRole("img", { name: "2 sessions need you" })).toBeInTheDocument();
-    expect(button.querySelector('[aria-label="Notifications muted"]')).toBeInTheDocument();
-    expect(button.querySelector('[aria-label="Flagged for follow-up"]')).toBeInTheDocument();
-    expect(button.querySelector('[aria-label="myserver"]')).toBeInTheDocument();
+    expect(screen.getByRole("img", { name: "Notifications muted" })).toBeInTheDocument();
+    expect(screen.getByRole("img", { name: "Flagged for follow-up" })).toBeInTheDocument();
+    expect(screen.getByRole("img", { name: "myserver" })).toBeInTheDocument();
+    expect(button).toHaveAccessibleName(/myserver/);
   });
 
   it("marks the active row with aria-current", () => {

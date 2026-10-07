@@ -43,7 +43,7 @@ export function TerminalSearchBar({
 
   return (
     <div
-      className="absolute right-3 top-2 z-20 flex items-center gap-1 rounded-md bg-card/95 px-2 py-1 shadow-[var(--elevation-2)] backdrop-blur-sm"
+      className="absolute right-3 top-2 z-20 flex items-center gap-1 rounded-md bg-card/95 px-2 py-1 shadow-[var(--elevation-2)] backdrop-blur-sm focus-ring"
       style={{ minWidth: "220px" }}
     >
       <input
@@ -58,7 +58,7 @@ export function TerminalSearchBar({
           if (e.key === "Escape") onClose();
         }}
         placeholder="Search…"
-        className="min-w-0 flex-1 bg-transparent font-mono text-xs text-foreground focus-ring placeholder:text-subtle-foreground"
+        className="min-w-0 flex-1 bg-transparent font-mono text-xs text-foreground outline-none placeholder:text-subtle-foreground"
       />
       <span role="status" className="shrink-0 font-mono text-xs text-subtle-foreground tabular-nums">
         {status}
