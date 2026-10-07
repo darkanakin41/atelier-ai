@@ -89,7 +89,7 @@ fn visit_session(stats: &mut SessionStats, v: &Value) {
 
 /// One pass: each line is parsed once and feeds both the session fields and
 /// the ledger's day buckets.
-pub(crate) fn parse_session<R: BufRead>(reader: R) -> SessionStats {
+fn parse_session<R: BufRead>(reader: R) -> SessionStats {
     let mut stats = SessionStats::default();
     let mut buckets = DayBuckets::default();
     for_each_json_line(reader, |v| {

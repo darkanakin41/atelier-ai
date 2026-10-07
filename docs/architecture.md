@@ -240,13 +240,15 @@ Account-detection commands (`src/commands/claude_account.rs`):
   ledger row. Returns `missing` / `unchanged` / `fresh { version, stats }`: the
   version is a size+mtime stamp (local: metadata; remote: `stat` in the same
   SSH command), and passing it back skips the read, parse and transfer when the
-  file hasn't changed. Local reads are UTF-8-lossy (a mid-append tear is fine);
+  file hasn't changed. A remote `stat` without `-c` (non-GNU) yields no
+  version (`null`), so every read of that file is a full one. Local reads are UTF-8-lossy (a mid-append tear is fine);
   a vanished file is `missing`, other I/O errors are errors. Frontend:
   `store/sessionStats.ts` caches results by `claudeSessionId` (keeping the last
   value on error, pruned when the pane closes), shared by the pane header's
   `SessionStatsChip` and the status bar's `StatusBarSessionStats` (focused
   pane). A refresh requested while one is in flight runs exactly one follow-up
-  read rather than being dropped. `lib/useSessionStatsRefresh.ts` (one per
+  read rather than being dropped; closing the pane invalidates any read still in
+  flight so it can't write the entry back. `lib/useSessionStatsRefresh.ts` (one per
   pane) re-reads on every status change — delayed ~1.5s off `working`, since
   the `turn_duration` line lands after the Stop hook that flips the pane to
   done — and every 20s only while working; no polling at rest. Derivations
