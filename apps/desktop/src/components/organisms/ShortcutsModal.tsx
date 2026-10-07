@@ -4,16 +4,15 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { Eyebrow } from "@/components/atoms/Eyebrow";
-import { ShortcutKeys } from "@/components/molecules/ShortcutKeys";
+import { ShortcutList } from "@/components/organisms/ShortcutList";
 import { shortcutsByScope } from "@/lib/shortcuts";
+
+const GROUPS = shortcutsByScope();
 
 type Props = {
   open: boolean;
   onClose: () => void;
 };
-
-const GROUPS = shortcutsByScope();
 
 export function ShortcutsModal({ open, onClose }: Props) {
   return (
@@ -28,26 +27,7 @@ export function ShortcutsModal({ open, onClose }: Props) {
           </DialogTitle>
         </DialogHeader>
 
-        <div className="min-h-0 overflow-y-auto pr-1 columns-1 gap-10 md:columns-2">
-          {GROUPS.map((group) => (
-            <section key={group.scope} className="break-inside-avoid mb-5 flex flex-col gap-1.5">
-              <Eyebrow tone="section" className="font-medium">
-                {group.title}
-              </Eyebrow>
-              <ul>
-                {group.shortcuts.map((shortcut) => (
-                  <li
-                    key={shortcut.id}
-                    className="flex items-center justify-between gap-4 border-b border-border/40 py-1.5 last:border-0"
-                  >
-                    <span className="font-mono text-micro text-muted-foreground">{shortcut.label}</span>
-                    <ShortcutKeys keys={shortcut.keys} />
-                  </li>
-                ))}
-              </ul>
-            </section>
-          ))}
-        </div>
+        <ShortcutList groups={GROUPS} className="min-h-0 overflow-y-auto pr-1 columns-1 gap-10 md:columns-2" />
       </DialogContent>
     </Dialog>
   );
