@@ -31,6 +31,7 @@ pub mod rebase;
 pub mod remote_file;
 pub mod remote_process_tree;
 pub mod scrollback;
+pub mod session_stats;
 pub mod session_title;
 pub mod skills;
 pub mod ssh;

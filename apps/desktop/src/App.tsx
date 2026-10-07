@@ -20,7 +20,9 @@ import { ATTENTION_BUTTON_CLASSES } from "@/lib/attentionButtonClasses";
 import { WorkspacePanel } from "@/components/WorkspacePanel";
 import { ResizeHandle } from "@/components/atoms/ResizeHandle";
 import { useThemeVars } from "@/lib/useThemeVars";
-import { collectLeaves, resolveActiveModel } from "@/lib/paneTree";
+import { collectLeaves, findLeaf, resolveActiveModel } from "@/lib/paneTree";
+import { statsSessionId } from "@/lib/sessionStats";
+import { useSessionStats } from "@/store/sessionStats";
 import { WorkspacePaneLayer } from "@/components/organisms/WorkspacePaneLayer";
 import { computeDropZone } from "@/lib/dropZone";
 import { useConfirmedPaneClose } from "@/lib/useConfirmedPaneClose";
@@ -195,6 +197,10 @@ function App() {
       ),
     [activeLayout, activeWorkspace, activeWorkspaceProject, globalLaunchDefaults],
   );
+
+  const focusedSession = activeLayout ? findLeaf(activeLayout.root, activeLayout.activeSessionId)?.session : undefined;
+  const activeStatsId = focusedSession && activeWorkspace ? statsSessionId(focusedSession, activeWorkspace.agentId) : undefined;
+  const activeSessionStats = useSessionStats((s) => (activeStatsId ? s.byId[activeStatsId] : undefined));
 
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [paletteInitialQuery, setPaletteInitialQuery] = useState<string | undefined>(undefined);
@@ -1009,6 +1015,8 @@ function App() {
               sessionCount={activeLayout ? collectLeaves(activeLayout.root).length : 0}
               activeModel={activeSessionModel}
               activeIdentity={activeIdentity}
+              sessionStats={activeSessionStats}
+              sessionWorking={focusedSession?.status === "working"}
             />
 
           </div>

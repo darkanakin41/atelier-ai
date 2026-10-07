@@ -1,6 +1,17 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
 import { StatusBar } from "./StatusBar";
+import type { SessionStats } from "@/lib/sessionStats";
+
+const stats: SessionStats = {
+  startedAt: null,
+  lastPromptAt: null,
+  lastTurnDurationMs: 5_000,
+  lastTurnEndedAt: null,
+  latestModel: "claude-sonnet-5",
+  latestContextTokens: 190_000,
+  days: [],
+};
 
 describe("StatusBar", () => {
   it("renders '0 sessions' correctly", () => {
@@ -67,5 +78,24 @@ describe("StatusBar", () => {
     const root = screen.getByText("0 sessions").parentElement!;
     expect(root).toHaveAttribute("aria-hidden", "true");
     expect(root).toHaveClass("invisible");
+  });
+
+  it("shows the focused session's stats with the full breakdown as a title", () => {
+    render(<StatusBar sessionCount={1} sessionStats={stats} />);
+    const el = screen.getByTestId("status-bar-session-stats");
+    expect(el).toHaveTextContent("ctx 95% · 0 tok · $0.00 · last turn 5s");
+    expect(el).toHaveAttribute("data-tone", "danger");
+    expect(el.getAttribute("title")).toContain("Last turn: 5s");
+  });
+
+  it("omits session stats, and runs no clock, when there are none", () => {
+    vi.useFakeTimers();
+    try {
+      render(<StatusBar sessionCount={1} sessionStats={null} />);
+      expect(screen.queryByTestId("status-bar-session-stats")).toBeNull();
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

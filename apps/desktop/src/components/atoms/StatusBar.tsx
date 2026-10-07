@@ -1,10 +1,16 @@
 import { cn } from "@/lib/utils";
 import { Chip } from "@/components/atoms/Chip";
+import { StatusBarSessionStats } from "@/components/atoms/StatusBarSessionStats";
+import type { SessionStats } from "@/lib/sessionStats";
 
 type StatusBarProps = {
   sessionCount: number;
   activeModel?: string;
   activeIdentity?: string;
+  // The focused pane's transcript stats (see store/sessionStats.ts); absent
+  // for non-Claude panes or before the first turn.
+  sessionStats?: SessionStats | null;
+  sessionWorking?: boolean;
   // Visually hides the bar (and removes it from the a11y tree) while an
   // overlay covers the workspace, without unmounting it — unmounting would
   // change the flex column's child count and reflow/resize the terminal
@@ -12,7 +18,7 @@ type StatusBarProps = {
   hidden?: boolean;
 };
 
-export function StatusBar({ sessionCount, activeModel, activeIdentity, hidden = false }: StatusBarProps) {
+export function StatusBar({ sessionCount, activeModel, activeIdentity, sessionStats, sessionWorking = false, hidden = false }: StatusBarProps) {
   const modelLabel = activeModel ? `model: ${activeModel}` : null;
   return (
     <div
@@ -31,6 +37,7 @@ export function StatusBar({ sessionCount, activeModel, activeIdentity, hidden = 
       <span className="flex-1 text-center truncate" title={modelLabel ?? undefined}>
         {modelLabel}
       </span>
+      {sessionStats && <StatusBarSessionStats stats={sessionStats} working={sessionWorking} />}
     </div>
   );
 }

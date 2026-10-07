@@ -7,8 +7,11 @@ import { renderWithTooltip as render } from "@/test/renderWithProviders";
 import { SessionPane } from "./SessionPane";
 import { Terminal } from "@/components/Terminal";
 import { CodeViewer } from "@/components/organisms/CodeViewer";
+import { SessionStatsChip } from "@/components/molecules/SessionStatsChip";
 import { quotePathForShell } from "@/lib/terminalInput";
 import type { Session } from "@/store/workspaces";
+import { useSessionStats } from "@/store/sessionStats";
+import type { SessionStats } from "@/lib/sessionStats";
 
 const mockDndContext = vi.hoisted(() => ({
   active: null as null | { id: string; rect: { current: { translated: { left: number; top: number; width: number; height: number } | null } } },
@@ -52,6 +55,9 @@ vi.mock("@/components/Terminal", () => ({
   }),
 }));
 vi.mock("@/components/organisms/CodeViewer", () => ({ CodeViewer: vi.fn(() => null) }));
+const { mockStatsRefresh } = vi.hoisted(() => ({ mockStatsRefresh: vi.fn() }));
+vi.mock("@/lib/useSessionStatsRefresh", () => ({ useSessionStatsRefresh: mockStatsRefresh }));
+vi.mock("@/components/molecules/SessionStatsChip", () => ({ SessionStatsChip: vi.fn(() => null) }));
 const mockOpenFile = vi.hoisted(() => vi.fn());
 const mockWorkspaces = vi.hoisted(() => ({ current: [] as { id: string; folder: string }[] }));
 const mockAttachHoverPtyId = vi.hoisted(() => ({ current: null as string | null }));
@@ -1284,5 +1290,57 @@ describe("SessionPane starting indicator", () => {
     // it and hide it. Regression guard for that specific shape, not just that
     // Terminal renders (which the old overlay also satisfied).
     expect(screen.getByText("Starting…").closest("[class*='absolute']")).toBeNull();
+  });
+});
+
+describe("SessionPane session stats (#529)", () => {
+  afterEach(() => {
+    useSessionStats.setState({ byId: {} });
+    mockStatsRefresh.mockClear();
+    vi.mocked(SessionStatsChip).mockClear();
+  });
+
+  const stats: SessionStats = {
+    startedAt: null,
+    lastPromptAt: null,
+    lastTurnDurationMs: null,
+    lastTurnEndedAt: null,
+    latestModel: "claude-sonnet-5",
+    latestContextTokens: 20_000,
+    days: [],
+  };
+
+  it("refreshes a local Claude pane's stats with its id and status", () => {
+    render(<SessionPane {...baseProps} session={makeSession({ claudeSessionId: "cs-1", status: "done" })} />);
+    expect(mockStatsRefresh).toHaveBeenLastCalledWith("cs-1", undefined, "done");
+  });
+
+  it("refreshes a remote pane's stats through its host", () => {
+    render(<SessionPane {...baseProps} remoteHost="box" session={makeSession({ claudeSessionId: "cs-1" })} />);
+    expect(mockStatsRefresh).toHaveBeenLastCalledWith("cs-1", "box", "working");
+  });
+
+  it("does not refresh for a non-Claude agent", () => {
+    render(<SessionPane {...baseProps} agentId="pi" session={makeSession({ claudeSessionId: "cs-1" })} />);
+    expect(mockStatsRefresh).toHaveBeenLastCalledWith(undefined, undefined, "working");
+  });
+
+  it.each([
+    ["working", true],
+    ["done", false],
+  ] as const)("renders the chip for a %s pane with working=%s, hidden at narrow widths", (status, working) => {
+    useSessionStats.setState({ byId: { "cs-1": stats } });
+    render(<SessionPane {...baseProps} session={makeSession({ claudeSessionId: "cs-1", status })} />);
+    expect(vi.mocked(SessionStatsChip).mock.lastCall?.[0]).toEqual({
+      stats,
+      working,
+      className: "hidden @md:inline-flex",
+    });
+  });
+
+  it("renders no chip before the transcript exists", () => {
+    useSessionStats.setState({ byId: { "cs-1": null } });
+    render(<SessionPane {...baseProps} session={makeSession({ claudeSessionId: "cs-1" })} />);
+    expect(SessionStatsChip).not.toHaveBeenCalled();
   });
 });

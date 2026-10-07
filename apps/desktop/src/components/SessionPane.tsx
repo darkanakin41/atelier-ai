@@ -19,6 +19,10 @@ import { derivePaneIdentity } from "@/lib/paneIdentity";
 import { HandoffNoteBanner } from "@/components/molecules/HandoffNoteBanner";
 import { PaneExitedBar } from "@/components/molecules/PaneExitedBar";
 import { SessionStartingBadge } from "@/components/molecules/SessionStartingBadge";
+import { SessionStatsChip } from "@/components/molecules/SessionStatsChip";
+import { statsSessionId } from "@/lib/sessionStats";
+import { useSessionStatsRefresh } from "@/lib/useSessionStatsRefresh";
+import { useSessionStats } from "@/store/sessionStats";
 import { useConfirm } from "@/lib/useConfirm";
 import { useConfirmedPaneClose } from "@/lib/useConfirmedPaneClose";
 import { computeDropZone } from "@/lib/dropZone";
@@ -238,6 +242,10 @@ export const SessionPane = memo(function SessionPane({
 
   const isAttachHoverTarget = useWorkspaces((s) => s.attachHoverPtyId === ptyId);
 
+  const statsId = statsSessionId(session, agentId);
+  useSessionStatsRefresh(statsId, remoteHost, session.status);
+  const stats = useSessionStats((s) => (statsId ? s.byId[statsId] : undefined));
+
   const statusRing =
     session.status === "blocked"
       ? { color: "var(--signal-amber)", glow: "var(--signal-amber-glow)" }
@@ -307,7 +315,7 @@ export const SessionPane = memo(function SessionPane({
       {/* Header */}
       <div
         className={cn(
-          "flex h-7 shrink-0 items-center gap-1 px-1.5",
+          "@container flex h-7 shrink-0 items-center gap-1 px-1.5",
           isActive ? "bg-muted/50" : "bg-muted/15",
         )}
         style={{
@@ -398,6 +406,8 @@ export const SessionPane = memo(function SessionPane({
             <TooltipContent>Double-click (or Enter) to rename</TooltipContent>
           </Tooltip>
         )}
+
+        {stats && <SessionStatsChip stats={stats} working={session.status === "working"} className="hidden @md:inline-flex" />}
 
         {/* Split right and split down are the same action in a different
             direction, so both stay always-visible at the same interaction

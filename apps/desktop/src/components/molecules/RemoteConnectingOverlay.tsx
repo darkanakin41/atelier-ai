@@ -1,4 +1,5 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
+import { useNow } from "@/lib/useNow";
 import { LoadingSpinner } from "@/components/atoms/LoadingSpinner";
 import { Button } from "@/components/ui/button";
 
@@ -12,13 +13,8 @@ type Props = {
 // The backdrop stays pointer-events-none so the pane underneath remains
 // interactive — only the card itself (and its Cancel button) takes clicks.
 export function RemoteConnectingOverlay({ host, onCancel }: Props) {
-  const [elapsedS, setElapsedS] = useState(0);
-
-  useEffect(() => {
-    const startedAt = Date.now();
-    const id = setInterval(() => setElapsedS(Math.floor((Date.now() - startedAt) / 1000)), 1000);
-    return () => clearInterval(id);
-  }, []);
+  const [startedAt] = useState(() => Date.now());
+  const elapsedS = Math.floor((useNow(1000) - startedAt) / 1000);
 
   return (
     <div className="pointer-events-none absolute inset-0 flex items-center justify-center p-4">
