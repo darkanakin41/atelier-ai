@@ -32,13 +32,21 @@ function toFormValues(host?: RegisteredSshHost): SshHostFormValues {
   };
 }
 
-function toHost(values: SshHostFormValues): RegisteredSshHost {
+const TARGET_FIELDS = ["hostname", "user", "port"] as const;
+
+// Editing the hostname, user or port makes them the user's own (manual);
+// otherwise the row keeps its source, so an imported host keeps following
+// ~/.ssh/config.
+function toHost(values: SshHostFormValues, host?: RegisteredSshHost): RegisteredSshHost {
+  const saved = toFormValues(host);
+  const targetUnchanged = !!host && TARGET_FIELDS.every((f) => values[f].trim() === saved[f]);
   return {
     alias: values.alias.trim(),
     hostname: values.hostname.trim() || undefined,
     user: values.user.trim() || undefined,
     port: values.port.trim() ? Number(values.port) : undefined,
     identityFile: values.identityFile.trim() || undefined,
+    source: targetUnchanged ? host.source : "manual",
   };
 }
 
@@ -129,7 +137,7 @@ export function SshHostDialog({ open, onOpenChange, host }: Props) {
     setTestResult(undefined);
     setTestError(undefined);
     try {
-      const result = await testSshConnection(toHost(values), agentBinary);
+      const result = await testSshConnection(toHost(values, host), agentBinary);
       if (request === testRequest.current) setTestResult(result);
     } catch (e) {
       if (request === testRequest.current) setTestError(parseError(e));
@@ -142,7 +150,7 @@ export function SshHostDialog({ open, onOpenChange, host }: Props) {
     setSubmitAttempted(true);
     if (!isValid) return;
     if (!(await checkIdentityFile(identityFile))) return;
-    const next = toHost(values);
+    const next = toHost(values, host);
     if (host) await updateHost(host.alias, next);
     else await addHost(next);
     onOpenChange(false);

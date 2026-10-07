@@ -77,7 +77,7 @@ pub fn remote_shell_watch_start(app: AppHandle, id: String, host: String, root_p
     // status_watch_remote_start's tail tick (registered into the other slot
     // of the same shared `RemoteSessionWatch`, #491) rather than a second
     // thread of its own.
-    let control_path = ssh_control_path(&id);
+    let control_path = ssh_control_path(&id, &host);
     let cmd = poll_command(&root_pid_path);
     let tick_host = host.clone();
     let tick_control_path = control_path.clone();

@@ -9,7 +9,7 @@ describe("testSshConnection", () => {
   it("sends the alias as the host alongside the host's own fields", async () => {
     mockInvoke.mockResolvedValue("result");
     await testSshConnection(
-      { alias: "prod", hostname: "10.0.0.1", user: "deploy", port: 2222, identityFile: "/keys/id" },
+      { alias: "prod", hostname: "10.0.0.1", user: "deploy", port: 2222, source: "manual", identityFile: "/keys/id" },
       "claude",
     );
     expect(mockInvoke).toHaveBeenCalledWith("test_ssh_connection", {
@@ -17,6 +17,7 @@ describe("testSshConnection", () => {
       hostname: "10.0.0.1",
       user: "deploy",
       port: 2222,
+      source: "manual",
       identityFile: "/keys/id",
       agentBinary: "claude",
     });

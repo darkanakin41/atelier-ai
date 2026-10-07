@@ -23,7 +23,7 @@ export function sshCheckRows(result: SshConnectionTest, agentBinary: string): Ss
 }
 
 export function testSshConnection(
-  { alias, hostname, user, port, identityFile }: SshHost,
+  { alias, hostname, user, port, source, identityFile }: SshHost,
   agentBinary: string,
 ): Promise<SshConnectionTest> {
   return invoke<SshConnectionTest>("test_ssh_connection", {
@@ -31,6 +31,7 @@ export function testSshConnection(
     hostname,
     user,
     port,
+    source,
     identityFile,
     agentBinary,
   });

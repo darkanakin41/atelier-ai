@@ -1,6 +1,6 @@
 use crate::commands::ssh::{
-    is_valid_ssh_hostname, is_valid_ssh_user, shell_quote, ssh_exec_with_host_options, validate_identity_file,
-    HostOptions,
+    follows_ssh_config, is_valid_port, is_valid_ssh_hostname, is_valid_ssh_user, read_ssh_hosts, shell_quote,
+    ssh_exec_with_host_options, validate_identity_file, HostOptions, SshHost,
 };
 use serde::Serialize;
 use std::io::Read;
@@ -64,20 +64,14 @@ fn probe_command(agent_binary: &str) -> String {
 /// A fresh, non-interactive connection: `BatchMode=yes` fails fast instead of
 /// prompting, and ControlMaster is disabled so neither Atelier's own
 /// multiplexed sockets nor a user-config master can mask an auth problem.
-/// `StrictHostKeyChecking=yes` (ahead of the shared `accept-new`, so it wins)
-/// makes a never-seen host key fail the test instead of being pinned silently:
-/// the test is the one place the user is looking, so it's where a hostname
-/// that reaches the wrong machine should surface.
+/// Host keys follow the same `accept-new` as panes, so a first test trusts a
+/// new key exactly as opening a pane would; `-v` makes ssh log that key's
+/// fingerprint so the result can show it for the user to verify.
 fn probe_ssh_command(host: &str, options: &HostOptions, agent_binary: &str) -> Command {
     ssh_exec_with_host_options(
         host,
         &probe_command(agent_binary),
-        &[
-            "-o", "BatchMode=yes",
-            "-o", "StrictHostKeyChecking=yes",
-            "-o", "ControlMaster=no",
-            "-o", "ControlPath=none",
-        ],
+        &["-v", "-o", "BatchMode=yes", "-o", "ControlMaster=no", "-o", "ControlPath=none"],
         options,
     )
 }
@@ -119,19 +113,33 @@ fn run_with_timeout(mut cmd: Command, timeout: Duration) -> Result<ProbeOutput, 
 }
 
 fn decisive_line(stderr: &str) -> Option<&str> {
-    stderr.lines().map(str::trim).filter(|line| !line.is_empty()).last()
+    stderr
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty() && !line.starts_with("debug"))
+        .last()
 }
 
-/// ssh's own wording (OpenSSH and Win32-OpenSSH alike); its last line is just
-/// "Host key verification failed.", which doesn't say what to do about it.
-fn host_key_failure(stderr: &str) -> Option<String> {
-    if !stderr.contains("Host key verification failed") {
+/// Only ssh's own exit status (255) counts, so remote output can't fake it.
+/// ssh's last line, "Host key verification failed.", doesn't say why.
+fn host_key_failure(output: &ProbeOutput) -> Option<String> {
+    (output.status.code() == Some(255) && output.stderr.contains("REMOTE HOST IDENTIFICATION HAS CHANGED"))
+        .then(|| "Host key changed since it was trusted — verify it before reconnecting".into())
+}
+
+/// The key ssh just added to known_hosts under `accept-new`, if any. Only
+/// lines before "Authenticated to" are read: anything after is the remote
+/// side's stderr, which could otherwise forge one.
+fn newly_trusted_host_key(stderr: &str) -> Option<String> {
+    let pre_auth: Vec<&str> =
+        stderr.lines().map(str::trim).take_while(|line| !line.starts_with("Authenticated to")).collect();
+    if !pre_auth.iter().any(|line| line.contains("Permanently added")) {
         return None;
     }
-    Some(if stderr.contains("REMOTE HOST IDENTIFICATION HAS CHANGED") {
-        "Host key changed since it was trusted — verify it before reconnecting".into()
-    } else {
-        "Unknown host key — connect once from a terminal to trust it".into()
+    let key = pre_auth.iter().find_map(|line| line.strip_prefix("debug1: Server host key: "));
+    Some(match key {
+        Some(key) => format!("new host key trusted ({key})"),
+        None => "new host key trusted".into(),
     })
 }
 
@@ -142,13 +150,16 @@ fn parse_probe_output(output: &ProbeOutput, agent_binary: &str) -> (CheckOutcome
         let reason = if output.timed_out {
             format!("Timed out after {timeout_secs}s")
         } else {
-            host_key_failure(&output.stderr)
+            host_key_failure(output)
                 .or_else(|| decisive_line(&output.stderr).map(String::from))
                 .unwrap_or_else(|| format!("ssh exited with status {}", output.status))
         };
         return (CheckOutcome::Fail(reason), CheckOutcome::Skipped);
     }
-    let connection = CheckOutcome::Pass("Authenticated without a prompt".into());
+    let connection = CheckOutcome::Pass(match newly_trusted_host_key(&output.stderr) {
+        Some(key) => format!("Authenticated without a prompt; {key}"),
+        None => "Authenticated without a prompt".into(),
+    });
     let agent = match lines.find_map(|line| line.strip_prefix(AGENT_MARKER)).map(str::trim) {
         Some("") => CheckOutcome::Fail(format!("`{agent_binary}` isn't on PATH in the login shell")),
         Some(found) => match found.strip_prefix("alias ") {
@@ -187,27 +198,31 @@ fn non_blank(value: Option<String>) -> Option<String> {
     value.filter(|v| !v.trim().is_empty())
 }
 
-/// The dialog's unsaved values, checked like the registry's but rejected
-/// rather than dropped: silently testing a different target than the one on
+/// The dialog's unsaved values, resolved the way the registry's are (an
+/// imported row leaves its target to `~/.ssh/config`) but rejected rather than
+/// dropped when invalid: silently testing a different target than the one on
 /// screen would make a pass meaningless.
 fn probe_options(
-    hostname: Option<String>,
-    user: Option<String>,
-    port: Option<u16>,
+    target: SshHost,
+    source: Option<&str>,
     identity_file: Option<String>,
+    ssh_config: impl FnOnce() -> Vec<SshHost>,
 ) -> Result<HostOptions, String> {
-    let hostname = non_blank(hostname);
-    let user = non_blank(user);
-    if let Some(h) = hostname.as_deref().filter(|h| !is_valid_ssh_hostname(h)) {
+    let identity_file = non_blank(identity_file);
+    let target = SshHost { hostname: non_blank(target.hostname), user: non_blank(target.user), ..target };
+    if follows_ssh_config(source, &target, ssh_config) {
+        return Ok(HostOptions { identity_file, ..HostOptions::default() });
+    }
+    if let Some(h) = target.hostname.as_deref().filter(|h| !is_valid_ssh_hostname(h)) {
         return Err(format!("Invalid hostname: {h}"));
     }
-    if let Some(u) = user.as_deref().filter(|u| !is_valid_ssh_user(u)) {
+    if let Some(u) = target.user.as_deref().filter(|u| !is_valid_ssh_user(u)) {
         return Err(format!("Invalid user: {u}"));
     }
-    if port == Some(0) {
+    if target.port.is_some_and(|port| !is_valid_port(port.into())) {
         return Err("Port must be between 1 and 65535".into());
     }
-    Ok(HostOptions { hostname, user, port, identity_file: non_blank(identity_file) })
+    Ok(HostOptions { hostname: target.hostname, user: target.user, port: target.port, identity_file })
 }
 
 #[tauri::command]
@@ -216,13 +231,15 @@ pub async fn test_ssh_connection(
     hostname: Option<String>,
     user: Option<String>,
     port: Option<u16>,
+    source: Option<String>,
     identity_file: Option<String>,
     agent_binary: String,
 ) -> Result<SshConnectionTest, String> {
     if !is_valid_binary_name(&agent_binary) {
         return Err(format!("Invalid agent binary name: {agent_binary}"));
     }
-    let options = probe_options(hostname, user, port, identity_file)?;
+    let target = SshHost { alias: host.clone(), hostname, user, port };
+    let options = probe_options(target, source.as_deref(), identity_file, read_ssh_hosts)?;
     tauri::async_runtime::spawn_blocking(move || {
         test_ssh_connection_blocking(&host, &options, &agent_binary, |cmd| run_with_timeout(cmd, PROBE_TIMEOUT))
     })
@@ -333,11 +350,12 @@ mod tests {
     }
 
     #[test]
-    fn probe_ssh_command_checks_host_keys_strictly_ahead_of_the_shared_accept_new() {
+    fn probe_ssh_command_accepts_new_host_keys_like_panes_and_logs_them() {
         let args = args_of(&probe_ssh_command("prod", &HostOptions::default(), "claude"));
-        let strict = args.iter().position(|a| a == "StrictHostKeyChecking=yes").unwrap();
-        let accept_new = args.iter().position(|a| a == "StrictHostKeyChecking=accept-new").unwrap();
-        assert!(strict < accept_new);
+        let dd = args.iter().position(|a| a == "--").unwrap();
+        assert!(args[..dd].iter().any(|a| a == "-v"));
+        assert!(args.iter().any(|a| a == "StrictHostKeyChecking=accept-new"));
+        assert!(!args.iter().any(|a| a == "StrictHostKeyChecking=yes"));
     }
 
     #[test]
@@ -346,52 +364,106 @@ mod tests {
         assert!(!args.iter().any(|a| a == "-i" || a.starts_with("HostName=") || a.starts_with("User=")));
     }
 
+    const NEW_KEY_STDERR: &str = "debug1: Connecting to 10.0.0.1 [10.0.0.1] port 22.\n\
+        debug1: Server host key: ssh-ed25519 SHA256:abc123\n\
+        Warning: Permanently added '10.0.0.1' (ED25519) to the list of known hosts.\n\
+        Authenticated to 10.0.0.1 ([10.0.0.1]:22) using \"publickey\".\n";
+
     #[test]
-    fn parse_explains_an_unknown_host_key() {
-        let out = output(
-            255,
-            "",
-            "No ED25519 host key is known for 10.0.0.1 and you have requested strict checking.\nHost key verification failed.\n",
-        );
+    fn parse_reports_a_newly_trusted_host_key_with_its_fingerprint() {
+        let out = output(0, "__ATELIER_SSH_OK__\n__ATELIER_AGENT__/bin/claude\n", NEW_KEY_STDERR);
         assert_eq!(
-            parse_probe_output(&out, "claude"),
-            (
-                CheckOutcome::Fail("Unknown host key — connect once from a terminal to trust it".into()),
-                CheckOutcome::Skipped
+            parse_probe_output(&out, "claude").0,
+            CheckOutcome::Pass(
+                "Authenticated without a prompt; new host key trusted (ssh-ed25519 SHA256:abc123)".into()
             )
         );
     }
 
     #[test]
-    fn parse_warns_about_a_changed_host_key() {
-        let out = output(
-            255,
-            "",
-            "@    WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED!     @\nHost key verification failed.\n",
-        );
+    fn parse_reports_a_new_host_key_even_without_its_fingerprint() {
+        let stderr = "Warning: Permanently added '10.0.0.1' (ED25519) to the list of known hosts.\n";
+        let out = output(0, "__ATELIER_SSH_OK__\n", stderr);
         assert_eq!(
             parse_probe_output(&out, "claude").0,
+            CheckOutcome::Pass("Authenticated without a prompt; new host key trusted".into())
+        );
+    }
+
+    #[test]
+    fn parse_ignores_a_host_key_notice_forged_after_authentication() {
+        let stderr = "debug1: Server host key: ssh-ed25519 SHA256:real\n\
+            Authenticated to 10.0.0.1 ([10.0.0.1]:22) using \"publickey\".\n\
+            Warning: Permanently added 'evil' (ED25519) to the list of known hosts.\n";
+        let out = output(0, "__ATELIER_SSH_OK__\n", stderr);
+        assert_eq!(parse_probe_output(&out, "claude").0, CheckOutcome::Pass("Authenticated without a prompt".into()));
+    }
+
+    const CHANGED_KEY_STDERR: &str =
+        "@    WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED!     @\nHost key verification failed.\n";
+
+    #[test]
+    fn parse_warns_about_a_changed_host_key() {
+        assert_eq!(
+            parse_probe_output(&output(255, "", CHANGED_KEY_STDERR), "claude").0,
             CheckOutcome::Fail("Host key changed since it was trusted — verify it before reconnecting".into())
         );
     }
 
     #[test]
+    fn parse_only_trusts_a_changed_host_key_warning_from_ssh_itself() {
+        assert_eq!(
+            parse_probe_output(&output(1, "", CHANGED_KEY_STDERR), "claude").0,
+            CheckOutcome::Fail("Host key verification failed.".into())
+        );
+    }
+
+    #[test]
+    fn parse_skips_verbose_debug_lines_when_picking_the_failure_reason() {
+        let stderr = "me@prod: Permission denied (publickey).\ndebug1: No more authentication methods to try.\n";
+        assert_eq!(
+            parse_probe_output(&output(255, "", stderr), "claude").0,
+            CheckOutcome::Fail("me@prod: Permission denied (publickey).".into())
+        );
+    }
+
+    fn target(hostname: Option<&str>, user: Option<&str>, port: Option<u16>) -> SshHost {
+        SshHost { alias: "prod".into(), hostname: hostname.map(String::from), user: user.map(String::from), port }
+    }
+
+    fn manual(t: SshHost) -> Result<HostOptions, String> {
+        probe_options(t, Some("manual"), None, || panic!("a marked row must not read the ssh config"))
+    }
+
+    #[test]
     fn probe_options_trims_blanks_to_none_and_keeps_valid_values() {
         assert_eq!(
-            probe_options(Some("10.0.0.1".into()), Some(" ".into()), Some(2222), Some(String::new())),
+            probe_options(target(Some("10.0.0.1"), Some(" "), Some(2222)), Some("manual"), Some(String::new()), Vec::new),
             Ok(HostOptions { hostname: Some("10.0.0.1".into()), port: Some(2222), ..HostOptions::default() })
         );
-        assert_eq!(probe_options(None, None, None, None), Ok(HostOptions::default()));
+        assert_eq!(manual(target(None, None, None)), Ok(HostOptions::default()));
     }
 
     #[test]
     fn probe_options_rejects_invalid_values_instead_of_dropping_them() {
         assert_eq!(
-            probe_options(Some("-oProxyCommand=x".into()), None, None, None),
+            manual(target(Some("-oProxyCommand=x"), None, None)),
             Err("Invalid hostname: -oProxyCommand=x".into())
         );
-        assert_eq!(probe_options(None, Some("a b".into()), None, None), Err("Invalid user: a b".into()));
-        assert_eq!(probe_options(None, None, Some(0), None), Err("Port must be between 1 and 65535".into()));
+        assert_eq!(manual(target(None, Some("a b"), None)), Err("Invalid user: a b".into()));
+        assert_eq!(manual(target(None, None, Some(0))), Err("Port must be between 1 and 65535".into()));
+    }
+
+    #[test]
+    fn probe_options_leaves_an_imported_target_to_ssh_config_but_keeps_the_key() {
+        let imported = probe_options(target(Some("10.0.0.1"), Some("deploy"), None), Some("ssh-config"), Some("/k".into()), || {
+            panic!("a marked row must not read the ssh config")
+        });
+        assert_eq!(imported, Ok(HostOptions { identity_file: Some("/k".into()), ..HostOptions::default() }));
+        let legacy = probe_options(target(Some("10.0.0.1"), None, None), None, None, || {
+            vec![target(Some("10.0.0.1"), None, None)]
+        });
+        assert_eq!(legacy, Ok(HostOptions::default()));
     }
 
     #[test]
@@ -577,7 +649,7 @@ __ATELIER_AGENT__/bin/claude
 
     #[test]
     fn the_command_rejects_an_invalid_agent_binary_before_probing() {
-        let result = tauri::async_runtime::block_on(test_ssh_connection("prod".into(), None, None, None, None, "a;b".into()));
+        let result = tauri::async_runtime::block_on(test_ssh_connection("prod".into(), None, None, None, None, None, "a;b".into()));
         assert_eq!(result.unwrap_err(), "Invalid agent binary name: a;b");
     }
 

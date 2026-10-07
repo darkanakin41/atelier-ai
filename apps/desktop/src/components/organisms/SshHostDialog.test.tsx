@@ -148,6 +148,7 @@ describe("SshHostDialog", () => {
       hostname: "10.0.0.2",
       user: undefined,
       port: 2222,
+      source: "manual",
     });
     expect(onOpenChange).toHaveBeenCalledWith(false);
   });
@@ -187,6 +188,7 @@ describe("SshHostDialog", () => {
       hostname: "10.0.0.9",
       user: "root",
       port: 22,
+      source: "manual",
     });
     expect(mockAddHost).not.toHaveBeenCalled();
     expect(onOpenChange).toHaveBeenCalledWith(false);
@@ -248,7 +250,7 @@ describe("SshHostDialog", () => {
     await user.click(screen.getByRole("button", { name: "Test connection" }));
 
     expect(mockTestSshConnection).toHaveBeenCalledWith(
-      { alias: "lab", hostname: undefined, user: undefined, port: undefined, identityFile: "/keys/lab" },
+      { alias: "lab", hostname: undefined, user: undefined, port: undefined, identityFile: "/keys/lab", source: "manual" },
       "claude",
     );
     const results = await screen.findByRole("list", { name: "Connection test results" });
@@ -354,7 +356,7 @@ describe("SshHostDialog", () => {
     await user.click(screen.getByRole("button", { name: "Test connection" }));
 
     expect(mockTestSshConnection).toHaveBeenCalledWith(
-      { alias: "lab", hostname: "10.0.0.2", user: "deploy", port: 2222, identityFile: undefined },
+      { alias: "lab", hostname: "10.0.0.2", user: "deploy", port: 2222, identityFile: undefined, source: "manual" },
       "claude",
     );
   });
@@ -391,6 +393,47 @@ describe("SshHostDialog", () => {
       await user.type(screen.getByLabelText(field), "1");
       expect(screen.queryByRole("list", { name: "Connection test results" })).not.toBeInTheDocument();
     }
+  });
+
+  it("keeps Test connection enabled with an empty hostname", async () => {
+    const user = userEvent.setup();
+    render(<SshHostDialog open onOpenChange={vi.fn()} />);
+    await user.type(screen.getByLabelText("Alias"), "lab");
+    expect(screen.getByLabelText("Hostname")).toHaveValue("");
+    expect(screen.getByRole("button", { name: "Test connection" })).toBeEnabled();
+  });
+
+  it("keeps an imported host following ~/.ssh/config while its target is untouched", async () => {
+    mockTestSshConnection.mockResolvedValue(FAILED_TEST);
+    const imported = { ...PROD_WITH_KEY, source: "ssh-config" as const };
+    const user = userEvent.setup();
+    render(<SshHostDialog open onOpenChange={vi.fn()} host={imported} />);
+    await user.clear(screen.getByLabelText("Identity file"));
+    await user.type(screen.getByLabelText("Identity file"), "/keys/new");
+    await user.click(screen.getByRole("button", { name: "Test connection" }));
+    expect(mockTestSshConnection).toHaveBeenCalledWith(expect.objectContaining({ source: "ssh-config" }), "claude");
+
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+    expect(mockUpdateHost).toHaveBeenCalledWith(
+      "prod",
+      expect.objectContaining({ source: "ssh-config", identityFile: "/keys/new" }),
+    );
+  });
+
+  it("keeps a legacy row's missing source while its target is untouched", async () => {
+    const user = userEvent.setup();
+    render(<SshHostDialog open onOpenChange={vi.fn()} host={PROD_WITH_KEY} />);
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+    expect(mockUpdateHost).toHaveBeenCalledWith("prod", expect.objectContaining({ source: undefined }));
+  });
+
+  it.each(["Hostname", "User", "Port"])("turns an imported host manual once its %s is edited", async (field) => {
+    const imported = { ...PROD_WITH_KEY, source: "ssh-config" as const };
+    const user = userEvent.setup();
+    render(<SshHostDialog open onOpenChange={vi.fn()} host={imported} />);
+    await user.type(screen.getByLabelText(field), "1");
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+    expect(mockUpdateHost).toHaveBeenCalledWith("prod", expect.objectContaining({ source: "manual" }));
   });
 
   it("shows an invalid user and refuses to save it", async () => {
