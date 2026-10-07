@@ -11,6 +11,7 @@ const info = (patch: Partial<GitRepoInfo> = {}): GitRepoInfo => ({
   branch: "main",
   dirtyCount: 0,
   worktrees: [],
+  repoPrefix: "",
   ...patch,
 });
 

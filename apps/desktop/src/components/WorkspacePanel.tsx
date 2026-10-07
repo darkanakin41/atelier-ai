@@ -10,7 +10,7 @@ import { startGitWatch, stopGitWatch } from "@/lib/gitWatch";
 import { openInJetBrains } from "@/lib/jetbrains";
 import { resolveSkillPath } from "@/lib/skillPath";
 import { skillScope, type MergedSkill } from "@/lib/mergeSkills";
-import { readGitStatus } from "@/lib/gitRepoInfo";
+import { readGitRepoInfo, readGitStatus, diffPathToFilePath } from "@/lib/gitRepoInfo";
 import {
   readGitDiff,
   readRemoteGitDiff,
@@ -215,6 +215,23 @@ export function WorkspacePanel({
   const [diffSelectRequest, setDiffSelectRequest] = useState<{ path: string; token: number } | null>(null);
   const [hasStagedChanges, setHasStagedChanges] = useState(false);
   const [gitPanelRefreshToken, setGitPanelRefreshToken] = useState(0);
+  // Diff paths are repo-root relative; path mapping waits for this root's
+  // prefix, and is dropped if the root changes before it arrives.
+  const repoPrefixRef = useRef<Promise<string>>(Promise.resolve(""));
+  useEffect(() => {
+    repoPrefixRef.current = readGitRepoInfo(activeRoot, remoteHost)
+      .then((info) => info.repoPrefix)
+      .catch((e) => {
+        console.warn("Could not read the repo prefix; treating diff paths as folder-relative", e);
+        return "";
+      });
+  }, [activeRoot, remoteHost]);
+  const withRepoPrefix = useCallback((apply: (prefix: string) => void) => {
+    const pending = repoPrefixRef.current;
+    void pending.then((prefix) => {
+      if (repoPrefixRef.current === pending) apply(prefix);
+    });
+  }, []);
 
   const jumpToDiff = useCallback((path: string) => {
     // Reset to "all" so the requested file — which may only be staged,
@@ -223,16 +240,20 @@ export function WorkspacePanel({
     // otherwise exclude it and silently strand the request.
     setDiffScope("all");
     setActiveTab("diff");
-    setDiffSelectRequest((prev) => ({ path, token: (prev?.token ?? 0) + 1 }));
-  }, [setActiveTab]);
+    withRepoPrefix((prefix) =>
+      setDiffSelectRequest((prev) => ({ path: `${prefix}${path}`, token: (prev?.token ?? 0) + 1 })),
+    );
+  }, [setActiveTab, withRepoPrefix]);
 
   const openFileFromDiff = useCallback((path: string) => {
     const name = path.split("/").pop()!;
-    const file = { name, path: `${activeRoot}/${path}` };
-    openFile(workspaceId, file);
-    addRecentFile(workspaceId, file);
-    setActiveTab("files");
-  }, [workspaceId, activeRoot, openFile, addRecentFile, setActiveTab]);
+    withRepoPrefix((prefix) => {
+      const file = { name, path: diffPathToFilePath(activeRoot, path, prefix) };
+      openFile(workspaceId, file);
+      addRecentFile(workspaceId, file);
+      setActiveTab("files");
+    });
+  }, [workspaceId, activeRoot, withRepoPrefix, openFile, addRecentFile, setActiveTab]);
 
   // Fetch OS run-config once — it's a pure constant on the Rust side
   useEffect(() => {

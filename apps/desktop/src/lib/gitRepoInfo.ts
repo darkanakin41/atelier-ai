@@ -8,6 +8,7 @@ export type GitRepoInfo = {
   branch: string | null;
   dirtyCount: number;
   worktrees: GitWorktreeInfo[];
+  repoPrefix: string;
 };
 
 export function readGitRepoInfo(folder: string, remoteHost?: string): Promise<GitRepoInfo> {
@@ -18,4 +19,19 @@ export function readGitRepoInfo(folder: string, remoteHost?: string): Promise<Gi
 export function readGitStatus(folder: string, remoteHost?: string): Promise<Record<string, string>> {
   const [cmd, args] = localOrRemote(remoteHost, "read_git_status", "read_remote_git_status", { folder });
   return invoke<Record<string, string>>(cmd, args);
+}
+
+// Diff paths are repo-root relative; `repoPrefix` ("" or "sub/dir/") locates
+// `folder` inside the repo. A local diff covers the whole repo, so paths
+// outside `folder` resolve by trimming its trailing segments.
+export function diffPathToFilePath(folder: string, repoPath: string, repoPrefix: string): string {
+  let base = folder.replace(/[\\/]+$/, "");
+  if (repoPath.startsWith(repoPrefix)) return `${base}/${repoPath.slice(repoPrefix.length)}`;
+  const depth = repoPrefix.split("/").filter(Boolean).length;
+  for (let i = 0; i < depth; i++) {
+    const idx = Math.max(base.lastIndexOf("/"), base.lastIndexOf("\\"));
+    if (idx < 0) break;
+    base = base.slice(0, idx);
+  }
+  return `${base}/${repoPath}`;
 }

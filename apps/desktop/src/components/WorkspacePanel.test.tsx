@@ -1100,7 +1100,7 @@ describe("WorkspacePanel diff <-> file jump (issue 280)", () => {
     fireEvent.click(screen.getByText("src/a.rs"), { ctrlKey: true });
 
     const file = { name: "a.rs", path: "/home/user/project/src/a.rs" };
-    expect(mockOpenFile).toHaveBeenCalledWith("ws-1", file);
+    await waitFor(() => expect(mockOpenFile).toHaveBeenCalledWith("ws-1", file));
     expect(mockAddRecentFile).toHaveBeenCalledWith("ws-1", file);
     expect(useSettings.getState().layout.panelActiveTabByWorkspace?.["ws-1"]).toBe("files");
   });
@@ -1116,8 +1116,102 @@ describe("WorkspacePanel diff <-> file jump (issue 280)", () => {
     fireEvent.click(screen.getByText("README.md"), { ctrlKey: true });
 
     const file = { name: "README.md", path: "/home/user/project/README.md" };
-    expect(mockOpenFile).toHaveBeenCalledWith("ws-1", file);
+    await waitFor(() => expect(mockOpenFile).toHaveBeenCalledWith("ws-1", file));
     expect(mockAddRecentFile).toHaveBeenCalledWith("ws-1", file);
+  });
+
+  describe("in a workspace folder that is a subdirectory of the repo", () => {
+    const APP = "/home/user/repo/packages/app";
+    const repoInfo = (repoPrefix: string) => ({ isRepo: true, branch: "main", dirtyCount: 0, worktrees: [], repoPrefix });
+    const mockRepoInfo = (impl: (folder: string) => Promise<unknown>) =>
+      mockInvoke.mockImplementation((cmd: string, args?: { folder?: string }) => {
+        if (cmd === "read_run_config") return Promise.resolve({ run_command: "sh", run_args_prefix: [] });
+        if (cmd === "read_npm_scripts") return Promise.resolve({ package_manager: "npm", scripts: [] });
+        if (cmd === "read_git_repo_info" || cmd === "read_remote_git_repo_info") return impl(args?.folder ?? "");
+        return Promise.resolve(null);
+      });
+
+    beforeEach(() => {
+      mockRepoInfo(() => Promise.resolve(repoInfo("packages/app/")));
+    });
+
+    async function ctrlClickDiffRow(label: string) {
+      fireEvent.click(screen.getByRole("tab", { name: /^diff$/i }));
+      await act(async () => {
+        await Promise.resolve();
+      });
+      fireEvent.click(screen.getByText(label), { ctrlKey: true });
+    }
+
+    it("ctrl-clicking a repo-root-relative diff row opens the file under the workspace folder", async () => {
+      mockReadGitDiff.mockResolvedValue([{ path: "packages/app/src/a.rs", status: "M", hunks: [] }]);
+      renderPanel({ folder: APP });
+      await ctrlClickDiffRow("packages/app/src/a.rs");
+
+      const file = { name: "a.rs", path: `${APP}/src/a.rs` };
+      await waitFor(() => expect(mockOpenFile).toHaveBeenCalledWith("ws-1", file));
+      expect(mockAddRecentFile).toHaveBeenCalledWith("ws-1", file);
+    });
+
+    it("ctrl-clicking a diff row outside the workspace folder opens it at the repo root, with no '..' segments", async () => {
+      mockReadGitDiff.mockResolvedValue([{ path: "README.md", status: "M", hunks: [] }]);
+      renderPanel({ folder: APP });
+      await ctrlClickDiffRow("README.md");
+
+      await waitFor(() => expect(mockOpenFile).toHaveBeenCalledWith("ws-1", { name: "README.md", path: "/home/user/repo/README.md" }));
+    });
+
+    it("asks the remote host for the prefix in a remote workspace", async () => {
+      renderPanel({ folder: APP, remoteHost: "myserver" });
+      await waitFor(() => expect(mockInvoke).toHaveBeenCalledWith("read_remote_git_repo_info", { host: "myserver", folder: APP }));
+    });
+
+    it("falls back to folder-relative paths and warns when the prefix can't be read", async () => {
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      mockRepoInfo(() => Promise.reject(new Error("boom")));
+      mockReadGitDiff.mockResolvedValue([{ path: "src/a.rs", status: "M", hunks: [] }]);
+      renderPanel({ folder: APP });
+      await ctrlClickDiffRow("src/a.rs");
+
+      await waitFor(() => expect(mockOpenFile).toHaveBeenCalledWith("ws-1", { name: "a.rs", path: `${APP}/src/a.rs` }));
+      expect(warn).toHaveBeenCalled();
+      warn.mockRestore();
+    });
+
+    it("drops a mapping still waiting on the previous root's prefix once the root changes", async () => {
+      let resolveStale: (info: unknown) => void = () => {};
+      mockRepoInfo((folder) =>
+        folder === APP ? new Promise((resolve) => { resolveStale = resolve; }) : Promise.resolve(repoInfo("")),
+      );
+      mockReadGitDiff.mockResolvedValue([{ path: "packages/app/src/a.rs", status: "M", hunks: [] }]);
+      const { rerender } = renderPanel({ folder: APP });
+      await ctrlClickDiffRow("packages/app/src/a.rs");
+
+      rerender(<WorkspacePanel {...DEFAULT_PROPS} folder="/home/user/other" />);
+      await act(async () => {
+        resolveStale(repoInfo("packages/app/"));
+        await Promise.resolve();
+      });
+
+      expect(mockOpenFile).not.toHaveBeenCalled();
+    });
+
+    it("Show-diff maps a folder-relative path onto the repo-root-relative diff row", async () => {
+      mockReadGitDiff.mockResolvedValue([
+        { path: "packages/app/src/a.rs", status: "M", hunks: [{ header: "@@", lines: [{ origin: "+", content: "AAA", oldLineno: null, newLineno: 1 }] }] },
+        { path: "packages/app/src/b.rs", status: "M", hunks: [{ header: "@@", lines: [{ origin: "+", content: "BBB", oldLineno: null, newLineno: 1 }] }] },
+      ]);
+      renderPanel({ folder: APP });
+      fireEvent.click(screen.getByRole("tab", { name: "Files" }));
+
+      const onShowDiff = capturedFileExplorerProps.current?.onShowDiff as (path: string) => void;
+      act(() => {
+        onShowDiff("src/b.rs");
+      });
+
+      await waitFor(() => expect(screen.getByText("BBB")).toBeInTheDocument());
+      expect(screen.queryByText("AAA")).not.toBeInTheDocument();
+    });
   });
 
   it("resets the diff scope to 'all' on a Show-diff jump, so a file left out by a prior staged/unstaged filter is still found", async () => {

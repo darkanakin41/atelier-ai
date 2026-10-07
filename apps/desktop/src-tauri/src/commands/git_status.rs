@@ -156,6 +156,8 @@ pub struct GitRepoInfo {
     // Other worktrees linked to this repo, excluding `folder` itself — the
     // candidates for the "also add N worktrees" bulk-import offer.
     pub worktrees: Vec<GitWorktreeInfo>,
+    // `git rev-parse --show-prefix` form: "" at the root, else "sub/dir/".
+    pub repo_prefix: String,
 }
 
 fn repo_branch(repo: &git2::Repository) -> Option<String> {
@@ -192,6 +194,14 @@ fn git_worktrees(repo: &git2::Repository, folder: &Path) -> Vec<GitWorktreeInfo>
         .collect()
 }
 
+// Canonicalized so `\\?\` prefixes, drive-letter case and symlinks can't defeat `strip_prefix`.
+fn repo_prefix(repo: &git2::Repository, folder: &Path) -> String {
+    let workdir = repo.workdir().and_then(|w| std::fs::canonicalize(w).ok());
+    let (Some(workdir), Ok(folder)) = (workdir, std::fs::canonicalize(folder)) else { return String::new() };
+    let Ok(rel) = folder.strip_prefix(&workdir) else { return String::new() };
+    rel.components().map(|c| format!("{}/", c.as_os_str().to_string_lossy())).collect()
+}
+
 fn git_repo_info_blocking(folder: &str) -> Result<GitRepoInfo, AppError> {
     let repo = match git2::Repository::discover(folder) {
         Ok(repo) => repo,
@@ -201,7 +211,8 @@ fn git_repo_info_blocking(folder: &str) -> Result<GitRepoInfo, AppError> {
     let branch = repo_branch(&repo);
     let dirty_count = git_statuses(folder)?.count;
     let worktrees = git_worktrees(&repo, Path::new(folder));
-    Ok(GitRepoInfo { is_repo: true, branch, dirty_count, worktrees })
+    let repo_prefix = repo_prefix(&repo, Path::new(folder));
+    Ok(GitRepoInfo { is_repo: true, branch, dirty_count, worktrees, repo_prefix })
 }
 
 #[tauri::command]
@@ -228,7 +239,7 @@ pub async fn read_remote_git_status(host: String, folder: String) -> Result<std:
 // Builds the remote repo-info probe script: reports whether `folder` is a git
 // work tree, its current branch, its own canonical worktree root, its linked
 // worktrees, and its porcelain status in one round trip. "REPO=" / "BRANCH="
-// / "TOPLEVEL=" markers (rather than positional lines) keep each line
+// / "TOPLEVEL=" / "PREFIX=" markers (rather than positional lines) keep each line
 // unambiguous even though branch can itself be empty (detached HEAD); the
 // WORKTREES_BEGIN/END markers bracket `git worktree list --porcelain`'s own
 // multi-line, blank-line-separated output so it can't be confused with the
@@ -244,6 +255,7 @@ fn build_remote_repo_info_command(folder: &str) -> String {
          if [ \"$is_repo\" = \"true\" ]; then \
              echo \"BRANCH=$(git -C {f} branch --show-current 2>/dev/null)\"; \
              echo \"TOPLEVEL=$(git -C {f} rev-parse --show-toplevel 2>/dev/null)\"; \
+             echo \"PREFIX=$(git -C {f} rev-parse --show-prefix 2>/dev/null)\"; \
              echo WORKTREES_BEGIN; \
              git -C {f} worktree list --porcelain 2>/dev/null; \
              echo WORKTREES_END; \
@@ -304,27 +316,27 @@ fn extract_worktrees_section(text: &str) -> (String, String) {
     (worktrees_text.to_string(), after_end.to_string())
 }
 
+// Defence in depth: the frontend joins this onto paths it opens.
+fn is_safe_repo_prefix(prefix: &str) -> bool {
+    !prefix.starts_with('/') && !prefix.split('/').any(|segment| segment == "..")
+}
+
 fn parse_remote_repo_info(text: &str, folder: &str) -> GitRepoInfo {
-    let mut lines = text.lines();
-    let is_repo = lines.next().map(|l| l == "REPO=true").unwrap_or(false);
-    if !is_repo {
+    if text.lines().next() != Some("REPO=true") {
         return GitRepoInfo::default();
     }
-    let branch = lines
-        .next()
-        .and_then(|l| l.strip_prefix("BRANCH="))
-        .filter(|b| !b.is_empty())
-        .map(str::to_string);
-    let toplevel = lines
-        .next()
-        .and_then(|l| l.strip_prefix("TOPLEVEL="))
-        .filter(|t| !t.is_empty())
-        .map(str::to_string);
-    let rest: String = lines.collect::<Vec<_>>().join("\n");
-    let (worktrees_text, status_text) = extract_worktrees_section(&rest);
+    let header_len = text.find("WORKTREES_BEGIN\n").unwrap_or(text.len());
+    let (header, rest) = text.split_at(header_len);
+    let field = |key: &str| {
+        header.lines().find_map(|l| l.strip_prefix(key)).filter(|v| !v.is_empty()).map(str::to_string)
+    };
+    let branch = field("BRANCH=");
+    let toplevel = field("TOPLEVEL=");
+    let repo_prefix = field("PREFIX=").filter(|p| is_safe_repo_prefix(p)).unwrap_or_default();
+    let (worktrees_text, status_text) = extract_worktrees_section(rest);
     let worktrees = parse_remote_worktree_list(&worktrees_text, toplevel.as_deref().unwrap_or(folder));
     let dirty_count = parse_git_status(status_text.as_bytes()).len();
-    GitRepoInfo { is_repo: true, branch, dirty_count, worktrees }
+    GitRepoInfo { is_repo: true, branch, dirty_count, worktrees, repo_prefix }
 }
 
 fn read_remote_git_repo_info_inner(host: &str, folder: &str) -> Result<GitRepoInfo, AppError> {
@@ -603,6 +615,36 @@ mod tests {
         assert!(info.branch.is_some());
         assert_eq!(info.dirty_count, 0);
         assert!(info.worktrees.is_empty());
+        assert_eq!(info.repo_prefix, "");
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn repo_info_reports_a_subdirectory_folder_s_prefix_inside_the_repo() {
+        let dir = diff_test_repo("repo-info-prefix");
+        let sub = dir.join("packages").join("app");
+        std::fs::create_dir_all(&sub).unwrap();
+        let info = git_repo_info_blocking(sub.to_str().unwrap()).unwrap();
+        assert_eq!(info.repo_prefix, "packages/app/");
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn repo_prefix_is_empty_for_a_folder_outside_the_workdir() {
+        let dir = diff_test_repo("repo-prefix-outside");
+        let outside = diff_test_repo("repo-prefix-outside-other");
+        let repo = git2::Repository::open(&dir).unwrap();
+        assert_eq!(repo_prefix(&repo, &outside), "");
+        assert_eq!(repo_prefix(&repo, &dir.join("missing")), "");
+        std::fs::remove_dir_all(&dir).ok();
+        std::fs::remove_dir_all(&outside).ok();
+    }
+
+    #[test]
+    fn repo_prefix_is_empty_for_a_bare_repo() {
+        let dir = diff_test_repo("repo-prefix-bare");
+        let bare = git2::Repository::init_bare(dir.join("bare.git")).unwrap();
+        assert_eq!(repo_prefix(&bare, &dir), "");
         std::fs::remove_dir_all(&dir).ok();
     }
 
@@ -710,17 +752,55 @@ mod tests {
 
     #[test]
     fn parse_remote_repo_info_parses_branch_and_dirty_count() {
-        let text = "REPO=true\nBRANCH=main\nTOPLEVEL=/repo\nWORKTREES_BEGIN\nworktree /repo\nHEAD abc\nbranch refs/heads/main\nWORKTREES_END\n M src/a.rs\n?? new.txt\n";
+        let text = "REPO=true\nBRANCH=main\nTOPLEVEL=/repo\nPREFIX=\nWORKTREES_BEGIN\nworktree /repo\nHEAD abc\nbranch refs/heads/main\nWORKTREES_END\n M src/a.rs\n?? new.txt\n";
         let info = parse_remote_repo_info(text, "/repo");
         assert!(info.is_repo);
         assert_eq!(info.branch.as_deref(), Some("main"));
         assert_eq!(info.dirty_count, 2);
         assert!(info.worktrees.is_empty());
+        assert_eq!(info.repo_prefix, "");
+    }
+
+    #[test]
+    fn parse_remote_repo_info_reads_the_folder_s_prefix_inside_the_repo() {
+        let text = "REPO=true\nBRANCH=main\nTOPLEVEL=/repo\nPREFIX=my packages/app/\nWORKTREES_BEGIN\nWORKTREES_END\n";
+        assert_eq!(parse_remote_repo_info(text, "/repo/my packages/app").repo_prefix, "my packages/app/");
+    }
+
+    #[test]
+    fn parse_remote_repo_info_without_a_prefix_line_still_parses_the_rest() {
+        let text = "REPO=true\nBRANCH=main\nTOPLEVEL=/repo\nWORKTREES_BEGIN\n\
+worktree /repo\nHEAD abc\nbranch refs/heads/main\n\n\
+worktree /repo-wt\nHEAD def\nbranch refs/heads/feature\n\
+WORKTREES_END\n M src/a.rs\n";
+        let info = parse_remote_repo_info(text, "/repo");
+        assert_eq!(info.repo_prefix, "");
+        assert_eq!(info.branch.as_deref(), Some("main"));
+        assert_eq!(info.worktrees.len(), 1);
+        assert_eq!(info.dirty_count, 1);
+    }
+
+    #[test]
+    fn parse_remote_repo_info_rejects_an_absolute_or_escaping_prefix() {
+        for prefix in ["/etc/", "../", "a/../../"] {
+            let text = format!("REPO=true\nBRANCH=main\nTOPLEVEL=/repo\nPREFIX={prefix}\nWORKTREES_BEGIN\nWORKTREES_END\n");
+            assert_eq!(parse_remote_repo_info(&text, "/repo").repo_prefix, "", "{prefix}");
+        }
+    }
+
+    #[test]
+    fn remote_repo_info_command_prints_the_prefix_after_the_toplevel() {
+        let cmd = build_remote_repo_info_command("/repo/sub");
+        let toplevel = cmd.find("TOPLEVEL=").unwrap();
+        let prefix = cmd.find("PREFIX=").unwrap();
+        let worktrees = cmd.find("WORKTREES_BEGIN").unwrap();
+        assert!(toplevel < prefix && prefix < worktrees);
+        assert!(cmd.contains("rev-parse --show-prefix"));
     }
 
     #[test]
     fn parse_remote_repo_info_detached_head_yields_no_branch() {
-        let text = "REPO=true\nBRANCH=\nTOPLEVEL=/repo\nWORKTREES_BEGIN\nWORKTREES_END\n";
+        let text = "REPO=true\nBRANCH=\nTOPLEVEL=/repo\nPREFIX=\nWORKTREES_BEGIN\nWORKTREES_END\n";
         let info = parse_remote_repo_info(text, "/repo");
         assert!(info.is_repo);
         assert_eq!(info.branch, None);
@@ -728,7 +808,7 @@ mod tests {
 
     #[test]
     fn parse_remote_repo_info_lists_linked_worktrees_excluding_self() {
-        let text = "REPO=true\nBRANCH=main\nTOPLEVEL=/repo\nWORKTREES_BEGIN\n\
+        let text = "REPO=true\nBRANCH=main\nTOPLEVEL=/repo\nPREFIX=\nWORKTREES_BEGIN\n\
 worktree /repo\nHEAD abc\nbranch refs/heads/main\n\n\
 worktree /repo-wt\nHEAD def\nbranch refs/heads/feature\n\
 WORKTREES_END\n M src/a.rs\n";
@@ -742,7 +822,7 @@ WORKTREES_END\n M src/a.rs\n";
         // `folder` as stored can be `~`-relative or otherwise non-canonical;
         // self-exclusion must key on the remote's own TOPLEVEL resolution, not
         // a naive string compare against `folder`.
-        let text = "REPO=true\nBRANCH=main\nTOPLEVEL=/home/u/repo\nWORKTREES_BEGIN\n\
+        let text = "REPO=true\nBRANCH=main\nTOPLEVEL=/home/u/repo\nPREFIX=\nWORKTREES_BEGIN\n\
 worktree /home/u/repo\nHEAD abc\nbranch refs/heads/main\n\n\
 worktree /home/u/repo-wt\nHEAD def\nbranch refs/heads/feature\n\
 WORKTREES_END\n";
