@@ -93,8 +93,12 @@ export type SshHost = {
   user?: string;
   port?: number;
   // Absolute path to a private key, passed as `-i` (with IdentitiesOnly=yes)
-  // to every ssh invocation for this alias — see commands::ssh::identity_args.
+  // to every ssh invocation for this alias — see commands::ssh::host_option_args.
   identityFile?: string;
+  // "ssh-config" while an imported row's hostname/user/port still mirror
+  // ~/.ssh/config: they are then left to the config instead of passed as
+  // overrides, so later config edits apply. Rows without it predate the field.
+  source?: "ssh-config" | "manual";
 };
 
 export type CommandSpec = {

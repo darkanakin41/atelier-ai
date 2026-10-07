@@ -32,6 +32,24 @@ function toFormValues(host?: RegisteredSshHost): SshHostFormValues {
   };
 }
 
+const TARGET_FIELDS = ["hostname", "user", "port"] as const;
+
+// Editing the hostname, user or port makes them the user's own (manual);
+// otherwise the row keeps its source, so an imported host keeps following
+// ~/.ssh/config.
+function toHost(values: SshHostFormValues, host?: RegisteredSshHost): RegisteredSshHost {
+  const saved = toFormValues(host);
+  const targetUnchanged = !!host && TARGET_FIELDS.every((f) => values[f].trim() === saved[f]);
+  return {
+    alias: values.alias.trim(),
+    hostname: values.hostname.trim() || undefined,
+    user: values.user.trim() || undefined,
+    port: values.port.trim() ? Number(values.port) : undefined,
+    identityFile: values.identityFile.trim() || undefined,
+    source: targetUnchanged ? host.source : "manual",
+  };
+}
+
 function fieldError(message: string | undefined) {
   return message && <p className="font-mono text-micro text-destructive">{message}</p>;
 }
@@ -88,8 +106,19 @@ export function SshHostDialog({ open, onOpenChange, host }: Props) {
   const visibleError = (field: keyof SshHostFormErrors) =>
     touched[field] || submitAttempted ? errors[field] : undefined;
   const touch = (field: keyof SshHostFormValues) => () => setTouched((t) => ({ ...t, [field]: true }));
+  const setField = (field: keyof SshHostFormValues) => (value: string) => {
+    setValues((v) => ({ ...v, [field]: value }));
+    resetTest();
+  };
   const identityFile = values.identityFile.trim() || undefined;
   const alias = values.alias.trim();
+  const followsSshConfig = toHost(values, host).source === "ssh-config";
+  const hasTargetError = !!errors.user || !!errors.port || (!!values.hostname.trim() && !!errors.hostname);
+  const testDisabledReason = !alias
+    ? "Enter an alias to test it"
+    : hasTargetError
+      ? "Fix the hostname, user or port to test it"
+      : null;
 
   async function checkIdentityFile(path: string | undefined): Promise<boolean> {
     const request = ++identityCheck.current;
@@ -109,7 +138,7 @@ export function SshHostDialog({ open, onOpenChange, host }: Props) {
     setTestResult(undefined);
     setTestError(undefined);
     try {
-      const result = await testSshConnection(alias, identityFile, agentBinary);
+      const result = await testSshConnection(toHost(values, host), agentBinary);
       if (request === testRequest.current) setTestResult(result);
     } catch (e) {
       if (request === testRequest.current) setTestError(parseError(e));
@@ -122,13 +151,7 @@ export function SshHostDialog({ open, onOpenChange, host }: Props) {
     setSubmitAttempted(true);
     if (!isValid) return;
     if (!(await checkIdentityFile(identityFile))) return;
-    const next: RegisteredSshHost = {
-      alias,
-      hostname: values.hostname.trim(),
-      user: values.user.trim() || undefined,
-      port: values.port.trim() ? Number(values.port) : undefined,
-      identityFile,
-    };
+    const next = toHost(values, host);
     if (host) await updateHost(host.alias, next);
     else await addHost(next);
     onOpenChange(false);
@@ -151,10 +174,7 @@ export function SshHostDialog({ open, onOpenChange, host }: Props) {
             <Input
               id={aliasId}
               value={values.alias}
-              onChange={(e) => {
-                setValues((v) => ({ ...v, alias: e.target.value }));
-                resetTest();
-              }}
+              onChange={(e) => setField("alias")(e.target.value)}
               onBlur={touch("alias")}
               placeholder="e.g. prod"
               className="font-mono text-xs"
@@ -171,7 +191,7 @@ export function SshHostDialog({ open, onOpenChange, host }: Props) {
             <Input
               id={hostnameId}
               value={values.hostname}
-              onChange={(e) => setValues((v) => ({ ...v, hostname: e.target.value }))}
+              onChange={(e) => setField("hostname")(e.target.value)}
               onBlur={touch("hostname")}
               placeholder="e.g. 10.0.0.1"
               className="font-mono text-xs"
@@ -186,11 +206,12 @@ export function SshHostDialog({ open, onOpenChange, host }: Props) {
             <Input
               id={userId}
               value={values.user}
-              onChange={(e) => setValues((v) => ({ ...v, user: e.target.value }))}
+              onChange={(e) => setField("user")(e.target.value)}
               onBlur={touch("user")}
               placeholder="optional"
               className="font-mono text-xs"
             />
+            {fieldError(visibleError("user"))}
           </div>
 
           <div className="flex flex-col gap-2">
@@ -200,7 +221,7 @@ export function SshHostDialog({ open, onOpenChange, host }: Props) {
             <Input
               id={portId}
               value={values.port}
-              onChange={(e) => setValues((v) => ({ ...v, port: e.target.value }))}
+              onChange={(e) => setField("port")(e.target.value)}
               onBlur={touch("port")}
               placeholder="22"
               className="font-mono text-xs"
@@ -208,13 +229,18 @@ export function SshHostDialog({ open, onOpenChange, host }: Props) {
             {fieldError(visibleError("port"))}
           </div>
 
+          {followsSshConfig && (
+            <p className="font-mono text-micro text-subtle-foreground">
+              Follows ~/.ssh/config for this alias; edit a field to override.
+            </p>
+          )}
+
           <IdentityFileField
             value={values.identityFile}
             onChange={(path) => {
-              setValues((v) => ({ ...v, identityFile: path }));
+              setField("identityFile")(path);
               identityCheck.current += 1;
               setIdentityError(undefined);
-              resetTest();
             }}
             onValidate={(path) => void checkIdentityFile(path.trim() || undefined)}
             error={identityError}
@@ -223,9 +249,12 @@ export function SshHostDialog({ open, onOpenChange, host }: Props) {
           {testResult && (
             <div className="flex flex-col gap-1.5">
               <SshConnectionTestResults rows={sshCheckRows(testResult, agentBinary)} />
-              <p className="font-mono text-micro text-subtle-foreground">
-                Connects to the alias as configured in ~/.ssh/config.
-              </p>
+              {!followsSshConfig && (
+                <p className="font-mono text-micro text-subtle-foreground">
+                  Connects with the hostname, user and port above; empty fields fall back to ~/.ssh/config for the
+                  alias.
+                </p>
+              )}
             </div>
           )}
           {fieldError(testError)}
@@ -234,8 +263,8 @@ export function SshHostDialog({ open, onOpenChange, host }: Props) {
             <ButtonWithReason
               variant="outline"
               onClick={() => void runTest()}
-              disabled={testing || !alias}
-              disabledReason={!alias ? "Enter an alias to test it" : null}
+              disabled={testing || !!testDisabledReason}
+              disabledReason={testDisabledReason}
               containerClassName="items-end"
             >
               {testing ? "Testing…" : "Test connection"}

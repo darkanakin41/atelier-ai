@@ -1,5 +1,28 @@
-import { describe, it, expect } from "vitest";
-import { sshCheckRows } from "./sshConnectionTest";
+import { describe, it, expect, vi } from "vitest";
+
+const { mockInvoke } = vi.hoisted(() => ({ mockInvoke: vi.fn() }));
+vi.mock("@tauri-apps/api/core", () => ({ invoke: mockInvoke }));
+
+import { sshCheckRows, testSshConnection } from "./sshConnectionTest";
+
+describe("testSshConnection", () => {
+  it("sends the alias as the host alongside the host's own fields", async () => {
+    mockInvoke.mockResolvedValue("result");
+    await testSshConnection(
+      { alias: "prod", hostname: "10.0.0.1", user: "deploy", port: 2222, source: "manual", identityFile: "/keys/id" },
+      "claude",
+    );
+    expect(mockInvoke).toHaveBeenCalledWith("test_ssh_connection", {
+      host: "prod",
+      hostname: "10.0.0.1",
+      user: "deploy",
+      port: 2222,
+      source: "manual",
+      identityFile: "/keys/id",
+      agentBinary: "claude",
+    });
+  });
+});
 
 describe("sshCheckRows", () => {
   it("lists connection and agent checks, labelling the agent by its binary", () => {

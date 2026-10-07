@@ -28,7 +28,7 @@ pub struct StatusWatcherMap {
 /// `remote_process_tree::remote_shell_watch_start`'s `ps` poll each got
 /// their own `thread::spawn` + `sleep(1s)` loop per session — two OS
 /// threads per remote agent pane even though both already reuse the same
-/// `ssh_control_path(&id)` multiplexed connection. Now both land on the
+/// `ssh_control_path(&id, &host)` multiplexed connection. Now both land on the
 /// same thread: whichever call registers first creates the entry (and its
 /// thread, via `register_remote_work`'s `spawn_thread`), and the other
 /// call just fills in its own slot on the entry already there (#491).
@@ -352,7 +352,7 @@ pub fn status_watch_remote_start(app: AppHandle, id: String, host: String, path:
     if !is_safe_remote_path(&path) {
         return; // refuse to poll an unexpected/unsafe remote path
     }
-    let control_path = ssh_control_path(&id);
+    let control_path = ssh_control_path(&id, &host);
 
     // Best-effort: start from a clean file so a prior run doesn't replay.
     // Run off this call's thread (a side effect that shouldn't block the

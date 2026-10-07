@@ -47,7 +47,9 @@ export const useSshHosts = create<State>((set, get) => ({
 
   importHosts: async (hosts) => {
     const existing = new Set(get().hosts.map((h) => h.alias));
-    const toAdd = hosts.filter((h) => !existing.has(h.alias));
+    const toAdd = hosts
+      .filter((h) => !existing.has(h.alias))
+      .map((h): RegisteredSshHost => ({ ...h, source: "ssh-config" }));
     if (toAdd.length === 0) return;
     const next = [...get().hosts, ...toAdd];
     set({ hosts: next });

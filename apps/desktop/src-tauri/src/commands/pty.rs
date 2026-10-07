@@ -1,7 +1,7 @@
 use crate::commands::osc::{OscEvent, OscScanner};
 use crate::commands::pending_registry::{reap_if, start_or_reject, stop_or_mark_pending, StartOutcome};
 use crate::commands::scrollback::{append_bytes_blocking, close_blocking, ScrollbackLocks};
-use crate::commands::ssh::{configured_identity_file, identity_args, ssh_argv_host};
+use crate::commands::ssh::{configured_host_options, host_option_args, ssh_argv_host, HostOptions};
 use portable_pty::{native_pty_system, ChildKiller, CommandBuilder, MasterPty, PtySize};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
@@ -129,15 +129,15 @@ struct PtyReadyPayload {
     id: String,
 }
 
-/// The registered identity file goes ahead of the frontend's argv so it lands
+/// The host's registered options go ahead of the frontend's argv so they land
 /// among the ssh options, before `--` and the host.
 fn pty_command_args(
     is_remote: bool,
     args: &[String],
-    identity_for: impl FnOnce(&str) -> Option<String>,
+    options_for: impl FnOnce(&str) -> HostOptions,
 ) -> Vec<String> {
-    let identity = if is_remote { ssh_argv_host(args).and_then(identity_for) } else { None };
-    identity_args(identity.as_deref()).into_iter().chain(args.iter().cloned()).collect()
+    let options = if is_remote { ssh_argv_host(args).map(options_for) } else { None };
+    host_option_args(&options.unwrap_or_default()).into_iter().chain(args.iter().cloned()).collect()
 }
 
 #[tauri::command]
@@ -174,7 +174,7 @@ pub fn pty_start(
     let is_remote = args.command.eq_ignore_ascii_case("ssh");
 
     let mut cmd = CommandBuilder::new(&args.command);
-    for arg in pty_command_args(is_remote, &args.args, configured_identity_file) {
+    for arg in pty_command_args(is_remote, &args.args, configured_host_options) {
         cmd.arg(arg);
     }
     if let Some(cwd) = args.cwd.as_ref() {
@@ -463,27 +463,38 @@ mod tests {
     }
 
     #[test]
-    fn pty_command_args_put_the_hosts_identity_ahead_of_the_ssh_argv() {
+    fn pty_command_args_put_the_hosts_options_ahead_of_the_ssh_argv() {
         let args = strings(&["-t", "--", "prod", "bash -s"]);
         let mut looked_up = None;
         let argv = pty_command_args(true, &args, |host| {
             looked_up = Some(host.to_string());
-            Some("/keys/prod".into())
+            HostOptions {
+                hostname: Some("10.0.0.1".into()),
+                port: Some(2222),
+                identity_file: Some("/keys/prod".into()),
+                ..HostOptions::default()
+            }
         });
         assert_eq!(looked_up.as_deref(), Some("prod"));
-        assert_eq!(argv, strings(&["-i", "/keys/prod", "-o", "IdentitiesOnly=yes", "-t", "--", "prod", "bash -s"]));
+        assert_eq!(
+            argv,
+            strings(&[
+                "-o", "HostName=10.0.0.1", "-o", "Port=2222", "-i", "/keys/prod", "-o", "IdentitiesOnly=yes",
+                "-t", "--", "prod", "bash -s",
+            ])
+        );
     }
 
     #[test]
-    fn pty_command_args_pass_the_argv_through_when_no_identity_is_registered() {
+    fn pty_command_args_pass_the_argv_through_when_nothing_is_registered() {
         let args = strings(&["--", "prod"]);
-        assert_eq!(pty_command_args(true, &args, |_| None), args);
+        assert_eq!(pty_command_args(true, &args, |_| HostOptions::default()), args);
     }
 
     #[test]
-    fn pty_command_args_never_add_an_identity_for_a_local_command() {
+    fn pty_command_args_never_add_host_options_for_a_local_command() {
         let args = strings(&["-NoLogo", "--", "prod"]);
-        let argv = pty_command_args(false, &args, |_| panic!("must not look up an identity"));
+        let argv = pty_command_args(false, &args, |_| panic!("must not look up host options"));
         assert_eq!(argv, args);
     }
 }

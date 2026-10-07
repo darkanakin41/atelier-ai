@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import type { SshHost } from "@/lib/agents";
 
 export type SshCheckOutcome =
   | { status: "pass"; detail: string }
@@ -22,11 +23,18 @@ export function sshCheckRows(result: SshConnectionTest, agentBinary: string): Ss
 }
 
 export function testSshConnection(
-  host: string,
-  identityFile: string | undefined,
+  { alias, hostname, user, port, source, identityFile }: SshHost,
   agentBinary: string,
 ): Promise<SshConnectionTest> {
-  return invoke<SshConnectionTest>("test_ssh_connection", { host, identityFile, agentBinary });
+  return invoke<SshConnectionTest>("test_ssh_connection", {
+    host: alias,
+    hostname,
+    user,
+    port,
+    source,
+    identityFile,
+    agentBinary,
+  });
 }
 
 export function validateSshIdentityFile(path: string): Promise<void> {

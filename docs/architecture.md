@@ -34,7 +34,7 @@ How Atelier is wired together. Update this file whenever the structure changes.
 | Agent definitions | `apps/desktop/src/lib/agents.ts` (the `AGENTS` map) |
 | Workspace persistence | `apps/desktop/src/store/workspaces.ts` |
 | Shared types + schemas | `packages/shared/src/types/` |
-| SSH connection + remote fs | `apps/desktop/src-tauri/src/commands/ssh.rs` (incl. per-host identity file), `commands::ssh_connection_test`, `commands::remote_file` |
+| SSH connection + remote fs | `apps/desktop/src-tauri/src/commands/ssh.rs` (incl. per-host hostname/user/port/identity file), `commands::ssh_connection_test`, `commands::remote_file` |
 | Agent status hooks (install/uninstall) | `apps/desktop/src-tauri/src/commands/status_hooks.rs` |
 | Agent status watch (local file + remote SSH poll) | `apps/desktop/src-tauri/src/commands/status_watch.rs`, `apps/desktop/src/lib/statusTransport.ts` |
 
@@ -168,47 +168,93 @@ Conflict resolution commands (`src/commands/conflict_resolution.rs`), backing `C
   `<<<<<<<` marker at read time — not stable across an edit — so `ConflictResolutionPanel`
   re-fetches the full conflict list after every applied hunk rather than reusing stale ids.
 
-SSH host identity file and connection test (`src/commands/ssh.rs`, `src/commands/ssh_connection_test.rs`):
+SSH host options and connection test (`src/commands/ssh.rs`, `src/commands/ssh_connection_test.rs`):
 
-- **Identity file.** A registered host may carry `identityFile` (an absolute
-  path to a private key, `SshHost` in `lib/agents.ts`). Rust reads it straight
-  from the registry: `init_ssh_host_registry` (called from `setup`) keeps the
-  `ssh-hosts.json` store instance, which is the same in-memory instance the
-  frontend's `LazyStore` writes to (tauri-plugin-store returns the already-loaded
-  store for a path), so there is no sync step and no stale copy.
-  `configured_identity_file(alias)` + `identity_args` (`-i <path> -o
-  IdentitiesOnly=yes`) are applied in `ssh_exec_with_identity` (so every
-  `ssh_exec`/`ssh_exec_opts`/`ssh_exec_multiplexed` caller gets them), in the
-  preview port forward, and in `pty_start` for `ssh` PTYs (agent/terminal/script/log
-  panes), where the host is the argv element after `--` that `buildSshWrapArgs`
-  always emits. The identity args sit before ssh's shared `-o` block and
-  before `--`. A ControlMaster connection that is already up keeps the key it
-  authenticated with: changing a host's identity file applies to new
-  connections, not to a live master or an open pane. `validate_identity_file`
-  (absolute, exists, regular file) only reads metadata and never the key; it
-  is re-run on every lookup, so a key that has moved since it was saved is
-  dropped (ssh falls back to its own key discovery). Registry rows are
-  deserialized one by one, so a malformed row only loses its own key.
-- **`test_ssh_connection(host, identityFile?, agentBinary)`.** One fresh ssh
-  round trip with `BatchMode=yes` (fails instead of prompting),
-  `ControlMaster=no`/`ControlPath=none` (neither Atelier's sockets nor a user-config
-  master can hide an auth problem), the shared `ConnectTimeout=5`, and a 15 s
-  overall kill timeout (a blocking rc file would otherwise hang it). On
-  timeout the output so far is kept: with the auth marker present the
-  connection passes and the agent check fails with "Login shell didn't
-  finish within 15s"; without it the connection fails as timed out. The
-  remote command echoes a marker once authenticated, then runs `command -v
-  <agentBinary>` through `"$SHELL" -l -i -c`, the same interactive login
-  shell remote panes launch the agent in, and prints the result on a
-  marker-prefixed line because rc files may write their own output. Output
-  is parsed line by line into `identity` (only when a file is given; if it
-  fails, the network checks are `skipped`), `connection` (fail = ssh's last
-  stderr line), and `agent` (pass = resolved path, or `Shell alias: …` when
-  `command -v` reports an alias). Each is `{ status:
-  "pass" | "fail" | "skipped", detail? }`. `agentBinary` is
-  the default agent's `agentBinaryName` and is checked against a CLI-name
-  character set before it reaches the remote shell. The test connects with
-  the **alias**, exactly as every other ssh call in the app does.
+- **Per-host options.** A registered host (`SshHost` in `lib/agents.ts`) may
+  carry `hostname`, `user`, `port` and `identityFile` (an absolute path to a
+  private key). Rust reads them straight from the registry:
+  `init_ssh_host_registry` (called from `setup`) keeps the `ssh-hosts.json`
+  store instance, which is the same in-memory instance the frontend's
+  `LazyStore` writes to (tauri-plugin-store returns the already-loaded store for
+  a path), so there is no sync step and no stale copy.
+  `configured_host_options(alias)` returns a `HostOptions`, and
+  `host_option_args` turns it into `-o HostName=… -o User=… -o Port=…` (one `-o`
+  per set field, so a hand-added alias that isn't in `~/.ssh/config` still
+  reaches the machine the user entered) followed by `-i <path> -o
+  IdentitiesOnly=yes`. They are applied in `ssh_exec_with_host_options` (so
+  every `ssh_exec`/`ssh_exec_opts`/`ssh_exec_multiplexed` caller gets them), in
+  the preview port forward, and in `pty_start` for `ssh` PTYs
+  (agent/terminal/script/log panes), where the host is the argv element after
+  `--` that `buildSshWrapArgs` always emits. They sit before ssh's shared `-o`
+  block and before `--`; ssh is still invoked with the **alias**, so the alias's
+  other `~/.ssh/config` settings (ProxyJump, …) keep applying and command-line
+  values win over the config file's for the same key. An empty field passes
+  nothing, so ssh falls back to its config for it. **Imported rows follow
+  `~/.ssh/config`.** `importHosts` marks rows with `source: "ssh-config"`; for
+  those, `host_option_args` gets no HostName/User/Port (only the identity file),
+  so a later config edit still applies. Saving a row whose hostname/user/port
+  were edited in the dialog (or adding one by hand) sets `source: "manual"`, and
+  from then on its values are passed as overrides. Rows saved before `source`
+  existed have no marker: `follows_ssh_config` treats them as imported while
+  `parse_ssh_config` still resolves the alias to exactly the stored values (the
+  config is only read for unmarked rows, and its parse is cached by file mtime
+  and size). The dialog shows "Follows ~/.ssh/config for this alias; edit a
+  field to override" for an untouched imported row, since the values it displays
+  are the import-time snapshot, not what ssh uses. Every field is validated at
+  both boundaries: `lib/sshHostValidation.ts` in the dialog, and again whenever
+  Rust reads the registry (`is_safe_ssh_token`-based `is_valid_ssh_hostname`:
+  letters, digits, `.-_:`, ≤253 chars; `is_valid_ssh_user`: letters, digits,
+  `.-_@`, ≤255 chars; neither may start with `-` or contain `%` tokens;
+  `is_valid_port`: 1–65535). Both sides run the same samples from
+  `packages/shared/src/fixtures/sshHostFields.json`, so the two validators can't
+  drift. An invalid field is dropped on its own, as is an identity file that
+  fails `validate_identity_file` (absolute, no `%`/`${` that ssh would expand,
+  exists, regular file — metadata only, never the key; re-run on every lookup,
+  so a moved key falls back to ssh's own key discovery). Registry rows are
+  deserialized one by one, so a malformed row only loses its own options.
+  `ssh_control_path(key, host)` hashes the key (alias for `remote_ls`, session
+  id for the status watch) together with the host's resolved option args, so
+  distinct hosts never share a ControlMaster socket and an edited host never
+  reuses a live master pointed at its old target. An already-open pane keeps the
+  target and key it connected with.
+- **`test_ssh_connection(host, hostname?, user?, port?, source?, identityFile?,
+  agentBinary)`.** Tests the dialog's current (possibly unsaved) values,
+  resolved like the registry's (an imported, untouched row leaves its target to
+  the config) but checked with the same validators and rejected instead of
+  dropped (`probe_options`), so a manual row's pass refers to the target on
+  screen (for an untouched imported row it refers to what `~/.ssh/config`
+  resolves, which the dialog notes: "Follows ~/.ssh/config for this alias; edit
+  a field to override"); the dialog disables the button while any value is
+  invalid. One fresh ssh round trip with `BatchMode=yes` (fails instead of
+  prompting), `ControlMaster=no`/`ControlPath=none` (neither Atelier's sockets
+  nor a user-config master can hide an auth problem), the shared
+  `ConnectTimeout=5`, and a 15 s overall kill timeout (a blocking rc file would
+  otherwise hang it). Host keys use the same `StrictHostKeyChecking=accept-new`
+  as panes, so testing a new host trusts its key exactly as opening a pane
+  would. The probe runs with `-v`: the connection check passes with "…; new host
+  key trusted (<type> <fingerprint>)" so the user can verify it, but only when
+  ssh logged a line starting `Warning: Permanently added` and a `debug1: Server
+  host key:` line, both before an `Authenticated to` line it also logged (fails
+  closed; anything after that line may be the remote side's stderr). A changed
+  key is still refused by ssh; with exit status 255 and the warning before any
+  `Authenticated to`, the check fails with "Host key changed since it was
+  trusted — verify it before reconnecting". These checks make the messages hard,
+  not impossible, for the server to fake (an sshd Banner is also pre-auth).
+  `debug`, `Authenticated to`, `Transferred:` and `Bytes per second:` lines are
+  skipped when picking ssh's last stderr line as a failure reason. On timeout
+  the output so far is kept: with the auth marker present the connection passes
+  and the agent check fails with "Login shell didn't finish within 15s"; without
+  it the connection fails as timed out. The remote command echoes a marker once
+  authenticated, then runs `command -v <agentBinary>` through `"$SHELL" -l -i
+  -c`, the same interactive login shell remote panes launch the agent in, and
+  prints the result on a marker-prefixed line because rc files may write their
+  own output. Output is parsed line by line into `identity` (only when a file is
+  given; if it fails, the network checks are `skipped`), `connection` (fail =
+  the changed-key message above, else ssh's last non-debug stderr line), and
+  `agent` (pass = resolved path, or `Shell alias: …` when `command -v` reports
+  an alias). Each is `{ status: "pass" | "fail" | "skipped", detail? }`.
+  `agentBinary` is the default agent's `agentBinaryName` and is checked against
+  a CLI-name character set before it reaches the remote shell.
 
 Account-detection commands (`src/commands/claude_account.rs`):
 
@@ -322,7 +368,7 @@ The Rust side keeps a `Mutex<HashMap<String, PtySession>>` so multiple PTYs run 
 **Background-shell detection** (part of the session-status overhaul, milestone #18). Both the local and remote paths converge on the same pure ppid-chain walk, `commands::process_tree::descendant_pids`, and the same frontend algorithm, `lib/shellActivityTracker.ts`'s `createShellActivityTracker` — a pid only counts once it's beyond the session's baseline set *and* has survived `requiredConsecutiveObservations` consecutive observations — 2 locally, 3 remotely, since the faster 1s remote cadence needs more observations to mean the same span of time (avoids flagging a session's own permanent children, e.g. an agent pane's `claude` process, or an ordinary foreground tool call as "background"). Both toggle a `"shell"` `BackgroundSource` on `Session.backgroundActivity` via `useWorkspaces().setSessionBackgroundActivity`, keyed by `ptyId` and outliving a pane's own mount — only `usePtySession`'s `!stillMounted` cleanup branch stops either.
 
 - **Local.** `PtySession` also stores the spawned child's own PID (captured via `child.process_id()` at step 4/5 above). `commands::process_tree::pty_background_children_batch(ids)` refreshes one app-managed `SharedSystem` (a single `sysinfo::System`, off the main thread through `spawn_blocking`, reused across calls instead of rebuilt per call), indexes its process snapshot by ppid once, and walks that index for every root PID in `ids` in one pass — so process-enumeration cost no longer scales with the number of tracked panes. `lib/backgroundShellDetector.ts` runs a single shared 3s interval (not one per `ptyId`) that batches every ready local `ptyId` into one call and fans the per-id results back out, through a ptyId-keyed, idempotent module registry (`startTracking`/`stopTracking`, mirroring `statusTransport`'s shape).
-- **Remote.** There's no local process table to enumerate over SSH, so detection is Rust-owned and event-driven instead of frontend-polled — `commands::remote_process_tree::remote_shell_watch_start(id, host, rootPidPath)` registers a `cat <rootPidPath> && ps -Ao pid=,ppid=` tick against the same `ssh_control_path(&id)`-multiplexed connection `status_watch_remote_start` uses for this session, at the shared 1s/5s `poll_interval` backoff. Since #491, this tick and `status_watch_remote_start`'s own status-file tail no longer each get their own `thread::spawn` + `sleep` loop — both are registered (via `status_watch.rs`'s `register_remote_work`, into the `status_slot`/`shell_slot` of a shared per-session `RemoteSessionWatch` kept in the new `RemoteWatchMap`) onto **one** poll thread per remote session: whichever of the two calls happens first spawns the thread (`spawn_combined_poll_thread`), and the other just fills in its own slot on the entry already there. Each of `status_watch_remote_stop`/`remote_shell_watch_stop` (`unregister_remote_work`) only clears its own slot; the shared thread (and the multiplexed SSH connection) is torn down once both slots are empty, so stopping one watch never kills a thread the other still needs. This halves the OS-thread count per remote agent pane (a terminal pane, which never runs the status watch, still gets exactly one thread — no regression there) without the larger, riskier per-host batching a full fix for #491 would need (that would require merging the still-separate `status_watch.rs`/`remote_process_tree.rs` session lifecycles across every session on a host, not just within one). For an agent pane (which already has a status watch running) this multiplexes onto that same connection; a terminal pane has no other multiplexed connection for this id, so this establishes the one persistent connection the poll needs — every later tick still reuses it rather than paying for a fresh connection each time. Only a tick that finds the root-pid marker already written emits a `"remote-shell-children"` event (`{ id, pids, rootPid }`) — a not-yet-written marker (the launch script hasn't reached that line) emits nothing at all, deliberately, so it can never be captured as the frontend tracker's baseline. `rootPid` rides along so the frontend can detect it changing (a stale marker from a previous run of the same, restart-stable `ptyId`) and re-baseline instead of comparing against a foreign process tree. The remote root pid itself has no existing discovery mechanism (unlike the local child's PID, which portable-pty reports directly) — `lib/agents.ts`'s remote launch script (`buildCommand`/`buildTerminalCommand`) writes its own `$$` to a `$HOME`-relative marker file (`lib/statusFile.ts`'s `remoteRootPidFilePath`, same colon-sanitized-path convention as the status file) before handing off to the login shell via `exec` (which preserves the pid across the exec). `lib/remoteBackgroundShellDetector.ts` registers the watch and subscribes to the event (via the shared `subscribeById`), applying the same `createShellActivityTracker` to each pushed observation — but with its own settle window and a higher required-consecutive-observations count, since the remote 1s poll cadence is faster than local's 3s and needs its own calibration to mean the same thing (see that file). The settle window is anchored to the first observation actually *received*, not to when tracking started — a slow remote launch (a loaded host, ProxyJump, a cold shell profile) already delays that first observation by however long it takes, and anchoring to local PTY spawn instead would let a launch slower than the window baseline from an all-but-empty process tree the instant the marker lands. A root-pid change (see above) re-arms this window too, for the same reason.
+- **Remote.** There's no local process table to enumerate over SSH, so detection is Rust-owned and event-driven instead of frontend-polled — `commands::remote_process_tree::remote_shell_watch_start(id, host, rootPidPath)` registers a `cat <rootPidPath> && ps -Ao pid=,ppid=` tick against the same `ssh_control_path(&id, &host)`-multiplexed connection `status_watch_remote_start` uses for this session, at the shared 1s/5s `poll_interval` backoff. Since #491, this tick and `status_watch_remote_start`'s own status-file tail no longer each get their own `thread::spawn` + `sleep` loop — both are registered (via `status_watch.rs`'s `register_remote_work`, into the `status_slot`/`shell_slot` of a shared per-session `RemoteSessionWatch` kept in the new `RemoteWatchMap`) onto **one** poll thread per remote session: whichever of the two calls happens first spawns the thread (`spawn_combined_poll_thread`), and the other just fills in its own slot on the entry already there. Each of `status_watch_remote_stop`/`remote_shell_watch_stop` (`unregister_remote_work`) only clears its own slot; the shared thread (and the multiplexed SSH connection) is torn down once both slots are empty, so stopping one watch never kills a thread the other still needs. This halves the OS-thread count per remote agent pane (a terminal pane, which never runs the status watch, still gets exactly one thread — no regression there) without the larger, riskier per-host batching a full fix for #491 would need (that would require merging the still-separate `status_watch.rs`/`remote_process_tree.rs` session lifecycles across every session on a host, not just within one). For an agent pane (which already has a status watch running) this multiplexes onto that same connection; a terminal pane has no other multiplexed connection for this id, so this establishes the one persistent connection the poll needs — every later tick still reuses it rather than paying for a fresh connection each time. Only a tick that finds the root-pid marker already written emits a `"remote-shell-children"` event (`{ id, pids, rootPid }`) — a not-yet-written marker (the launch script hasn't reached that line) emits nothing at all, deliberately, so it can never be captured as the frontend tracker's baseline. `rootPid` rides along so the frontend can detect it changing (a stale marker from a previous run of the same, restart-stable `ptyId`) and re-baseline instead of comparing against a foreign process tree. The remote root pid itself has no existing discovery mechanism (unlike the local child's PID, which portable-pty reports directly) — `lib/agents.ts`'s remote launch script (`buildCommand`/`buildTerminalCommand`) writes its own `$$` to a `$HOME`-relative marker file (`lib/statusFile.ts`'s `remoteRootPidFilePath`, same colon-sanitized-path convention as the status file) before handing off to the login shell via `exec` (which preserves the pid across the exec). `lib/remoteBackgroundShellDetector.ts` registers the watch and subscribes to the event (via the shared `subscribeById`), applying the same `createShellActivityTracker` to each pushed observation — but with its own settle window and a higher required-consecutive-observations count, since the remote 1s poll cadence is faster than local's 3s and needs its own calibration to mean the same thing (see that file). The settle window is anchored to the first observation actually *received*, not to when tracking started — a slow remote launch (a loaded host, ProxyJump, a cold shell profile) already delays that first observation by however long it takes, and anchoring to local PTY spawn instead would let a launch slower than the window baseline from an all-but-empty process tree the instant the marker lands. A root-pid change (see above) re-arms this window too, for the same reason.
 - **Hook-sourced `workflow`, `monitor`, and `watch` (with `subagent` bookkeeping for context).** Not every `BackgroundSource` comes from OS-level process inspection — a Workflow-tool run (`workflow_start`/`workflow_done`) is sourced from Atelier's own hook-driven status file instead, since it has no OS process to watch. It follows the same shape Task-tool dispatches already used for `pendingSubagents` bookkeeping (`subagent_start`/`subagent_done`, correlated in `statusEventCorrelation.ts` for the done-deferral logic described under "Deterministic status side-channel" below) — but note `subagent` itself never toggles a `backgroundActivity` source; only `shell` (local/remote shell detection, above) and `workflow` do. `commands::status_hook_relay`'s `build_status_lines` (PreToolUse) emits `workflow_start` when `tool_name == "Workflow"`; completion has no dedicated Stop-shaped hook the way a subagent's `SubagentStop` does, so it's sourced from **PostToolUse** instead — this hook is shared with Artifact's `watch_done` and ScheduleWakeup's `scheduled_off` (see the `watch`/`scheduled` bullets below), installed with a single `matcher: Some("Workflow|Artifact|ScheduleWakeup")` so it only fires for one of these three tools' completions, not every tool call — filtered again in `build_post_tool_status_lines` to `tool_name == "Workflow"` as defense in depth. `statusEventCorrelation.ts` tracks a `pendingWorkflows` count (mirroring `pendingSubagents`, not a plain boolean flag) so two overlapping Workflow dispatches on the same pane don't have the first completion clear the badge while the second run is still going; `applyStatusEvent` toggles `onBackgroundActivity` only when the count crosses zero, and a turn boundary (`started`/`submitted`) forces the count back to zero so a denied/interrupted Workflow (or a `workflow_done` that never arrives at all — see the remote gap below) can't latch the badge on past the pane's next turn. A genuine PTY exit is a separate path — real exits reach the store directly (`globalExitListener.ts`/`WorkspacePaneLayer.tsx` call `applySessionEvent` without going through `statusEventCorrelation.ts` at all), so it's `applySessionEvent`'s own `"exited"` handling in `store/workspaces.ts` — not the correlation module's turn-boundary reset — that clears a still-latched `backgroundActivity` when a session exits mid-Workflow. `onBackgroundActivity` is delivered separately from the `SessionEvent` `emit` channel — a background-activity toggle needs no debounce/deferral, unlike a `done` transition. **Known gap:** `captures_tool_data` hooks (both `subagent_start` and `workflow_done`) route through a relay subprocess that re-invokes Atelier's own binary path, which doesn't exist on a remote host — `skip_tool_relay` silently drops them there. `subagent_done` still arrives remotely (`SubagentStop` needs no tool-data parsing), but Workflow has no such fallback: a remote session gets no `workflow_done` signal at all — the turn-boundary reset above still recovers the badge once the pane's next turn starts, so it self-heals within one turn rather than staying stuck for the rest of the session, but a background Workflow run on a remote pane still won't clear promptly. Tracked as a known limitation, not fixed as part of wiring the local path.
 - **Hook-sourced `monitor` — a flag, not a count, and no completion signal at all.** A `Monitor`-tool dispatch gets a "monitor_start" line the same way Workflow gets "workflow_start" (`build_status_lines`'s `tool_name == "Monitor"` arm), and since Monitor's `description` field is a short, curated string (unlike Workflow's unverified schema) it's used as the line's target, same as `Task`'s — though the field means "at least one Monitor call was *dispatched*", not "confirmed armed": `PreToolUse` fires before the permission decision, so a call the user denies still sets the flag for the rest of the turn. There is **no `monitor_done` anywhere** — deliberately, not an oversight: Monitor arms a background watch and its own tool call returns immediately ("you keep working," per the tool's own description) rather than blocking until the watch ends, so a PostToolUse hook for Monitor would fire at arm time, not at the watch's actual end — using it the way Workflow's PostToolUse is used would clear the badge the instant it lit up. A watch ending (script exit, or cancellation via `TaskStop`) reaches the agent as a `<task-notification>`, not a Claude Code hook event of any kind, so *this relay* has no synchronous signal to observe for it at all — not a remote-host gap, an architectural one (a *different* mechanism could in principle correlate a notification back to a watch by tailing the Claude Code transcript the way `commands::session_title` already does, but that's real, undone work, not something ruled out by the platform). `statusEventCorrelation.ts` tracks this as `pendingMonitor: boolean` (not a count like `pendingWorkflows` — there is nothing to decrement), set by `monitor_start` and cleared only by the pane's next turn boundary or the session exiting, the same two backstops `workflow` falls back on when its own completion signal is missing. Because the only turn boundary "started"/"submitted" tracks is a **new user prompt** (`UserPromptSubmit`, not the current turn's own `Stop`), the badge's actual failure mode cuts both ways, not just one: it can stay lit past the watched process actually finishing (badge on, nothing running) if the user hasn't sent a new message yet, *and* it can go dark at the next user prompt even though the watch — which by design outlives the turn that armed it — is often still genuinely running (badge off, something still running). Neither is fixable without a real completion signal; both are accepted alongside `workflow`'s known gaps, not bugs to fix later. Finally, `monitor_start` rides the same `captures_tool_data` PreToolUse relay `workflow_start`/`subagent_start` do, so it inherits their existing remote-host gap too: `skip_tool_relay` drops it entirely on a remote install, meaning the `monitor` badge never lights at all for a remote session, not merely late or early.
 - **Hook-sourced `watch` — keyed by artifact URL, split across PreToolUse/PostToolUse like `workflow`.** The `Artifact` tool's `watch`/`unwatch` actions (a live-update subscription on a published Artifact, and its explicit cancellation) are both calls on the *same* tool, discriminated by `tool_input.action` — `build_status_lines` emits `watch_start` for `action == "watch"` at **PreToolUse**, same as Workflow's own dispatch. `watch_done`, though, is sourced from **PostToolUse** (`build_post_tool_status_lines`, sharing the `Workflow|Artifact|ScheduleWakeup` matcher on the same `PostToolUse` `ManagedEvent` — Claude Code's hook matcher is a regex, so this is an alternation, not a literal string), not resolved at PreToolUse the way the arming half is. That split matters: PreToolUse fires before the permission decision, so a `watch_start` firing early (before an eventual denial) is the same safe-direction lateness `workflow_start`/`monitor_start` already accept — but a `watch_done` firing early would be the *unsafe* direction, clearing a still-live watch's badge on a denied or interrupted `unwatch`. Routing completion through PostToolUse instead means a denied call never runs long enough to reach it, exactly mirroring why Workflow's own completion is PostToolUse-sourced. `render_tool_target` carries an `Artifact` call's `url` as the line's `tool_target` (it only ever renders a curated field per tool — Artifact's `url`, Task/Monitor's `description`, ScheduleWakeup's `reason` — and nothing at all for any other tool). `statusEventCorrelation.ts` keys `pendingWatchUrls` on that URL (a `Set<string>`, not a count like `pendingWorkflows`) — deliberately, not the obvious choice: unlike a Workflow dispatch (fungible, no id to correlate against), a `watch`/`unwatch` call names the specific artifact it targets, and an unkeyed count would double itself on a repeat `watch` of an already-watched artifact (the tool reports "already connected", arming nothing new) and would let an `unwatch` of an unrelated URL decrement a *different* watch's count out from under it. Presence is toggled via the same shared `fireIfToggled` helper `workflow`/`monitor` use, comparing `.size > 0` before/after. The remaining gaps: **publishing an artifact auto-arms a watch with no `watch_start` at all** (per the Artifact tool's own description, `publish` itself starts the live-update subscription — the far more common way a watch begins than an explicit `watch` call — so the badge under-reports in the common case, a known limitation not solved here), an `unwatch` the user never makes relies on the turn-boundary/exit backstop rather than a real signal — and since the only turn boundary tracked is a **new user prompt** (`UserPromptSubmit`, not the current turn's own `Stop`), a watch is realistically only badged for the remainder of the turn that armed it, going dark at the user's very next message even though the subscription — which is designed to be session-lifetime — is typically still live (the same accepted flaw `monitor`'s bullet above documents in detail); a live-update republish itself is out-of-band and unobservable (same as a Monitor process finishing — no hook fires for it); and `watch_start`/`watch_done` inherit the same remote-host drop every `captures_tool_data` event has (`skip_tool_relay`) — for `watch_done` specifically, that means (like `workflow_done`) no non-relay fallback exists remotely at all.

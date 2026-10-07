@@ -109,7 +109,7 @@ describe("useSshHosts.importHosts", () => {
     ]);
     expect(useSshHosts.getState().hosts).toEqual([
       { alias: "prod", hostname: "10.0.0.1" },
-      { alias: "lab", hostname: "10.0.0.2" },
+      { alias: "lab", hostname: "10.0.0.2", source: "ssh-config" },
     ]);
   });
 
