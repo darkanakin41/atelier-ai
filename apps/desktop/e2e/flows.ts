@@ -1,6 +1,6 @@
 import { expect, type Locator, type Page } from "@playwright/test";
 
-/** The first-run launcher's "Open a folder…" button — the sidebar empty state has one with the same name. */
+/** The first-run launcher's "Open a folder…" button (outside the sidebar, which has its own entry points). */
 export function firstRunOpenFolder(page: Page): Locator {
   return page.locator("button:not(aside *)", { hasText: /open a folder/i });
 }

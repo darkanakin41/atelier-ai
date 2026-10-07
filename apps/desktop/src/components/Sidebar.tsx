@@ -1,5 +1,5 @@
 import { useMemo, useState, useCallback, useEffect, useRef } from "react";
-import { Search, X } from "lucide-react";
+import { Plus, Search, X } from "lucide-react";
 import {
   ContextMenu,
   ContextMenuTrigger,
@@ -26,7 +26,7 @@ import { useReducedMotion } from "@/lib/useReducedMotion";
 import { staggerDelayStyle } from "@/lib/staggerDelayStyle";
 import { findTypeAheadIndex } from "@/lib/sidebarTypeAhead";
 import { onFormEscape } from "@/lib/onFormEscape";
-import { OPEN_FOLDER_LABEL } from "@/lib/openFolderWorkspace";
+import { NEW_WORKSPACE_ACTION, NEW_WORKSPACE_LABEL } from "@/lib/openFolderWorkspace";
 
 // Shared by the group toggle's rendered id and handleListKeyDown's lookup of
 // it, so the two stay in lockstep the way panelId already does above.
@@ -238,6 +238,15 @@ export function Sidebar({
   const matchCount = q ? [...pinned, ...groups.flatMap((g) => g.workspaces)].filter(matchesFilter).length : 0;
   const hasAnyMatch = q ? matchCount > 0 : true;
 
+  const newWorkspaceButton = (side: "bottom" | "right") => (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <IconButton icon={Plus} label={NEW_WORKSPACE_ACTION} size="md" onClick={onNewWorkspace} />
+      </TooltipTrigger>
+      <TooltipContent side={side}>{NEW_WORKSPACE_LABEL}</TooltipContent>
+    </Tooltip>
+  );
+
   if (collapsed) {
     const renderAvatar = (ws: Workspace) => {
       const status = statusOf(ws);
@@ -286,6 +295,7 @@ export function Sidebar({
         className="flex h-full shrink-0 flex-col items-center gap-1 overflow-y-auto bg-card py-2"
         style={{ width }}
       >
+        {newWorkspaceButton("right")}
         {attention.rollup && (
           <Tooltip>
             <TooltipTrigger asChild>
@@ -319,10 +329,11 @@ export function Sidebar({
 
   return (
     <aside ref={asideRef} aria-label="Projects" className="flex h-full shrink-0 flex-col bg-card" style={{ width }}>
-      <div className="px-4 pt-4 pb-1">
+      <div className="flex items-center justify-between px-4 pt-4 pb-1">
         <span className="text-micro font-medium tracking-[0.2em] text-subtle-foreground uppercase">
           Projects
         </span>
+        {newWorkspaceButton("bottom")}
       </div>
 
       {attention.rollup && (blockedSessionCount > 0 ? (
@@ -385,7 +396,7 @@ export function Sidebar({
           <EmptyState
             title="No workspaces yet."
             description="Pick a folder to get started."
-            action={{ label: OPEN_FOLDER_LABEL, onClick: onNewWorkspace }}
+            action={{ label: NEW_WORKSPACE_LABEL, onClick: onNewWorkspace }}
           />
         ) : q && !hasAnyMatch ? (
           <EmptyState title="No matches." />

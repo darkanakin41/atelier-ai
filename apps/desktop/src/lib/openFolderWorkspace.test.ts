@@ -13,16 +13,20 @@ vi.mock("@/store/projects", () => ({
   useProjects: { getState: () => ({ addFolder: mockAddFolder }) },
 }));
 
+const mockCreateGitWorktree = vi.hoisted(() => vi.fn(() => Promise.resolve()));
+vi.mock("@/lib/gitWorktrees", () => ({ createGitWorktree: mockCreateGitWorktree }));
+
 const toastError = vi.hoisted(() => vi.fn());
 vi.mock("sonner", () => ({ toast: { error: toastError } }));
 
 import {
   openFolderAsWorkspace,
   openFoldersAsWorkspaces,
-  openRemoteFolderAsWorkspace,
+  openPickedFolderAsWorkspace,
   launchRemoteFolderAsWorkspace,
   OpenFoldersError,
   createWorktreeWorkspace,
+  createWorkspaceFromDraft,
 } from "./openFolderWorkspace";
 
 describe("openFolderAsWorkspace", () => {
@@ -142,7 +146,7 @@ describe("openFoldersAsWorkspaces", () => {
   });
 });
 
-describe("openRemoteFolderAsWorkspace", () => {
+describe("openPickedFolderAsWorkspace", () => {
   const createWorkspace = vi.fn(() => Promise.resolve("remote-id"));
 
   beforeEach(() => {
@@ -152,7 +156,7 @@ describe("openRemoteFolderAsWorkspace", () => {
   });
 
   it("finds-or-creates the project on that host and creates a remote workspace without opening a dialog", async () => {
-    const id = await openRemoteFolderAsWorkspace("/srv/api", "prod", "claude", createWorkspace);
+    const id = await openPickedFolderAsWorkspace("/srv/api", "prod", "claude", createWorkspace);
     expect(openDialog).not.toHaveBeenCalled();
     expect(mockFindOrCreateProjectByFolder).toHaveBeenCalledWith("/srv/api", "claude", "prod");
     expect(createWorkspace).toHaveBeenCalledWith({
@@ -168,14 +172,14 @@ describe("openRemoteFolderAsWorkspace", () => {
   it("propagates a failure to find-or-create the project without creating a workspace", async () => {
     const reason = new Error("store unavailable");
     mockFindOrCreateProjectByFolder.mockReset().mockRejectedValue(reason);
-    await expect(openRemoteFolderAsWorkspace("/srv/api", "prod", "claude", createWorkspace)).rejects.toBe(reason);
+    await expect(openPickedFolderAsWorkspace("/srv/api", "prod", "claude", createWorkspace)).rejects.toBe(reason);
     expect(createWorkspace).not.toHaveBeenCalled();
   });
 
   it("propagates a workspace creation failure", async () => {
     const reason = new Error("disk full");
     createWorkspace.mockReset().mockRejectedValue(reason);
-    await expect(openRemoteFolderAsWorkspace("/srv/api", "prod", "claude", createWorkspace)).rejects.toBe(reason);
+    await expect(openPickedFolderAsWorkspace("/srv/api", "prod", "claude", createWorkspace)).rejects.toBe(reason);
   });
 });
 
@@ -238,6 +242,66 @@ describe("createWorktreeWorkspace", () => {
     const createWorkspace = vi.fn(() => Promise.resolve("ws-wt"));
     const addFolder = vi.fn(() => Promise.reject(new Error("store write failed")));
     await expect(createWorktreeWorkspace(project, { path: "/repo-wt", branch: "b" }, addFolder, createWorkspace)).rejects.toThrow("store write failed");
+    expect(createWorkspace).not.toHaveBeenCalled();
+  });
+});
+
+describe("createWorkspaceFromDraft", () => {
+  const createWorkspace = vi.fn(() => Promise.resolve("ws-new"));
+
+  beforeEach(() => {
+    mockFindOrCreateProjectByFolder.mockReset().mockResolvedValue("p1");
+    mockAddFolder.mockReset().mockResolvedValue(undefined);
+    mockCreateGitWorktree.mockReset().mockResolvedValue(undefined);
+    createWorkspace.mockReset().mockResolvedValue("ws-new");
+  });
+
+  it("opens the picked folder directly when no worktree is asked for", async () => {
+    const id = await createWorkspaceFromDraft({ folder: "/repo", agentId: "claude" }, createWorkspace);
+    expect(id).toBe("ws-new");
+    expect(mockCreateGitWorktree).not.toHaveBeenCalled();
+    expect(mockFindOrCreateProjectByFolder).toHaveBeenCalledWith("/repo", "claude", undefined);
+    expect(createWorkspace).toHaveBeenCalledWith({ name: "repo", folder: "/repo", agentId: "claude", projectId: "p1", remoteHost: undefined });
+  });
+
+  it("creates the worktree at the resolved path and opens a workspace on it in the repo's project", async () => {
+    await createWorkspaceFromDraft(
+      { folder: "~/src/api", remoteHost: "box", agentId: "codex", worktree: { branch: "feat/x", path: "../api-feat-x", repoRoot: "~/src/api" } },
+      createWorkspace,
+    );
+    expect(mockCreateGitWorktree).toHaveBeenCalledWith("~/src/api", "~/src/api-feat-x", "feat/x", "box");
+    expect(mockFindOrCreateProjectByFolder).toHaveBeenCalledWith("~/src/api", "codex", "box");
+    expect(mockAddFolder).toHaveBeenCalledWith("p1", "~/src/api-feat-x");
+    expect(createWorkspace).toHaveBeenCalledWith({
+      name: "feat/x",
+      folder: "~/src/api-feat-x",
+      agentId: "codex",
+      remoteHost: "box",
+      projectId: "p1",
+    });
+  });
+
+  it("resolves the worktree against the repo root for a subfolder workspace, keeping the subfolder as the git target", async () => {
+    await createWorkspaceFromDraft(
+      { folder: "/repo/apps/web", agentId: "claude", worktree: { branch: "feat", path: "../repo-feat", repoRoot: "/repo" } },
+      createWorkspace,
+    );
+    expect(mockCreateGitWorktree).toHaveBeenCalledWith("/repo/apps/web", "/repo-feat", "feat", undefined);
+    expect(createWorkspace).toHaveBeenCalledWith(expect.objectContaining({ folder: "/repo-feat" }));
+  });
+
+  it("names the leftover worktree when a step after creating it fails", async () => {
+    createWorkspace.mockRejectedValueOnce(new Error("disk full"));
+    await expect(
+      createWorkspaceFromDraft({ folder: "/src/repo", agentId: "claude", worktree: { branch: "b", path: "../repo-b", repoRoot: "/src/repo" } }, createWorkspace),
+    ).rejects.toThrow("Worktree created at /src/repo-b, but its workspace wasn't: disk full");
+  });
+
+  it("creates no workspace when the worktree can't be created", async () => {
+    mockCreateGitWorktree.mockRejectedValueOnce(new Error("branch exists"));
+    await expect(
+      createWorkspaceFromDraft({ folder: "/repo", agentId: "claude", worktree: { branch: "b", path: "../repo-b", repoRoot: "/repo" } }, createWorkspace),
+    ).rejects.toThrow("branch exists");
     expect(createWorkspace).not.toHaveBeenCalled();
   });
 });

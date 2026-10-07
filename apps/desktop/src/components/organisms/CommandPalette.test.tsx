@@ -100,6 +100,7 @@ const DEFAULT_PROPS = {
   onOpenUsage: vi.fn(),
   onOpenSettings: vi.fn(),
   onShowShortcuts: vi.fn(),
+  onNewWorkspace: vi.fn(),
   sessionActionsEnabled: false,
   hasFocusedSession: false,
   onNewTerminalSession: vi.fn(),
@@ -168,6 +169,7 @@ beforeEach(() => {
   DEFAULT_PROPS.onOpenUsage.mockClear();
   DEFAULT_PROPS.onOpenSettings.mockClear();
   DEFAULT_PROPS.onShowShortcuts.mockClear();
+  DEFAULT_PROPS.onNewWorkspace.mockClear();
   DEFAULT_PROPS.onNewTerminalSession.mockClear();
   DEFAULT_PROPS.onNewAgentSession.mockClear();
   DEFAULT_PROPS.onSplitHorizontal.mockClear();
@@ -423,22 +425,9 @@ describe("CommandPalette", () => {
     expect(DEFAULT_PROPS.onOpenUsage).toHaveBeenCalledTimes(1);
   });
 
-  it("scopes a New workspace action to the active project's active workspace", () => {
-    const onOpenProject = vi.fn();
-    render(<CommandPalette {...DEFAULT_PROPS} activeWorkspace={makeWorkspace({ projectId: "proj-1" })} onOpenProject={onOpenProject} />);
-    fireEvent.click(screen.getByText("New workspace"));
-    expect(onOpenProject).toHaveBeenCalledWith("proj-1");
-    expect(DEFAULT_PROPS.onClose).toHaveBeenCalled();
-  });
-
-  it("hides the New workspace action when there is no active workspace", () => {
-    render(<CommandPalette {...DEFAULT_PROPS} />);
-    expect(screen.queryByText("New workspace")).not.toBeInTheDocument();
-  });
-
-  it("hides the New workspace action when there is an active workspace but no onOpenProject callback", () => {
-    render(<CommandPalette {...DEFAULT_PROPS} activeWorkspace={makeWorkspace({ projectId: "proj-1" })} />);
-    expect(screen.queryByText("New workspace")).not.toBeInTheDocument();
+  it("offers a single New workspace action (the dialog), even with an active workspace", () => {
+    render(<CommandPalette {...DEFAULT_PROPS} activeWorkspace={makeWorkspace({ projectId: "proj-1" })} onOpenProject={vi.fn()} />);
+    expect(screen.getAllByText(/^New workspace/)).toHaveLength(1);
   });
 
   it("pressing Escape calls onClose", () => {
@@ -661,6 +650,13 @@ describe("CommandPalette", () => {
     render(<CommandPalette {...DEFAULT_PROPS} />);
     fireEvent.click(screen.getByText("Show Keyboard Shortcuts"));
     expect(DEFAULT_PROPS.onShowShortcuts).toHaveBeenCalledTimes(1);
+    expect(DEFAULT_PROPS.onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("clicking New workspace calls onNewWorkspace and closes", () => {
+    render(<CommandPalette {...DEFAULT_PROPS} />);
+    fireEvent.click(screen.getByText("New workspace…"));
+    expect(DEFAULT_PROPS.onNewWorkspace).toHaveBeenCalledTimes(1);
     expect(DEFAULT_PROPS.onClose).toHaveBeenCalledTimes(1);
   });
 

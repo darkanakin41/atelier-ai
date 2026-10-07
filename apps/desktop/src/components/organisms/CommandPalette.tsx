@@ -4,7 +4,6 @@ import { toast } from "sonner";
 import {
   Search,
   Settings,
-  Plus,
   SquareTerminal,
   Bot,
   SplitSquareHorizontal,
@@ -24,6 +23,7 @@ import {
   LayoutDashboard,
   Activity,
   LayoutGrid,
+  FolderPlus,
 } from "lucide-react";
 import { EmptyState } from "@/components/atoms/EmptyState";
 import { CommandPaletteWorkspaceItem, type WorkspaceItem } from "@/components/molecules/CommandPaletteWorkspaceItem";
@@ -55,6 +55,7 @@ import { SETTINGS_TABS } from "@/lib/settingsTabs";
 import { reopenSnapshot } from "@/lib/useRecentHistory";
 import type { AgentId } from "@/lib/agents";
 import { PREFIX_MODES, type PrefixMode } from "@/lib/commandPalettePrefixModes";
+import { NEW_WORKSPACE_LABEL } from "@/lib/openFolderWorkspace";
 import type { LucideIcon } from "lucide-react";
 
 type Props = {
@@ -67,6 +68,7 @@ type Props = {
   onOpenSettings: (tab?: string) => void;
   onOpenProject?: (id: string) => void;
   onShowShortcuts: () => void;
+  onNewWorkspace: () => void;
   sessionActionsEnabled: boolean;
   hasFocusedSession: boolean;
   activeWorkspace?: Workspace;
@@ -133,6 +135,7 @@ export function CommandPalette({
   onOpenSettings,
   onOpenProject,
   onShowShortcuts,
+  onNewWorkspace,
   sessionActionsEnabled,
   hasFocusedSession,
   activeWorkspace,
@@ -522,9 +525,6 @@ export function CommandPalette({
   // stays the one way to rename a workspace.
   const workspaceActions: ActionItem[] = activeWorkspace
     ? [
-        ...(onOpenProject
-          ? [mkAction("new-workspace", "New workspace", "", Plus, () => onOpenProject(activeWorkspace.projectId))]
-          : []),
         mkAction(
           "toggle-pin",
           activeWorkspace.pinned ? "Unpin workspace" : "Pin workspace",
@@ -555,6 +555,7 @@ export function CommandPalette({
     mkAction("settings", "Open Settings", shortcutHint("settings"), Settings, onOpenSettings),
     mkAction("dashboard", "Dashboard", shortcutHint("dashboard"), LayoutDashboard, onOpenDashboard),
     mkAction("usage", "Usage", "", Activity, onOpenUsage),
+    mkAction("new-workspace-dialog", NEW_WORKSPACE_LABEL, "", FolderPlus, onNewWorkspace),
     ...(sessionActionsEnabled
       ? [
           mkAction("new-terminal", "New terminal", shortcutHint("new-terminal-session"), SquareTerminal, onNewTerminalSession),

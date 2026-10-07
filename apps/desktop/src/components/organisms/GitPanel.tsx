@@ -184,6 +184,7 @@ export function GitPanel({ folder, remoteHost, workspaceId, refreshToken }: Prop
             remoteHost={remoteHost}
             workspaceId={workspaceId}
             worktrees={info.worktrees}
+            repoPrefix={info.repoPrefix}
             onChanged={refresh}
           />
         </CollapsibleSection>
