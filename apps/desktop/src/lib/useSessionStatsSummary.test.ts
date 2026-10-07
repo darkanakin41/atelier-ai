@@ -20,23 +20,18 @@ describe("useSessionStatsSummary", () => {
   });
   afterEach(() => vi.useRealTimers());
 
-  it("returns null without stats", () => {
-    const { result } = renderHook(() => useSessionStatsSummary(null, false));
-    expect(result.current).toBeNull();
-  });
-
   it("ticks the running turn every second while working", () => {
     const { result } = renderHook(() => useSessionStatsSummary(stats, true));
-    expect(result.current?.currentTurnMs).toBe(10_000);
+    expect(result.current.currentTurnMs).toBe(10_000);
     act(() => vi.advanceTimersByTime(1_000));
-    expect(result.current?.currentTurnMs).toBe(11_000);
+    expect(result.current.currentTurnMs).toBe(11_000);
   });
 
   it("ticks only every 30s at rest", () => {
     const { result } = renderHook(() => useSessionStatsSummary(stats, false));
     act(() => vi.advanceTimersByTime(1_000));
-    expect(result.current?.elapsedMs).toBe(10_000);
+    expect(result.current.elapsedMs).toBe(10_000);
     act(() => vi.advanceTimersByTime(29_000));
-    expect(result.current?.elapsedMs).toBe(40_000);
+    expect(result.current.elapsedMs).toBe(40_000);
   });
 });

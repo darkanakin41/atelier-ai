@@ -3,9 +3,7 @@ import { summarizeSessionStats, type SessionStats, type SessionStatsSummary } fr
 
 // Ticks every second only while a turn can be running (its timer is shown);
 // at rest only the coarse session age moves.
-export function useSessionStatsSummary(stats: SessionStats, working: boolean): SessionStatsSummary;
-export function useSessionStatsSummary(stats: SessionStats | null | undefined, working: boolean): SessionStatsSummary | null;
-export function useSessionStatsSummary(stats: SessionStats | null | undefined, working: boolean): SessionStatsSummary | null {
+export function useSessionStatsSummary(stats: SessionStats, working: boolean): SessionStatsSummary {
   const now = useNow(working ? 1_000 : 30_000);
-  return stats ? summarizeSessionStats(stats, now, working) : null;
+  return summarizeSessionStats(stats, now, working);
 }

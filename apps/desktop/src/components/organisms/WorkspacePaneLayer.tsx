@@ -21,6 +21,7 @@ import { resolveInheritedEnv } from "@/lib/resolveInheritedConfig";
 import { useWorkspaces, type Workspace, type WorkspaceLayout } from "@/store/workspaces";
 import { useProjects } from "@/store/projects";
 import { useSettings } from "@/store/settings";
+import { useSessionStats } from "@/store/sessionStats";
 
 type Props = {
   wsId: string;
@@ -56,6 +57,7 @@ export const WorkspacePaneLayer = memo(function WorkspacePaneLayer({
   const addTerminalSession = useWorkspaces((s) => s.addTerminalSession);
   const splitPane = useWorkspaces((s) => s.splitPane);
   const closeSession = useWorkspaces((s) => s.closeSession);
+  const forgetSessionStats = useSessionStats((s) => s.forget);
   const focusSession = useWorkspaces((s) => s.focusSession);
   const applySessionEvent = useWorkspaces((s) => s.applySessionEvent);
   const renameSession = useWorkspaces((s) => s.renameSession);
@@ -165,6 +167,7 @@ export const WorkspacePaneLayer = memo(function WorkspacePaneLayer({
                       cur === session.sessionId ? undefined : cur,
                     );
                     closeSession(wsId, session.sessionId);
+                    if (session.claudeSessionId) forgetSessionStats(session.claudeSessionId);
                   }}
                   onExit={(code, elapsedMs) => {
                     applySessionEvent(wsId, session.sessionId, "exited", code);

@@ -97,30 +97,28 @@ fn local_date(ts: &str) -> String {
     }
 }
 
-/// Parse one transcript file into day×model usage buckets. Lines without
-/// `message.usage` (user messages, summaries) are skipped. Robust to
-/// pretty-printed lines — each transcript line is itself one JSON object.
-pub fn parse_file<R: BufRead>(reader: R) -> Vec<DayModel> {
-    let mut map: HashMap<(String, String), (UsageTotals, HashSet<String>)> = HashMap::new();
-    for line in reader.lines() {
-        let Ok(line) = line else { continue };
-        if line.trim().is_empty() {
-            continue;
-        }
-        let Ok(v) = serde_json::from_str::<Value>(&line) else { continue };
+/// Day×model usage buckets built up one parsed transcript line at a time, so
+/// a caller that also reads other fields from each line (`session_stats`)
+/// parses the JSON once and still gets numbers identical to the ledger's.
+#[derive(Default)]
+pub(crate) struct DayBuckets(HashMap<(String, String), (UsageTotals, HashSet<String>)>);
+
+impl DayBuckets {
+    /// Lines without `message.usage` (user messages, summaries) are skipped.
+    pub(crate) fn visit(&mut self, v: &Value) {
         let usage = &v["message"]["usage"];
         if !usage.is_object() {
-            continue;
+            return;
         }
         let ts = v["timestamp"].as_str().unwrap_or("");
         if ts.len() < 10 {
-            continue;
+            return;
         }
         let date = local_date(ts);
         let model = v["message"]["model"].as_str().unwrap_or("unknown").to_string();
         let session = v["sessionId"].as_str().unwrap_or("").to_string();
 
-        let entry = map.entry((date, model)).or_default();
+        let entry = self.0.entry((date, model)).or_default();
         let t = &mut entry.0;
         t.input_tokens += usage["input_tokens"].as_u64().unwrap_or(0);
         t.output_tokens += usage["output_tokens"].as_u64().unwrap_or(0);
@@ -131,7 +129,30 @@ pub fn parse_file<R: BufRead>(reader: R) -> Vec<DayModel> {
             entry.1.insert(session);
         }
     }
-    finish(map)
+
+    pub(crate) fn finish(self) -> Vec<DayModel> {
+        finish(self.0)
+    }
+}
+
+/// Each transcript line is one JSON object; blank and unparseable lines are
+/// skipped.
+pub(crate) fn for_each_json_line<R: BufRead>(reader: R, mut f: impl FnMut(&Value)) {
+    for line in reader.lines() {
+        let Ok(line) = line else { continue };
+        if line.trim().is_empty() {
+            continue;
+        }
+        let Ok(v) = serde_json::from_str::<Value>(&line) else { continue };
+        f(&v);
+    }
+}
+
+/// Parse one transcript file into day×model usage buckets.
+pub fn parse_file<R: BufRead>(reader: R) -> Vec<DayModel> {
+    let mut buckets = DayBuckets::default();
+    for_each_json_line(reader, |v| buckets.visit(v));
+    buckets.finish()
 }
 
 /// One row of the remote `find -printf "%p\t%s\t%T@\n"` listing.
@@ -269,6 +290,14 @@ pub(crate) fn local_projects_dir() -> std::path::PathBuf {
     std::path::Path::new(&home).join(".claude").join("projects")
 }
 
+pub(crate) fn mtime_nanos(m: &fs::Metadata) -> String {
+    m.modified()
+        .ok()
+        .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+        .map(|d| d.as_nanos().to_string())
+        .unwrap_or_default()
+}
+
 fn local_listing() -> Vec<FileListing> {
     let mut out = Vec::new();
     let root = local_projects_dir();
@@ -281,13 +310,7 @@ fn local_listing() -> Vec<FileListing> {
                 stack.push(p);
             } else if p.extension().is_some_and(|x| x == "jsonl") {
                 let Ok(m) = e.metadata() else { continue };
-                let mtime = m
-                    .modified()
-                    .ok()
-                    .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
-                    .map(|d| d.as_nanos().to_string())
-                    .unwrap_or_default();
-                out.push(FileListing { path: p.to_string_lossy().into_owned(), size: m.len(), mtime });
+                out.push(FileListing { path: p.to_string_lossy().into_owned(), size: m.len(), mtime: mtime_nanos(&m) });
             }
         }
     }

@@ -1,7 +1,7 @@
 import { cn } from "@/lib/utils";
 import { Chip } from "@/components/atoms/Chip";
-import { contextTone, statsBreakdownText, statusBarStatsParts, type SessionStats } from "@/lib/sessionStats";
-import { useSessionStatsSummary } from "@/lib/useSessionStatsSummary";
+import { StatusBarSessionStats } from "@/components/atoms/StatusBarSessionStats";
+import type { SessionStats } from "@/lib/sessionStats";
 
 type StatusBarProps = {
   sessionCount: number;
@@ -20,7 +20,6 @@ type StatusBarProps = {
 
 export function StatusBar({ sessionCount, activeModel, activeIdentity, sessionStats, sessionWorking = false, hidden = false }: StatusBarProps) {
   const modelLabel = activeModel ? `model: ${activeModel}` : null;
-  const summary = useSessionStatsSummary(sessionStats, sessionWorking);
   return (
     <div
       className={cn(
@@ -38,17 +37,7 @@ export function StatusBar({ sessionCount, activeModel, activeIdentity, sessionSt
       <span className="flex-1 text-center truncate" title={modelLabel ?? undefined}>
         {modelLabel}
       </span>
-      {summary && (
-        <Chip
-          data-testid="status-bar-session-stats"
-          tone={summary.context ? contextTone(summary.context.pct) : "neutral"}
-          variant="text"
-          className="tabular-nums"
-          title={statsBreakdownText(summary, "\n")}
-        >
-          {statusBarStatsParts(summary).join(" · ")}
-        </Chip>
-      )}
+      {sessionStats && <StatusBarSessionStats stats={sessionStats} working={sessionWorking} />}
     </div>
   );
 }

@@ -14,10 +14,21 @@ export type SessionStats = {
   days: DayModel[];
 };
 
-export function readSessionStats(claudeSessionId: string, remoteHost?: string): Promise<SessionStats | null> {
+// `version` is an opaque size+mtime stamp; passing it back lets the backend
+// answer "unchanged" without reading (or, remotely, transferring) the file.
+export type SessionStatsRead =
+  | { kind: "missing" }
+  | { kind: "unchanged" }
+  | { kind: "fresh"; version: string; stats: SessionStats };
+
+export function readSessionStats(
+  claudeSessionId: string,
+  remoteHost: string | undefined,
+  knownVersion: string | undefined,
+): Promise<SessionStatsRead> {
   return remoteHost
-    ? invoke<SessionStats | null>("read_remote_session_stats", { host: remoteHost, sessionId: claudeSessionId })
-    : invoke<SessionStats | null>("read_local_session_stats", { sessionId: claudeSessionId });
+    ? invoke<SessionStatsRead>("read_remote_session_stats", { host: remoteHost, sessionId: claudeSessionId, knownVersion })
+    : invoke<SessionStatsRead>("read_local_session_stats", { sessionId: claudeSessionId, knownVersion });
 }
 
 // Only Claude Code writes transcripts under ~/.claude/projects; other agents'
@@ -32,8 +43,12 @@ export const EXTENDED_CONTEXT_WINDOW = 1_000_000;
 // Transcripts record the bare model id, never whether the 1M-context variant
 // was selected, so a "[1m]" suffix or a context already past the default
 // window is the only evidence of the extended one.
+export function isExplicitExtendedContextModel(model: string): boolean {
+  return model.toLowerCase().includes("[1m]");
+}
+
 export function contextWindowFor(model: string, contextTokens: number): number {
-  return model.toLowerCase().includes("[1m]") || contextTokens > DEFAULT_CONTEXT_WINDOW
+  return isExplicitExtendedContextModel(model) || contextTokens > DEFAULT_CONTEXT_WINDOW
     ? EXTENDED_CONTEXT_WINDOW
     : DEFAULT_CONTEXT_WINDOW;
 }
@@ -54,7 +69,8 @@ export type SessionStatsSummary = {
   tokens: number;
   cost: CostBreakdown;
   model: string | null;
-  context: { tokens: number; window: number; pct: number } | null;
+  // `estimated` unless the model id itself declares the window ("[1m]").
+  context: { tokens: number; window: number; pct: number; estimated: boolean } | null;
 };
 
 function since(iso: string | null, now: number): number | null {
@@ -71,7 +87,8 @@ export function summarizeSessionStats(stats: SessionStats, now: number, working:
   const endedAt = stats.lastTurnEndedAt ? Date.parse(stats.lastTurnEndedAt) : NaN;
   const turnOpen = !Number.isNaN(promptAt) && (Number.isNaN(endedAt) || promptAt > endedAt);
   const contextTokens = stats.latestContextTokens;
-  const window = contextTokens !== null ? contextWindowFor(stats.latestModel ?? "", contextTokens) : null;
+  const model = stats.latestModel ?? "";
+  const window = contextTokens !== null ? contextWindowFor(model, contextTokens) : null;
   return {
     elapsedMs: since(stats.startedAt, now),
     lastTurnMs: stats.lastTurnDurationMs,
@@ -81,7 +98,12 @@ export function summarizeSessionStats(stats: SessionStats, now: number, working:
     model: stats.latestModel,
     context:
       contextTokens !== null && window !== null
-        ? { tokens: contextTokens, window, pct: Math.min(100, (contextTokens / window) * 100) }
+        ? {
+            tokens: contextTokens,
+            window,
+            pct: Math.min(100, (contextTokens / window) * 100),
+            estimated: !isExplicitExtendedContextModel(model),
+          }
         : null,
   };
 }
@@ -118,7 +140,7 @@ export function statsBreakdown(summary: SessionStatsSummary): { label: string; v
   if (summary.context) {
     rows.push({
       label: "Context",
-      value: `${fmtContextPct(summary.context)} (${fmtTokens(summary.context.tokens)} / ${fmtTokens(summary.context.window)})`,
+      value: `${fmtContextPct(summary.context)} (${fmtTokens(summary.context.tokens)} / ${fmtTokens(summary.context.window)}${summary.context.estimated ? " est." : ""})`,
     });
   }
   rows.push({ label: "Tokens", value: fmtTokens(summary.tokens) });

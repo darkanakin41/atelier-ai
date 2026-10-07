@@ -1,4 +1,4 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
 import { StatusBar } from "./StatusBar";
 import type { SessionStats } from "@/lib/sessionStats";
@@ -88,8 +88,14 @@ describe("StatusBar", () => {
     expect(el.getAttribute("title")).toContain("Last turn: 5s");
   });
 
-  it("omits session stats when there are none", () => {
-    render(<StatusBar sessionCount={1} sessionStats={null} />);
-    expect(screen.queryByTestId("status-bar-session-stats")).toBeNull();
+  it("omits session stats, and runs no clock, when there are none", () => {
+    vi.useFakeTimers();
+    try {
+      render(<StatusBar sessionCount={1} sessionStats={null} />);
+      expect(screen.queryByTestId("status-bar-session-stats")).toBeNull();
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

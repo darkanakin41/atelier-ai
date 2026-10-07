@@ -45,13 +45,17 @@ describe("readSessionStats", () => {
   beforeEach(() => mockInvoke.mockReset());
 
   it("reads locally without a host", () => {
-    void readSessionStats("cs-1");
-    expect(mockInvoke).toHaveBeenCalledWith("read_local_session_stats", { sessionId: "cs-1" });
+    void readSessionStats("cs-1", undefined, "v1");
+    expect(mockInvoke).toHaveBeenCalledWith("read_local_session_stats", { sessionId: "cs-1", knownVersion: "v1" });
   });
 
   it("reads over SSH for a remote host", () => {
-    void readSessionStats("cs-1", "box");
-    expect(mockInvoke).toHaveBeenCalledWith("read_remote_session_stats", { host: "box", sessionId: "cs-1" });
+    void readSessionStats("cs-1", "box", undefined);
+    expect(mockInvoke).toHaveBeenCalledWith("read_remote_session_stats", {
+      host: "box",
+      sessionId: "cs-1",
+      knownVersion: undefined,
+    });
   });
 });
 
@@ -78,6 +82,14 @@ describe("contextWindowFor", () => {
 
   it("uses 1M for an explicit [1m] model", () => {
     expect(contextWindowFor("claude-sonnet-5[1m]", 10)).toBe(1_000_000);
+  });
+
+  it("uses 1M for an upper-case [1M] suffix", () => {
+    expect(contextWindowFor("sonnet[1M]", 10)).toBe(1_000_000);
+  });
+
+  it("stays at 200K for a context exactly at the default window", () => {
+    expect(contextWindowFor("claude-sonnet-5", 200_000)).toBe(200_000);
   });
 
   it("infers 1M once the context exceeds the default window", () => {
@@ -115,7 +127,7 @@ describe("summarizeSessionStats", () => {
     expect(s.currentTurnMs).toBeNull();
     expect(s.tokens).toBe(1_000_000);
     expect(s.cost.total).toBeCloseTo(3);
-    expect(s.context).toEqual({ tokens: 50_000, window: 200_000, pct: 25 });
+    expect(s.context).toEqual({ tokens: 50_000, window: 200_000, pct: 25, estimated: true });
   });
 
   it("reports the in-progress turn while working with a prompt newer than the last turn end", () => {
@@ -203,7 +215,13 @@ describe("formatted parts", () => {
       "Session age",
       "Model",
     ]);
-    expect(statsBreakdown(s)[0].value).toBe("25% (50.0K / 200.0K)");
+    expect(statsBreakdown(s)[0].value).toBe("25% (50.0K / 200.0K est.)");
+  });
+
+  it("does not mark the window as an estimate for an explicit [1m] model", () => {
+    const s = summarizeSessionStats(makeStats({ latestModel: "claude-sonnet-5[1m]" }), NOW, false);
+    expect(s.context?.estimated).toBe(false);
+    expect(statsBreakdown(s)[0].value).toBe("5% (50.0K / 1.0M)");
   });
 
   it("breakdown names unpriced models and skips unknown rows", () => {

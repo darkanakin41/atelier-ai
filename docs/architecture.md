@@ -228,25 +228,34 @@ Account-detection commands (`src/commands/claude_account.rs`):
   refresh only transfers/parses changed files: remote lists metadata via `find
   -printf`, then `cat`s only stale files (marker-delimited) in one SSH round trip.
 
-- `read_local_session_stats(sessionId)` / `read_remote_session_stats(host, sessionId)`
-  — one Claude session's transcript (`~/.claude/projects/*/<sessionId>.jsonl`,
-  remote: a single SSH `cat`) summarised for the per-pane stat chip
-  (`commands/session_stats.rs`): first timestamp (session age), last real user
-  prompt, the last `system`/`turn_duration` line, and the latest non-sidechain
-  assistant usage (context tokens = input + cache read + cache creation) and
-  model. Token/cost buckets come from the Usage ledger's own `parse_file`, so a
-  pane's numbers always match its ledger row. `null` until the transcript
-  exists. Frontend: `store/sessionStats.ts` caches results by
-  `claudeSessionId`, shared by the pane header's `SessionStatsChip` and the
-  status bar (focused pane). `lib/useSessionStatsRefresh.ts` (one per pane)
-  re-reads on every status change — delayed ~1.5s off `working`, since the
-  `turn_duration` line lands after the Stop hook that flips the pane to done —
-  and every 20s only while working; no polling at rest. Derivations
+- `read_local_session_stats(sessionId, knownVersion?)` /
+  `read_remote_session_stats(host, sessionId, knownVersion?)` — one Claude
+  session's transcript (`~/.claude/projects/*/<sessionId>.jsonl`) summarised
+  for the per-pane stat chip (`commands/session_stats.rs`): first timestamp
+  (session age), last real user prompt (tool results, meta lines and
+  slash-command echoes excluded), the last `system`/`turn_duration` line, and
+  the latest non-sidechain assistant usage (context tokens = input + cache read
+  + cache creation) and model. Each line is parsed once and also feeds the
+  Usage ledger's own `DayBuckets`, so a pane's tokens/cost always match its
+  ledger row. Returns `missing` / `unchanged` / `fresh { version, stats }`: the
+  version is a size+mtime stamp (local: metadata; remote: `stat` in the same
+  SSH command), and passing it back skips the read, parse and transfer when the
+  file hasn't changed. Local reads are UTF-8-lossy (a mid-append tear is fine);
+  a vanished file is `missing`, other I/O errors are errors. Frontend:
+  `store/sessionStats.ts` caches results by `claudeSessionId` (keeping the last
+  value on error, pruned when the pane closes), shared by the pane header's
+  `SessionStatsChip` and the status bar's `StatusBarSessionStats` (focused
+  pane). A refresh requested while one is in flight runs exactly one follow-up
+  read rather than being dropped. `lib/useSessionStatsRefresh.ts` (one per
+  pane) re-reads on every status change — delayed ~1.5s off `working`, since
+  the `turn_duration` line lands after the Stop hook that flips the pane to
+  done — and every 20s only while working; no polling at rest. Derivations
   (context %, durations, formatting) live in `lib/sessionStats.ts`; the
   context window is 200K unless the model id has `[1m]` or the context already
-  exceeds 200K (transcripts don't record which variant ran). The header chip
-  hides below a 28rem header via a container query (`@container` /
-  `@md:inline-flex`). Claude panes only (`statsSessionId`).
+  exceeds 200K (transcripts don't record which variant ran), and is labelled
+  "est." unless the model id declares it. The header chip hides below a 28rem
+  header via a container query (`@container` / `@md:inline-flex`). Claude
+  panes only (`statsSessionId`).
 
 - `read_local_rate_limits` / `read_remote_rate_limits(host)` — real Claude
   rate-limit windows (`commands/rate_limits.rs`), read from the undocumented

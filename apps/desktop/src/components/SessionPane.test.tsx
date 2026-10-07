@@ -7,6 +7,7 @@ import { renderWithTooltip as render } from "@/test/renderWithProviders";
 import { SessionPane } from "./SessionPane";
 import { Terminal } from "@/components/Terminal";
 import { CodeViewer } from "@/components/organisms/CodeViewer";
+import { SessionStatsChip } from "@/components/molecules/SessionStatsChip";
 import { quotePathForShell } from "@/lib/terminalInput";
 import type { Session } from "@/store/workspaces";
 import { useSessionStats } from "@/store/sessionStats";
@@ -54,6 +55,9 @@ vi.mock("@/components/Terminal", () => ({
   }),
 }));
 vi.mock("@/components/organisms/CodeViewer", () => ({ CodeViewer: vi.fn(() => null) }));
+const { mockStatsRefresh } = vi.hoisted(() => ({ mockStatsRefresh: vi.fn() }));
+vi.mock("@/lib/useSessionStatsRefresh", () => ({ useSessionStatsRefresh: mockStatsRefresh }));
+vi.mock("@/components/molecules/SessionStatsChip", () => ({ SessionStatsChip: vi.fn(() => null) }));
 const mockOpenFile = vi.hoisted(() => vi.fn());
 const mockWorkspaces = vi.hoisted(() => ({ current: [] as { id: string; folder: string }[] }));
 const mockAttachHoverPtyId = vi.hoisted(() => ({ current: null as string | null }));
@@ -1289,8 +1293,12 @@ describe("SessionPane starting indicator", () => {
   });
 });
 
-describe("SessionPane session stats chip (#529)", () => {
-  afterEach(() => useSessionStats.setState({ byId: {} }));
+describe("SessionPane session stats (#529)", () => {
+  afterEach(() => {
+    useSessionStats.setState({ byId: {} });
+    mockStatsRefresh.mockClear();
+    vi.mocked(SessionStatsChip).mockClear();
+  });
 
   const stats: SessionStats = {
     startedAt: null,
@@ -1302,24 +1310,37 @@ describe("SessionPane session stats chip (#529)", () => {
     days: [],
   };
 
-  it("shows the chip for a Claude pane once its transcript stats are known, hidden at narrow widths", () => {
-    useSessionStats.setState({ byId: { "cs-1": stats } });
-    const { container } = render(<SessionPane {...baseProps} session={makeSession({ claudeSessionId: "cs-1" })} />);
-    expect(screen.getByText("ctx 10% · $0.00")).toBeInTheDocument();
-    expect(container.querySelector('[data-badge="session-stats"]')).toHaveClass("hidden", "@md:inline-flex");
+  it("refreshes a local Claude pane's stats with its id and status", () => {
+    render(<SessionPane {...baseProps} session={makeSession({ claudeSessionId: "cs-1", status: "done" })} />);
+    expect(mockStatsRefresh).toHaveBeenLastCalledWith("cs-1", undefined, "done");
   });
 
-  it("shows nothing before the transcript exists", () => {
+  it("refreshes a remote pane's stats through its host", () => {
+    render(<SessionPane {...baseProps} remoteHost="box" session={makeSession({ claudeSessionId: "cs-1" })} />);
+    expect(mockStatsRefresh).toHaveBeenLastCalledWith("cs-1", "box", "working");
+  });
+
+  it("does not refresh for a non-Claude agent", () => {
+    render(<SessionPane {...baseProps} agentId="pi" session={makeSession({ claudeSessionId: "cs-1" })} />);
+    expect(mockStatsRefresh).toHaveBeenLastCalledWith(undefined, undefined, "working");
+  });
+
+  it.each([
+    ["working", true],
+    ["done", false],
+  ] as const)("renders the chip for a %s pane with working=%s, hidden at narrow widths", (status, working) => {
+    useSessionStats.setState({ byId: { "cs-1": stats } });
+    render(<SessionPane {...baseProps} session={makeSession({ claudeSessionId: "cs-1", status })} />);
+    expect(vi.mocked(SessionStatsChip).mock.lastCall?.[0]).toEqual({
+      stats,
+      working,
+      className: "hidden @md:inline-flex",
+    });
+  });
+
+  it("renders no chip before the transcript exists", () => {
     useSessionStats.setState({ byId: { "cs-1": null } });
-    const { container } = render(<SessionPane {...baseProps} session={makeSession({ claudeSessionId: "cs-1" })} />);
-    expect(container.querySelector('[data-badge="session-stats"]')).toBeNull();
-  });
-
-  it("shows nothing for a non-Claude agent", () => {
-    useSessionStats.setState({ byId: { "cs-1": stats } });
-    const { container } = render(
-      <SessionPane {...baseProps} agentId="pi" session={makeSession({ claudeSessionId: "cs-1" })} />,
-    );
-    expect(container.querySelector('[data-badge="session-stats"]')).toBeNull();
+    render(<SessionPane {...baseProps} session={makeSession({ claudeSessionId: "cs-1" })} />);
+    expect(SessionStatsChip).not.toHaveBeenCalled();
   });
 });
