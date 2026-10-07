@@ -3,7 +3,7 @@ import type { LucideIcon } from "lucide-react";
 import { DropdownMenu, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { IconButton } from "@/components/atoms/IconButton";
-import { WorkspaceContextMenu } from "@/components/molecules/WorkspaceContextMenu";
+import { WorkspaceContextMenu, type WorkspaceMenuAction } from "@/components/molecules/WorkspaceContextMenu";
 import { RenameWorkspaceDialog } from "@/components/organisms/RenameWorkspaceDialog";
 import { useDeleteWorkspace } from "@/lib/useDeleteWorkspace";
 import type { Workspace } from "@/store/workspaces";
@@ -21,9 +21,10 @@ type Props = {
   // its config panel — needed when this button sits on a row for a
   // workspace that isn't the one currently on screen (#334).
   onOpen?: () => void;
+  extraActions?: WorkspaceMenuAction[];
 };
 
-export function WorkspaceSettingsButton({ workspace, icon, label, size = "lg", className, tooltip, onOpen }: Props) {
+export function WorkspaceSettingsButton({ workspace, icon, label, size = "lg", className, tooltip, onOpen, extraActions }: Props) {
   const [renameOpen, setRenameOpen] = useState(false);
   const deleteWorkspace = useDeleteWorkspace();
   const trigger = (
@@ -46,6 +47,7 @@ export function WorkspaceSettingsButton({ workspace, icon, label, size = "lg", c
         kind="dropdown"
         workspace={workspace}
         onOpen={onOpen}
+        extraActions={extraActions}
         onRename={() => setRenameOpen(true)}
         onDelete={() => void deleteWorkspace(workspace)}
       />

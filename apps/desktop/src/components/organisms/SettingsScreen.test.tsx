@@ -372,6 +372,11 @@ describe("SettingsScreen — existing settings", () => {
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
+  it("moves focus onto the Settings heading on open, not into the search box", () => {
+    renderSettings();
+    expect(document.activeElement).toBe(screen.getByRole("heading", { level: 1, name: "Settings" }));
+  });
+
   it("does not steal focus back after closing, so the caller's own refocus (e.g. back to the terminal) sticks", async () => {
     const externalTarget = document.createElement("button");
     document.body.appendChild(externalTarget);
@@ -837,6 +842,27 @@ describe("SettingsScreen — search (#528)", () => {
     expect(screen.getByRole("tab", { name: "General" })).toHaveAttribute("aria-selected", "true");
   });
 
+  it("Tab from the search box keeps the query and the results", async () => {
+    const user = userEvent.setup();
+    renderSettings();
+    const box = screen.getByRole("searchbox", { name: "Search settings" });
+    search("scrollback");
+    box.focus();
+    await user.tab();
+    expect(box).toHaveValue("scrollback");
+    expect(screen.getByLabelText("Scrollback")).toBeInTheDocument();
+    expect(screen.queryByLabelText("Terminal font size")).not.toBeInTheDocument();
+  });
+
+  it("Escape in the empty search box leaves Settings", async () => {
+    const onClose = vi.fn();
+    const user = userEvent.setup();
+    renderSettings(onClose);
+    screen.getByRole("searchbox", { name: "Search settings" }).focus();
+    await user.keyboard("{Escape}");
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
   it("Escape in the search box clears the query without leaving Settings", async () => {
     const onClose = vi.fn();
     const user = userEvent.setup();
@@ -856,5 +882,34 @@ describe("SettingsScreen — search (#528)", () => {
     await user.click(screen.getByRole("tab", { name: "Notifications" }));
     expect(screen.getByRole("searchbox", { name: "Search settings" })).toHaveValue("");
     expect(screen.getByRole("tab", { name: "Notifications" })).toHaveAttribute("aria-selected", "true");
+  });
+});
+
+describe("SettingsScreen — every section is findable by one of its visible labels (#528)", () => {
+  beforeEach(() => {
+    invoke.mockImplementation((cmd: string) => {
+      if (cmd === "read_local_claude_account")
+        return Promise.resolve({ status: "not_logged_in", email: null, organizationName: null, displayName: null });
+      if (cmd === "list_local_accounts" || cmd === "list_remote_accounts") return Promise.resolve([]);
+      return Promise.resolve(null);
+    });
+  });
+
+  it.each([
+    ["appearance", "Terminal screen-reader output"],
+    ["terminal", "Copy on select"],
+    ["workspace-defaults", "Agent for new workspaces"],
+    ["browser", "Browser executable"],
+    ["launch-options", "Extra arguments"],
+    ["usage", "Billing"],
+    ["privacy", "Send crash & error reports to Sentry"],
+    ["machines", "Import from SSH config"],
+    ["notifications", "Only when window unfocused"],
+    ["keyboard", "Fuzzy file open"],
+    ["about", "Diagnostics"],
+  ])("%s: searching %j shows it", async (_section, label) => {
+    renderSettings();
+    fireEvent.change(screen.getByRole("searchbox", { name: "Search settings" }), { target: { value: label } });
+    expect((await screen.findAllByText(label)).length).toBeGreaterThan(0);
   });
 });

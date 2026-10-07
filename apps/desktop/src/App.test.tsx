@@ -2518,6 +2518,66 @@ describe("toolbar breadcrumb", () => {
     expect(screen.getByRole("navigation", { name: "Breadcrumb" }).closest("[data-tauri-drag-region]")).not.toBe(header);
   });
 
+  it("renders the title bar with no workspace toolbar, and just the Dashboard crumb, when no workspace is active (#528)", () => {
+    mockStore.workspaces = [];
+    mockStore.activeId = null;
+    renderApp();
+    const header = document.querySelector<HTMLElement>("header[data-tauri-drag-region]")!;
+    expect(within(header).queryByTestId("workspace-toolbar")).not.toBeInTheDocument();
+    const breadcrumb = within(header).getByRole("navigation", { name: "Breadcrumb" });
+    expect(breadcrumb).toHaveTextContent(/^Dashboard$/);
+    expect(within(header).getByRole("button", { name: "Settings" })).toBeInTheDocument();
+    expect(within(header).getByRole("button", { name: "Close" })).toBeInTheDocument();
+  });
+
+  it("makes the whole breadcrumb area a deep drag region (#528)", () => {
+    mockStore.workspaces = [WORKBENCH];
+    mockStore.activeId = WORKBENCH.id;
+    mockStore.layouts = { [WORKBENCH.id]: LAYOUT };
+    renderApp();
+    const breadcrumb = screen.getByRole("navigation", { name: "Breadcrumb" });
+    expect(breadcrumb.closest("[data-tauri-drag-region]")?.getAttribute("data-tauri-drag-region")).toBe("deep");
+  });
+
+  it("renders Settings in the main-view overlay with the window controls still visible (#528)", () => {
+    renderApp();
+    const header = document.querySelector<HTMLElement>("header[data-tauri-drag-region]")!;
+    fireEvent.click(within(header).getByLabelText("Settings"));
+    expect(screen.getByTestId("settings-screen").parentElement).toHaveClass("absolute", "inset-0");
+    expect(within(header).getByRole("button", { name: "Close" })).toBeInTheDocument();
+  });
+
+  it("folds the workspace toolbar buttons into Workspace actions in a narrow window, keeping the pill and window controls (#528)", async () => {
+    elementWidthApi.width = 700;
+    mockStore.workspaces = [WORKBENCH];
+    mockStore.activeId = WORKBENCH.id;
+    mockStore.layouts = { [WORKBENCH.id]: LAYOUT };
+    mockStore.blockedSessionCount = 2;
+    const user = userEvent.setup();
+    renderApp();
+    const header = document.querySelector<HTMLElement>("header[data-tauri-drag-region]")!;
+    const toolbar = within(header).getByTestId("workspace-toolbar");
+    expect(within(toolbar).queryByRole("button", { name: "New terminal" })).not.toBeInTheDocument();
+    expect(within(toolbar).queryByRole("button", { name: "Open browser pane" })).not.toBeInTheDocument();
+    expect(within(header).getByText(/need/i)).toBeInTheDocument();
+    const labels = Array.from(header.querySelectorAll("button")).map((b) => b.getAttribute("aria-label"));
+    expect(labels[labels.length - 1]).toBe("Close");
+
+    await user.click(within(toolbar).getByRole("button", { name: "Workspace actions" }));
+    await user.click(await screen.findByRole("menuitem", { name: "New terminal" }));
+    expect(mockStore.addTerminalSession).toHaveBeenCalledWith(WORKBENCH.id);
+  });
+
+  it("shows the workspace toolbar buttons inline when the window is wide (#528)", () => {
+    mockStore.workspaces = [WORKBENCH];
+    mockStore.activeId = WORKBENCH.id;
+    mockStore.layouts = { [WORKBENCH.id]: LAYOUT };
+    renderApp();
+    const toolbar = screen.getByTestId("workspace-toolbar");
+    expect(within(toolbar).getByRole("button", { name: "New terminal" })).toBeInTheDocument();
+    expect(within(toolbar).getByRole("button", { name: "Open browser pane" })).toBeInTheDocument();
+  });
+
   it("shows Workspace > Session and the host chip in workspace view", () => {
     mockStore.workspaces = [WORKBENCH];
     mockStore.activeId = WORKBENCH.id;

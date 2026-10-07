@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
+import { Plus } from "lucide-react";
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import type { Workspace } from "@/store/workspaces";
 import { ContextMenu, ContextMenuTrigger } from "@/components/ui/context-menu";
@@ -53,7 +54,7 @@ vi.mock("@tauri-apps/plugin-store", () => ({
   },
 }));
 
-import { WorkspaceContextMenu } from "./WorkspaceContextMenu";
+import { WorkspaceContextMenu, type WorkspaceMenuAction } from "./WorkspaceContextMenu";
 import { useAgentAvailability } from "@/store/agentAvailability";
 
 function makeWorkspace(overrides: Partial<Workspace> = {}): Workspace {
@@ -75,6 +76,7 @@ function renderMenu(
   onRename?: () => void,
   workspaceOverrides: Partial<Workspace> = {},
   onOpen?: () => void,
+  extraActions?: WorkspaceMenuAction[],
 ) {
   const workspace = makeWorkspace(workspaceOverrides);
   render(
@@ -85,6 +87,7 @@ function renderMenu(
         onDelete={onDelete ? (e) => { e.preventDefault(); onDelete(); } : undefined}
         onRename={onRename ? (e) => { e.preventDefault(); onRename(); } : undefined}
         onOpen={onOpen}
+        extraActions={extraActions}
       />
     </ContextMenu>,
   );
@@ -103,6 +106,21 @@ beforeEach(() => {
 });
 
 describe("WorkspaceContextMenu", () => {
+  it("lists extra actions first and runs one on click (#528)", async () => {
+    const onSelect = vi.fn();
+    renderMenu(undefined, undefined, {}, undefined, [{ label: "New terminal", icon: Plus, onSelect }]);
+    const items = await screen.findAllByRole("menuitem");
+    expect(items[0]).toHaveTextContent("New terminal");
+    fireEvent.click(items[0]);
+    expect(onSelect).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows no extra actions by default", async () => {
+    renderMenu();
+    expect(await screen.findByText("Pin")).toBeInTheDocument();
+    expect(screen.queryByText("New terminal")).not.toBeInTheDocument();
+  });
+
   it("shows Delete item when onDelete is provided", async () => {
     renderMenu(vi.fn());
     expect(await screen.findByText("Delete")).toBeInTheDocument();

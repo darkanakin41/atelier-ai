@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { isTypingTarget } from "@/lib/useGlobalShortcuts";
 import { RotateCcw, Search } from "lucide-react";
 import {
@@ -58,7 +58,10 @@ export function SettingsScreen({
   const set = (patch: Partial<typeof n>) => settings.update({ notifications: { ...n, ...patch } });
   const [fontSizeDraft, setFontSizeDraft] = useState<string | null>(null);
   const [query, setQuery] = useState("");
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  const searchRef = useRef<HTMLInputElement>(null);
   useEscapeToClose(onClose);
+  useEffect(() => headingRef.current?.focus(), []);
 
   function commitFontSizeDraft() {
     if (fontSizeDraft === null) return;
@@ -344,12 +347,14 @@ export function SettingsScreen({
 
   return (
     // Not itself interactive — stops an Escape pressed inside a field from
-    // bubbling up to useEscapeToClose and leaving Settings.
+    // bubbling up to useEscapeToClose and leaving Settings. The empty search
+    // box is the exception, so Escape there still closes.
     // eslint-disable-next-line jsx-a11y/no-static-element-interactions
     <div
       className="h-full overflow-y-auto p-8"
       onKeyDown={(e) => {
-        if (e.key === "Escape" && isTypingTarget(e.target instanceof Element ? e.target : null)) e.stopPropagation();
+        if (e.key !== "Escape" || e.target === searchRef.current) return;
+        if (isTypingTarget(e.target instanceof Element ? e.target : null)) e.stopPropagation();
       }}
     >
       <div className="mx-auto flex w-full max-w-4xl flex-col gap-6">
@@ -357,7 +362,9 @@ export function SettingsScreen({
           <BackLink onClick={onClose} />
           <div className="flex items-end justify-between gap-4">
             <div className="flex flex-col gap-1">
-              <h1 className="font-mono text-xs font-semibold tracking-[0.2em] uppercase">Settings</h1>
+              <h1 ref={headingRef} tabIndex={-1} className="font-mono text-xs font-semibold tracking-[0.2em] uppercase outline-none">
+                Settings
+              </h1>
               <p className="font-mono text-micro text-subtle-foreground">Changes apply immediately.</p>
             </div>
             <div className="relative w-64">
@@ -366,13 +373,18 @@ export function SettingsScreen({
                 aria-hidden="true"
               />
               <Input
+                ref={searchRef}
                 id="settings-search"
                 type="search"
                 aria-label="Search settings"
                 placeholder="Search settings"
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
-                onKeyDown={(e) => { if (e.key === "Escape") setQuery(""); }}
+                onKeyDown={(e) => {
+                  if (e.key !== "Escape" || query === "") return;
+                  e.stopPropagation();
+                  setQuery("");
+                }}
                 className="pl-8"
               />
             </div>
@@ -381,6 +393,9 @@ export function SettingsScreen({
 
         <Tabs
           value={searching ? "" : validActiveTab}
+          // Automatic activation would switch tabs (and clear the search) as
+          // soon as Tab moves focus from the search box onto a trigger.
+          activationMode={searching ? "manual" : "automatic"}
           onValueChange={(tab) => { setQuery(""); onTabChange(tab); }}
           orientation="vertical"
           className="w-full gap-10"

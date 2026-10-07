@@ -1,6 +1,6 @@
 import { Eyebrow } from "@/components/atoms/Eyebrow";
 import { ShortcutKeys } from "@/components/molecules/ShortcutKeys";
-import type { ShortcutGroup } from "@/lib/settingsSearch";
+import type { ShortcutGroup } from "@/lib/shortcuts";
 
 type Props = {
   groups: ShortcutGroup[];

@@ -14,6 +14,7 @@ import { IconButton } from "@/components/atoms/IconButton";
 import { Toaster } from "@/components/ui/sonner";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { WorkspaceSettingsButton } from "@/components/molecules/WorkspaceSettingsButton";
+import type { WorkspaceMenuAction } from "@/components/molecules/WorkspaceContextMenu";
 import { Sidebar } from "@/components/Sidebar";
 import { cn } from "@/lib/utils";
 import { ATTENTION_BUTTON_CLASSES } from "@/lib/attentionButtonClasses";
@@ -89,6 +90,8 @@ const KEYBOARD_SENSOR_OPTIONS = { coordinateGetter: sortableKeyboardCoordinates 
 // Shared by every non-workspace main view (Dashboard, Project, Usage,
 // Settings) — all sit above the workspace pane tree at the same layer.
 const MAIN_VIEW_OVERLAY_CLASSNAME = "absolute inset-0 z-40 bg-background";
+
+type ToolbarAction = WorkspaceMenuAction & { tooltip: string };
 
 const SIDEBAR_WIDTH_MAX = 400;
 const PANEL_WIDTH_MIN = 220;
@@ -666,6 +669,46 @@ function App() {
   const toolbarWorkspace = mainView.kind === "workspace" ? activeWorkspace : undefined;
 
   const canReorganizeLayout = !!activeLayout && collectLeaves(activeLayout.root).length > 1;
+  const sessionActions: ToolbarAction[] = activeLayout && activeId
+    ? [
+        {
+          label: "New terminal",
+          tooltip: withShortcut("New terminal", "new-terminal-session"),
+          icon: SquareTerminal,
+          onSelect: () => addTerminalSession(activeId),
+        },
+        {
+          label: "New agent session",
+          tooltip: withShortcut("New agent session", "new-agent-session"),
+          icon: Plus,
+          onSelect: () => void launchAgentSession(activeId),
+        },
+      ]
+    : [];
+  const layoutActions: ToolbarAction[] = activeLayout && activeId
+    ? [
+        {
+          label: "Open browser pane",
+          tooltip: "Open browser pane",
+          icon: Globe,
+          onSelect: () => {
+            revealWorkspacePanelTab(activeId, "preview");
+            openPreviewPane(activeId);
+          },
+        },
+        ...(canReorganizeLayout
+          ? [{ label: "Reorganize panes", tooltip: "Reorganize panes into a grid", icon: LayoutGrid, onSelect: () => reorganizeLayout(activeId) }]
+          : []),
+      ]
+    : [];
+  const renderToolbarAction = ({ label, tooltip, icon, onSelect }: ToolbarAction) => (
+    <Tooltip key={label}>
+      <TooltipTrigger asChild>
+        <IconButton size="lg" icon={icon} label={label} onClick={onSelect} />
+      </TooltipTrigger>
+      <TooltipContent>{tooltip}</TooltipContent>
+    </Tooltip>
+  );
 
   return (
     <TooltipProvider>
@@ -716,7 +759,7 @@ function App() {
           </div>
         </div>
 
-        <div data-tauri-drag-region className="flex min-w-0 flex-1 items-center justify-center gap-3">
+        <div data-tauri-drag-region="deep" className="flex min-w-0 flex-1 items-center justify-center gap-3">
           {breadcrumbSegments.length > 0 && <Breadcrumb segments={breadcrumbSegments} />}
           {toolbarWorkspace && (
             <span className="hidden items-center gap-1 text-subtle-foreground sm:flex">
@@ -728,34 +771,14 @@ function App() {
           )}
         </div>
 
-        <div className="flex shrink-0 items-center gap-1.5">
+        {/* Clips rather than pushing WindowControls off-screen if it still overflows. */}
+        <div className="flex min-w-0 items-center gap-1.5 overflow-hidden p-0.5">
           {toolbarWorkspace && (
           <div className="mr-1 flex items-center gap-1.5 border-r border-border/60 pr-2" data-testid="workspace-toolbar">
-            {activeLayout && (
+            {!narrow && (
               <>
-                <Tooltip>
-                  <TooltipTrigger asChild>
-                    <IconButton
-                      size="lg"
-                      icon={SquareTerminal}
-                      label="New terminal"
-                      onClick={() => activeId && addTerminalSession(activeId)}
-                    />
-                  </TooltipTrigger>
-                  <TooltipContent>{withShortcut("New terminal", "new-terminal-session")}</TooltipContent>
-                </Tooltip>
-                <Tooltip>
-                  <TooltipTrigger asChild>
-                    <IconButton
-                      size="lg"
-                      icon={Plus}
-                      label="New agent session"
-                      onClick={() => activeId && void launchAgentSession(activeId)}
-                    />
-                  </TooltipTrigger>
-                  <TooltipContent>{withShortcut("New agent session", "new-agent-session")}</TooltipContent>
-                </Tooltip>
-                {activeId && (
+                {sessionActions.map(renderToolbarAction)}
+                {activeId && activeLayout && (
                   <LaunchPopover
                     agentId={toolbarWorkspace.agentId}
                     defaults={resolveInheritedLaunchDefaults(
@@ -767,34 +790,7 @@ function App() {
                     onSaveDefault={(opts) => updateLaunchDefaults(activeId, opts)}
                   />
                 )}
-                <Tooltip>
-                  <TooltipTrigger asChild>
-                    <IconButton
-                      size="lg"
-                      icon={Globe}
-                      label="Open browser pane"
-                      onClick={() => {
-                        if (!activeId) return;
-                        revealWorkspacePanelTab(activeId, "preview");
-                        openPreviewPane(activeId);
-                      }}
-                    />
-                  </TooltipTrigger>
-                  <TooltipContent>Open browser pane</TooltipContent>
-                </Tooltip>
-                {canReorganizeLayout && (
-                  <Tooltip>
-                    <TooltipTrigger asChild>
-                      <IconButton
-                        size="lg"
-                        icon={LayoutGrid}
-                        label="Reorganize panes"
-                        onClick={withActiveWorkspace(reorganizeLayout)}
-                      />
-                    </TooltipTrigger>
-                    <TooltipContent>Reorganize panes into a grid</TooltipContent>
-                  </Tooltip>
-                )}
+                {layoutActions.map(renderToolbarAction)}
               </>
             )}
             <WorkspaceSettingsButton
@@ -802,6 +798,7 @@ function App() {
               icon={MoreHorizontal}
               label="Workspace actions"
               tooltip="Workspace actions"
+              extraActions={narrow ? [...sessionActions, ...layoutActions] : undefined}
             />
             <Tooltip>
               <TooltipTrigger asChild>
@@ -858,9 +855,9 @@ function App() {
             </TooltipTrigger>
             <TooltipContent>{withShortcut("Keyboard shortcuts", "show-shortcuts")}</TooltipContent>
           </Tooltip>
-          <div className="ml-1 border-l border-border/60 pl-1">
-            <WindowControls />
-          </div>
+        </div>
+        <div className="shrink-0 border-l border-border/60 pl-1">
+          <WindowControls />
         </div>
       </header>
 

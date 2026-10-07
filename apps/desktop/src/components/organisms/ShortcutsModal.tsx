@@ -5,7 +5,9 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { ShortcutList } from "@/components/organisms/ShortcutList";
-import { SHORTCUT_GROUPS } from "@/lib/settingsSearch";
+import { shortcutsByScope } from "@/lib/shortcuts";
+
+const GROUPS = shortcutsByScope();
 
 type Props = {
   open: boolean;
@@ -25,7 +27,7 @@ export function ShortcutsModal({ open, onClose }: Props) {
           </DialogTitle>
         </DialogHeader>
 
-        <ShortcutList groups={SHORTCUT_GROUPS} className="min-h-0 overflow-y-auto pr-1 columns-1 gap-10 md:columns-2" />
+        <ShortcutList groups={GROUPS} className="min-h-0 overflow-y-auto pr-1 columns-1 gap-10 md:columns-2" />
       </DialogContent>
     </Dialog>
   );
