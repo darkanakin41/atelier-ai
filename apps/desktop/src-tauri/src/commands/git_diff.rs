@@ -241,7 +241,7 @@ fn diff_to_file_diffs(diff: &git2::Diff, row_for: impl Fn(&git2::DiffDelta) -> O
 // HEAD's tree, or `None` on an unborn branch (no commits yet) — every diff
 // function below treats `None` as an empty tree, so a fresh repo's staged
 // files still show up as additions.
-fn head_tree(repo: &git2::Repository) -> Option<git2::Tree<'_>> {
+pub(crate) fn head_tree(repo: &git2::Repository) -> Option<git2::Tree<'_>> {
     repo.head().ok()?.peel_to_tree().ok()
 }
 

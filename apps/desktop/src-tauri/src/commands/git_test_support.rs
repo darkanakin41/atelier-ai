@@ -1,6 +1,6 @@
 use std::path::Path;
 
-pub(crate) fn diff_test_repo(tag: &str) -> std::path::PathBuf {
+pub(crate) fn unique_test_dir(tag: &str) -> std::path::PathBuf {
     let dir = std::env::temp_dir().join(format!(
         "atelier-diff-test-{}-{}-{:?}",
         tag,
@@ -11,6 +11,11 @@ pub(crate) fn diff_test_repo(tag: &str) -> std::path::PathBuf {
             .as_nanos()
     ));
     std::fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+pub(crate) fn diff_test_repo(tag: &str) -> std::path::PathBuf {
+    let dir = unique_test_dir(tag);
     let repo = git2::Repository::init(&dir).unwrap();
     std::fs::write(dir.join("tracked.txt"), "line one\nline two\n").unwrap();
     {
