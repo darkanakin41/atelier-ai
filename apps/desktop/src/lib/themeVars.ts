@@ -171,7 +171,7 @@ function rampStep(bg: string, fg: string, surface: string, authored: number, tar
 // own red fails any of the three, fall back.
 function resolveRed(
   red: string | undefined,
-  accent: string,
+  brand: (string | undefined)[],
   background: string,
   foreground: string,
 ): string {
@@ -181,13 +181,16 @@ function resolveRed(
   if (!surface) return DEFAULT_RED;
 
   // Keep the palette's own red when it reads as red and isn't the accent in
-  // disguise; four of the shipped palettes then need nudging to be legible, and
-  // swapping in a generic red instead would give every theme the same one.
+  // disguise. The cursor counts too: claude's accent is its cursor lightened for
+  // contrast, and its red is that same cursor, so the red would be lightened into
+  // a near-copy of --primary. Four of the shipped palettes' reds then need
+  // nudging to be legible, and swapping in a generic red instead would give
+  // every theme the same one.
   const expanded = red ? expandHex(red) : null;
   const h = expanded === null ? null : hueOf(expanded);
   const usable =
     expanded !== null &&
-    expanded !== expandHex(accent) &&
+    !brand.some((c) => c !== undefined && expandHex(c) === expanded) &&
     h !== null &&
     (h >= RED_BAND_START || h <= RED_BAND_END);
 
@@ -225,7 +228,7 @@ export function themeBaseVars(entry: TerminalTheme): ThemeBaseVars {
 
   const background = p.background ?? "#0a0a0a";
   const foreground = p.foreground ?? "#e5e5e5";
-  const red = resolveRed(p.red, accent, background, foreground);
+  const red = resolveRed(p.red, [accent, p.cursor], background, foreground);
   const bg = expandHex(background);
   const fg = expandHex(foreground);
   // A malformed bg/fg leaves nothing to measure against; the raw foreground is

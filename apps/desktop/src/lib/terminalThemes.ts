@@ -140,7 +140,8 @@ export const TERMINAL_THEMES: TerminalTheme[] = [
       brightCyan: "#93a1a1",
       brightWhite: "#fdf6e3",
     },
-    accent: "#268bd2",
+    // Lighter than the palette's #268bd2, which measured 3.77:1 as text on --card.
+    accent: "#3d9ee6",
   },
   {
     id: "cyberpunk",
@@ -291,6 +292,8 @@ export const TERMINAL_THEMES: TerminalTheme[] = [
       brightCyan: "#7fc4bb",
       brightWhite: "#fffefb",
     },
+    // The cursor's #c6613f measured 3.17:1 as text on --card; same hue, lighter.
+    accent: "#e8805d",
   },
   {
     // Normal ANSI colours clear 5.2:1 on --card (#eeedeb) and the brights 4.6:1
