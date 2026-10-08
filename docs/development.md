@@ -177,7 +177,9 @@ Don't remove a control's focus outline without a replacement: use the `focus-rin
 
 Informative text is `text-xs` or larger. `text-micro` is reserved for keyboard-hint badges (`Kbd`, `ShortcutKeys`, the palette's `<kbd>`s) and avatar initials. Don't use `--primary-dim` as a text colour; it's for borders and fills.
 
-A built-in theme's accent (`--primary`) must clear 4.5:1 as text on `--background` and `--card`, and `--primary-foreground` on it must too; `themeVars.test.ts` enforces this. Lighter surfaces (`--popover`, `--secondary`, `--accent`) and primary tints are not gated yet (gitlab#540). Fix a failing theme by lightening/darkening its `accent` in `terminalThemes.ts` at the same hue.
+A built-in theme's accent (`--primary`) must clear 4.5:1 as text on `--background`, `--card` and the lightest surface (`--accent`, which covers `--popover` and `--secondary`), and on the `bg-primary/10` tint over `--card`; `--primary-foreground` on it must clear 4.5:1 too. `themeVars.test.ts` enforces this for themed built-ins and `cssTokenContrast.test.ts` for the authored `:root`/`.dark`/`.dev` values. Fix a failing theme by lightening/darkening its `accent` in `terminalThemes.ts` at the same hue.
+
+Filled buttons use `bg-primary-fill`, not `bg-primary`. Themes and dev mode set `--primary-fill` equal to `--primary`; only the default crimson splits them, because no single crimson carries light text at 4.5:1 and also reads at 4.5:1 as text on the near-black ground. Stronger tints (`--primary-glow`, `bg-primary/20`) are not gated, so a chip on one takes `--foreground` text, not `--primary`.
 
 ### A new Tauri plugin
 

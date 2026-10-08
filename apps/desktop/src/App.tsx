@@ -760,7 +760,7 @@ function App() {
             {import.meta.env.DEV && (
               <span
                 className="rounded-md px-1 font-mono text-xs font-semibold tracking-[0.15em] uppercase"
-                style={{ background: "var(--primary-glow)", color: "var(--primary)" }}
+                style={{ background: "var(--primary-glow)", color: "var(--foreground)" }}
               >
                 DEV
               </span>
