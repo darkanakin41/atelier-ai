@@ -140,7 +140,7 @@ impl DayBuckets {
                 messages: 1,
             },
         };
-        match v["message"]["id"].as_str() {
+        match v["message"]["id"].as_str().filter(|id| !id.is_empty()) {
             Some(id) => {
                 self.by_message.insert(id.to_string(), message);
             }
@@ -279,13 +279,15 @@ pub struct UsageCache(pub Mutex<HashMap<String, HashMap<String, FileStats>>>);
 fn cache_file(app: &AppHandle) -> Option<std::path::PathBuf> {
     let dir = app.path().app_data_dir().ok()?;
     let _ = fs::create_dir_all(&dir);
-    // Cached stats are only re-parsed when a file's size/mtime changes, so a
-    // change to how files are counted needs a new name; v1 overcounted (#538).
-    let _ = fs::remove_file(dir.join("usage-cache.json"));
     Some(dir.join("usage-cache-v2.json"))
 }
 
 fn load_disk(app: &AppHandle) -> HashMap<String, HashMap<String, FileStats>> {
+    // Cached stats are only re-parsed when a file's size/mtime changes, so a
+    // change to how files are counted needs a new name; v1 overcounted (#538).
+    if let Ok(dir) = app.path().app_data_dir() {
+        let _ = fs::remove_file(dir.join("usage-cache.json"));
+    }
     cache_file(app)
         .and_then(|p| fs::read_to_string(p).ok())
         .and_then(|s| serde_json::from_str(&s).ok())
@@ -674,6 +676,35 @@ mod tests {
     }
 
     #[test]
+    fn empty_message_ids_count_individually() {
+        let l = r#"{"timestamp":"2026-05-01T12:00:00Z","message":{"id":"","model":"m","usage":{"input_tokens":3}}}"#;
+        let days = parse_file(Cursor::new([l, l].join("\n")));
+        assert_eq!(days[0].totals.messages, 2);
+        assert_eq!(days[0].totals.input_tokens, 6);
+    }
+
+    #[test]
+    fn a_message_id_spanning_dates_or_models_lands_only_in_its_last_bucket() {
+        let l = |ts: &str, model: &str, out: u64| {
+            format!(
+                r#"{{"timestamp":"{ts}","message":{{"id":"msg_X","model":"{model}","usage":{{"output_tokens":{out}}}}}}}"#
+            )
+        };
+        let input = [
+            l("2026-05-01T12:00:00Z", "claude-opus-4-8", 1),
+            l("2026-05-03T12:00:00Z", "claude-opus-4-8", 2),
+            l("2026-05-03T12:00:00Z", "claude-sonnet-4-6", 5),
+        ]
+        .join("\n");
+        let days = parse_file(Cursor::new(input));
+        assert_eq!(days.len(), 1);
+        assert_eq!(days[0].date, local_date("2026-05-03T12:00:00Z"));
+        assert_eq!(days[0].model, "claude-sonnet-4-6");
+        assert_eq!(days[0].totals.output_tokens, 5);
+        assert_eq!(days[0].totals.messages, 1);
+    }
+
+    #[test]
     fn empty_input_is_empty() {
         let days = parse_file(Cursor::new(String::new()));
         assert!(days.is_empty());
@@ -831,7 +862,7 @@ mod tests {
     fn save_if_changed_at_creates_then_skips_then_rewrites() {
         let dir = std::env::temp_dir().join(format!("atelier-usage-test-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        let path = dir.join("usage-cache.json");
+        let path = dir.join("usage-cache-v2.json");
         let _ = std::fs::remove_file(&path);
 
         let read_disk = |p: &std::path::Path| -> HashMap<String, HashMap<String, FileStats>> {
