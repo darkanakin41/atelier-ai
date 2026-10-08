@@ -195,7 +195,7 @@ fn git_worktrees(repo: &git2::Repository, folder: &Path) -> Vec<GitWorktreeInfo>
 }
 
 // Canonicalized so `\\?\` prefixes, drive-letter case and symlinks can't defeat `strip_prefix`.
-fn repo_prefix(repo: &git2::Repository, folder: &Path) -> String {
+pub(crate) fn repo_prefix(repo: &git2::Repository, folder: &Path) -> String {
     let workdir = repo.workdir().and_then(|w| std::fs::canonicalize(w).ok());
     let (Some(workdir), Ok(folder)) = (workdir, std::fs::canonicalize(folder)) else { return String::new() };
     let Ok(rel) = folder.strip_prefix(&workdir) else { return String::new() };

@@ -184,6 +184,13 @@ Conflict resolution commands (`src/commands/conflict_resolution.rs`), backing `C
   `<<<<<<<` marker at read time — not stable across an edit — so `ConflictResolutionPanel`
   re-fetches the full conflict list after every applied hunk rather than reusing stale ids.
 
+Git paths when the workspace folder is a subdirectory of the repo (`GitRepoInfo.repoPrefix`, e.g. `apps/web/`):
+
+- Status keys (`read_git_status`) and diff paths are repo-root relative, locally and remotely.
+- Blame takes a folder-relative path. Remote blame runs inside the folder; local blame
+  (`git_blame_blocking`) prepends the canonicalized `repo_prefix` itself, since HEAD's tree and
+  `blame_file` resolve paths from the repo root.
+
 SSH host options and connection test (`src/commands/ssh.rs`, `src/commands/ssh_connection_test.rs`):
 
 - **Per-host options.** A registered host (`SshHost` in `lib/agents.ts`) may

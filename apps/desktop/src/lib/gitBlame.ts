@@ -9,8 +9,8 @@ export function readGitBlame(folder: string, path: string, remoteHost?: string):
 }
 
 // `path` on a CodeViewer pane is absolute (see FileExplorer's absolutePath),
-// but the blame commands (like every other git command in this codebase)
-// expect a path relative to the repo's working directory.
+// but the blame commands expect a path relative to `folder`; local blame adds
+// the folder's repo prefix itself.
 export function relativeBlamePath(folder: string, absolutePath: string): string {
   const normalizedFolder = folder.replace(/\/+$/, "");
   const prefix = `${normalizedFolder}/`;
