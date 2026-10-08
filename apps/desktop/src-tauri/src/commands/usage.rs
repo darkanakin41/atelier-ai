@@ -430,10 +430,13 @@ pub fn merge(submap: &HashMap<String, FileStats>) -> UsageStats {
 /// The `UsageCache` host key for this machine; the others are ssh aliases.
 pub(crate) const LOCAL_HOST: &str = "local";
 
-/// host -> file path -> cached stats, plus whether `with_fresh_files` added
-/// entries the disk copy doesn't have yet.
 #[derive(Default)]
-pub struct UsageCache(pub Mutex<HashMap<String, HashMap<String, FileStats>>>, AtomicBool);
+pub struct UsageCache {
+    /// host -> file path -> cached stats.
+    pub(crate) files: Mutex<HashMap<String, HashMap<String, FileStats>>>,
+    /// Whether `with_fresh_files` added entries the disk copy doesn't have yet.
+    unsaved: AtomicBool,
+}
 
 fn cache_file(app: &AppHandle) -> Option<std::path::PathBuf> {
     let dir = app.path().app_data_dir().ok()?;
@@ -461,7 +464,7 @@ pub(crate) fn lock_seeded<'a>(
     app: &AppHandle,
     cache: &'a UsageCache,
 ) -> MutexGuard<'a, HashMap<String, HashMap<String, FileStats>>> {
-    let mut guard = cache.0.lock().unwrap_or_else(|e| e.into_inner());
+    let mut guard = cache.files.lock().unwrap_or_else(|e| e.into_inner());
     if guard.is_empty() {
         *guard = load_disk(app);
     }
@@ -485,7 +488,7 @@ pub(crate) fn with_fresh_files<T>(
     fetch: impl FnOnce(&[String]) -> Result<HashMap<String, Vec<FileDay>>, String>,
     f: impl FnOnce(&[(&str, &FileStats)]) -> T,
 ) -> Result<T, String> {
-    let lock = || cache.0.lock().unwrap_or_else(|e| e.into_inner());
+    let lock = || cache.files.lock().unwrap_or_else(|e| e.into_inner());
     let stale = stale_paths(listing, lock().get(host).unwrap_or(&HashMap::new()));
     let mut fresh = if stale.is_empty() { HashMap::new() } else { fetch(&stale)? };
     let mut guard = lock();
@@ -493,7 +496,7 @@ pub(crate) fn with_fresh_files<T>(
     for l in listing {
         if let Some(days) = fresh.remove(&l.path) {
             submap.insert(l.path.clone(), FileStats { size: l.size, mtime: l.mtime.clone(), days });
-            cache.1.store(true, Ordering::Relaxed);
+            cache.unsaved.store(true, Ordering::Relaxed);
         }
     }
     let files: Vec<(&str, &FileStats)> =
@@ -591,7 +594,9 @@ fn local_usage_inner(old: &HashMap<String, FileStats>) -> HashMap<String, FileSt
 /// entry changed or `unsaved` entries are pending — a bare "show me usage"
 /// call shouldn't rewrite the whole cache file when nothing changed. The
 /// in-memory copy can't tell on its own: the stat chip's entries are already
-/// in it.
+/// in it. A ledger `submap` built from a snapshot taken before a chip read
+/// overwrites that read's subagent entries; they're then just re-fetched on
+/// the next read, never miscounted.
 fn save_if_changed_at(
     path: &std::path::Path,
     guard: &mut HashMap<String, HashMap<String, FileStats>>,
@@ -612,9 +617,9 @@ fn save_if_changed_at(
 }
 
 fn save_if_changed(app: &AppHandle, cache: &UsageCache, host: String, submap: HashMap<String, FileStats>) {
-    let mut guard = cache.0.lock().unwrap_or_else(|e| e.into_inner());
+    let mut guard = cache.files.lock().unwrap_or_else(|e| e.into_inner());
     if let Some(p) = cache_file(app) {
-        save_if_changed_at(&p, &mut guard, &cache.1, host, submap);
+        save_if_changed_at(&p, &mut guard, &cache.unsaved, host, submap);
     }
 }
 
@@ -1175,7 +1180,7 @@ mod tests {
         )
         .unwrap();
         assert_eq!(total, 4);
-        assert_eq!(cache.0.lock().unwrap()["vps"][SUBAGENT_B].size, 3);
+        assert_eq!(cache.files.lock().unwrap()["vps"][SUBAGENT_B].size, 3);
     }
 
     #[test]
@@ -1229,8 +1234,8 @@ mod tests {
 
         let disk: HashMap<String, HashMap<String, FileStats>> =
             serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
-        assert_eq!(disk["local"], local);
-        assert_eq!(merge(&disk["local"]).days, merge(&local).days);
+        assert_eq!(disk[LOCAL_HOST], local);
+        assert_eq!(merge(&disk[LOCAL_HOST]).days, merge(&local).days);
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -1291,16 +1296,16 @@ mod tests {
     fn identical_submaps_compare_equal_so_a_rewrite_is_skippable() {
         let mut guard: HashMap<String, HashMap<String, FileStats>> = HashMap::new();
         let submap = HashMap::from([("a".to_string(), fs_with(vec![], 1, "1"))]);
-        guard.insert("local".to_string(), submap.clone());
-        assert_eq!(guard.get("local"), Some(&submap));
+        guard.insert(LOCAL_HOST.to_string(), submap.clone());
+        assert_eq!(guard.get(LOCAL_HOST), Some(&submap));
     }
 
     #[test]
     fn a_changed_submap_compares_unequal_so_a_rewrite_fires() {
         let mut guard: HashMap<String, HashMap<String, FileStats>> = HashMap::new();
-        guard.insert("local".to_string(), HashMap::from([("a".to_string(), fs_with(vec![], 1, "1"))]));
+        guard.insert(LOCAL_HOST.to_string(), HashMap::from([("a".to_string(), fs_with(vec![], 1, "1"))]));
         let new_submap = HashMap::from([("a".to_string(), fs_with(vec![], 2, "2"))]);
-        assert_ne!(guard.get("local"), Some(&new_submap));
+        assert_ne!(guard.get(LOCAL_HOST), Some(&new_submap));
     }
 
     // Exercises the compare-then-write branch directly against a scratch file
@@ -1322,20 +1327,20 @@ mod tests {
 
         let unsaved = AtomicBool::new(false);
         // No file yet → writes and creates it with the right content.
-        assert!(save_if_changed_at(&path, &mut guard, &unsaved, "local".to_string(), submap.clone()));
+        assert!(save_if_changed_at(&path, &mut guard, &unsaved, LOCAL_HOST.to_string(), submap.clone()));
         assert!(path.exists());
-        assert_eq!(read_disk(&path).get("local"), Some(&submap));
+        assert_eq!(read_disk(&path).get(LOCAL_HOST), Some(&submap));
 
         // Same content again → no rewrite (return false, mtime unchanged).
         let mtime_before = std::fs::metadata(&path).unwrap().modified().unwrap();
-        assert!(!save_if_changed_at(&path, &mut guard, &unsaved, "local".to_string(), submap.clone()));
+        assert!(!save_if_changed_at(&path, &mut guard, &unsaved, LOCAL_HOST.to_string(), submap.clone()));
         let mtime_after = std::fs::metadata(&path).unwrap().modified().unwrap();
         assert_eq!(mtime_before, mtime_after, "identical content must not rewrite the file");
 
         // Different content → rewrites, disk reflects the new value.
         let changed = HashMap::from([("a".to_string(), fs_with(vec![], 2, "2"))]);
-        assert!(save_if_changed_at(&path, &mut guard, &unsaved, "local".to_string(), changed.clone()));
-        assert_eq!(read_disk(&path).get("local"), Some(&changed));
+        assert!(save_if_changed_at(&path, &mut guard, &unsaved, LOCAL_HOST.to_string(), changed.clone()));
+        assert_eq!(read_disk(&path).get(LOCAL_HOST), Some(&changed));
 
         let _ = std::fs::remove_file(&path);
     }
@@ -1356,13 +1361,13 @@ mod tests {
         )
         .unwrap();
 
-        let ledger = cache.0.lock().unwrap()[LOCAL_HOST].clone();
-        let mut guard = cache.0.lock().unwrap();
-        assert!(save_if_changed_at(&path, &mut guard, &cache.1, LOCAL_HOST.to_string(), ledger.clone()));
+        let ledger = cache.files.lock().unwrap()[LOCAL_HOST].clone();
+        let mut guard = cache.files.lock().unwrap();
+        assert!(save_if_changed_at(&path, &mut guard, &cache.unsaved, LOCAL_HOST.to_string(), ledger.clone()));
         let disk: HashMap<String, HashMap<String, FileStats>> =
             serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
         assert!(disk[LOCAL_HOST].contains_key(SUBAGENT));
-        assert!(!save_if_changed_at(&path, &mut guard, &cache.1, LOCAL_HOST.to_string(), ledger));
+        assert!(!save_if_changed_at(&path, &mut guard, &cache.unsaved, LOCAL_HOST.to_string(), ledger));
         let _ = std::fs::remove_dir_all(&dir);
     }
 

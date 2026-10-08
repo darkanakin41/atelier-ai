@@ -24,7 +24,13 @@ export const useSessionStats = create<State>((set) => {
     const generation = generations.get(id) ?? 0;
     try {
       const result = await readSessionStats(id, remoteHost, versions.get(id));
-      if ((generations.get(id) ?? 0) !== generation || result.kind === "unchanged") return;
+      if ((generations.get(id) ?? 0) !== generation) {
+        // The pane closed mid-read, so this read may have re-cached the
+        // parent the backend released in `forget`.
+        forgetSessionStats(id).catch(() => {});
+        return;
+      }
+      if (result.kind === "unchanged") return;
       if (result.kind === "fresh" && result.version !== null) versions.set(id, result.version);
       else versions.delete(id);
       const stats = result.kind === "fresh" ? result.stats : null;

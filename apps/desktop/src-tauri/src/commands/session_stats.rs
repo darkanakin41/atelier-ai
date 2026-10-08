@@ -331,7 +331,17 @@ fn parse_remote(out: &str, session_id: &str) -> Option<(ParentSnapshot, Vec<File
 fn read_remote(host: &str, session_id: &str, known_version: Option<&str>, caches: Caches) -> Result<SessionStatsRead, String> {
     let cached = caches.parents.cached_version(host, session_id);
     let out = ssh_capture(host, &remote_command(session_id, cached.as_deref()), None)?;
-    let Some((parent, listing)) = parse_remote(&out, session_id) else {
+    read_remote_output(host, session_id, known_version, &out, caches)
+}
+
+fn read_remote_output(
+    host: &str,
+    session_id: &str,
+    known_version: Option<&str>,
+    out: &str,
+    caches: Caches,
+) -> Result<SessionStatsRead, String> {
+    let Some((parent, listing)) = parse_remote(out, session_id) else {
         return Ok(caches.parents.missing(host, session_id));
     };
     read_session(host, session_id, known_version, parent, &listing, |paths| remote_fetch(host, paths), caches)
@@ -383,8 +393,10 @@ pub async fn read_remote_session_stats(
 
 /// Drop a closed pane's cached parent parse, on every host.
 #[tauri::command]
-pub fn forget_session_stats(session_id: String, parents: tauri::State<'_, SessionStatsCache>) {
+pub fn forget_session_stats(session_id: String, parents: tauri::State<'_, SessionStatsCache>) -> Result<(), String> {
+    validate(&session_id)?;
     parents.forget(&session_id);
+    Ok(())
 }
 
 #[cfg(test)]
@@ -670,7 +682,7 @@ mod tests {
         );
 
         let a_key = a.to_string_lossy().into_owned();
-        files.0.lock().unwrap().get_mut(LOCAL_HOST).unwrap().get_mut(&a_key).unwrap().days =
+        files.files.lock().unwrap().get_mut(LOCAL_HOST).unwrap().get_mut(&a_key).unwrap().days =
             parse_file(Cursor::new(keyed("msg_B", 5000, 1)));
         fs::write(&b, [keyed("msg_C", 100, 1), keyed("msg_E", 200, 1)].join("\n")).unwrap();
 
@@ -801,8 +813,29 @@ mod tests {
     #[test]
     fn missing_or_err_only_swallows_not_found() {
         let parents = SessionStatsCache::default();
-        assert_eq!(missing_or_err(ErrorKind::NotFound.into(), &parents, "s1"), Ok(SessionStatsRead::Missing));
+        cache_parent(&parents, LOCAL_HOST, "s1");
         assert!(missing_or_err(ErrorKind::PermissionDenied.into(), &parents, "s1").is_err());
+        assert!(parents.cached_version(LOCAL_HOST, "s1").is_some());
+        assert_eq!(missing_or_err(ErrorKind::NotFound.into(), &parents, "s1"), Ok(SessionStatsRead::Missing));
+        assert_eq!(parents.cached_version(LOCAL_HOST, "s1"), None);
+    }
+
+    #[test]
+    fn a_remote_read_without_a_parent_drops_the_cached_parent() {
+        let (files, parents) = (UsageCache::default(), SessionStatsCache::default());
+        cache_parent(&parents, "vps", "s1");
+        assert_eq!(read_remote_output("vps", "s1", None, "", caches(&files, &parents)).unwrap(), SessionStatsRead::Missing);
+        assert_eq!(parents.cached_version("vps", "s1"), None);
+    }
+
+    #[test]
+    fn an_empty_parent_transcript_drops_the_cached_parent() {
+        let (files, parents) = (UsageCache::default(), SessionStatsCache::default());
+        cache_parent(&parents, "vps", "s1");
+        let empty = ParentSnapshot::Fresh { version: Some("0 1".into()), content: " \n".into() };
+        let read = read_session("vps", "s1", None, empty, &[], |_| unreachable!(), caches(&files, &parents));
+        assert_eq!(read.unwrap(), SessionStatsRead::Missing);
+        assert_eq!(parents.cached_version("vps", "s1"), None);
     }
 
     fn cache_parent(parents: &SessionStatsCache, host: &str, session_id: &str) {

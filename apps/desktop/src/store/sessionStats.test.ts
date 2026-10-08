@@ -97,6 +97,7 @@ describe("useSessionStats", () => {
     resolve(fresh("v1"));
     await read;
     expect(id in useSessionStats.getState().byId).toBe(false);
+    expect(mockForget).toHaveBeenCalledTimes(2);
     mockRead.mockResolvedValueOnce(fresh("v2"));
     await useSessionStats.getState().refresh(id);
     expect(mockRead).toHaveBeenLastCalledWith(id, undefined, undefined);
