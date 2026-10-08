@@ -302,14 +302,23 @@ Account-detection commands (`src/commands/claude_account.rs`):
   parsed from `~/.claude/projects/**/*.jsonl` with `serde_json` into day×model
   token/session buckets (`commands/usage.rs`). Claude Code writes one assistant
   message as several lines sharing a `message.id`, each repeating `usage`
-  (only `output_tokens` grows), so `DayBuckets` counts each id once per file,
-  using the last line seen; lines without an id count individually. A message
-  id that appears in two files (a subagent transcript and its parent) is still
-  counted in both. A persisted per-file `(size,mtime)` cache (`UsageCache`
-  managed state → `app_data_dir/usage-cache-v2.json`; the name is bumped when
+  (only `output_tokens` grows), so `DayBuckets` keeps each id once per file,
+  using the last line seen; lines without an id count individually. A subagent
+  transcript (`<session>/subagents/agent-*.jsonl`) also repeats messages of
+  its parent session or of sibling subagents (same id, request and timestamp),
+  so each file's cached `FileDay`s keep their message ids with
+  `[input, output, cacheRead, cacheCreation]` tokens, and `merge` credits each
+  id to one owner file per host: the parent session over a subagent, then the
+  copy with the most output tokens, then the first path. The ledger totals and
+  the per-file rows (`files`) both count that owner only, so the rows still
+  sum to the totals. A persisted per-file `(size,mtime)` cache (`UsageCache`
+  managed state → `app_data_dir/usage-cache-v3.json`; the name is bumped when
   counting changes, since a cached file is only re-parsed when its size or
-  mtime changes) means each refresh only transfers/parses changed files: remote lists metadata via `find
-  -printf`, then `cat`s only stale files (marker-delimited) in one SSH round trip.
+  mtime changes, and `load_disk` deletes the older names) means each refresh
+  only transfers/parses changed files, and the cross-file dedupe runs in memory
+  over the cached ids: remote lists metadata via `find -printf`, then `cat`s
+  only stale files (marker-delimited) in one SSH round trip, and goes through
+  the same `merge`.
 
 - `read_local_session_stats(sessionId, knownVersion?)` /
   `read_remote_session_stats(host, sessionId, knownVersion?)` — one Claude
@@ -320,7 +329,9 @@ Account-detection commands (`src/commands/claude_account.rs`):
   the latest non-sidechain assistant usage (context tokens = input + cache read
   + cache creation) and model. Each line is parsed once and also feeds the
   Usage ledger's own `DayBuckets`, so a pane's tokens/cost always match its
-  ledger row. Returns `missing` / `unchanged` / `fresh { version, stats }`: the
+  ledger row: the parent session owns any message it shares with a subagent.
+  The chip reads only the parent transcript, so it leaves out the subagents'
+  own messages, which the ledger shows as separate `agent-*` rows. Returns `missing` / `unchanged` / `fresh { version, stats }`: the
   version is a size+mtime stamp (local: metadata; remote: `stat` in the same
   SSH command), and passing it back skips the read, parse and transfer when the
   file hasn't changed. A remote `stat` without `-c` (non-GNU) yields no

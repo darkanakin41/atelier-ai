@@ -1,3 +1,4 @@
+use std::cmp::Reverse;
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::io::{BufRead, Write};
@@ -31,12 +32,29 @@ pub struct DayModel {
     pub session_ids: Vec<String>,
 }
 
+/// Input, output, cache-read and cache-creation tokens of one message; an
+/// array rather than a struct so the per-message cache stays small on disk.
+pub type MessageTokens = [u64; 4];
+
+/// One transcript's usage for a date×model, keeping each message id's tokens
+/// so the merge can count a message shared by several files only once.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct FileDay {
+    pub date: String,
+    pub model: String,
+    pub session_ids: Vec<String>,
+    /// Lines without a message id, which can't be matched across files.
+    pub unkeyed: UsageTotals,
+    pub messages: HashMap<String, MessageTokens>,
+}
+
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct FileStats {
     pub size: u64,
     pub mtime: String,
-    pub days: Vec<DayModel>,
+    pub days: Vec<FileDay>,
 }
 
 #[derive(Serialize, Debug, PartialEq)]
@@ -65,16 +83,24 @@ fn session_id_from_path(path: &str) -> Option<String> {
         .map(|s| s.to_string_lossy().into_owned())
 }
 
-fn to_file_usage(submap: &HashMap<String, FileStats>) -> Vec<FileUsage> {
-    submap
-        .iter()
-        .map(|(path, stats)| FileUsage { session_id: session_id_from_path(path), days: stats.days.clone() })
-        .collect()
+/// Claude Code keeps a session's subagent transcripts in
+/// `<session>/subagents/agent-*.jsonl`, next to the parent's `<session>.jsonl`.
+fn is_subagent_transcript(path: &str) -> bool {
+    std::path::Path::new(path)
+        .parent()
+        .and_then(|p| p.file_name())
+        .is_some_and(|n| n == "subagents")
 }
 
-/// Fold a `HashMap<(date,model)>` accumulator into a sorted `Vec<DayModel>`.
-fn finish(map: HashMap<(String, String), (UsageTotals, HashSet<String>)>) -> Vec<DayModel> {
-    let mut days: Vec<DayModel> = map
+/// Sum day×model buckets from several sources into one sorted list.
+fn sum_days<'a>(days: impl IntoIterator<Item = &'a DayModel>) -> Vec<DayModel> {
+    let mut map: HashMap<(String, String), (UsageTotals, HashSet<String>)> = HashMap::new();
+    for d in days {
+        let entry = map.entry((d.date.clone(), d.model.clone())).or_default();
+        add_totals(&mut entry.0, &d.totals);
+        entry.1.extend(d.session_ids.iter().cloned());
+    }
+    let mut out: Vec<DayModel> = map
         .into_iter()
         .map(|((date, model), (totals, ids))| {
             let mut session_ids: Vec<String> = ids.into_iter().collect();
@@ -82,8 +108,38 @@ fn finish(map: HashMap<(String, String), (UsageTotals, HashSet<String>)>) -> Vec
             DayModel { date, model, totals, session_ids }
         })
         .collect();
-    days.sort_by(|a, b| (&a.date, &a.model).cmp(&(&b.date, &b.model)));
-    days
+    out.sort_by(|a, b| (&a.date, &a.model).cmp(&(&b.date, &b.model)));
+    out
+}
+
+fn message_totals(t: &MessageTokens) -> UsageTotals {
+    UsageTotals {
+        input_tokens: t[0],
+        output_tokens: t[1],
+        cache_read_tokens: t[2],
+        cache_creation_tokens: t[3],
+        messages: 1,
+    }
+}
+
+/// A file's day×model buckets, counting only the message ids it `owns`.
+fn owned_days(days: &[FileDay], owns: impl Fn(&str) -> bool) -> Vec<DayModel> {
+    days.iter()
+        .filter_map(|d| {
+            let mut totals = d.unkeyed.clone();
+            for (id, t) in &d.messages {
+                if owns(id) {
+                    add_totals(&mut totals, &message_totals(t));
+                }
+            }
+            (totals.messages > 0).then(|| DayModel {
+                date: d.date.clone(),
+                model: d.model.clone(),
+                totals,
+                session_ids: d.session_ids.clone(),
+            })
+        })
+        .collect()
 }
 
 /// Bucket an ISO-8601 UTC timestamp by the machine's LOCAL calendar date, so a
@@ -107,14 +163,14 @@ fn local_date(ts: &str) -> String {
 /// last one seen per id winning; lines without an id count individually.
 #[derive(Default)]
 pub(crate) struct DayBuckets {
-    buckets: HashMap<(String, String), (UsageTotals, HashSet<String>)>,
+    buckets: HashMap<(String, String), FileDay>,
     by_message: HashMap<String, MessageUsage>,
 }
 
 struct MessageUsage {
     key: (String, String),
     session: String,
-    totals: UsageTotals,
+    tokens: MessageTokens,
 }
 
 impl DayBuckets {
@@ -132,35 +188,54 @@ impl DayBuckets {
         let message = MessageUsage {
             key: (local_date(ts), v["message"]["model"].as_str().unwrap_or("unknown").to_string()),
             session: v["sessionId"].as_str().unwrap_or("").to_string(),
-            totals: UsageTotals {
-                input_tokens: field("input_tokens"),
-                output_tokens: field("output_tokens"),
-                cache_read_tokens: field("cache_read_input_tokens"),
-                cache_creation_tokens: field("cache_creation_input_tokens"),
-                messages: 1,
-            },
+            tokens: [
+                field("input_tokens"),
+                field("output_tokens"),
+                field("cache_read_input_tokens"),
+                field("cache_creation_input_tokens"),
+            ],
         };
         match v["message"]["id"].as_str().filter(|id| !id.is_empty()) {
             Some(id) => {
                 self.by_message.insert(id.to_string(), message);
             }
-            None => self.add(message),
+            None => {
+                let day = self.bucket(message.key, message.session);
+                add_totals(&mut day.unkeyed, &message_totals(&message.tokens));
+            }
         }
     }
 
-    fn add(&mut self, m: MessageUsage) {
-        let entry = self.buckets.entry(m.key).or_default();
-        add_totals(&mut entry.0, &m.totals);
-        if !m.session.is_empty() {
-            entry.1.insert(m.session);
+    fn bucket(&mut self, key: (String, String), session: String) -> &mut FileDay {
+        let day = self.buckets.entry(key).or_insert_with_key(|(date, model)| FileDay {
+            date: date.clone(),
+            model: model.clone(),
+            session_ids: Vec::new(),
+            unkeyed: UsageTotals::default(),
+            messages: HashMap::new(),
+        });
+        if !session.is_empty() && !day.session_ids.contains(&session) {
+            day.session_ids.push(session);
         }
+        day
     }
 
-    pub(crate) fn finish(mut self) -> Vec<DayModel> {
-        for m in std::mem::take(&mut self.by_message).into_values() {
-            self.add(m);
+    pub(crate) fn into_file_days(mut self) -> Vec<FileDay> {
+        for (id, m) in std::mem::take(&mut self.by_message) {
+            self.bucket(m.key, m.session).messages.insert(id, m.tokens);
         }
-        finish(self.buckets)
+        let mut days: Vec<FileDay> = self.buckets.into_values().collect();
+        for d in &mut days {
+            d.session_ids.sort();
+        }
+        days.sort_by(|a, b| (&a.date, &a.model).cmp(&(&b.date, &b.model)));
+        days
+    }
+
+    /// This transcript's buckets on its own, as the ledger counts it when no
+    /// other file shares its message ids.
+    pub(crate) fn finish(self) -> Vec<DayModel> {
+        owned_days(&self.into_file_days(), |_| true)
     }
 }
 
@@ -186,10 +261,10 @@ pub(crate) fn for_each_json_line<R: BufRead>(reader: R, mut f: impl FnMut(&Value
 }
 
 /// Parse one transcript file into day×model usage buckets.
-pub fn parse_file<R: BufRead>(reader: R) -> Vec<DayModel> {
+pub fn parse_file<R: BufRead>(reader: R) -> Vec<FileDay> {
     let mut buckets = DayBuckets::default();
     for_each_json_line(reader, |v| buckets.visit(v));
-    buckets.finish()
+    buckets.into_file_days()
 }
 
 /// One row of the remote `find -printf "%p\t%s\t%T@\n"` listing.
@@ -257,19 +332,36 @@ pub fn stale_paths(
         .collect()
 }
 
-/// Merge cached per-file stats into one sorted `UsageStats`.
-pub fn merge(files: &[FileStats]) -> UsageStats {
-    let mut map: HashMap<(String, String), (UsageTotals, HashSet<String>)> = HashMap::new();
-    for f in files {
-        for d in &f.days {
-            let entry = map.entry((d.date.clone(), d.model.clone())).or_default();
-            add_totals(&mut entry.0, &d.totals);
-            for s in &d.session_ids {
-                entry.1.insert(s.clone());
+/// Merge one host's cached per-file stats, counting each message id once.
+///
+/// A subagent transcript repeats messages of its parent or of a sibling
+/// subagent (same id, request and timestamp; only a truncated copy's
+/// `output_tokens` can differ). Each id is credited to one owner file: the
+/// parent session over a subagent, so a session's row keeps matching its own
+/// transcript (#529's stat chip), then the most complete copy, then the
+/// first path, so the choice doesn't depend on map order.
+pub fn merge(submap: &HashMap<String, FileStats>) -> UsageStats {
+    let mut owners: HashMap<&str, (bool, u64, Reverse<&str>)> = HashMap::new();
+    for (path, stats) in submap {
+        let parent = !is_subagent_transcript(path);
+        for d in &stats.days {
+            for (id, t) in &d.messages {
+                let rank = (parent, t[1], Reverse(path.as_str()));
+                let best = owners.entry(id).or_insert(rank);
+                if rank > *best {
+                    *best = rank;
+                }
             }
         }
     }
-    UsageStats { days: finish(map), files: Vec::new() }
+    let files: Vec<FileUsage> = submap
+        .iter()
+        .map(|(path, stats)| FileUsage {
+            session_id: session_id_from_path(path),
+            days: owned_days(&stats.days, |id| owners[id].2 .0 == path),
+        })
+        .collect();
+    UsageStats { days: sum_days(files.iter().flat_map(|f| &f.days)), files }
 }
 
 /// host ("local" or ssh alias) -> file path -> cached stats.
@@ -279,14 +371,16 @@ pub struct UsageCache(pub Mutex<HashMap<String, HashMap<String, FileStats>>>);
 fn cache_file(app: &AppHandle) -> Option<std::path::PathBuf> {
     let dir = app.path().app_data_dir().ok()?;
     let _ = fs::create_dir_all(&dir);
-    Some(dir.join("usage-cache-v2.json"))
+    Some(dir.join("usage-cache-v3.json"))
 }
 
 fn load_disk(app: &AppHandle) -> HashMap<String, HashMap<String, FileStats>> {
     // Cached stats are only re-parsed when a file's size/mtime changes, so a
-    // change to how files are counted needs a new name; v1 overcounted (#538).
+    // change to how files are counted needs a new name; v1 overcounted (#538),
+    // v2 lacked the message ids needed to dedupe across files (#541).
     if let Ok(dir) = app.path().app_data_dir() {
         let _ = fs::remove_file(dir.join("usage-cache.json"));
+        let _ = fs::remove_file(dir.join("usage-cache-v2.json"));
     }
     cache_file(app)
         .and_then(|p| fs::read_to_string(p).ok())
@@ -305,7 +399,7 @@ fn save_disk_at(path: &std::path::Path, map: &HashMap<String, HashMap<String, Fi
 fn rebuild_submap(
     listing: &[FileListing],
     old: &HashMap<String, FileStats>,
-    fresh: HashMap<String, Vec<DayModel>>, // path -> parsed days for stale files
+    fresh: HashMap<String, Vec<FileDay>>, // path -> parsed days for stale files
 ) -> HashMap<String, FileStats> {
     let mut next: HashMap<String, FileStats> = HashMap::new();
     for l in listing {
@@ -358,7 +452,7 @@ fn local_listing() -> Vec<FileListing> {
 fn local_usage_inner(old: &HashMap<String, FileStats>) -> HashMap<String, FileStats> {
     let listing = local_listing();
     let stale = stale_paths(&listing, old);
-    let mut fresh: HashMap<String, Vec<DayModel>> = HashMap::new();
+    let mut fresh: HashMap<String, Vec<FileDay>> = HashMap::new();
     for path in stale {
         if let Ok(f) = fs::File::open(&path) {
             fresh.insert(path, parse_file(std::io::BufReader::new(f)));
@@ -411,8 +505,7 @@ pub async fn read_local_usage(
     let submap = tauri::async_runtime::spawn_blocking(move || local_usage_inner(&old))
         .await
         .map_err(|e| e.to_string())?;
-    let mut stats = merge(&submap.values().cloned().collect::<Vec<_>>());
-    stats.files = to_file_usage(&submap);
+    let stats = merge(&submap);
 
     let mut guard = cache.0.lock().unwrap_or_else(|e| e.into_inner());
     if guard.is_empty() {
@@ -503,7 +596,7 @@ pub(crate) fn fetch_marked(host: &str, paths: &[String]) -> Result<HashMap<Strin
     Ok(split_marked(&out).into_iter().collect())
 }
 
-fn remote_fetch(host: &str, paths: &[String]) -> Result<HashMap<String, Vec<DayModel>>, String> {
+fn remote_fetch(host: &str, paths: &[String]) -> Result<HashMap<String, Vec<FileDay>>, String> {
     let fetched = fetch_marked(host, paths)?;
     Ok(fetched
         .into_iter()
@@ -532,8 +625,7 @@ pub async fn read_remote_usage(
     let submap = tauri::async_runtime::spawn_blocking(move || remote_usage_inner(&h, &old))
         .await
         .map_err(|e| e.to_string())??;
-    let mut stats = merge(&submap.values().cloned().collect::<Vec<_>>());
-    stats.files = to_file_usage(&submap);
+    let stats = merge(&submap);
 
     // Re-load under the in-memory lock so concurrent hosts don't clobber each other.
     let mut guard = cache.0.lock().unwrap_or_else(|e| e.into_inner());
@@ -590,6 +682,16 @@ mod tests {
         )
     }
 
+    fn keyed(ts: &str, id: &str, session: &str, inp: u64, out: u64) -> String {
+        format!(
+            r#"{{"timestamp":"{ts}","sessionId":"{session}","message":{{"id":"{id}","model":"claude-opus-4-8","usage":{{"input_tokens":{inp},"output_tokens":{out}}}}}}}"#
+        )
+    }
+
+    fn parse(input: impl AsRef<[u8]>) -> Vec<DayModel> {
+        owned_days(&parse_file(Cursor::new(input)), |_| true)
+    }
+
     #[test]
     fn local_date_matches_local_tz_rendering() {
         // The test machine's TZ is unknown, so assert the invariant against the
@@ -612,7 +714,7 @@ mod tests {
     fn parses_single_message() {
         let ts = "2026-05-01T10:00:00Z";
         let input = line(ts, "claude-opus-4-8", "s1", 100, 50);
-        let days = parse_file(Cursor::new(input));
+        let days = parse(input);
         assert_eq!(days.len(), 1);
         assert_eq!(days[0].date, local_date(ts));
         assert_eq!(days[0].model, "claude-opus-4-8");
@@ -630,7 +732,7 @@ mod tests {
             line("2026-05-02T10:00:00Z", "claude-sonnet-4-6", "s3", 30, 3),
         ]
         .join("\n");
-        let days = parse_file(Cursor::new(input));
+        let days = parse(input);
         assert_eq!(days.len(), 2);
         let opus = days.iter().find(|d| d.model.contains("opus")).unwrap();
         assert_eq!(opus.totals.input_tokens, 30);
@@ -646,14 +748,14 @@ mod tests {
             line("2026-05-01T10:00:00Z", "claude-haiku-4-5", "s1", 5, 5),
         ]
         .join("\n");
-        let days = parse_file(Cursor::new(input));
+        let days = parse(input);
         assert_eq!(days.len(), 1);
         assert_eq!(days[0].totals.messages, 1);
     }
 
     #[test]
     fn counts_each_message_id_once_with_its_last_usage() {
-        let days = parse_file(Cursor::new(multi_line_transcript()));
+        let days = parse(multi_line_transcript());
         let totals = |date: &str, model: &str| {
             days.iter()
                 .find(|d| d.date == local_date(date) && d.model == model)
@@ -678,7 +780,7 @@ mod tests {
     #[test]
     fn empty_message_ids_count_individually() {
         let l = r#"{"timestamp":"2026-05-01T12:00:00Z","message":{"id":"","model":"m","usage":{"input_tokens":3}}}"#;
-        let days = parse_file(Cursor::new([l, l].join("\n")));
+        let days = parse([l, l].join("\n"));
         assert_eq!(days[0].totals.messages, 2);
         assert_eq!(days[0].totals.input_tokens, 6);
     }
@@ -696,7 +798,7 @@ mod tests {
             l("2026-05-03T12:00:00Z", "claude-sonnet-4-6", 5),
         ]
         .join("\n");
-        let days = parse_file(Cursor::new(input));
+        let days = parse(input);
         assert_eq!(days.len(), 1);
         assert_eq!(days[0].date, local_date("2026-05-03T12:00:00Z"));
         assert_eq!(days[0].model, "claude-sonnet-4-6");
@@ -706,12 +808,35 @@ mod tests {
 
     #[test]
     fn empty_input_is_empty() {
-        let days = parse_file(Cursor::new(String::new()));
+        let days = parse(String::new());
         assert!(days.is_empty());
     }
 
-    fn fs_with(path_days: Vec<DayModel>, size: u64, mtime: &str) -> FileStats {
+    fn fs_with(path_days: Vec<FileDay>, size: u64, mtime: &str) -> FileStats {
         FileStats { size, mtime: mtime.to_string(), days: path_days }
+    }
+
+    const TS: &str = "2026-05-01T12:00:00Z";
+    const PARENT: &str = "/h/.claude/projects/p/s1.jsonl";
+    const SUBAGENT: &str = "/h/.claude/projects/p/s1/subagents/agent-a.jsonl";
+
+    fn submap(files: &[(&str, &str)]) -> HashMap<String, FileStats> {
+        files
+            .iter()
+            .map(|(path, content)| (path.to_string(), fs_with(parse_file(Cursor::new(*content)), 1, "1")))
+            .collect()
+    }
+
+    fn row<'a>(stats: &'a UsageStats, session_id: &str) -> &'a [DayModel] {
+        &stats.files.iter().find(|f| f.session_id.as_deref() == Some(session_id)).unwrap().days
+    }
+
+    fn parent_v1() -> String {
+        [keyed(TS, "msg_A", "s1", 10, 5), keyed(TS, "msg_B", "s1", 20, 5)].join("\n")
+    }
+
+    fn subagent() -> String {
+        [keyed(TS, "msg_B", "s1", 20, 5), keyed(TS, "msg_C", "s1", 30, 5)].join("\n")
     }
 
     #[test]
@@ -800,18 +925,104 @@ mod tests {
 
     #[test]
     fn merge_sums_across_files_and_unions_sessions() {
-        let d = |sid: &str| DayModel {
-            date: "2026-05-01".into(),
-            model: "claude-opus-4-8".into(),
-            totals: UsageTotals { input_tokens: 10, messages: 1, ..Default::default() },
-            session_ids: vec![sid.into()],
-        };
-        let files = vec![fs_with(vec![d("s1")], 1, "1"), fs_with(vec![d("s2")], 1, "1")];
-        let merged = merge(&files);
+        let merged = merge(&submap(&[
+            ("/a/s1.jsonl", &line(TS, "claude-opus-4-8", "s1", 10, 1)),
+            ("/a/s2.jsonl", &line(TS, "claude-opus-4-8", "s2", 10, 1)),
+        ]));
         assert_eq!(merged.days.len(), 1);
         assert_eq!(merged.days[0].totals.input_tokens, 20);
         assert_eq!(merged.days[0].totals.messages, 2);
         assert_eq!(merged.days[0].session_ids, vec!["s1".to_string(), "s2".to_string()]);
+    }
+
+    #[test]
+    fn merge_counts_a_message_shared_by_parent_and_subagent_once_for_the_parent() {
+        let parent = parent_v1();
+        let merged = merge(&submap(&[(PARENT, &parent), (SUBAGENT, &subagent())]));
+        assert_eq!(merged.days.len(), 1);
+        assert_eq!(merged.days[0].totals.input_tokens, 60);
+        assert_eq!(merged.days[0].totals.output_tokens, 15);
+        assert_eq!(merged.days[0].totals.messages, 3);
+        assert_eq!(row(&merged, "s1"), parse(&parent).as_slice());
+        let sub = row(&merged, "agent-a");
+        assert_eq!((sub[0].totals.input_tokens, sub[0].totals.messages), (30, 1));
+    }
+
+    #[test]
+    fn merge_drops_a_file_day_whose_messages_all_belong_elsewhere() {
+        let merged = merge(&submap(&[(PARENT, &parent_v1()), (SUBAGENT, &keyed(TS, "msg_A", "s1", 10, 5))]));
+        assert!(row(&merged, "agent-a").is_empty());
+        assert_eq!(merged.days[0].totals.messages, 2);
+    }
+
+    #[test]
+    fn merge_credits_sibling_subagents_copy_with_most_output_then_first_path() {
+        let a = "/p/s1/subagents/agent-a.jsonl";
+        let b = "/p/s1/subagents/agent-b.jsonl";
+        let truncated = merge(&submap(&[(a, &keyed(TS, "msg_X", "s1", 7, 3)), (b, &keyed(TS, "msg_X", "s1", 7, 9))]));
+        assert_eq!(truncated.days[0].totals.output_tokens, 9);
+        assert_eq!(truncated.days[0].totals.messages, 1);
+        assert!(row(&truncated, "agent-a").is_empty());
+
+        let tied = merge(&submap(&[(b, &keyed(TS, "msg_X", "s1", 7, 3)), (a, &keyed(TS, "msg_X", "s1", 7, 3))]));
+        assert_eq!(tied.days[0].totals.messages, 1);
+        assert!(row(&tied, "agent-b").is_empty());
+    }
+
+    #[test]
+    fn merge_counts_lines_without_an_id_in_every_file() {
+        let l = line(TS, "claude-opus-4-8", "s1", 4, 1);
+        let merged = merge(&submap(&[(PARENT, &l), (SUBAGENT, &l)]));
+        assert_eq!(merged.days[0].totals.messages, 2);
+        assert_eq!(merged.days[0].totals.input_tokens, 8);
+    }
+
+    #[test]
+    fn refresh_reparses_only_the_changed_file_and_still_dedupes() {
+        let listing = |parent_size| {
+            vec![
+                FileListing { path: PARENT.into(), size: parent_size, mtime: "1".into() },
+                FileListing { path: SUBAGENT.into(), size: 9, mtime: "1".into() },
+            ]
+        };
+        let first = HashMap::from([
+            (PARENT.to_string(), parse_file(Cursor::new(parent_v1()))),
+            (SUBAGENT.to_string(), parse_file(Cursor::new(subagent()))),
+        ]);
+        let old = rebuild_submap(&listing(5), &HashMap::new(), first);
+
+        let parent_v2 = [parent_v1(), keyed(TS, "msg_D", "s1", 40, 5)].join("\n");
+        assert_eq!(stale_paths(&listing(6), &old), vec![PARENT.to_string()]);
+        let fresh = HashMap::from([(PARENT.to_string(), parse_file(Cursor::new(parent_v2)))]);
+        let next = rebuild_submap(&listing(6), &old, fresh);
+
+        assert_eq!(next[SUBAGENT], old[SUBAGENT]);
+        let merged = merge(&next);
+        assert_eq!(merged.days[0].totals.input_tokens, 100);
+        assert_eq!(merged.days[0].totals.messages, 4);
+    }
+
+    #[test]
+    fn cache_round_trips_message_ids_and_merges_identically() {
+        let dir = std::env::temp_dir().join(format!("atelier-usage-roundtrip-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("usage-cache-v3.json");
+        let local = submap(&[(PARENT, &parent_v1()), (SUBAGENT, &subagent())]);
+        let mut guard = HashMap::new();
+        assert!(save_if_changed_at(&path, &mut guard, "local".to_string(), local.clone()));
+
+        let disk: HashMap<String, HashMap<String, FileStats>> =
+            serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        assert_eq!(disk["local"], local);
+        assert_eq!(merge(&disk["local"]).days, merge(&local).days);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn subagent_transcripts_are_recognised_by_their_folder() {
+        assert!(is_subagent_transcript(SUBAGENT));
+        assert!(!is_subagent_transcript(PARENT));
+        assert!(!is_subagent_transcript("/h/.claude/projects/subagents.jsonl"));
     }
 
     #[test]
@@ -862,7 +1073,7 @@ mod tests {
     fn save_if_changed_at_creates_then_skips_then_rewrites() {
         let dir = std::env::temp_dir().join(format!("atelier-usage-test-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        let path = dir.join("usage-cache-v2.json");
+        let path = dir.join("usage-cache-v3.json");
         let _ = std::fs::remove_file(&path);
 
         let read_disk = |p: &std::path::Path| -> HashMap<String, HashMap<String, FileStats>> {
@@ -892,20 +1103,10 @@ mod tests {
     }
 
     #[test]
-    fn to_file_usage_maps_each_file_to_its_session_id() {
-        let mut submap = HashMap::new();
-        submap.insert(
-            "/a/s1.jsonl".to_string(),
-            fs_with(vec![DayModel {
-                date: "2026-05-01".into(),
-                model: "claude-opus-4-8".into(),
-                totals: UsageTotals { input_tokens: 5, ..Default::default() },
-                session_ids: vec!["s1".into()],
-            }], 1, "1"),
-        );
-        let files = to_file_usage(&submap);
-        assert_eq!(files.len(), 1);
-        assert_eq!(files[0].session_id.as_deref(), Some("s1"));
-        assert_eq!(files[0].days.len(), 1);
+    fn merge_maps_each_file_to_its_session_id() {
+        let merged = merge(&submap(&[("/a/s1.jsonl", &line(TS, "claude-opus-4-8", "s1", 5, 0))]));
+        assert_eq!(merged.files.len(), 1);
+        assert_eq!(merged.files[0].session_id.as_deref(), Some("s1"));
+        assert_eq!(merged.files[0].days.len(), 1);
     }
 }
