@@ -489,7 +489,9 @@ pub async fn commit_git_changes(folder: String, summary: String, body: Option<St
 // pathspec also matches a directory's contents: one batched `ls-files`
 // filtered through an associative array, or one call per path on bash < 4
 // (macOS's 3.2). Any failure aborts, so a missed lookup can never turn into
-// a committed deletion.
+// a committed deletion. Given a null object id as `$2`, it also emits a
+// removal record for each path with no entry, so the copy-back is a single
+// `--index-info` write that either fully lands or leaves the index alone.
 fn build_remote_commit_command(folder: &str, summary: &str, body: Option<&str>) -> String {
     let message = shell_quote(&build_commit_message(summary, body));
     let in_progress = shell_quote("Repository has an in-progress merge, rebase, or cherry-pick — finish it in the terminal");
@@ -503,12 +505,14 @@ fn build_remote_commit_command(folder: &str, summary: &str, body: Option<&str>) 
          for s in MERGE_HEAD CHERRY_PICK_HEAD REVERT_HEAD rebase-merge rebase-apply; do \
          if [ -e \"$(git rev-parse --git-path \"$s\")\" ]; then printf '%s\\n' {in_progress} >&2; exit 1; fi; done; \
          if [ -n \"$(git ls-files -u)\" ]; then printf '%s\\n' {conflicts} >&2; exit 1; fi; \
-         entries() {{ if [ \"${{BASH_VERSINFO[0]}}\" -ge 4 ]; then declare -A want=(); \
+         entries() {{ if [ \"${{BASH_VERSINFO[0]}}\" -ge 4 ]; then declare -A want=() found=(); \
          while IFS= read -r -d '' p; do want[\"$p\"]=1; done < \"$1\"; \
          xargs -0 env GIT_LITERAL_PATHSPECS=1 git ls-files -s -z -- < \"$1\" > \"$tmp/ls\" || return 1; \
-         while IFS= read -r -d '' e; do if [ -n \"${{want[\"${{e#*\t}}\"]+x}}\" ]; then printf '%s\\0' \"$e\"; fi; done < \"$tmp/ls\"; \
-         else while IFS= read -r -d '' p; do GIT_LITERAL_PATHSPECS=1 git ls-files -s -z -- \"$p\" > \"$tmp/ls\" || return 1; \
-         while IFS= read -r -d '' e; do if [ \"${{e#*\t}}\" = \"$p\" ]; then printf '%s\\0' \"$e\"; fi; done < \"$tmp/ls\"; \
+         while IFS= read -r -d '' e; do k=${{e#*\t}}; if [ -n \"${{want[\"$k\"]+x}}\" ]; then printf '%s\\0' \"$e\"; found[\"$k\"]=1; fi; done < \"$tmp/ls\"; \
+         if [ -n \"$2\" ]; then for k in \"${{!want[@]}}\"; do if [ -z \"${{found[\"$k\"]+x}}\" ]; then printf '0 %s\t%s\\0' \"$2\" \"$k\"; fi; done; fi; \
+         else while IFS= read -r -d '' p; do GIT_LITERAL_PATHSPECS=1 git ls-files -s -z -- \"$p\" > \"$tmp/ls\" || return 1; hit=; \
+         while IFS= read -r -d '' e; do if [ \"${{e#*\t}}\" = \"$p\" ]; then printf '%s\\0' \"$e\"; hit=1; fi; done < \"$tmp/ls\"; \
+         if [ -z \"$hit\" ] && [ -n \"$2\" ]; then printf '0 %s\t%s\\0' \"$2\" \"$p\"; fi; \
          done < \"$1\"; fi; }}; \
          sync_failed() {{ printf '%s\\n' {sync_failed} >&2; exit 1; }}; \
          tmp=$(mktemp -d) || exit 1; trap 'rm -rf -- \"$tmp\"' EXIT; \
@@ -524,8 +528,8 @@ fn build_remote_commit_command(folder: &str, summary: &str, body: Option<&str>) 
          git update-index -z --force-remove --stdin < \"$tmp/paths\" && \
          git update-index -z --index-info < \"$tmp/entries\" && git commit -q -m {message} || exit 1; \
          git diff-tree --root -r -z --name-only --no-commit-id HEAD > \"$tmp/committed\" && \
-         entries \"$tmp/committed\" > \"$tmp/synced\" || sync_failed; unset GIT_INDEX_FILE; \
-         git update-index -z --force-remove --stdin < \"$tmp/committed\" && \
+         zero=$(git rev-parse HEAD | sed 's/./0/g') && \
+         entries \"$tmp/committed\" \"$zero\" > \"$tmp/synced\" || sync_failed; unset GIT_INDEX_FILE; \
          git update-index -z --index-info < \"$tmp/synced\" || sync_failed",
         enter = remote_folder_prefix_script(folder),
     );
@@ -1202,6 +1206,43 @@ mod tests {
                 assert!(is_staged(root, &page), "{sibling}");
             }
             std::fs::remove_dir_all(&dir).ok();
+        }
+    }
+
+    // A `git` shim that fails the real index's `--index-info` write: the
+    // commit lands, the copy-back doesn't, and the real index must be untouched
+    // rather than left with the committed paths staged as deletions.
+    #[test]
+    fn remote_commit_in_a_subfolder_leaves_the_index_untouched_when_the_copy_back_fails() {
+        let Some(shell) = remote_commit_shell() else { return };
+        for per_path in [false, true] {
+            let (dir, root) = subfolder_commit_repo("remote-commit-copy-back-fails");
+            let shim = unique_test_dir("git-shim");
+            std::fs::write(
+                shim.join("git"),
+                "#!/bin/sh\ncase \" $* \" in *\" --index-info \"*) if [ -z \"$GIT_INDEX_FILE\" ]; then exit 1; fi;; esac\nexec \"$REAL_GIT\" \"$@\"\n",
+            )
+            .unwrap();
+            #[cfg(unix)]
+            std::fs::set_permissions(shim.join("git"), std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+            let head = head_id(&dir);
+            let index_before = std::fs::read(dir.join(".git/index")).unwrap();
+            let cmd = build_remote_commit_command(&slash_path(&dir.join("apps/web")), "Synced?", None);
+            let cmd = if per_path { per_path_lookup(&cmd) } else { cmd };
+            let shimmed = format!(
+                "export REAL_GIT=\"$(command -v git)\" && export PATH=\"$(cd -- {} && pwd):$PATH\" && {cmd}",
+                shell_quote(&slash_path(&shim))
+            );
+
+            let output = run_remote_command(&shell, &shimmed);
+
+            assert!(!output.status.success(), "per_path={per_path}");
+            assert!(String::from_utf8_lossy(&output.stderr).contains("The commit was created"), "per_path={per_path}");
+            assert_ne!(head_id(&dir), head, "per_path={per_path}");
+            assert_eq!(std::fs::read(dir.join(".git/index")).unwrap(), index_before, "per_path={per_path}");
+            assert!(is_staged(&root, "other/b.txt"), "per_path={per_path}");
+            std::fs::remove_dir_all(&dir).ok();
+            std::fs::remove_dir_all(&shim).ok();
         }
     }
 

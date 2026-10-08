@@ -210,7 +210,8 @@ Git paths when the workspace folder is a subdirectory of the repo (`GitRepoInfo.
     a directory's contents); bash < 4 falls back to one `ls-files` per path. Any lookup failure
     aborts before the commit. Afterwards, like `git commit --only`, every path the commit changed
     is copied from the scratch index back into the real one, so a pre-commit hook that re-stages
-    files can't desync it; if that copy fails, the error says the commit was still created.
+    files can't desync it. The copy is one `--index-info` write (removals as mode-0 records), so
+    it lands whole or not at all; if it fails, the error says the commit was still created.
   - The real index isn't locked while hooks run: a `git add` of a committed path made during a
     slow hook is overwritten by the copy-back (the working tree keeps the edit).
 - Unstage all resets only the folder's index entries to HEAD (`git reset -- .`; at the repo root
