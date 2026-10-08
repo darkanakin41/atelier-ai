@@ -195,11 +195,22 @@ fn git_worktrees(repo: &git2::Repository, folder: &Path) -> Vec<GitWorktreeInfo>
 }
 
 // Canonicalized so `\\?\` prefixes, drive-letter case and symlinks can't defeat `strip_prefix`.
-fn repo_prefix(repo: &git2::Repository, folder: &Path) -> String {
+pub(crate) fn repo_prefix(repo: &git2::Repository, folder: &Path) -> String {
     let workdir = repo.workdir().and_then(|w| std::fs::canonicalize(w).ok());
     let (Some(workdir), Ok(folder)) = (workdir, std::fs::canonicalize(folder)) else { return String::new() };
     let Ok(rel) = folder.strip_prefix(&workdir) else { return String::new() };
     rel.components().map(|c| format!("{}/", c.as_os_str().to_string_lossy())).collect()
+}
+
+// `folder`'s repo prefix, and a libgit2 pathspec that only pre-filters to it:
+// libgit2 can't match a literal prefix (`?`/`*` cross `/`, a `\` escape doesn't
+// take, control characters cut the pattern), so a prefix with glob or control
+// characters gets match-all and callers must still check the prefix itself.
+pub(crate) fn folder_scope(repo: &git2::Repository, folder: &Path) -> (String, String) {
+    let prefix = repo_prefix(repo, folder);
+    let literal = !prefix.chars().any(|c| c.is_control() || "[]*?\\!#".contains(c));
+    let spec = if literal { format!("{prefix}*") } else { "*".to_string() };
+    (prefix, spec)
 }
 
 fn git_repo_info_blocking(folder: &str) -> Result<GitRepoInfo, AppError> {
@@ -464,6 +475,21 @@ mod tests {
     use crate::commands::git_commit_ops::stage_git_file_blocking;
     use crate::commands::git_test_support::diff_test_repo;
     use git2::Status as S;
+
+    #[test]
+    fn folder_scope_pre_filters_only_a_literal_prefix() {
+        let dir = diff_test_repo("folder-scope");
+        let repo = git2::Repository::open(&dir).unwrap();
+        #[allow(unused_mut)]
+        let mut cases = vec![("", "", "*"), ("apps/web", "apps/web/", "apps/web/*"), ("app/[id]", "app/[id]/", "*"), ("a!b", "a!b/", "*")];
+        #[cfg(unix)]
+        cases.extend([("a*b", "a*b/", "*"), ("a\nb", "a\nb/", "*")]);
+        for (folder, prefix, spec) in cases {
+            std::fs::create_dir_all(dir.join(folder)).unwrap();
+            assert_eq!(folder_scope(&repo, &dir.join(folder)), (prefix.to_string(), spec.to_string()), "{folder:?}");
+        }
+        std::fs::remove_dir_all(&dir).ok();
+    }
 
     #[test]
     fn untracked_maps_to_question_mark() {

@@ -28,6 +28,10 @@ describe("relativeBlamePath", () => {
     expect(relativeBlamePath("/workspace", "/workspace/src/a.ts")).toBe("src/a.ts");
   });
 
+  it("keeps the path folder-relative in a subfolder workspace, leaving the repo prefix to the backend", () => {
+    expect(relativeBlamePath("/repo/apps/web", "/repo/apps/web/src/a.ts")).toBe("src/a.ts");
+  });
+
   it("strips a trailing slash on the folder before matching", () => {
     expect(relativeBlamePath("/workspace/", "/workspace/src/a.ts")).toBe("src/a.ts");
   });

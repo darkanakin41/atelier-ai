@@ -1153,14 +1153,6 @@ describe("WorkspacePanel diff <-> file jump (issue 280)", () => {
       expect(mockAddRecentFile).toHaveBeenCalledWith("ws-1", file);
     });
 
-    it("ctrl-clicking a diff row outside the workspace folder opens it at the repo root, with no '..' segments", async () => {
-      mockReadGitDiff.mockResolvedValue([{ path: "README.md", status: "M", hunks: [] }]);
-      renderPanel({ folder: APP });
-      await ctrlClickDiffRow("README.md");
-
-      await waitFor(() => expect(mockOpenFile).toHaveBeenCalledWith("ws-1", { name: "README.md", path: "/home/user/repo/README.md" }));
-    });
-
     it("asks the remote host for the prefix in a remote workspace", async () => {
       renderPanel({ folder: APP, remoteHost: "myserver" });
       await waitFor(() => expect(mockInvoke).toHaveBeenCalledWith("read_remote_git_repo_info", { host: "myserver", folder: APP }));
@@ -1194,6 +1186,47 @@ describe("WorkspacePanel diff <-> file jump (issue 280)", () => {
       });
 
       expect(mockOpenFile).not.toHaveBeenCalled();
+    });
+
+    it("hands the file explorer a status map keyed by folder-relative paths", async () => {
+      mockRepoInfo(() => Promise.resolve(repoInfo("packages/app/")));
+      const base = mockInvoke.getMockImplementation()!;
+      mockInvoke.mockImplementation((cmd: string, args?: { folder?: string }) =>
+        cmd === "read_git_status"
+          ? Promise.resolve({ "packages/app/src/a.rs": "M", "README.md": "M" })
+          : base(cmd, args),
+      );
+      renderPanel({ folder: APP });
+
+      await waitFor(() => expect(capturedFileExplorerProps.current?.gitStatus).toEqual({ "src/a.rs": "M" }));
+      expect(screen.getByTestId("pane-tab-badge")).toHaveTextContent("1");
+    });
+
+    it.each([
+      ["succeeds", (settle: { resolve: (s: object) => void }) => settle.resolve({ "packages/app/src/a.rs": "M" })],
+      ["fails", (settle: { reject: (e: Error) => void }) => settle.reject(new Error("boom"))],
+    ] as const)("ignores a git status read that %s after the root changed", async (_label, settleStale) => {
+      const OTHER = "/home/user/other";
+      const stale = { resolve: (_s: object) => {}, reject: (_e: Error) => {} };
+      mockRepoInfo((folder) => Promise.resolve(repoInfo(folder === APP ? "packages/app/" : "")));
+      const base = mockInvoke.getMockImplementation()!;
+      mockInvoke.mockImplementation((cmd: string, args?: { folder?: string }) => {
+        if (cmd !== "read_git_status") return base(cmd, args);
+        if (args?.folder !== APP) return Promise.resolve({ "src/b.rs": "M" });
+        return new Promise((resolve, reject) => Object.assign(stale, { resolve, reject }));
+      });
+      const { rerender } = renderPanel({ folder: APP });
+      await waitFor(() => expect(mockInvoke).toHaveBeenCalledWith("read_git_status", { folder: APP }));
+
+      rerender(<WorkspacePanel {...DEFAULT_PROPS} folder={OTHER} />);
+      await waitFor(() => expect(capturedFileExplorerProps.current?.gitStatus).toEqual({ "src/b.rs": "M" }));
+      await act(async () => {
+        settleStale(stale);
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+
+      expect(capturedFileExplorerProps.current?.gitStatus).toEqual({ "src/b.rs": "M" });
     });
 
     it("Show-diff maps a folder-relative path onto the repo-root-relative diff row", async () => {

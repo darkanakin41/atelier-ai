@@ -1,4 +1,4 @@
-use crate::commands::git_status::{git_statuses, parse_porcelain_line};
+use crate::commands::git_status::{folder_scope, git_statuses, parse_porcelain_line};
 use crate::commands::ssh::{check_ssh_output, remote_path_arg, shell_quote, ssh_exec};
 use crate::AppError;
 use serde::Serialize;
@@ -41,7 +41,10 @@ fn read_git_commit_diff_blocking(folder: &str, hash: &str) -> Vec<FileDiff> {
         Some(parent_tree)
     };
     let Ok(diff) = repo.diff_tree_to_tree(parent_tree.as_ref(), Some(&tree), None) else { return vec![] };
-    diff_to_file_diffs(&diff, |delta, _path| delta_status_char(delta.status()).to_string())
+    diff_to_file_diffs(&diff, |delta| {
+        let path = file_path(delta.new_file()).or_else(|| file_path(delta.old_file())).unwrap_or_default();
+        Some((path, delta_status_char(delta.status()).to_string()))
+    })
 }
 
 #[tauri::command]
@@ -188,31 +191,37 @@ pub fn parse_git_diff_text(text: &str) -> Vec<FileDiff> {
     files
 }
 
-fn diff_to_file_diffs(diff: &git2::Diff, status_for: impl Fn(&git2::DiffDelta, &str) -> String) -> Vec<FileDiff> {
-    use std::cell::RefCell;
+fn file_path(file: git2::DiffFile) -> Option<String> {
+    file.path().map(|p| p.to_string_lossy().to_string())
+}
+
+// `row_for` gives a delta's (path, status) row, or `None` to leave it out.
+fn diff_to_file_diffs(diff: &git2::Diff, row_for: impl Fn(&git2::DiffDelta) -> Option<(String, String)>) -> Vec<FileDiff> {
+    use std::cell::{Cell, RefCell};
     let files: RefCell<Vec<FileDiff>> = RefCell::new(Vec::new());
+    let skipping = Cell::new(false);
 
     let _ = diff.foreach(
         &mut |delta, _progress| {
-            let path = delta
-                .new_file()
-                .path()
-                .or_else(|| delta.old_file().path())
-                .map(|p| p.to_string_lossy().to_string())
-                .unwrap_or_default();
-            let status = status_for(&delta, &path);
-            files.borrow_mut().push(FileDiff { path, status, hunks: vec![], staged: false });
+            let row = row_for(&delta);
+            skipping.set(row.is_none());
+            if let Some((path, status)) = row {
+                files.borrow_mut().push(FileDiff { path, status, hunks: vec![], staged: false });
+            }
             true
         },
         None,
         Some(&mut |_delta, hunk| {
+            if skipping.get() {
+                return true;
+            }
             let header = String::from_utf8_lossy(hunk.header()).trim_end().to_string();
             files.borrow_mut().last_mut().unwrap().hunks.push(DiffHunk { header, lines: vec![] });
             true
         }),
         Some(&mut |_delta, _hunk, line| {
             let origin = line.origin();
-            if !matches!(origin, ' ' | '+' | '-') {
+            if skipping.get() || !matches!(origin, ' ' | '+' | '-') {
                 return true;
             }
             let content = String::from_utf8_lossy(line.content()).trim_end_matches('\n').to_string();
@@ -246,6 +255,9 @@ pub(crate) fn read_git_diff_blocking(folder: &str, scope: &str) -> Vec<FileDiff>
     opts.include_untracked(true)
         .recurse_untracked_dirs(true)
         .show_untracked_content(true);
+    // Scoped to the workspace folder, like the remote diff's `-- .`; paths stay repo-root relative.
+    let (prefix, spec) = folder_scope(&repo, std::path::Path::new(folder));
+    opts.pathspec(spec);
 
     let diff = match scope {
         "staged" => repo.diff_tree_to_index(tree.as_ref(), None, Some(&mut opts)),
@@ -264,8 +276,13 @@ pub(crate) fn read_git_diff_blocking(folder: &str, scope: &str) -> Vec<FileDiff>
         find_opts.renames(true);
         let _ = diff.find_similar(Some(&mut find_opts));
     }
-    let mut files = diff_to_file_diffs(&diff, |_delta, path| {
-        statuses.get(path).map(|(c, _)| c.clone()).unwrap_or_else(|| "M".to_string())
+    // Keyed by whichever side is in the folder, so a move out of it (paired
+    // when the pathspec is match-all) keeps its in-folder row.
+    let in_folder = |file: git2::DiffFile| file_path(file).filter(|p| p.starts_with(&prefix));
+    let mut files = diff_to_file_diffs(&diff, |delta| {
+        let path = in_folder(delta.new_file()).or_else(|| in_folder(delta.old_file()))?;
+        let status = statuses.get(&path).map(|(c, _)| c.clone()).unwrap_or_else(|| delta_status_char(delta.status()).to_string());
+        Some((path, status))
     });
     match scope {
         "staged" => files.iter_mut().for_each(|f| f.staged = true),
@@ -456,7 +473,7 @@ pub async fn read_remote_git_diff(host: String, folder: String, scope: Option<St
 mod tests {
     use super::*;
     use crate::commands::git_commit_ops::stage_git_file_blocking;
-    use crate::commands::git_test_support::{commit_log_test_repo, diff_test_repo};
+    use crate::commands::git_test_support::{commit_log_test_repo, commit_test_files, diff_test_repo, glob_folder_cases, glob_folder_repo};
     use std::path::Path;
 
     #[test]
@@ -627,6 +644,84 @@ rename to new_name.txt
         assert!(new_file.hunks[0].lines.iter().any(|l| l.origin == '+' && l.content == "brand new"));
 
         std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn local_git_diff_in_a_subfolder_workspace_lists_only_that_folder_with_root_relative_paths() {
+        let dir = diff_test_repo("subfolder-scope");
+        commit_test_files(&dir, &[("apps/web/page.txt", "one\n"), ("apps/website/other.txt", "one\n")]);
+        std::fs::write(dir.join("tracked.txt"), "root change\n").unwrap();
+        std::fs::write(dir.join("apps/web/page.txt"), "two\n").unwrap();
+        std::fs::write(dir.join("apps/web/new.txt"), "new\n").unwrap();
+        std::fs::write(dir.join("apps/website/other.txt"), "two\n").unwrap();
+        let folder = dir.join("apps/web");
+
+        for scope in ["all", "unstaged"] {
+            let mut paths: Vec<String> = read_git_diff_blocking(folder.to_str().unwrap(), scope).into_iter().map(|f| f.path).collect();
+            paths.sort();
+            assert_eq!(paths, ["apps/web/new.txt", "apps/web/page.txt"], "scope {scope}");
+        }
+
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn local_git_diff_scopes_a_folder_with_glob_characters_literally() {
+        for (folder, siblings) in glob_folder_cases() {
+            let dir = glob_folder_repo(folder, &siblings);
+
+            let diffs = read_git_diff_blocking(dir.join(folder).to_str().unwrap(), "all");
+            let mut paths: Vec<&str> = diffs.iter().map(|f| f.path.as_str()).collect();
+            paths.sort();
+            let expected = [format!("{folder}/gone.txt"), format!("{folder}/new.txt"), format!("{folder}/page.txt")];
+            assert_eq!(paths, expected.iter().map(String::as_str).collect::<Vec<_>>(), "{folder:?}");
+            assert_eq!(diffs.iter().find(|f| f.path.ends_with("gone.txt")).unwrap().status, "D");
+
+            std::fs::remove_dir_all(&dir).ok();
+        }
+    }
+
+    #[test]
+    fn local_git_diff_staged_scope_in_a_subfolder_workspace_lists_only_that_folder() {
+        let dir = diff_test_repo("subfolder-staged");
+        let root = dir.to_str().unwrap();
+        commit_test_files(&dir, &[("apps/web/page.txt", "one\n")]);
+        std::fs::write(dir.join("apps/web/page.txt"), "two\n").unwrap();
+        std::fs::write(dir.join("tracked.txt"), "root change\n").unwrap();
+        stage_git_file_blocking(root, "apps/web/page.txt").unwrap();
+        stage_git_file_blocking(root, "tracked.txt").unwrap();
+
+        let diffs = read_git_diff_blocking(dir.join("apps/web").to_str().unwrap(), "staged");
+        let paths: Vec<&str> = diffs.iter().map(|f| f.path.as_str()).collect();
+        assert_eq!(paths, ["apps/web/page.txt"]);
+
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    // Only the folder side of the move is in its diff: with a literal pathspec
+    // the deletion half, with a match-all one (glob folder) a paired rename.
+    // Either way the row is keyed by the in-folder path and, since the status
+    // scan keys a rename under its old path too, stays a staged "R" (which
+    // also keeps Discard hidden for half a rename).
+    #[test]
+    fn local_git_diff_keeps_a_staged_move_out_of_the_folder_a_staged_rename() {
+        for folder in ["apps/web", "app/[id]"] {
+            let dir = diff_test_repo("subfolder-move-out");
+            let root = dir.to_str().unwrap();
+            let page = format!("{folder}/page.txt");
+            commit_test_files(&dir, &[(&page, "a file that moves out of the folder\n")]);
+            std::fs::rename(dir.join(&page), dir.join("moved.txt")).unwrap();
+            stage_git_file_blocking(root, &page).unwrap();
+            stage_git_file_blocking(root, "moved.txt").unwrap();
+
+            let diffs = read_git_diff_blocking(dir.join(folder).to_str().unwrap(), "all");
+            assert_eq!(diffs.len(), 1, "{folder}");
+            assert_eq!(diffs[0].path, page);
+            assert_eq!(diffs[0].status, "R");
+            assert!(diffs[0].staged);
+
+            std::fs::remove_dir_all(&dir).ok();
+        }
     }
 
     #[test]

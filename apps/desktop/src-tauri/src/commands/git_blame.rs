@@ -1,5 +1,6 @@
 use crate::commands::ssh::{check_ssh_output, remote_path_arg, shell_quote, ssh_exec};
 use crate::commands::git_commits::format_git_time;
+use crate::commands::git_status::repo_prefix;
 use crate::AppError;
 use serde::Serialize;
 use std::path::Path;
@@ -26,8 +27,11 @@ fn too_large_error(line_count: usize) -> AppError {
     ))
 }
 
+// `path` is relative to `folder`, but HEAD's tree and `blame_file` resolve
+// paths from the repo root, which differs when `folder` is a subdirectory.
 fn git_blame_blocking(folder: &str, path: &str) -> Result<Vec<BlameLine>, AppError> {
     let repo = git2::Repository::discover(folder)?;
+    let path = &format!("{}{path}", repo_prefix(&repo, Path::new(folder)));
     let head_tree = repo.head()?.peel_to_tree()?;
     let entry = head_tree
         .get_path(Path::new(path))
@@ -285,6 +289,17 @@ mod tests {
         let lines = git_blame_blocking(dir.to_str().unwrap(), "tracked.txt").unwrap();
         // Blames the last *committed* version (2 lines), not the dirty 5001-line workdir file.
         assert_eq!(lines.len(), 2);
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn local_blame_resolves_a_folder_relative_path_in_a_subdirectory_workspace() {
+        let dir = blame_test_repo("subdir");
+        std::fs::create_dir_all(dir.join("apps/web")).unwrap();
+        commit_file(&dir, "apps/web/page.txt", "one\ntwo\nthree\n");
+        let lines = git_blame_blocking(dir.join("apps/web").to_str().unwrap(), "page.txt").unwrap();
+        assert_eq!(lines.len(), 3);
+        assert!(lines.iter().all(|l| l.author == "Third"));
         std::fs::remove_dir_all(&dir).ok();
     }
 

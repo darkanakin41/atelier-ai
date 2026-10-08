@@ -10,7 +10,7 @@ import { startGitWatch, stopGitWatch } from "@/lib/gitWatch";
 import { openInJetBrains } from "@/lib/jetbrains";
 import { resolveSkillPath } from "@/lib/skillPath";
 import { skillScope, type MergedSkill } from "@/lib/mergeSkills";
-import { readGitRepoInfo, readGitStatus, diffPathToFilePath } from "@/lib/gitRepoInfo";
+import { readGitRepoInfo, readGitStatus, diffPathToFilePath, folderRelativeStatus } from "@/lib/gitRepoInfo";
 import {
   readGitDiff,
   readRemoteGitDiff,
@@ -215,8 +215,8 @@ export function WorkspacePanel({
   const [diffSelectRequest, setDiffSelectRequest] = useState<{ path: string; token: number } | null>(null);
   const [hasStagedChanges, setHasStagedChanges] = useState(false);
   const [gitPanelRefreshToken, setGitPanelRefreshToken] = useState(0);
-  // Diff paths are repo-root relative; path mapping waits for this root's
-  // prefix, and is dropped if the root changes before it arrives.
+  // Diff paths and status keys are repo-root relative; mapping them waits for
+  // this root's prefix (and `load`), and is dropped if the root changes first.
   const repoPrefixRef = useRef<Promise<string>>(Promise.resolve(""));
   useEffect(() => {
     repoPrefixRef.current = readGitRepoInfo(activeRoot, remoteHost)
@@ -226,12 +226,21 @@ export function WorkspacePanel({
         return "";
       });
   }, [activeRoot, remoteHost]);
-  const withRepoPrefix = useCallback((apply: (prefix: string) => void) => {
-    const pending = repoPrefixRef.current;
-    void pending.then((prefix) => {
-      if (repoPrefixRef.current === pending) apply(prefix);
-    });
-  }, []);
+  const withRepoPrefix = useCallback(
+    <T,>(load: Promise<T>, apply: (prefix: string, value: T) => void, onError?: () => void) => {
+      const pending = repoPrefixRef.current;
+      const isCurrent = () => repoPrefixRef.current === pending;
+      void Promise.all([pending, load]).then(
+        ([prefix, value]) => {
+          if (isCurrent()) apply(prefix, value);
+        },
+        () => {
+          if (isCurrent()) onError?.();
+        },
+      );
+    },
+    [],
+  );
 
   const jumpToDiff = useCallback((path: string) => {
     // Reset to "all" so the requested file — which may only be staged,
@@ -240,14 +249,14 @@ export function WorkspacePanel({
     // otherwise exclude it and silently strand the request.
     setDiffScope("all");
     setActiveTab("diff");
-    withRepoPrefix((prefix) =>
+    withRepoPrefix(Promise.resolve(), (prefix) =>
       setDiffSelectRequest((prev) => ({ path: `${prefix}${path}`, token: (prev?.token ?? 0) + 1 })),
     );
   }, [setActiveTab, withRepoPrefix]);
 
   const openFileFromDiff = useCallback((path: string) => {
     const name = path.split("/").pop()!;
-    withRepoPrefix((prefix) => {
+    withRepoPrefix(Promise.resolve(), (prefix) => {
       const file = { name, path: diffPathToFilePath(activeRoot, path, prefix) };
       openFile(workspaceId, file);
       addRecentFile(workspaceId, file);
@@ -275,10 +284,12 @@ export function WorkspacePanel({
   }, [activeRoot, remoteHost]);
 
   const fetchGitStatus = useCallback(() => {
-    readGitStatus(activeRoot, remoteHost)
-      .then(setGitStatus)
-      .catch(() => setGitStatus({}));
-  }, [activeRoot, remoteHost]);
+    withRepoPrefix(
+      readGitStatus(activeRoot, remoteHost),
+      (prefix, status) => setGitStatus(folderRelativeStatus(status, prefix)),
+      () => setGitStatus({}),
+    );
+  }, [activeRoot, remoteHost, withRepoPrefix]);
 
   // Guards against an in-flight fetch from a since-superseded folder/scope
   // (e.g. rapid scope toggling, or a workspace switch mid-request) landing

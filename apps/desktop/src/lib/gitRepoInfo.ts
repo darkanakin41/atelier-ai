@@ -21,22 +21,24 @@ export function readGitStatus(folder: string, remoteHost?: string): Promise<Reco
   return invoke<Record<string, string>>(cmd, args);
 }
 
+// An entry equal to the prefix is the folder itself (remote porcelain reports a
+// wholly untracked folder that way) and has no file to badge.
+export function folderRelativeStatus(status: Record<string, string>, repoPrefix: string): Record<string, string> {
+  if (!repoPrefix) return status;
+  return Object.fromEntries(
+    Object.entries(status)
+      .filter(([path]) => path.startsWith(repoPrefix) && path.length > repoPrefix.length)
+      .map(([path, code]) => [path.slice(repoPrefix.length), code]),
+  );
+}
+
 // How many folders deep a `repoPrefix` ("" or "sub/dir/") sits in the repo.
 export function repoPrefixDepth(repoPrefix: string): number {
   return repoPrefix.split("/").filter(Boolean).length;
 }
 
-// Diff paths are repo-root relative; `repoPrefix` ("" or "sub/dir/") locates
-// `folder` inside the repo. A local diff covers the whole repo, so paths
-// outside `folder` resolve by trimming its trailing segments.
+// Diff paths are repo-root relative, but the diff is scoped to `folder`, so
+// each one starts with `folder`'s `repoPrefix` ("" or "sub/dir/").
 export function diffPathToFilePath(folder: string, repoPath: string, repoPrefix: string): string {
-  let base = folder.replace(/[\\/]+$/, "");
-  if (repoPath.startsWith(repoPrefix)) return `${base}/${repoPath.slice(repoPrefix.length)}`;
-  const depth = repoPrefixDepth(repoPrefix);
-  for (let i = 0; i < depth; i++) {
-    const idx = Math.max(base.lastIndexOf("/"), base.lastIndexOf("\\"));
-    if (idx < 0) break;
-    base = base.slice(0, idx);
-  }
-  return `${base}/${repoPath}`;
+  return `${folder.replace(/[\\/]+$/, "")}/${repoPath.slice(repoPrefix.length)}`;
 }
