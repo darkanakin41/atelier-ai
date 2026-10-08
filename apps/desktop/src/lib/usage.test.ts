@@ -85,8 +85,8 @@ describe("aggregation", () => {
 describe("filterFileUsage", () => {
   const NOW2 = Date.parse("2026-05-30T12:00:00Z");
   const files: FileUsage[] = [
-    { sessionId: "s1", days: [day("2026-05-30", "m", 1, ["s1"])] },
-    { sessionId: "s2", days: [day("2026-04-01", "m", 1, ["s2"])] },
+    { sessionId: "s1", days: [day("2026-05-30", "m", 1, ["s1"])], subagents: [] },
+    { sessionId: "s2", days: [day("2026-04-01", "m", 1, ["s2"])], subagents: [] },
   ];
 
   it("keeps files with at least one day inside the window", () => {
@@ -101,6 +101,20 @@ describe("filterFileUsage", () => {
 
   it("'month' keeps files with a day in the current calendar month", () => {
     expect(filterFileUsage(files, "month", NOW2)).toEqual([files[0]]);
+  });
+
+  it("windows each subagent's share too, dropping subagents with nothing left", () => {
+    const inWindow = [day("2026-05-30", "m", 2, ["s1"])];
+    const withSubagents: FileUsage[] = [
+      {
+        sessionId: "s1",
+        days: [day("2026-05-30", "m", 3, ["s1"]), day("2026-04-01", "m", 1, ["s1"])],
+        subagents: [inWindow, [day("2026-04-01", "m", 1, ["s1"])]],
+      },
+    ];
+    expect(filterFileUsage(withSubagents, "today", NOW2)).toEqual([
+      { sessionId: "s1", days: [withSubagents[0].days[0]], subagents: [inWindow] },
+    ]);
   });
 });
 
@@ -252,7 +266,7 @@ describe("sessionRows", () => {
 
   it("builds one row per file with resolved workspace and account labels", () => {
     const files: FileUsage[] = [
-      { sessionId: "s1", days: [day("2026-05-30", "claude-sonnet-4-6", 1_000_000, ["s1"])] },
+      { sessionId: "s1", days: [day("2026-05-30", "claude-sonnet-4-6", 1_000_000, ["s1"])], subagents: [] },
     ];
     const rows = sessionRows(files, { s1: "Frontend" }, { s1: "acc-1" }, accounts);
     expect(rows).toHaveLength(1);
@@ -275,6 +289,7 @@ describe("sessionRows", () => {
           day("2026-05-29", "claude-opus-4-8", 1, ["s1"]),
           day("2026-05-30", "claude-sonnet-4-6", 1, ["s1"]),
         ],
+        subagents: [],
       },
     ];
     const rows = sessionRows(files, {}, {}, accounts);
@@ -282,7 +297,7 @@ describe("sessionRows", () => {
   });
 
   it("falls back to Unattributed workspace and Unknown account when a session has no mapping", () => {
-    const files: FileUsage[] = [{ sessionId: "s1", days: [day("2026-05-30", "m", 1, ["s1"])] }];
+    const files: FileUsage[] = [{ sessionId: "s1", days: [day("2026-05-30", "m", 1, ["s1"])], subagents: [] }];
     const rows = sessionRows(files, {}, {}, accounts);
     expect(rows[0].workspaceLabel).toBe("Unattributed");
     expect(rows[0].accountLabel).toBe("Unknown");
@@ -290,28 +305,28 @@ describe("sessionRows", () => {
   });
 
   it("falls back to Unattributed/Unknown for a null sessionId", () => {
-    const files: FileUsage[] = [{ sessionId: null, days: [day("2026-05-30", "m", 1, [])] }];
+    const files: FileUsage[] = [{ sessionId: null, days: [day("2026-05-30", "m", 1, [])], subagents: [] }];
     const rows = sessionRows(files, {}, {}, accounts);
     expect(rows[0].workspaceLabel).toBe("Unattributed");
     expect(rows[0].accountLabel).toBe("Unknown");
   });
 
   it("falls through to the machine email when there is no managed account", () => {
-    const files: FileUsage[] = [{ sessionId: "s1", days: [day("2026-05-30", "m", 1, ["s1"])] }];
+    const files: FileUsage[] = [{ sessionId: "s1", days: [day("2026-05-30", "m", 1, ["s1"])], subagents: [] }];
     const rows = sessionRows(files, {}, {}, accounts, { s1: "dev@machine.local" });
     expect(rows[0].accountLabel).toBe("dev@machine.local");
     expect(rows[0].accountLabelSource).toBe("machine");
   });
 
   it("prefers the managed account label over the machine email", () => {
-    const files: FileUsage[] = [{ sessionId: "s1", days: [day("2026-05-30", "m", 1, ["s1"])] }];
+    const files: FileUsage[] = [{ sessionId: "s1", days: [day("2026-05-30", "m", 1, ["s1"])], subagents: [] }];
     const rows = sessionRows(files, {}, { s1: "acc-1" }, accounts, { s1: "dev@machine.local" });
     expect(rows[0].accountLabel).toBe("Work");
     expect(rows[0].accountLabelSource).toBe("managed");
   });
 
   it("resolves the machine label from the machine map, dashing when absent", () => {
-    const files: FileUsage[] = [{ sessionId: "s1", days: [day("2026-05-30", "m", 1, ["s1"])] }];
+    const files: FileUsage[] = [{ sessionId: "s1", days: [day("2026-05-30", "m", 1, ["s1"])], subagents: [] }];
     const withMachine = sessionRows(files, {}, {}, accounts, {}, { s1: "vps" });
     expect(withMachine[0].machineLabel).toBe("vps");
     const withoutMachine = sessionRows(files, {}, {}, accounts);
@@ -320,9 +335,27 @@ describe("sessionRows", () => {
 
   it("carries the file's raw per-day breakdown through for row expansion", () => {
     const days = [day("2026-05-30", "m", 1, ["s1"])];
-    const files: FileUsage[] = [{ sessionId: "s1", days }];
+    const files: FileUsage[] = [{ sessionId: "s1", days, subagents: [] }];
     const rows = sessionRows(files, {}, {}, accounts);
     expect(rows[0].days).toEqual(days);
+  });
+
+  it("counts the subagents folded into a session and their tokens", () => {
+    const files: FileUsage[] = [
+      {
+        sessionId: "s1",
+        days: [day("2026-05-30", "m", 60, ["s1"])],
+        subagents: [[day("2026-05-30", "m", 20, ["s1"])], [day("2026-05-30", "m", 10, ["s1"])]],
+      },
+    ];
+    const rows = sessionRows(files, { s1: "Frontend" }, {}, accounts);
+    expect(rows[0]).toMatchObject({ workspaceLabel: "Frontend", subagentCount: 2, subagentTokens: 30 });
+    expect(rows[0].totals.inputTokens).toBe(60);
+  });
+
+  it("reports no subagents for a session without any", () => {
+    const rows = sessionRows([{ sessionId: "s1", days: [day("2026-05-30", "m", 1, ["s1"])], subagents: [] }], {}, {}, accounts);
+    expect(rows[0]).toMatchObject({ subagentCount: 0, subagentTokens: 0 });
   });
 
   it("returns an empty array for empty files", () => {

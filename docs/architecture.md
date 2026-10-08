@@ -332,8 +332,16 @@ Account-detection commands (`src/commands/claude_account.rs`):
   `[input, output, cacheRead, cacheCreation]` tokens, and `merge` credits each
   id to one owner file per host: the parent session over a subagent, then the
   copy with the most output tokens, then the first path. The ledger totals and
-  the per-file rows (`files`) both count that owner only, so the rows still
-  sum to the totals. A persisted per-file `(size,mtime)` cache (`UsageCache`
+  the per-session rows (`files`) both count that owner only, so the rows still
+  sum to the totals. `files` has one row per session, not per transcript: a
+  subagent's owned messages fold into the row of the session whose folder
+  holds its `subagents/` (`session_id_from_path`), so they're attributed to
+  that session's workspace, account and machine like the parent's. A subagent
+  whose parent transcript is gone still lands in that session's row (the
+  folder name is the session id). Each row also carries `subagents` (each
+  subagent's own owned day×model buckets), which the frontend windows like
+  `days` (`filterFileUsage`) and shows as "incl. N subagents · X" under the
+  row's tokens (`SessionLedgerRow`). A persisted per-file `(size,mtime)` cache (`UsageCache`
   managed state → `app_data_dir/usage-cache-v3.json`; the name is bumped when
   counting changes, since a cached file is only re-parsed when its size or
   mtime changes; the in-memory cache is seeded from disk once, and that seed
@@ -350,20 +358,39 @@ Account-detection commands (`src/commands/claude_account.rs`):
   (session age), last real user prompt (tool results, meta lines and
   slash-command echoes excluded), the last `system`/`turn_duration` line, and
   the latest non-sidechain assistant usage (context tokens = input + cache read
-  + cache creation) and model. Each line is parsed once and also feeds the
-  Usage ledger's own `DayBuckets`, so a pane's tokens/cost match its ledger
-  row: the parent session owns any message it shares with a subagent, even
-  when its own copy is truncated. Two parent transcripts sharing ids (a forked
-  or copied session) would break that parity, since only one of them owns
-  each shared id; that hasn't been seen in real transcripts. The chip reads
-  only the parent transcript, so it leaves out the subagents' own messages,
-  which the ledger shows as separate `agent-*` rows. Returns `missing` /
-  `unchanged` / `fresh { version, stats }`: the version is a size+mtime stamp
-  (local: metadata; remote: `stat` in the same SSH command), and passing it
-  back skips the read, parse and transfer when the file hasn't changed. A
-  remote `stat` without `-c` (non-GNU) yields no version (`null`), so every
-  read of that file is a full one. Local reads are UTF-8-lossy (a mid-append
-  tear is fine); a vanished file is `missing`, other I/O errors are errors.
+  + cache creation) and model — all from the parent transcript only, since
+  context is the parent conversation's. `days` (tokens/cost) also counts the
+  session's subagents (`<sessionId>/subagents/*.jsonl`): each parent line is
+  parsed once and feeds the Usage ledger's own `DayBuckets`, and the parent
+  and subagent files go through the ledger's owner rule (`session_days`), so
+  a pane's tokens/cost match its ledger row: the parent owns any message it
+  shares with a subagent, even when its own copy is truncated. Two cases
+  would break that parity, neither seen in real transcripts: two parent
+  transcripts sharing ids (a forked or copied session), since only one of
+  them owns each shared id; and one session id in two project folders, which
+  the ledger folds into one row while the chip reads only the first folder
+  it finds. A session can have hundreds of subagent files, so they're
+  never all re-read: they're cached per file in the ledger's own `UsageCache`
+  (seeded from disk first, so whatever the ledger already parsed is reused;
+  written back in memory only and marked unsaved, so the ledger's next save
+  writes them even when its own rows didn't change), and a read lists the
+  folder's sizes/mtimes and parses only new or changed files
+  (`with_fresh_files`). The parent's last parse is kept per (host, session)
+  in `SessionStatsCache`, so a read where only subagents changed doesn't
+  re-read or re-transfer it; the entry is dropped when the transcript goes
+  missing or the pane closes (`forget_session_stats`, called from the store's
+  `forget`). Remote: one SSH command prints the subagents' `find -maxdepth 1
+  -type f` listing (rows outside the session's `subagents/` folder are
+  dropped), then the parent's `stat` version and either its
+  content or an unchanged marker (compared against the cached parse); a
+  second round trip `cat`s only stale subagent files, when there are any.
+  Returns `missing` / `unchanged` / `fresh { version, stats }`: the version
+  stamps the parent's size+mtime plus a hash of the subagent files' stamps,
+  and passing it back returns `unchanged` when neither changed. A remote
+  `stat` without `-c` (non-GNU) yields no version (`null`), so every read of
+  that parent is a full one. A missing parent is `missing` even when
+  subagents exist. Local reads are UTF-8-lossy (a mid-append tear is fine); a
+  vanished file is `missing`, other I/O errors are errors.
   Frontend:
   `store/sessionStats.ts` caches results by `claudeSessionId` (keeping the last
   value on error, pruned when the pane closes), shared by the pane header's

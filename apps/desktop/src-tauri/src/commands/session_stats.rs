@@ -1,17 +1,27 @@
+use std::collections::HashMap;
 use std::fs;
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::io::{BufRead, Cursor, ErrorKind};
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 
 use serde::Serialize;
 use serde_json::Value;
+use tauri::{AppHandle, Manager};
 
 use super::id_validation::is_safe_id;
-use super::usage::{for_each_json_line, local_projects_dir, mtime_nanos, ssh_capture, DayBuckets, DayModel};
+use super::usage::{
+    for_each_json_line, local_fetch, local_projects_dir, lock_seeded, mtime_nanos, parse_listing, read_jsonl_dir,
+    remote_fetch, session_days, ssh_capture, with_fresh_files, DayBuckets, DayModel, FileDay, FileListing, FileStats,
+    Transcript, UsageCache, LISTING_PRINTF, LOCAL_HOST,
+};
 
 /// One Claude session's transcript, summarised for the per-pane stat chip.
-/// `days` uses the Usage ledger's own bucketing so a pane's tokens/cost always
-/// agree with the ledger row for the same session.
-#[derive(Serialize, Debug, PartialEq, Default)]
+/// `days` is the session's spending including its subagents', bucketed and
+/// deduped like the Usage ledger so a pane's tokens/cost agree with the
+/// ledger row for the same session. Every other field is the parent
+/// conversation's own.
+#[derive(Serialize, Debug, PartialEq, Default, Clone)]
 #[serde(rename_all = "camelCase")]
 pub struct SessionStats {
     pub started_at: Option<String>,
@@ -23,16 +33,60 @@ pub struct SessionStats {
     pub days: Vec<DayModel>,
 }
 
-/// `version` is an opaque size+mtime stamp: passing it back as
-/// `known_version` lets an unchanged transcript skip the read and parse
-/// (and, remotely, the transfer) entirely. `None` when the remote `stat`
-/// lacks `-c` — every read is then a full one.
+/// `version` is an opaque stamp of the parent transcript's size+mtime and of
+/// its subagent files': passing it back as `known_version` turns a read that
+/// found nothing new into `Unchanged`. `None` when the remote `stat` lacks
+/// `-c`; every read is then a full one.
 #[derive(Serialize, Debug, PartialEq)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum SessionStatsRead {
     Missing,
     Unchanged,
     Fresh { version: Option<String>, stats: SessionStats },
+}
+
+struct ParentRead {
+    version: Option<String>,
+    stats: SessionStats,
+    days: Vec<FileDay>,
+}
+
+/// The parent transcript's last parse per (host, session id), so a read where
+/// only subagents changed doesn't re-read (or re-transfer over SSH) the
+/// parent. Subagent files are cached in the ledger's `UsageCache`. An entry
+/// lives while its pane is open: it's dropped when the transcript goes
+/// missing or the pane closes (`forget_session_stats`).
+#[derive(Default)]
+pub struct SessionStatsCache(Mutex<HashMap<(String, String), ParentRead>>);
+
+impl SessionStatsCache {
+    fn lock(&self) -> std::sync::MutexGuard<'_, HashMap<(String, String), ParentRead>> {
+        self.0.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    fn cached_version(&self, host: &str, session_id: &str) -> Option<String> {
+        self.lock().get(&(host.to_string(), session_id.to_string())).and_then(|p| p.version.clone())
+    }
+
+    fn missing(&self, host: &str, session_id: &str) -> SessionStatsRead {
+        self.lock().remove(&(host.to_string(), session_id.to_string()));
+        SessionStatsRead::Missing
+    }
+
+    fn forget(&self, session_id: &str) {
+        self.lock().retain(|(_, id), _| id != session_id);
+    }
+}
+
+struct Caches<'a> {
+    files: &'a UsageCache,
+    parents: &'a SessionStatsCache,
+}
+
+/// What a read found of the parent transcript, relative to its cached parse.
+enum ParentSnapshot {
+    Unchanged,
+    Fresh { version: Option<String>, content: String },
 }
 
 /// Slash commands and their local output are recorded as `type: "user"` too
@@ -89,22 +143,80 @@ fn visit_session(stats: &mut SessionStats, v: &Value) {
 
 /// One pass: each line is parsed once and feeds both the session fields and
 /// the ledger's day buckets.
-fn parse_session<R: BufRead>(reader: R) -> SessionStats {
+fn parse_session<R: BufRead>(reader: R) -> (SessionStats, Vec<FileDay>) {
     let mut stats = SessionStats::default();
     let mut buckets = DayBuckets::default();
     for_each_json_line(reader, |v| {
         buckets.visit(v);
         visit_session(&mut stats, v);
     });
-    stats.days = buckets.finish();
-    stats
+    (stats, buckets.into_file_days())
 }
 
-fn fresh(version: Option<String>, content: &str) -> SessionStatsRead {
-    if content.trim().is_empty() {
-        return SessionStatsRead::Missing;
+/// Order-independent stamp of the subagent files a read used.
+fn subagents_signature(subagents: &[(&str, &FileStats)]) -> u64 {
+    let mut stamps: Vec<(&str, u64, &str)> = subagents.iter().map(|(p, s)| (*p, s.size, s.mtime.as_str())).collect();
+    stamps.sort_unstable();
+    let mut hasher = DefaultHasher::new();
+    stamps.hash(&mut hasher);
+    hasher.finish()
+}
+
+fn assemble(
+    session_id: &str,
+    parent: &ParentRead,
+    subagents: &[(&str, &FileStats)],
+    known_version: Option<&str>,
+) -> SessionStatsRead {
+    let version = parent.version.as_ref().map(|v| format!("{v}|{:x}", subagents_signature(subagents)));
+    if version.is_some() && version.as_deref() == known_version {
+        return SessionStatsRead::Unchanged;
     }
-    SessionStatsRead::Fresh { version, stats: parse_session(Cursor::new(content)) }
+    let mut files = vec![Transcript { path: session_id, parent: true, days: &parent.days }];
+    files.extend(subagents.iter().map(|(p, s)| Transcript::at(p, &s.days)));
+    SessionStatsRead::Fresh { version, stats: SessionStats { days: session_days(&files), ..parent.stats.clone() } }
+}
+
+/// Combine the parent transcript with the session's subagents (`listing`),
+/// fetching only the subagent files that changed since they were last parsed.
+fn read_session(
+    host: &str,
+    session_id: &str,
+    known_version: Option<&str>,
+    parent: ParentSnapshot,
+    listing: &[FileListing],
+    fetch: impl FnOnce(&[String]) -> Result<HashMap<String, Vec<FileDay>>, String>,
+    caches: Caches,
+) -> Result<SessionStatsRead, String> {
+    let parsed = match parent {
+        ParentSnapshot::Unchanged => None,
+        ParentSnapshot::Fresh { content, .. } if content.trim().is_empty() => {
+            return Ok(caches.parents.missing(host, session_id))
+        }
+        ParentSnapshot::Fresh { version, content } => {
+            let (stats, days) = parse_session(Cursor::new(content));
+            Some(ParentRead { version, stats, days })
+        }
+    };
+    with_fresh_files(caches.files, host, listing, fetch, |subagents| {
+        let key = (host.to_string(), session_id.to_string());
+        let mut guard = caches.parents.lock();
+        match parsed {
+            None => guard
+                .get(&key)
+                .map(|p| assemble(session_id, p, subagents, known_version))
+                .ok_or_else(|| "session stats cache miss".to_string()),
+            Some(p) if p.version.is_none() => {
+                guard.remove(&key);
+                Ok(assemble(session_id, &p, subagents, known_version))
+            }
+            Some(p) => {
+                let read = assemble(session_id, &p, subagents, known_version);
+                guard.insert(key, p);
+                Ok(read)
+            }
+        }
+    })?
 }
 
 pub(crate) fn find_transcript(projects_dir: &Path, session_id: &str) -> Option<PathBuf> {
@@ -118,71 +230,121 @@ pub(crate) fn find_transcript(projects_dir: &Path, session_id: &str) -> Option<P
 
 /// A transcript deleted between lookup and read is just "not there"; any
 /// other I/O failure is surfaced so the frontend keeps its last stats.
-fn missing_or_err(e: std::io::Error) -> Result<SessionStatsRead, String> {
+fn missing_or_err(e: std::io::Error, parents: &SessionStatsCache, session_id: &str) -> Result<SessionStatsRead, String> {
     if e.kind() == ErrorKind::NotFound {
-        Ok(SessionStatsRead::Missing)
+        Ok(parents.missing(LOCAL_HOST, session_id))
     } else {
         Err(e.to_string())
     }
 }
 
-fn read_local(projects_dir: &Path, session_id: &str, known_version: Option<&str>) -> Result<SessionStatsRead, String> {
+fn read_local(
+    projects_dir: &Path,
+    session_id: &str,
+    known_version: Option<&str>,
+    caches: Caches,
+) -> Result<SessionStatsRead, String> {
     let Some(path) = find_transcript(projects_dir, session_id) else {
-        return Ok(SessionStatsRead::Missing);
+        return Ok(caches.parents.missing(LOCAL_HOST, session_id));
     };
     let meta = match fs::metadata(&path) {
         Ok(m) => m,
-        Err(e) => return missing_or_err(e),
+        Err(e) => return missing_or_err(e, caches.parents, session_id),
     };
     let version = format!("{}:{}", meta.len(), mtime_nanos(&meta));
-    if known_version == Some(version.as_str()) {
-        return Ok(SessionStatsRead::Unchanged);
-    }
-    // Lossy rather than read_to_string: Claude Code may be mid-append, and a
-    // multi-byte character torn at EOF must not fail the whole read.
-    match fs::read(&path) {
-        Ok(bytes) => Ok(fresh(Some(version), &String::from_utf8_lossy(&bytes))),
-        Err(e) => missing_or_err(e),
-    }
+    let parent = if caches.parents.cached_version(LOCAL_HOST, session_id).as_deref() == Some(version.as_str()) {
+        ParentSnapshot::Unchanged
+    } else {
+        // Lossy rather than read_to_string: Claude Code may be mid-append, and
+        // a multi-byte character torn at EOF must not fail the whole read.
+        match fs::read(&path) {
+            Ok(bytes) => {
+                ParentSnapshot::Fresh { version: Some(version), content: String::from_utf8_lossy(&bytes).into_owned() }
+            }
+            Err(e) => return missing_or_err(e, caches.parents, session_id),
+        }
+    };
+    let (listing, _) = read_jsonl_dir(&path.with_extension("").join("subagents"));
+    read_session(LOCAL_HOST, session_id, known_version, parent, &listing, |paths| Ok(local_fetch(paths)), caches)
 }
 
 const UNCHANGED_MARKER: &str = "::ATELIER_UNCHANGED::";
+const PARENT_MARKER: &str = "::ATELIER_PARENT::";
 
-/// Remote versions are `stat -c '%s %Y'` output. The value crosses the webview
-/// boundary into a shell command, so anything else is ignored.
+/// Remote versions are `stat -c '%s %Y'` output. The value is embedded in a
+/// shell command, so anything else is ignored.
 fn is_safe_version(v: &str) -> bool {
     !v.is_empty() && v.chars().all(|c| c.is_ascii_digit() || c == ' ')
 }
 
-/// A `stat` without GNU `-c` (macOS, busybox) leaves `v` empty: the file is
-/// then always sent, under an empty version line.
-fn remote_command(session_id: &str, known_version: Option<&str>) -> String {
-    let compare = known_version
+/// One round trip: the subagents' `find` listing (the same files the local
+/// read lists), then the parent's version and content, or `UNCHANGED_MARKER`
+/// when its version matches the cached parse. A `stat` without GNU `-c`
+/// (macOS, busybox) leaves `v` empty: the parent is then always sent, under
+/// an empty version line. Changed subagent files are fetched in a second
+/// round trip, only when there are any.
+fn remote_command(session_id: &str, cached_version: Option<&str>) -> String {
+    let compare = cached_version
         .filter(|v| is_safe_version(v))
         .map(|known| format!("[ -n \"$v\" ] && [ \"$v\" = '{known}' ] && {{ echo '{UNCHANGED_MARKER}'; exit 0; }}; "))
         .unwrap_or_default();
     format!(
         concat!(
             "set -- ~/.claude/projects/*/{id}.jsonl; [ -f \"$1\" ] || exit 0; ",
+            "find \"${{1%.jsonl}}/subagents\" -maxdepth 1 -type f -name '*.jsonl' {listing} 2>/dev/null; ",
+            "echo '{parent}'; ",
             "v=$(stat -c '%s %Y' \"$1\" 2>/dev/null); {compare}",
             "printf '%s\\n' \"$v\"; cat \"$1\""
         ),
         id = session_id,
+        listing = LISTING_PRINTF,
+        parent = PARENT_MARKER,
         compare = compare,
     )
 }
 
-fn parse_remote(out: &str) -> SessionStatsRead {
-    if out.trim() == UNCHANGED_MARKER {
-        return SessionStatsRead::Unchanged;
-    }
-    match out.split_once('\n') {
-        Some((version, content)) => {
-            let version = version.trim();
-            fresh(is_safe_version(version).then(|| version.to_string()), content)
+/// A listed file directly in this session's `subagents/` folder; anything
+/// else (an odd file name splitting a row) is dropped.
+fn is_session_subagent(path: &str, session_id: &str) -> bool {
+    path.rsplit_once('/')
+        .is_some_and(|(dir, name)| !name.is_empty() && dir.ends_with(&format!("/{session_id}/subagents")))
+}
+
+/// `None` when the parent transcript doesn't exist.
+fn parse_remote(out: &str, session_id: &str) -> Option<(ParentSnapshot, Vec<FileListing>)> {
+    let (listing, parent) = out.split_once(PARENT_MARKER)?;
+    let parent = parent.strip_prefix('\n').unwrap_or(parent);
+    let snapshot = if parent.trim() == UNCHANGED_MARKER {
+        ParentSnapshot::Unchanged
+    } else {
+        let (version, content) = parent.split_once('\n')?;
+        let version = version.trim();
+        ParentSnapshot::Fresh {
+            version: is_safe_version(version).then(|| version.to_string()),
+            content: content.to_string(),
         }
-        None => SessionStatsRead::Missing,
-    }
+    };
+    let listing = parse_listing(listing).into_iter().filter(|l| is_session_subagent(&l.path, session_id)).collect();
+    Some((snapshot, listing))
+}
+
+fn read_remote(host: &str, session_id: &str, known_version: Option<&str>, caches: Caches) -> Result<SessionStatsRead, String> {
+    let cached = caches.parents.cached_version(host, session_id);
+    let out = ssh_capture(host, &remote_command(session_id, cached.as_deref()), None)?;
+    read_remote_output(host, session_id, known_version, &out, caches)
+}
+
+fn read_remote_output(
+    host: &str,
+    session_id: &str,
+    known_version: Option<&str>,
+    out: &str,
+    caches: Caches,
+) -> Result<SessionStatsRead, String> {
+    let Some((parent, listing)) = parse_remote(out, session_id) else {
+        return Ok(caches.parents.missing(host, session_id));
+    };
+    read_session(host, session_id, known_version, parent, &listing, |paths| remote_fetch(host, paths), caches)
 }
 
 fn validate(session_id: &str) -> Result<(), String> {
@@ -193,44 +355,69 @@ fn validate(session_id: &str) -> Result<(), String> {
     }
 }
 
-#[tauri::command]
-pub async fn read_local_session_stats(
-    session_id: String,
-    known_version: Option<String>,
+/// Run `read` off the IPC thread with the stats caches, the ledger's seeded
+/// from disk first so the chip reuses the subagent files it already parsed.
+async fn with_caches(
+    app: AppHandle,
+    read: impl FnOnce(Caches) -> Result<SessionStatsRead, String> + Send + 'static,
 ) -> Result<SessionStatsRead, String> {
-    validate(&session_id)?;
-    tauri::async_runtime::spawn_blocking(move || read_local(&local_projects_dir(), &session_id, known_version.as_deref()))
-        .await
-        .map_err(|e| e.to_string())?
-}
-
-#[tauri::command]
-pub async fn read_remote_session_stats(
-    host: String,
-    session_id: String,
-    known_version: Option<String>,
-) -> Result<SessionStatsRead, String> {
-    validate(&session_id)?;
     tauri::async_runtime::spawn_blocking(move || {
-        ssh_capture(&host, &remote_command(&session_id, known_version.as_deref()), None).map(|out| parse_remote(&out))
+        let files = app.state::<UsageCache>();
+        drop(lock_seeded(&app, &files));
+        read(Caches { files: &files, parents: &app.state::<SessionStatsCache>() })
     })
     .await
     .map_err(|e| e.to_string())?
 }
 
+#[tauri::command]
+pub async fn read_local_session_stats(
+    app: AppHandle,
+    session_id: String,
+    known_version: Option<String>,
+) -> Result<SessionStatsRead, String> {
+    validate(&session_id)?;
+    with_caches(app, move |caches| read_local(&local_projects_dir(), &session_id, known_version.as_deref(), caches)).await
+}
+
+#[tauri::command]
+pub async fn read_remote_session_stats(
+    app: AppHandle,
+    host: String,
+    session_id: String,
+    known_version: Option<String>,
+) -> Result<SessionStatsRead, String> {
+    validate(&session_id)?;
+    with_caches(app, move |caches| read_remote(&host, &session_id, known_version.as_deref(), caches)).await
+}
+
+/// Drop a closed pane's cached parent parse, on every host.
+#[tauri::command]
+pub fn forget_session_stats(session_id: String, parents: tauri::State<'_, SessionStatsCache>) -> Result<(), String> {
+    validate(&session_id)?;
+    parents.forget(&session_id);
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::commands::usage::{merge, multi_line_transcript, parse_file, FileStats};
+    use crate::commands::usage::{merge, multi_line_transcript, parse_file};
+    use std::cell::RefCell;
 
     fn ledger_row(content: &str) -> Vec<DayModel> {
         let file = FileStats { size: 1, mtime: "1".into(), days: parse_file(Cursor::new(content)) };
-        let submap = std::collections::HashMap::from([("/p/s1.jsonl".to_string(), file)]);
+        let submap = HashMap::from([("/p/s1.jsonl".to_string(), file)]);
         merge(&submap).files.remove(0).days
     }
 
+    fn chip_days(content: &str) -> Vec<DayModel> {
+        let (_, days) = parse_session(Cursor::new(content));
+        session_days(&[Transcript { path: "s1", parent: true, days: &days }])
+    }
+
     fn parse(lines: &[&str]) -> SessionStats {
-        parse_session(Cursor::new(lines.join("\n")))
+        parse_session(Cursor::new(lines.join("\n"))).0
     }
 
     fn prompt_at(content: &str) -> Option<String> {
@@ -245,7 +432,28 @@ mod tests {
         dir
     }
 
+    fn caches<'a>(files: &'a UsageCache, parents: &'a SessionStatsCache) -> Caches<'a> {
+        Caches { files, parents }
+    }
+
+    fn fresh_stats(read: SessionStatsRead) -> (Option<String>, SessionStats) {
+        match read {
+            SessionStatsRead::Fresh { version, stats } => (version, stats),
+            other => panic!("expected fresh, got {other:?}"),
+        }
+    }
+
     const ASSISTANT: &str = r#"{"type":"assistant","timestamp":"2026-10-01T10:00:05Z","message":{"model":"claude-sonnet-5","usage":{"input_tokens":10,"output_tokens":5,"cache_read_input_tokens":1000,"cache_creation_input_tokens":200}}}"#;
+
+    fn keyed(id: &str, input: u64, output: u64) -> String {
+        format!(
+            r#"{{"type":"assistant","timestamp":"2026-10-01T10:00:05Z","sessionId":"s1","message":{{"id":"{id}","model":"claude-sonnet-5","usage":{{"input_tokens":{input},"output_tokens":{output}}}}}}}"#
+        )
+    }
+
+    fn total_input(days: &[DayModel]) -> u64 {
+        days.iter().map(|d| d.totals.input_tokens).sum()
+    }
 
     #[test]
     fn records_start_prompt_turn_and_context() {
@@ -340,23 +548,19 @@ mod tests {
     #[test]
     fn day_buckets_match_the_ledger_parser() {
         let content = [ASSISTANT, ASSISTANT, r#"{"type":"user","message":{"content":"x"}}"#].join("\n");
-        assert_eq!(parse_session(Cursor::new(&content)).days, ledger_row(&content));
+        assert_eq!(chip_days(&content), ledger_row(&content));
     }
 
     #[test]
     fn multi_line_messages_dedupe_in_days_and_keep_main_context() {
         let content = multi_line_transcript();
-        let s = parse_session(Cursor::new(&content));
-        assert_eq!(s.days, ledger_row(&content));
-        assert_eq!(s.days.iter().map(|d| d.totals.messages).sum::<u64>(), 7);
+        let days = chip_days(&content);
+        assert_eq!(days, ledger_row(&content));
+        assert_eq!(days.iter().map(|d| d.totals.messages).sum::<u64>(), 7);
+        let s = parse_session(Cursor::new(&content)).0;
         assert_eq!(s.latest_context_tokens, Some(402));
         assert_eq!(s.latest_model.as_deref(), Some("claude-sonnet-4-6"));
         assert_eq!(s.started_at.as_deref(), Some("2026-05-01T11:59:00Z"));
-    }
-
-    #[test]
-    fn blank_content_is_missing() {
-        assert_eq!(fresh(Some("1:2".into()), "  \n"), SessionStatsRead::Missing);
     }
 
     #[test]
@@ -378,16 +582,32 @@ mod tests {
         fs::create_dir_all(dir.join("p")).unwrap();
         let file = dir.join("p").join("abc.jsonl");
         fs::write(&file, ASSISTANT).unwrap();
+        let (files, parents) = (UsageCache::default(), SessionStatsCache::default());
 
-        let SessionStatsRead::Fresh { version: Some(version), stats } = read_local(&dir, "abc", None).unwrap() else {
-            panic!("expected fresh")
-        };
+        let (version, stats) = fresh_stats(read_local(&dir, "abc", None, caches(&files, &parents)).unwrap());
+        let version = version.unwrap();
         assert_eq!(stats.latest_context_tokens, Some(1210));
-        assert_eq!(read_local(&dir, "abc", Some(&version)).unwrap(), SessionStatsRead::Unchanged);
+        assert_eq!(
+            read_local(&dir, "abc", Some(&version), caches(&files, &parents)).unwrap(),
+            SessionStatsRead::Unchanged
+        );
 
         fs::write(&file, format!("{ASSISTANT}\n{ASSISTANT}")).unwrap();
-        assert!(matches!(read_local(&dir, "abc", Some(&version)).unwrap(), SessionStatsRead::Fresh { .. }));
-        assert_eq!(read_local(&dir, "missing", None).unwrap(), SessionStatsRead::Missing);
+        assert!(matches!(
+            read_local(&dir, "abc", Some(&version), caches(&files, &parents)).unwrap(),
+            SessionStatsRead::Fresh { .. }
+        ));
+        assert_eq!(read_local(&dir, "missing", None, caches(&files, &parents)).unwrap(), SessionStatsRead::Missing);
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn read_local_blank_transcript_is_missing() {
+        let dir = temp_dir("blank");
+        fs::create_dir_all(dir.join("p")).unwrap();
+        fs::write(dir.join("p").join("abc.jsonl"), "  \n").unwrap();
+        let (files, parents) = (UsageCache::default(), SessionStatsCache::default());
+        assert_eq!(read_local(&dir, "abc", None, caches(&files, &parents)).unwrap(), SessionStatsRead::Missing);
         let _ = fs::remove_dir_all(dir);
     }
 
@@ -398,26 +618,158 @@ mod tests {
         let mut bytes = format!("{ASSISTANT}\n").into_bytes();
         bytes.extend_from_slice(&"é".as_bytes()[..1]);
         fs::write(dir.join("p").join("abc.jsonl"), bytes).unwrap();
-        let SessionStatsRead::Fresh { stats, .. } = read_local(&dir, "abc", None).unwrap() else {
-            panic!("expected fresh")
-        };
+        let (files, parents) = (UsageCache::default(), SessionStatsCache::default());
+        let (_, stats) = fresh_stats(read_local(&dir, "abc", None, caches(&files, &parents)).unwrap());
         assert_eq!(stats.latest_context_tokens, Some(1210));
         let _ = fs::remove_dir_all(dir);
     }
 
+    /// The chip counts the subagents' own messages too, while context stays
+    /// the parent's, and its days equal the ledger's row for the session.
     #[test]
-    fn remote_command_embeds_id_and_only_a_safe_version() {
+    fn read_local_includes_subagents_and_matches_the_ledger_row() {
+        let dir = temp_dir("subagents");
+        let sub_dir = dir.join("p").join("s1").join("subagents");
+        fs::create_dir_all(&sub_dir).unwrap();
+        let parent_path = dir.join("p").join("s1.jsonl");
+        let parent = [ASSISTANT.to_string(), keyed("msg_A", 10, 5), keyed("msg_B", 20, 5)].join("\n");
+        let agent_a = [keyed("msg_B", 20, 99), keyed("msg_C", 30, 5)].join("\n");
+        let agent_b = [keyed("msg_C", 30, 7), keyed("msg_D", 40, 5)].join("\n");
+        fs::write(&parent_path, &parent).unwrap();
+        fs::write(sub_dir.join("agent-a.jsonl"), &agent_a).unwrap();
+        fs::write(sub_dir.join("agent-b.jsonl"), &agent_b).unwrap();
+        let (files, parents) = (UsageCache::default(), SessionStatsCache::default());
+
+        let (_, stats) = fresh_stats(read_local(&dir, "s1", None, caches(&files, &parents)).unwrap());
+        assert_eq!(stats.latest_context_tokens, Some(20));
+        assert_eq!(total_input(&stats.days), 10 + 10 + 20 + 30 + 40);
+        assert_eq!(stats.days.iter().map(|d| d.totals.output_tokens).sum::<u64>(), 5 + 5 + 5 + 7 + 5);
+
+        let submap: HashMap<String, FileStats> = [
+            (parent_path, parent),
+            (sub_dir.join("agent-a.jsonl"), agent_a),
+            (sub_dir.join("agent-b.jsonl"), agent_b),
+        ]
+        .into_iter()
+        .map(|(p, c)| {
+            (p.to_string_lossy().into_owned(), FileStats { size: 1, mtime: "1".into(), days: parse_file(Cursor::new(c)) })
+        })
+        .collect();
+        let ledger = merge(&submap);
+        let row = ledger.files.iter().find(|f| f.session_id.as_deref() == Some("s1")).unwrap();
+        assert_eq!(stats.days, row.days);
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    /// A changed subagent is the only file re-read: agent-a's cached entry is
+    /// doctored (same size/mtime), and the next read still reports it.
+    #[test]
+    fn read_local_rereads_only_changed_subagent_files() {
+        let dir = temp_dir("incremental");
+        let sub_dir = dir.join("p").join("s1").join("subagents");
+        fs::create_dir_all(&sub_dir).unwrap();
+        fs::write(dir.join("p").join("s1.jsonl"), keyed("msg_A", 1, 1)).unwrap();
+        let (a, b) = (sub_dir.join("agent-a.jsonl"), sub_dir.join("agent-b.jsonl"));
+        fs::write(&a, keyed("msg_B", 10, 1)).unwrap();
+        fs::write(&b, keyed("msg_C", 100, 1)).unwrap();
+        let (files, parents) = (UsageCache::default(), SessionStatsCache::default());
+
+        let (version, stats) = fresh_stats(read_local(&dir, "s1", None, caches(&files, &parents)).unwrap());
+        assert_eq!(total_input(&stats.days), 111);
+        assert_eq!(
+            read_local(&dir, "s1", version.as_deref(), caches(&files, &parents)).unwrap(),
+            SessionStatsRead::Unchanged
+        );
+
+        let a_key = a.to_string_lossy().into_owned();
+        files.files.lock().unwrap().get_mut(LOCAL_HOST).unwrap().get_mut(&a_key).unwrap().days =
+            parse_file(Cursor::new(keyed("msg_B", 5000, 1)));
+        fs::write(&b, [keyed("msg_C", 100, 1), keyed("msg_E", 200, 1)].join("\n")).unwrap();
+
+        let (next, stats) = fresh_stats(read_local(&dir, "s1", version.as_deref(), caches(&files, &parents)).unwrap());
+        assert_ne!(next, version);
+        assert_eq!(total_input(&stats.days), 1 + 5000 + 100 + 200);
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    fn listing(entries: &[(&str, u64)]) -> Vec<FileListing> {
+        entries.iter().map(|(p, size)| FileListing { path: p.to_string(), size: *size, mtime: "1".into() }).collect()
+    }
+
+    /// The remote path's flow: only stale subagents reach `fetch` (the second
+    /// SSH round trip), none at all when nothing changed, and an unchanged
+    /// parent is served from its cached parse.
+    #[test]
+    fn read_session_fetches_only_stale_subagents_and_reuses_the_cached_parent() {
+        const A: &str = "/h/.claude/projects/p/s1/subagents/agent-a.jsonl";
+        const B: &str = "/h/.claude/projects/p/s1/subagents/agent-b.jsonl";
+        let (files, parents) = (UsageCache::default(), SessionStatsCache::default());
+        let fetched: RefCell<Vec<Vec<String>>> = RefCell::new(Vec::new());
+        let fetch = |contents: Vec<(&'static str, String)>| {
+            let fetched = &fetched;
+            move |paths: &[String]| {
+                fetched.borrow_mut().push(paths.to_vec());
+                Ok(contents.into_iter().map(|(p, c)| (p.to_string(), parse_file(Cursor::new(c)))).collect())
+            }
+        };
+        let parent = || ParentSnapshot::Fresh { version: Some("1 1".into()), content: keyed("msg_A", 1, 1) };
+        let read = |snapshot, entries: &[(&str, u64)], contents, known: Option<&str>| {
+            read_session("vps", "s1", known, snapshot, &listing(entries), fetch(contents), caches(&files, &parents))
+                .unwrap()
+        };
+
+        let (v1, stats) = fresh_stats(read(
+            parent(),
+            &[(A, 1), (B, 1)],
+            vec![(A, keyed("msg_B", 10, 1)), (B, keyed("msg_C", 100, 1))],
+            None,
+        ));
+        assert_eq!(total_input(&stats.days), 111);
+        assert_eq!(fetched.borrow().last().map(|p| p.len()), Some(2));
+
+        let unchanged = read(ParentSnapshot::Unchanged, &[(A, 1), (B, 1)], vec![], v1.as_deref());
+        assert_eq!(unchanged, SessionStatsRead::Unchanged);
+        assert_eq!(fetched.borrow().len(), 1, "nothing stale, no fetch");
+
+        let (v2, stats) = fresh_stats(read(
+            ParentSnapshot::Unchanged,
+            &[(A, 1), (B, 2)],
+            vec![(B, [keyed("msg_C", 100, 1), keyed("msg_E", 200, 1)].join("\n"))],
+            v1.as_deref(),
+        ));
+        assert_eq!(fetched.borrow().last(), Some(&vec![B.to_string()]));
+        assert_eq!(total_input(&stats.days), 311);
+        assert_ne!(v2, v1);
+    }
+
+    #[test]
+    fn read_session_without_a_version_never_caches_the_parent() {
+        let (files, parents) = (UsageCache::default(), SessionStatsCache::default());
+        let snapshot = ParentSnapshot::Fresh { version: None, content: ASSISTANT.into() };
+        let (version, _) =
+            fresh_stats(read_session("vps", "s1", None, snapshot, &[], |_| unreachable!(), caches(&files, &parents)).unwrap());
+        assert_eq!(version, None);
+        assert_eq!(parents.cached_version("vps", "s1"), None);
+        let unchanged = read_session("vps", "s1", None, ParentSnapshot::Unchanged, &[], |_| unreachable!(), caches(&files, &parents));
+        assert!(unchanged.is_err());
+    }
+
+    #[test]
+    fn remote_command_lists_subagents_then_the_parent_and_embeds_only_a_safe_version() {
         let cmd = remote_command("abc-123", Some("10 1700000000"));
-        assert!(cmd.starts_with("set -- ~/.claude/projects/*/abc-123.jsonl;"));
+        assert!(cmd.starts_with("set -- ~/.claude/projects/*/abc-123.jsonl; [ -f \"$1\" ] || exit 0; "));
+        assert!(cmd.contains(&format!(
+            "find \"${{1%.jsonl}}/subagents\" -maxdepth 1 -type f -name '*.jsonl' {LISTING_PRINTF} 2>/dev/null; echo '::ATELIER_PARENT::';"
+        )));
         assert!(cmd.contains(
             "[ -n \"$v\" ] && [ \"$v\" = '10 1700000000' ] && { echo '::ATELIER_UNCHANGED::'; exit 0; };"
         ));
         assert!(cmd.contains("stat -c '%s %Y' \"$1\" 2>/dev/null"));
-        assert!(cmd.contains("printf '%s\\n' \"$v\""));
+        assert!(cmd.ends_with("printf '%s\\n' \"$v\"; cat \"$1\""));
     }
 
     #[test]
-    fn remote_command_never_compares_without_a_safe_known_version() {
+    fn remote_command_never_compares_without_a_safe_cached_version() {
         for known in [None, Some(""), Some("1'; rm -rf ~; '")] {
             let cmd = remote_command("abc", known);
             assert!(!cmd.contains(UNCHANGED_MARKER), "{known:?}");
@@ -426,43 +778,132 @@ mod tests {
     }
 
     #[test]
+    fn parse_remote_outputs() {
+        assert!(parse_remote("", "s1").is_none());
+        assert!(parse_remote(&format!("{PARENT_MARKER}\n"), "s1").is_none());
+
+        let (snapshot, listing) =
+            parse_remote(&format!("/p/s1/subagents/agent-a.jsonl\t12\t1700000000.5\n{PARENT_MARKER}\n{UNCHANGED_MARKER}\n"), "s1")
+                .unwrap();
+        assert!(matches!(snapshot, ParentSnapshot::Unchanged));
+        assert_eq!(
+            listing,
+            vec![FileListing { path: "/p/s1/subagents/agent-a.jsonl".into(), size: 12, mtime: "1700000000.5".into() }]
+        );
+
+        let (snapshot, listing) = parse_remote(&format!("{PARENT_MARKER}\n12 1700000000\n{ASSISTANT}\n"), "s1").unwrap();
+        assert!(listing.is_empty());
+        let ParentSnapshot::Fresh { version, content } = snapshot else { panic!("expected fresh") };
+        assert_eq!(version.as_deref(), Some("12 1700000000"));
+        assert_eq!(content.trim(), ASSISTANT);
+    }
+
+    #[test]
     fn parse_remote_drops_an_empty_or_unsafe_version() {
         for line in ["", "12 abc"] {
-            let SessionStatsRead::Fresh { version, stats } = parse_remote(&format!("{line}\n{ASSISTANT}\n")) else {
+            let Some((ParentSnapshot::Fresh { version, .. }, _)) =
+                parse_remote(&format!("{PARENT_MARKER}\n{line}\n{ASSISTANT}\n"), "s1")
+            else {
                 panic!("expected fresh")
             };
             assert_eq!(version, None);
-            assert_eq!(stats.latest_context_tokens, Some(1210));
         }
     }
 
     #[test]
     fn missing_or_err_only_swallows_not_found() {
-        assert_eq!(missing_or_err(ErrorKind::NotFound.into()), Ok(SessionStatsRead::Missing));
-        assert!(missing_or_err(ErrorKind::PermissionDenied.into()).is_err());
+        let parents = SessionStatsCache::default();
+        cache_parent(&parents, LOCAL_HOST, "s1");
+        assert!(missing_or_err(ErrorKind::PermissionDenied.into(), &parents, "s1").is_err());
+        assert!(parents.cached_version(LOCAL_HOST, "s1").is_some());
+        assert_eq!(missing_or_err(ErrorKind::NotFound.into(), &parents, "s1"), Ok(SessionStatsRead::Missing));
+        assert_eq!(parents.cached_version(LOCAL_HOST, "s1"), None);
     }
 
     #[test]
-    fn parse_remote_outputs() {
-        assert_eq!(parse_remote(""), SessionStatsRead::Missing);
-        assert_eq!(parse_remote(&format!("{UNCHANGED_MARKER}\n")), SessionStatsRead::Unchanged);
-        let SessionStatsRead::Fresh { version, stats } = parse_remote(&format!("12 1700000000\n{ASSISTANT}\n")) else {
-            panic!("expected fresh")
-        };
-        assert_eq!(version.as_deref(), Some("12 1700000000"));
-        assert_eq!(stats.latest_context_tokens, Some(1210));
-        assert_eq!(parse_remote("12 1700000000\n"), SessionStatsRead::Missing);
+    fn a_remote_read_without_a_parent_drops_the_cached_parent() {
+        let (files, parents) = (UsageCache::default(), SessionStatsCache::default());
+        cache_parent(&parents, "vps", "s1");
+        assert_eq!(read_remote_output("vps", "s1", None, "", caches(&files, &parents)).unwrap(), SessionStatsRead::Missing);
+        assert_eq!(parents.cached_version("vps", "s1"), None);
     }
 
     #[test]
-    fn both_commands_reject_an_invalid_id_before_any_io() {
-        let local = tauri::async_runtime::block_on(read_local_session_stats("../etc".into(), None));
-        assert_eq!(local, Err("invalid session id".to_string()));
-        let remote = tauri::async_runtime::block_on(read_remote_session_stats(
-            "unreachable.invalid".into(),
-            "a;b".into(),
-            None,
-        ));
-        assert_eq!(remote, Err("invalid session id".to_string()));
+    fn an_empty_parent_transcript_drops_the_cached_parent() {
+        let (files, parents) = (UsageCache::default(), SessionStatsCache::default());
+        cache_parent(&parents, "vps", "s1");
+        let empty = ParentSnapshot::Fresh { version: Some("0 1".into()), content: " \n".into() };
+        let read = read_session("vps", "s1", None, empty, &[], |_| unreachable!(), caches(&files, &parents));
+        assert_eq!(read.unwrap(), SessionStatsRead::Missing);
+        assert_eq!(parents.cached_version("vps", "s1"), None);
+    }
+
+    fn cache_parent(parents: &SessionStatsCache, host: &str, session_id: &str) {
+        let read = ParentRead { version: Some("1".into()), stats: SessionStats::default(), days: Vec::new() };
+        parents.lock().insert((host.to_string(), session_id.to_string()), read);
+    }
+
+    #[test]
+    fn a_missing_transcript_or_a_closed_pane_drops_the_cached_parent() {
+        let dir = temp_dir("evict");
+        let (files, parents) = (UsageCache::default(), SessionStatsCache::default());
+        cache_parent(&parents, LOCAL_HOST, "gone");
+        assert_eq!(read_local(&dir, "gone", None, caches(&files, &parents)).unwrap(), SessionStatsRead::Missing);
+        assert_eq!(parents.cached_version(LOCAL_HOST, "gone"), None);
+
+        cache_parent(&parents, LOCAL_HOST, "s1");
+        cache_parent(&parents, "vps", "s1");
+        cache_parent(&parents, "vps", "s2");
+        parents.forget("s1");
+        assert_eq!(parents.lock().len(), 1);
+        assert!(parents.cached_version("vps", "s2").is_some());
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    /// A parent-only change re-parses the parent, takes every subagent from
+    /// the cache, and yields a new version.
+    #[test]
+    fn a_parent_only_change_reuses_every_cached_subagent() {
+        const A: &str = "/h/.claude/projects/p/s1/subagents/agent-a.jsonl";
+        let (files, parents) = (UsageCache::default(), SessionStatsCache::default());
+        let entries = listing(&[(A, 1)]);
+        let first = ParentSnapshot::Fresh { version: Some("1 1".into()), content: keyed("msg_A", 1, 1) };
+        let fetch_a = |_: &[String]| Ok(HashMap::from([(A.to_string(), parse_file(Cursor::new(keyed("msg_B", 10, 1))))]));
+        let (v1, _) = fresh_stats(read_session("vps", "s1", None, first, &entries, fetch_a, caches(&files, &parents)).unwrap());
+
+        let grown = [keyed("msg_A", 1, 1), keyed("msg_C", 100, 1)].join("\n");
+        let second = ParentSnapshot::Fresh { version: Some("2 2".into()), content: grown };
+        let (v2, stats) = fresh_stats(
+            read_session("vps", "s1", v1.as_deref(), second, &entries, |_| unreachable!(), caches(&files, &parents))
+                .unwrap(),
+        );
+        assert_eq!(total_input(&stats.days), 111);
+        assert_ne!(v2, v1);
+        assert_eq!(parents.cached_version("vps", "s1").as_deref(), Some("2 2"));
+    }
+
+    #[test]
+    fn subagents_signature_ignores_order_but_not_an_mtime_change() {
+        let stats = |mtime: &str| FileStats { size: 5, mtime: mtime.into(), days: Vec::new() };
+        let (a, b, b_touched) = (stats("1"), stats("2"), stats("3"));
+        let sig = subagents_signature(&[("/a", &a), ("/b", &b)]);
+        assert_eq!(sig, subagents_signature(&[("/b", &b), ("/a", &a)]));
+        assert_ne!(sig, subagents_signature(&[("/a", &a), ("/b", &b_touched)]));
+    }
+
+    #[test]
+    fn parse_remote_keeps_only_files_directly_in_the_session_subagents_folder() {
+        let out = format!(
+            "/h/p/s1/subagents/agent-a.jsonl\t1\t1\n/h/p/s2/subagents/agent-b.jsonl\t1\t1\n/h/p/s1/subagents/x/agent-c.jsonl\t1\t1\nstray\t1\t1\n{PARENT_MARKER}\n{UNCHANGED_MARKER}\n"
+        );
+        let (_, listing) = parse_remote(&out, "s1").unwrap();
+        assert_eq!(listing.iter().map(|l| l.path.as_str()).collect::<Vec<_>>(), ["/h/p/s1/subagents/agent-a.jsonl"]);
+    }
+
+    #[test]
+    fn validate_rejects_ids_that_could_escape_the_glob() {
+        assert_eq!(validate("../etc"), Err("invalid session id".to_string()));
+        assert_eq!(validate("a;b"), Err("invalid session id".to_string()));
+        assert_eq!(validate("abc-123"), Ok(()));
     }
 }

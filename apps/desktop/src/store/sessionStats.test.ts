@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
-const { mockRead } = vi.hoisted(() => ({ mockRead: vi.fn() }));
-vi.mock("@/lib/sessionStats", () => ({ readSessionStats: mockRead }));
+const { mockRead, mockForget } = vi.hoisted(() => ({ mockRead: vi.fn(), mockForget: vi.fn() }));
+vi.mock("@/lib/sessionStats", () => ({ readSessionStats: mockRead, forgetSessionStats: mockForget }));
 
 import { useSessionStats } from "./sessionStats";
 import type { SessionStats, SessionStatsRead } from "@/lib/sessionStats";
@@ -15,6 +15,7 @@ describe("useSessionStats", () => {
   let id: string;
   beforeEach(() => {
     mockRead.mockReset();
+    mockForget.mockReset().mockResolvedValue(undefined);
     useSessionStats.setState({ byId: {} });
     // Module-level version/in-flight bookkeeping survives setState, so each
     // test gets its own session id.
@@ -75,6 +76,7 @@ describe("useSessionStats", () => {
     await useSessionStats.getState().refresh(id);
     useSessionStats.getState().forget(id);
     expect(id in useSessionStats.getState().byId).toBe(false);
+    expect(mockForget).toHaveBeenCalledWith(id);
     await useSessionStats.getState().refresh(id);
     expect(mockRead).toHaveBeenLastCalledWith(id, undefined, undefined);
   });
@@ -95,10 +97,16 @@ describe("useSessionStats", () => {
     resolve(fresh("v1"));
     await read;
     expect(id in useSessionStats.getState().byId).toBe(false);
+    expect(mockForget).toHaveBeenCalledTimes(2);
     mockRead.mockResolvedValueOnce(fresh("v2"));
     await useSessionStats.getState().refresh(id);
     expect(mockRead).toHaveBeenLastCalledWith(id, undefined, undefined);
     expect(useSessionStats.getState().byId[id]).toBe(stats);
+  });
+
+  it("forget swallows a failed backend release", () => {
+    mockForget.mockRejectedValue(new Error("ipc down"));
+    expect(() => useSessionStats.getState().forget(id)).not.toThrow();
   });
 
   it("forget is a no-op for an unknown session", () => {

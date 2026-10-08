@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import { readSessionStats, type SessionStats } from "@/lib/sessionStats";
+import { forgetSessionStats, readSessionStats, type SessionStats } from "@/lib/sessionStats";
 
 // Keyed by claudeSessionId so a pane's header chip and the status bar (for the
 // focused pane) read one shared fetch instead of each invoking their own.
@@ -24,7 +24,13 @@ export const useSessionStats = create<State>((set) => {
     const generation = generations.get(id) ?? 0;
     try {
       const result = await readSessionStats(id, remoteHost, versions.get(id));
-      if ((generations.get(id) ?? 0) !== generation || result.kind === "unchanged") return;
+      if ((generations.get(id) ?? 0) !== generation) {
+        // The pane closed mid-read, so this read may have re-cached the
+        // parent the backend released in `forget`.
+        forgetSessionStats(id).catch(() => {});
+        return;
+      }
+      if (result.kind === "unchanged") return;
       if (result.kind === "fresh" && result.version !== null) versions.set(id, result.version);
       else versions.delete(id);
       const stats = result.kind === "fresh" ? result.stats : null;
@@ -58,6 +64,7 @@ export const useSessionStats = create<State>((set) => {
       generations.set(claudeSessionId, (generations.get(claudeSessionId) ?? 0) + 1);
       versions.delete(claudeSessionId);
       pending.delete(claudeSessionId);
+      forgetSessionStats(claudeSessionId).catch(() => {});
       set((s) => {
         if (!(claudeSessionId in s.byId)) return s;
         const { [claudeSessionId]: _removed, ...byId } = s.byId;

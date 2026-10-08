@@ -14,8 +14,9 @@ export type SessionStats = {
   days: DayModel[];
 };
 
-// `version` is an opaque size+mtime stamp; passing it back lets the backend
-// answer "unchanged" without reading (or, remotely, transferring) the file.
+// `version` is an opaque stamp of the transcript and its subagent files;
+// passing it back lets the backend answer "unchanged" when none changed.
+// `days` includes the subagents' spending, the other fields are the parent's.
 export type SessionStatsRead =
   | { kind: "missing" }
   | { kind: "unchanged" }
@@ -29,6 +30,11 @@ export function readSessionStats(
   return remoteHost
     ? invoke<SessionStatsRead>("read_remote_session_stats", { host: remoteHost, sessionId: claudeSessionId, knownVersion })
     : invoke<SessionStatsRead>("read_local_session_stats", { sessionId: claudeSessionId, knownVersion });
+}
+
+// Frees the backend's cached parse of a closed pane's transcript.
+export function forgetSessionStats(claudeSessionId: string): Promise<void> {
+  return invoke("forget_session_stats", { sessionId: claudeSessionId });
 }
 
 // Only Claude Code writes transcripts under ~/.claude/projects; other agents'

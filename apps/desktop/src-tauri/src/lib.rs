@@ -102,6 +102,7 @@ pub fn run() {
             app.manage(commands::watcher::WatcherMap::default());
             app.manage(commands::file_watch::FileWatcherMap::default());
             app.manage(commands::usage::UsageCache::default());
+            app.manage(commands::session_stats::SessionStatsCache::default());
             app.manage(commands::claude_accounts::AccountSwapLocks::default());
             app.manage(commands::status_watch::StatusWatcherMap::default());
             app.manage(commands::status_watch::RemoteWatchMap::default());
@@ -212,6 +213,7 @@ pub fn run() {
             commands::usage::read_remote_usage,
             commands::session_stats::read_local_session_stats,
             commands::session_stats::read_remote_session_stats,
+            commands::session_stats::forget_session_stats,
             commands::rate_limits::read_local_rate_limits,
             commands::rate_limits::read_remote_rate_limits,
             commands::run_config::read_run_config,
