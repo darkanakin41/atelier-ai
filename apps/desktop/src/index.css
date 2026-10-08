@@ -44,6 +44,7 @@
     --color-secondary: var(--secondary);
     --color-primary-foreground: var(--primary-foreground);
     --color-primary: var(--primary);
+    --color-primary-fill: var(--primary-fill);
     --color-popover-foreground: var(--popover-foreground);
     --color-popover: var(--popover);
     --color-card-foreground: var(--card-foreground);
@@ -114,6 +115,13 @@
     --popover:             oklch(0.12  0.010 252);
     --popover-foreground:  oklch(0.93  0.008 80);
     --primary:             oklch(0.63  0.23  17);   /* crimson red */
+    /* The fill under --primary-foreground (buttons), split from --primary on
+       purpose: against this near-black ground no single crimson carries light
+       text at 4.5:1 *and* reads at 4.5:1 as text itself — the best one ties at
+       ~4.4:1 on both. --primary keeps the text role (5.28:1 on --background,
+       5.18:1 on --card, 4.98:1 on --accent); the deeper fill takes the button
+       role (4.77:1 under --primary-foreground). */
+    --primary-fill:        oklch(0.56  0.22  17);
     --primary-foreground:  oklch(0.97  0.005 80);
     --secondary:           oklch(0.15  0.010 252);
     --secondary-foreground:oklch(0.93  0.008 80);
@@ -216,6 +224,7 @@
     --popover:             oklch(0.12  0.010 252);
     --popover-foreground:  oklch(0.93  0.008 80);
     --primary:             oklch(0.63  0.23  17);
+    --primary-fill:        oklch(0.56  0.22  17);
     --primary-foreground:  oklch(0.97  0.005 80);
     --secondary:           oklch(0.15  0.010 252);
     --secondary-foreground:oklch(0.93  0.008 80);
@@ -304,6 +313,7 @@
 /* ── Dev mode — amber accent instead of crimson ────────────────────────── */
 .dev {
     --primary:             oklch(0.78  0.17  75);   /* amber */
+    --primary-fill:        oklch(0.78  0.17  75);
     --primary-foreground:  oklch(0.10  0.02  75);
     /* Kept off the amber accent for the same reason :root keeps it off crimson —
        a destructive button that matches --primary reads as an ordinary one. */
@@ -326,6 +336,7 @@
     --popover:              color-mix(in srgb, var(--theme-bg) 92%, var(--theme-fg));
     --popover-foreground:   var(--theme-fg);
     --primary:              var(--theme-accent);
+    --primary-fill:         var(--theme-accent);
     --primary-foreground:   var(--theme-bg);
     --secondary:            color-mix(in srgb, var(--theme-bg) 90%, var(--theme-fg));
     --secondary-foreground: var(--theme-fg);

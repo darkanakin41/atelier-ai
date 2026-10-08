@@ -50,6 +50,8 @@ describe("index.css authored token contrast", () => {
       background: tokenIn(root, "--background"),
       card: tokenIn(root, "--card"),
       popover: tokenIn(root, "--popover"),
+      secondary: tokenIn(root, "--secondary"),
+      accent: tokenIn(root, "--accent"),
     };
   })();
 
@@ -67,6 +69,18 @@ describe("index.css authored token contrast", () => {
 
       it("keeps destructive-foreground legible on a destructive fill", () => {
         expect(contrast(destructive, destructiveFg)).toBeGreaterThanOrEqual(4.5);
+      });
+
+      it("keeps text-primary legible on every surface", () => {
+        const primary = tokenIn(block, "--primary");
+        for (const [name, surface] of Object.entries(surfaces)) {
+          expect(contrast(primary, surface), `on --${name}`).toBeGreaterThanOrEqual(4.5);
+        }
+      });
+
+      it("keeps primary-foreground legible on a primary fill", () => {
+        expect(contrast(tokenIn(block, "--primary-fill"), tokenIn(block, "--primary-foreground")))
+          .toBeGreaterThanOrEqual(4.5);
       });
 
       it("keeps --destructive distinguishable from --primary", () => {
