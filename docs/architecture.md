@@ -285,9 +285,15 @@ Account-detection commands (`src/commands/claude_account.rs`):
 
 - `read_local_usage` / `read_remote_usage(host)` — Claude usage for a machine,
   parsed from `~/.claude/projects/**/*.jsonl` with `serde_json` into day×model
-  token/session buckets (`commands/usage.rs`). A persisted per-file `(size,mtime)`
-  cache (`UsageCache` managed state → `app_data_dir/usage-cache.json`) means each
-  refresh only transfers/parses changed files: remote lists metadata via `find
+  token/session buckets (`commands/usage.rs`). Claude Code writes one assistant
+  message as several lines sharing a `message.id`, each repeating `usage`
+  (only `output_tokens` grows), so `DayBuckets` counts each id once per file,
+  using the last line seen; lines without an id count individually. A message
+  id that appears in two files (a subagent transcript and its parent) is still
+  counted in both. A persisted per-file `(size,mtime)` cache (`UsageCache`
+  managed state → `app_data_dir/usage-cache-v2.json`; the name is bumped when
+  counting changes, since a cached file is only re-parsed when its size or
+  mtime changes) means each refresh only transfers/parses changed files: remote lists metadata via `find
   -printf`, then `cat`s only stale files (marker-delimited) in one SSH round trip.
 
 - `read_local_session_stats(sessionId, knownVersion?)` /

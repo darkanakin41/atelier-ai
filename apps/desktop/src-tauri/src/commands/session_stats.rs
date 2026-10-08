@@ -221,7 +221,7 @@ pub async fn read_remote_session_stats(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::commands::usage::parse_file;
+    use crate::commands::usage::{multi_line_transcript, parse_file};
 
     fn parse(lines: &[&str]) -> SessionStats {
         parse_session(Cursor::new(lines.join("\n")))
@@ -335,6 +335,17 @@ mod tests {
     fn day_buckets_match_the_ledger_parser() {
         let content = [ASSISTANT, ASSISTANT, r#"{"type":"user","message":{"content":"x"}}"#].join("\n");
         assert_eq!(parse_session(Cursor::new(&content)).days, parse_file(Cursor::new(&content)));
+    }
+
+    #[test]
+    fn multi_line_messages_dedupe_in_days_and_keep_main_context() {
+        let content = multi_line_transcript();
+        let s = parse_session(Cursor::new(&content));
+        assert_eq!(s.days, parse_file(Cursor::new(&content)));
+        assert_eq!(s.days.iter().map(|d| d.totals.messages).sum::<u64>(), 7);
+        assert_eq!(s.latest_context_tokens, Some(402));
+        assert_eq!(s.latest_model.as_deref(), Some("claude-sonnet-4-6"));
+        assert_eq!(s.started_at.as_deref(), Some("2026-05-01T11:59:00Z"));
     }
 
     #[test]
