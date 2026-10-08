@@ -38,6 +38,7 @@ const usageDay = (date: string, model: string, input: number, sid: string) => ({
 const fileFor = (sessionId: string, date: string, model: string, input: number) => ({
   sessionId,
   days: [usageDay(date, model, input, sessionId)],
+  subagents: [],
 });
 
 const UNAVAILABLE = { status: "unavailable", reason: "no token" };
@@ -95,6 +96,20 @@ describe("UsageView", () => {
     mockInvoke({ localUsage: { days: [], files: [fileFor("s1", TODAY, "claude-sonnet-4-6", 10)] } });
     render(<UsageView onClose={onClose} />);
     await waitFor(() => expect(screen.getAllByText("Unattributed").length).toBeGreaterThan(0));
+  });
+
+  it("notes a session's in-range subagents on its row", async () => {
+    const file = {
+      ...fileFor("s1", TODAY, "claude-sonnet-4-6", 60),
+      subagents: [
+        [usageDay(TODAY, "claude-sonnet-4-6", 20, "s1")],
+        [usageDay(TODAY, "claude-sonnet-4-6", 10, "s1")],
+        [usageDay("2020-01-01", "claude-sonnet-4-6", 5, "s1")],
+      ],
+    };
+    mockInvoke({ localUsage: { days: [], files: [file] } });
+    render(<UsageView onClose={onClose} />);
+    expect(await screen.findByText("incl. 2 subagents · 30")).toBeInTheDocument();
   });
 
   it("falls through to the machine email, marked (host default), when there is no managed account", async () => {

@@ -17,7 +17,9 @@ export type DayModel = {
   sessionIds: string[];
 };
 
-export type FileUsage = { sessionId: string | null; days: DayModel[] };
+// One session's usage: `days` already includes its subagents' spending, and
+// `subagents` holds each subagent's own share for the row's breakdown.
+export type FileUsage = { sessionId: string | null; days: DayModel[]; subagents: DayModel[][] };
 
 export type UsageStats = { days: DayModel[]; files: FileUsage[] };
 
@@ -140,7 +142,11 @@ export function periodDelta(currentDays: DayModel[], previousDays: DayModel[], m
 // contribute an empty entry to a by-account grouping).
 export function filterFileUsage(files: FileUsage[], window: Window, now: number): FileUsage[] {
   return files
-    .map((f) => ({ ...f, days: filterDays(f.days, window, now) }))
+    .map((f) => ({
+      ...f,
+      days: filterDays(f.days, window, now),
+      subagents: f.subagents.map((days) => filterDays(days, window, now)).filter((days) => days.length > 0),
+    }))
     .filter((f) => f.days.length > 0);
 }
 
@@ -249,6 +255,8 @@ export type SessionRow = {
   cost: CostBreakdown;
   lastActive: string;
   days: DayModel[];
+  subagentCount: number;
+  subagentTokens: number;
 };
 
 export type DayTrend = {
@@ -312,7 +320,7 @@ export function workspaceCostRollup(rows: { workspaceLabel: string; cost: { tota
   return [...sorted.slice(0, topN), { label: "Other", cost: other, isOther: true }];
 }
 
-// One row per transcript file (i.e. per Claude session), attributing tokens
+// One row per Claude session (its subagents folded in), attributing tokens
 // to the workspace and account resolved for that session. Sessions absent
 // from the workspace map (launched outside Atelier, or whose workspace has
 // since been removed) render as "Unattributed" for the workspace column.
@@ -352,6 +360,8 @@ export function sessionRows(
       cost: costForDays(f.days),
       lastActive,
       days: f.days,
+      subagentCount: f.subagents.length,
+      subagentTokens: totalTokens(sumTotals(f.subagents.flat())),
     };
   });
 }

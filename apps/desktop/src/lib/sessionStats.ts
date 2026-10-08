@@ -14,8 +14,9 @@ export type SessionStats = {
   days: DayModel[];
 };
 
-// `version` is an opaque size+mtime stamp; passing it back lets the backend
-// answer "unchanged" without reading (or, remotely, transferring) the file.
+// `version` is an opaque stamp of the transcript and its subagent files;
+// passing it back lets the backend answer "unchanged" when none changed.
+// `days` includes the subagents' spending, the other fields are the parent's.
 export type SessionStatsRead =
   | { kind: "missing" }
   | { kind: "unchanged" }

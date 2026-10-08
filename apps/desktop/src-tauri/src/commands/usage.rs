@@ -3,7 +3,7 @@ use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::io::{BufRead, Write};
 use std::process::Stdio;
-use std::sync::Mutex;
+use std::sync::{Mutex, MutexGuard};
 use std::time::UNIX_EPOCH;
 
 use chrono::{DateTime, Local};
@@ -62,35 +62,44 @@ pub struct FileStats {
 #[serde(rename_all = "camelCase")]
 pub struct UsageStats {
     pub days: Vec<DayModel>,
-    /// Per-transcript-file usage, for attributing a session's tokens to
-    /// whichever Claude account was active when that session was launched
-    /// (`session_id` is the file's stem, which matches the session UUID
-    /// Atelier assigns via `--session-id`/`--resume`).
+    /// Per-session usage, for attributing a session's tokens to whichever
+    /// Claude account was active when that session was launched (`session_id`
+    /// matches the session UUID Atelier assigns via `--session-id`/`--resume`).
     pub files: Vec<FileUsage>,
 }
 
+/// One session's usage: its own transcript plus its subagents' (`days`
+/// includes both), with each subagent's own share in `subagents`.
 #[derive(Serialize, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct FileUsage {
     pub session_id: Option<String>,
     pub days: Vec<DayModel>,
+    pub subagents: Vec<Vec<DayModel>>,
 }
 
-/// Derive a transcript's session id from its file path (the `<uuid>` in
-/// `<uuid>.jsonl`), independent of the OS path separator.
+/// The session a transcript belongs to, independent of the OS path
+/// separator: the `<uuid>` in `<uuid>.jsonl`, or for a subagent the `<uuid>`
+/// folder holding its `subagents/` — so a subagent is credited to its session
+/// even when the parent transcript itself is gone.
 fn session_id_from_path(path: &str) -> Option<String> {
-    std::path::Path::new(path)
-        .file_stem()
-        .map(|s| s.to_string_lossy().into_owned())
+    let path = std::path::Path::new(path);
+    let name = if is_subagent_transcript_path(path) {
+        path.parent()?.parent()?.file_name()?
+    } else {
+        path.file_stem()?
+    };
+    Some(name.to_string_lossy().into_owned())
 }
 
 /// Claude Code keeps a session's subagent transcripts in
 /// `<session>/subagents/agent-*.jsonl`, next to the parent's `<session>.jsonl`.
 fn is_subagent_transcript(path: &str) -> bool {
-    std::path::Path::new(path)
-        .parent()
-        .and_then(|p| p.file_name())
-        .is_some_and(|n| n == "subagents")
+    is_subagent_transcript_path(std::path::Path::new(path))
+}
+
+fn is_subagent_transcript_path(path: &std::path::Path) -> bool {
+    path.parent().and_then(|p| p.file_name()).is_some_and(|n| n == "subagents")
 }
 
 /// Sum day×model buckets from several sources into one sorted list.
@@ -234,12 +243,6 @@ impl DayBuckets {
         days.sort_by(|a, b| (&a.date, &a.model).cmp(&(&b.date, &b.model)));
         days
     }
-
-    /// This transcript's buckets on its own, as the ledger counts it when no
-    /// other file shares its message ids.
-    pub(crate) fn finish(self) -> Vec<DayModel> {
-        owned_days(&self.into_file_days(), |_| true)
-    }
 }
 
 fn add_totals(t: &mut UsageTotals, d: &UsageTotals) {
@@ -344,27 +347,21 @@ struct OwnerRank<'a> {
     path: Reverse<&'a str>,
 }
 
-/// Merge one host's cached per-file stats, counting each message id once.
+/// Each message id's owner among `files`.
 ///
 /// A subagent transcript repeats messages of its parent or of a sibling
 /// subagent (same id, request and timestamp; only a truncated copy's
 /// `output_tokens` can differ). Each id is credited to one owner file: the
 /// parent session over a subagent, even when the parent's copy is the
-/// truncated one, so a session's row keeps matching its own transcript
-/// (#529's stat chip); then the most complete copy; then the first path, so
-/// the choice doesn't depend on map order.
-///
-/// That parity only covers parent vs subagent. Two parent transcripts sharing
-/// ids (a forked or copied session) would credit each id to one of them, and
-/// the other session's chip would then exceed its ledger row; no such case
-/// has been seen in real transcripts.
-pub fn merge(submap: &HashMap<String, FileStats>) -> UsageStats {
+/// truncated one; then the most complete copy; then the first path, so the
+/// choice doesn't depend on map order.
+fn owners<'a>(files: &[(&'a str, &'a [FileDay])]) -> HashMap<&'a str, OwnerRank<'a>> {
     let mut owners: HashMap<&str, OwnerRank> = HashMap::new();
-    for (path, stats) in submap {
+    for &(path, days) in files {
         let parent = !is_subagent_transcript(path);
-        for d in &stats.days {
+        for d in days {
             for (id, t) in &d.messages {
-                let rank = OwnerRank { parent, output_tokens: t[OUTPUT_TOKENS], path: Reverse(path.as_str()) };
+                let rank = OwnerRank { parent, output_tokens: t[OUTPUT_TOKENS], path: Reverse(path) };
                 let best = owners.entry(id).or_insert(rank);
                 if rank > *best {
                     *best = rank;
@@ -372,12 +369,44 @@ pub fn merge(submap: &HashMap<String, FileStats>) -> UsageStats {
             }
         }
     }
-    let files: Vec<FileUsage> = submap
-        .iter()
-        .map(|(path, stats)| FileUsage {
-            session_id: session_id_from_path(path),
-            days: owned_days(&stats.days, |id| owners[id].path.0 == path),
-        })
+    owners
+}
+
+/// One session's usage from its parent transcript and its subagents' alone,
+/// with `owners`' rule — what the per-pane stat chip shows. It equals the
+/// ledger's row for the session as long as no other session shares its ids.
+pub(crate) fn session_days(files: &[(&str, &[FileDay])]) -> Vec<DayModel> {
+    let owners = owners(files);
+    let days: Vec<DayModel> =
+        files.iter().flat_map(|&(path, days)| owned_days(days, |id| owners[id].path.0 == path)).collect();
+    sum_days(&days)
+}
+
+/// Merge one host's cached per-file stats into one row per session, counting
+/// each message id once (see `owners`). A subagent's tokens fold into its
+/// session's row, so they're attributed to that session's workspace and
+/// account; the row keeps each subagent's own share for a breakdown.
+///
+/// The parent always owning shared ids keeps a session's row equal to its
+/// stat chip (#529). That parity only covers parent vs subagent. Two parent
+/// transcripts sharing ids (a forked or copied session) would credit each id
+/// to one of them, and the other session's chip would then exceed its ledger
+/// row; no such case has been seen in real transcripts.
+pub fn merge(submap: &HashMap<String, FileStats>) -> UsageStats {
+    let files: Vec<(&str, &[FileDay])> = submap.iter().map(|(p, s)| (p.as_str(), s.days.as_slice())).collect();
+    let owners = owners(&files);
+    let mut sessions: HashMap<Option<String>, (Vec<DayModel>, Vec<Vec<DayModel>>)> = HashMap::new();
+    for (path, days) in files {
+        let owned = owned_days(days, |id| owners[id].path.0 == path);
+        let (session, subagents) = sessions.entry(session_id_from_path(path)).or_default();
+        if is_subagent_transcript(path) && !owned.is_empty() {
+            subagents.push(owned.clone());
+        }
+        session.extend(owned);
+    }
+    let files: Vec<FileUsage> = sessions
+        .into_iter()
+        .map(|(session_id, (days, subagents))| FileUsage { session_id, days: sum_days(&days), subagents })
         .collect();
     UsageStats { days: sum_days(files.iter().flat_map(|f| &f.days)), files }
 }
@@ -406,14 +435,49 @@ fn load_disk(app: &AppHandle) -> HashMap<String, HashMap<String, FileStats>> {
         .unwrap_or_default()
 }
 
-/// `host`'s cached submap. The in-memory cache is seeded from disk only while
-/// it is empty, so a refresh doesn't re-read and re-parse the whole file.
-fn cached_submap(app: &AppHandle, cache: &UsageCache, host: &str) -> HashMap<String, FileStats> {
+/// Lock the cache, seeding it from disk only while it is empty, so a refresh
+/// doesn't re-read and re-parse the whole file.
+pub(crate) fn lock_seeded<'a>(
+    app: &AppHandle,
+    cache: &'a UsageCache,
+) -> MutexGuard<'a, HashMap<String, HashMap<String, FileStats>>> {
     let mut guard = cache.0.lock().unwrap_or_else(|e| e.into_inner());
     if guard.is_empty() {
         *guard = load_disk(app);
     }
-    guard.get(host).cloned().unwrap_or_default()
+    guard
+}
+
+fn cached_submap(app: &AppHandle, cache: &UsageCache, host: &str) -> HashMap<String, FileStats> {
+    lock_seeded(app, cache).get(host).cloned().unwrap_or_default()
+}
+
+/// Bring `listing`'s entries in `host`'s cache up to date, fetching and
+/// parsing only the new or changed files, then hand them to `f`: how the
+/// per-pane stat chip reads a session's subagents without re-reading
+/// hundreds of unchanged ones (and reuses whatever the ledger already
+/// parsed). In memory only; the ledger persists the cache on its next read.
+/// The lock isn't held during `fetch`, which may be an SSH round trip.
+pub(crate) fn with_fresh_files<T>(
+    cache: &UsageCache,
+    host: &str,
+    listing: &[FileListing],
+    fetch: impl FnOnce(&[String]) -> Result<HashMap<String, Vec<FileDay>>, String>,
+    f: impl FnOnce(&[(&str, &FileStats)]) -> T,
+) -> Result<T, String> {
+    let lock = || cache.0.lock().unwrap_or_else(|e| e.into_inner());
+    let stale = stale_paths(listing, lock().get(host).unwrap_or(&HashMap::new()));
+    let mut fresh = if stale.is_empty() { HashMap::new() } else { fetch(&stale)? };
+    let mut guard = lock();
+    let submap = guard.entry(host.to_string()).or_default();
+    for l in listing {
+        if let Some(days) = fresh.remove(&l.path) {
+            submap.insert(l.path.clone(), FileStats { size: l.size, mtime: l.mtime.clone(), days });
+        }
+    }
+    let files: Vec<(&str, &FileStats)> =
+        listing.iter().filter_map(|l| submap.get_key_value(&l.path)).map(|(p, s)| (p.as_str(), s)).collect();
+    Ok(f(&files))
 }
 
 fn save_disk_at(path: &std::path::Path, map: &HashMap<String, HashMap<String, FileStats>>) {
@@ -458,35 +522,48 @@ pub(crate) fn mtime_nanos(m: &fs::Metadata) -> String {
         .unwrap_or_default()
 }
 
-fn local_listing() -> Vec<FileListing> {
-    let mut out = Vec::new();
-    let root = local_projects_dir();
-    let mut stack = vec![root];
-    while let Some(dir) = stack.pop() {
-        let Ok(entries) = fs::read_dir(&dir) else { continue };
-        for e in entries.flatten() {
-            let p = e.path();
-            if p.is_dir() {
-                stack.push(p);
-            } else if p.extension().is_some_and(|x| x == "jsonl") {
-                let Ok(m) = e.metadata() else { continue };
-                out.push(FileListing { path: p.to_string_lossy().into_owned(), size: m.len(), mtime: mtime_nanos(&m) });
-            }
+/// The `*.jsonl` transcripts directly in `dir`, and its subfolders.
+pub(crate) fn read_jsonl_dir(dir: &std::path::Path) -> (Vec<FileListing>, Vec<std::path::PathBuf>) {
+    let (mut files, mut dirs) = (Vec::new(), Vec::new());
+    let Ok(entries) = fs::read_dir(dir) else { return (files, dirs) };
+    for e in entries.flatten() {
+        let p = e.path();
+        if p.is_dir() {
+            dirs.push(p);
+        } else if p.extension().is_some_and(|x| x == "jsonl") {
+            let Ok(m) = e.metadata() else { continue };
+            files.push(FileListing { path: p.to_string_lossy().into_owned(), size: m.len(), mtime: mtime_nanos(&m) });
         }
     }
+    (files, dirs)
+}
+
+fn local_listing() -> Vec<FileListing> {
+    let mut out = Vec::new();
+    let mut stack = vec![local_projects_dir()];
+    while let Some(dir) = stack.pop() {
+        let (files, dirs) = read_jsonl_dir(&dir);
+        out.extend(files);
+        stack.extend(dirs);
+    }
     out
+}
+
+/// Parse local transcripts; one that can't be opened is left out.
+pub(crate) fn local_fetch(paths: &[String]) -> HashMap<String, Vec<FileDay>> {
+    paths
+        .iter()
+        .filter_map(|path| {
+            let f = fs::File::open(path).ok()?;
+            Some((path.clone(), parse_file(std::io::BufReader::new(f))))
+        })
+        .collect()
 }
 
 fn local_usage_inner(old: &HashMap<String, FileStats>) -> HashMap<String, FileStats> {
     let listing = local_listing();
     let stale = stale_paths(&listing, old);
-    let mut fresh: HashMap<String, Vec<FileDay>> = HashMap::new();
-    for path in stale {
-        if let Ok(f) = fs::File::open(&path) {
-            fresh.insert(path, parse_file(std::io::BufReader::new(f)));
-        }
-    }
-    rebuild_submap(&listing, old, fresh)
+    rebuild_submap(&listing, old, local_fetch(&stale))
 }
 
 /// Insert `submap` under `host` and persist to disk only if that host's
@@ -618,7 +695,7 @@ pub(crate) fn fetch_marked(host: &str, paths: &[String]) -> Result<HashMap<Strin
     Ok(split_marked(&out).into_iter().collect())
 }
 
-fn remote_fetch(host: &str, paths: &[String]) -> Result<HashMap<String, Vec<FileDay>>, String> {
+pub(crate) fn remote_fetch(host: &str, paths: &[String]) -> Result<HashMap<String, Vec<FileDay>>, String> {
     let fetched = fetch_marked(host, paths)?;
     Ok(fetched
         .into_iter()
@@ -835,6 +912,7 @@ mod tests {
     const TS: &str = "2026-05-01T12:00:00Z";
     const PARENT: &str = "/h/.claude/projects/p/s1.jsonl";
     const SUBAGENT: &str = "/h/.claude/projects/p/s1/subagents/agent-a.jsonl";
+    const SUBAGENT_B: &str = "/h/.claude/projects/p/s1/subagents/agent-b.jsonl";
 
     fn submap(files: &[(&str, &str)]) -> HashMap<String, FileStats> {
         files
@@ -843,8 +921,12 @@ mod tests {
             .collect()
     }
 
+    fn file<'a>(stats: &'a UsageStats, session_id: &str) -> &'a FileUsage {
+        stats.files.iter().find(|f| f.session_id.as_deref() == Some(session_id)).unwrap()
+    }
+
     fn row<'a>(stats: &'a UsageStats, session_id: &str) -> &'a [DayModel] {
-        &stats.files.iter().find(|f| f.session_id.as_deref() == Some(session_id)).unwrap().days
+        &file(stats, session_id).days
     }
 
     fn parent_v1() -> String {
@@ -952,16 +1034,38 @@ mod tests {
     }
 
     #[test]
+    fn merge_folds_subagents_into_their_session_row_counting_shared_messages_once() {
+        let other = "/h/.claude/projects/p/s2.jsonl";
+        let merged = merge(&submap(&[
+            (PARENT, &parent_v1()),
+            (SUBAGENT, &subagent()),
+            (SUBAGENT_B, &keyed(TS, "msg_D", "s1", 40, 5)),
+            (other, &keyed(TS, "msg_Z", "s2", 1, 1)),
+        ]));
+        assert_eq!(merged.files.len(), 2);
+        let s1 = file(&merged, "s1");
+        assert_eq!(s1.days.len(), 1);
+        assert_eq!(s1.days[0].totals.input_tokens, 100);
+        assert_eq!(s1.days[0].totals.messages, 4);
+        assert_eq!(s1.days[0].session_ids, vec!["s1".to_string()]);
+        let mut shares: Vec<u64> = s1.subagents.iter().map(|d| d[0].totals.input_tokens).collect();
+        shares.sort();
+        assert_eq!(shares, vec![30, 40]);
+        assert!(file(&merged, "s2").subagents.is_empty());
+        assert_eq!(merged.days[0].totals.input_tokens, 101);
+        assert_eq!(merged.days[0].totals.messages, 5);
+    }
+
+    #[test]
     fn merge_counts_a_message_shared_by_parent_and_subagent_once_for_the_parent() {
-        let parent = parent_v1();
-        let merged = merge(&submap(&[(PARENT, &parent), (SUBAGENT, &subagent())]));
+        let merged = merge(&submap(&[(PARENT, &parent_v1()), (SUBAGENT, &subagent())]));
         assert_eq!(merged.days.len(), 1);
         assert_eq!(merged.days[0].totals.input_tokens, 60);
         assert_eq!(merged.days[0].totals.output_tokens, 15);
         assert_eq!(merged.days[0].totals.messages, 3);
-        assert_eq!(row(&merged, "s1"), parse(&parent).as_slice());
-        let sub = row(&merged, "agent-a");
-        assert_eq!((sub[0].totals.input_tokens, sub[0].totals.messages), (30, 1));
+        let sub = &file(&merged, "s1").subagents;
+        assert_eq!(sub.len(), 1);
+        assert_eq!((sub[0][0].totals.input_tokens, sub[0][0].totals.messages), (30, 1));
     }
 
     #[test]
@@ -971,30 +1075,98 @@ mod tests {
         let merged = merge(&submap(&[(PARENT, &parent), (SUBAGENT, &subagent)]));
         assert_eq!(row(&merged, "s1"), parse(&parent).as_slice());
         assert_eq!(row(&merged, "s1")[0].totals.output_tokens, 10);
-        assert!(row(&merged, "agent-a").is_empty());
+        assert!(file(&merged, "s1").subagents.is_empty());
         assert_eq!(merged.days[0].totals.messages, 2);
         assert_eq!(merged.days[0].totals.output_tokens, 10);
     }
 
     #[test]
-    fn merge_drops_a_file_day_whose_messages_all_belong_elsewhere() {
+    fn merge_drops_a_subagent_whose_messages_all_belong_elsewhere() {
         let merged = merge(&submap(&[(PARENT, &parent_v1()), (SUBAGENT, &keyed(TS, "msg_A", "s1", 10, 5))]));
-        assert!(row(&merged, "agent-a").is_empty());
+        assert!(file(&merged, "s1").subagents.is_empty());
         assert_eq!(merged.days[0].totals.messages, 2);
     }
 
     #[test]
+    fn merge_credits_an_orphan_subagent_to_the_session_folder_it_lives_in() {
+        let merged = merge(&submap(&[(SUBAGENT, &subagent())]));
+        assert_eq!(merged.files.len(), 1);
+        let s1 = file(&merged, "s1");
+        assert_eq!(s1.days[0].totals.input_tokens, 50);
+        assert_eq!(s1.subagents.len(), 1);
+    }
+
+    #[test]
     fn merge_credits_sibling_subagents_copy_with_most_output_then_first_path() {
-        let a = "/p/s1/subagents/agent-a.jsonl";
-        let b = "/p/s1/subagents/agent-b.jsonl";
-        let truncated = merge(&submap(&[(a, &keyed(TS, "msg_X", "s1", 7, 3)), (b, &keyed(TS, "msg_X", "s1", 7, 9))]));
+        let truncated =
+            merge(&submap(&[(SUBAGENT, &keyed(TS, "msg_X", "s1", 7, 3)), (SUBAGENT_B, &keyed(TS, "msg_X", "s1", 7, 9))]));
         assert_eq!(truncated.days[0].totals.output_tokens, 9);
         assert_eq!(truncated.days[0].totals.messages, 1);
-        assert!(row(&truncated, "agent-a").is_empty());
+        assert_eq!(file(&truncated, "s1").subagents.len(), 1);
 
-        let tied = merge(&submap(&[(b, &keyed(TS, "msg_X", "s1", 7, 3)), (a, &keyed(TS, "msg_X", "s1", 7, 3))]));
+        let tied =
+            merge(&submap(&[(SUBAGENT_B, &keyed(TS, "msg_X", "s1", 7, 3)), (SUBAGENT, &keyed(TS, "msg_X", "s1", 7, 3))]));
         assert_eq!(tied.days[0].totals.messages, 1);
-        assert!(row(&tied, "agent-b").is_empty());
+        assert_eq!(file(&tied, "s1").subagents.len(), 1);
+    }
+
+    #[test]
+    fn session_days_match_the_ledger_row_of_a_session_with_subagents() {
+        let sub_b = keyed(TS, "msg_D", "s1", 40, 5);
+        let host = submap(&[(PARENT, &parent_v1()), (SUBAGENT, &subagent()), (SUBAGENT_B, &sub_b)]);
+        let files: Vec<(&str, &[FileDay])> = host.iter().map(|(p, s)| (p.as_str(), s.days.as_slice())).collect();
+        assert_eq!(session_days(&files), row(&merge(&host), "s1"));
+    }
+
+    #[test]
+    fn with_fresh_files_fetches_only_stale_paths_and_updates_the_cache() {
+        let cache = UsageCache::default();
+        let listing = |b_size| {
+            vec![
+                FileListing { path: SUBAGENT.into(), size: 1, mtime: "1".into() },
+                FileListing { path: SUBAGENT_B.into(), size: b_size, mtime: "1".into() },
+            ]
+        };
+        let parsed = |c: &str| parse_file(Cursor::new(c.to_string()));
+        let sizes = |files: &[(&str, &FileStats)]| files.iter().map(|(_, s)| s.size).sum::<u64>();
+
+        let mut asked = Vec::new();
+        let total = with_fresh_files(
+            &cache,
+            "vps",
+            &listing(1),
+            |paths| {
+                asked.push(paths.len());
+                Ok(paths.iter().map(|p| (p.clone(), parsed(&subagent()))).collect())
+            },
+            sizes,
+        )
+        .unwrap();
+        assert_eq!((asked, total), (vec![2], 2));
+
+        let total = with_fresh_files(&cache, "vps", &listing(1), |_| unreachable!(), sizes).unwrap();
+        assert_eq!(total, 2);
+
+        let total = with_fresh_files(
+            &cache,
+            "vps",
+            &listing(3),
+            |paths| {
+                assert_eq!(paths, [SUBAGENT_B.to_string()]);
+                Ok(HashMap::from([(SUBAGENT_B.to_string(), parsed(&subagent()))]))
+            },
+            sizes,
+        )
+        .unwrap();
+        assert_eq!(total, 4);
+        assert_eq!(cache.0.lock().unwrap()["vps"][SUBAGENT_B].size, 3);
+    }
+
+    #[test]
+    fn with_fresh_files_surfaces_a_fetch_error() {
+        let listing = vec![FileListing { path: SUBAGENT.into(), size: 1, mtime: "1".into() }];
+        let err = with_fresh_files(&UsageCache::default(), "vps", &listing, |_| Err("ssh down".into()), |_| ());
+        assert_eq!(err, Err("ssh down".to_string()));
     }
 
     #[test]
@@ -1074,6 +1246,20 @@ mod tests {
         assert_eq!(
             session_id_from_path("C:\\Users\\x\\.claude\\projects\\proj\\abc-123.jsonl"),
             Some("abc-123".to_string())
+        );
+    }
+
+    #[test]
+    fn session_id_from_path_uses_the_session_folder_for_a_subagent() {
+        assert_eq!(session_id_from_path(SUBAGENT), Some("s1".to_string()));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn session_id_from_path_uses_the_session_folder_with_windows_separators() {
+        assert_eq!(
+            session_id_from_path("C:\\Users\\x\\.claude\\projects\\p\\s1\\subagents\\agent-a.jsonl"),
+            Some("s1".to_string())
         );
     }
 

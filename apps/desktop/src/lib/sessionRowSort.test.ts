@@ -13,6 +13,8 @@ const baseRow: SessionRow = {
   cost: { total: 1, hasUnpriced: false, unpricedModels: [] },
   lastActive: "2026-05-30",
   days: [],
+  subagentCount: 0,
+  subagentTokens: 0,
 };
 
 const row = (patch: Partial<SessionRow>): SessionRow => ({ ...baseRow, ...patch });

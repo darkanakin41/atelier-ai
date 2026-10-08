@@ -102,6 +102,7 @@ pub fn run() {
             app.manage(commands::watcher::WatcherMap::default());
             app.manage(commands::file_watch::FileWatcherMap::default());
             app.manage(commands::usage::UsageCache::default());
+            app.manage(commands::session_stats::SessionStatsCache::default());
             app.manage(commands::claude_accounts::AccountSwapLocks::default());
             app.manage(commands::status_watch::StatusWatcherMap::default());
             app.manage(commands::status_watch::RemoteWatchMap::default());

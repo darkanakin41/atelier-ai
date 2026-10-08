@@ -50,6 +50,11 @@ export function SessionLedgerRow({ row, shareOfCost, plan }: { row: SessionRow; 
         </td>
         <td className="px-2 py-1.5 text-right font-mono text-xs tabular-nums text-foreground">
           {fmtTokens(totalTokens(row.totals))}
+          {row.subagentCount > 0 && (
+            <div className="text-subtle-foreground">
+              incl. {row.subagentCount} subagent{row.subagentCount > 1 ? "s" : ""} · {fmtTokens(row.subagentTokens)}
+            </div>
+          )}
         </td>
         <td className="relative px-2 py-1.5 text-right font-mono text-xs tabular-nums text-foreground">
           <span

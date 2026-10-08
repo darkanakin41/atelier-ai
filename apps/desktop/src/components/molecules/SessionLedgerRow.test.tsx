@@ -23,6 +23,8 @@ const baseRow: SessionRow = {
   cost: { total: 3, hasUnpriced: false, unpricedModels: [] },
   lastActive: "2026-05-30",
   days: [day("2026-05-30", "claude-sonnet-4-6", 1_000_000)],
+  subagentCount: 0,
+  subagentTokens: 0,
 };
 
 function renderRow(row: SessionRow, shareOfCost = 1, plan: "subscription" | "apiCredits" = "apiCredits") {
@@ -70,6 +72,19 @@ describe("SessionLedgerRow", () => {
   it("does not append a host-default suffix for a managed account", () => {
     renderRow(baseRow);
     expect(screen.queryByText("(host default)")).not.toBeInTheDocument();
+  });
+
+  it("notes the subagents folded into the row with their tokens", () => {
+    renderRow({ ...baseRow, subagentCount: 3, subagentTokens: 250_000 });
+    expect(screen.getByText("incl. 3 subagents · 250.0K")).toBeInTheDocument();
+  });
+
+  it("uses the singular for one subagent and shows nothing without any", () => {
+    const { unmount } = renderRow({ ...baseRow, subagentCount: 1, subagentTokens: 10 });
+    expect(screen.getByText("incl. 1 subagent · 10")).toBeInTheDocument();
+    unmount();
+    renderRow(baseRow);
+    expect(screen.queryByText(/subagent/)).not.toBeInTheDocument();
   });
 
   it("draws a cost-share bar proportional to shareOfCost", () => {
