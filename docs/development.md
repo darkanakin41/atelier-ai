@@ -177,7 +177,7 @@ Don't remove a control's focus outline without a replacement: use the `focus-rin
 
 Informative text is `text-xs` or larger. `text-micro` is reserved for keyboard-hint badges (`Kbd`, `ShortcutKeys`, the palette's `<kbd>`s) and avatar initials. Don't use `--primary-dim` as a text colour; it's for borders and fills.
 
-A built-in theme's accent (`--primary`) must clear 4.5:1 as text on `--background` and `--card`, and `--primary-foreground` on it must too; `themeVars.test.ts` enforces this. Fix a failing theme by lightening/darkening its `accent` in `terminalThemes.ts` at the same hue.
+A built-in theme's accent (`--primary`) must clear 4.5:1 as text on `--background` and `--card`, and `--primary-foreground` on it must too; `themeVars.test.ts` enforces this. Lighter surfaces (`--popover`, `--secondary`, `--accent`) and primary tints are not gated yet (gitlab#540). Fix a failing theme by lightening/darkening its `accent` in `terminalThemes.ts` at the same hue.
 
 ### A new Tauri plugin
 
