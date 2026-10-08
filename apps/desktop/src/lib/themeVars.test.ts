@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { themeBaseVars } from "./themeVars";
-import { TERMINAL_THEMES, type TerminalTheme } from "./terminalThemes";
+import { DEFAULT_TERMINAL_THEME, TERMINAL_THEMES, type TerminalTheme } from "./terminalThemes";
 import { contrast, mix } from "@/test/wcag";
 
 function hueOfHex(hex: string): number {
@@ -92,6 +92,13 @@ describe("themeBaseVars", () => {
     // cyberpunk and claude both reuse their cursor colour as `red`.
     expectHueNear(themeBaseVars(make({ cursor: "#e040fb", red: "#e040fb" }))["--theme-red"], FALLBACK_HUE);
     expectHueNear(themeBaseVars(make({ red: "#c6613f" }, "#c6613f"))["--theme-red"], FALLBACK_HUE);
+  });
+
+  it("rejects a red identical to the cursor even when the accent differs", () => {
+    expectHueNear(
+      themeBaseVars(make({ cursor: "#c6613f", red: "#c6613f" }, "#e8805d"))["--theme-red"],
+      FALLBACK_HUE,
+    );
   });
 
   it("rejects a red that is not a red hue", () => {
@@ -201,6 +208,21 @@ describe("themeBaseVars", () => {
       expect(contrast(v["--theme-fg-subtle"], surface), `${entry.id} subtle`).toBeGreaterThanOrEqual(4.5);
       expect(contrast(v["--theme-fg-faint"], surface), `${entry.id} faint`).toBeGreaterThanOrEqual(2.5);
       expect(contrast(v["--theme-red"], surface), `${entry.id} destructive`).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+
+  // --primary is `text-primary` at many call sites, and the fill under
+  // --primary-foreground on buttons. `.themed` maps --primary-foreground to
+  // --theme-bg, so the background assertion covers the button pair as well.
+  // atelier-dark is exempt: it is the unthemed default, so useThemeVars discards
+  // these vars and index.css's authored :root chrome applies instead.
+  it("every themed built-in keeps --primary legible as text and as a button fill", () => {
+    for (const entry of TERMINAL_THEMES.filter((t) => t.id !== DEFAULT_TERMINAL_THEME)) {
+      const v = themeBaseVars(entry);
+      const card = mix(v["--theme-bg"], v["--theme-fg"], 0.94);
+      expect(contrast(v["--theme-accent"], v["--theme-bg"]), `${entry.id} on background`)
+        .toBeGreaterThanOrEqual(4.5);
+      expect(contrast(v["--theme-accent"], card), `${entry.id} on card`).toBeGreaterThanOrEqual(4.5);
     }
   });
 
