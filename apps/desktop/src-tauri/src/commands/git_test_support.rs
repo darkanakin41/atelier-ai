@@ -78,3 +78,30 @@ pub(crate) fn commit_test_files(dir: &Path, files: &[(&str, &str)]) {
     let sig = git2::Signature::now("Test", "test@example.com").unwrap();
     repo.commit(Some("HEAD"), &sig, &sig, "add files", &tree, &[&parent]).unwrap();
 }
+
+// Folders libgit2 globs can't match literally, each with siblings such a glob
+// would also match (`[id]` is a class; `?`/`*` cross `/`; `\n` cuts the pattern).
+pub(crate) fn glob_folder_cases() -> Vec<(&'static str, Vec<&'static str>)> {
+    #[allow(unused_mut)]
+    let mut cases = vec![("app/[id]", vec!["app/i"]), ("a!b", vec!["axb", "a/b"])];
+    #[cfg(unix)]
+    cases.extend([("a*b", vec!["axyb", "a/x/b"]), ("a\nb", vec!["a/x"])]);
+    cases
+}
+
+// `folder` and each sibling get a committed-then-modified `page.txt` and an
+// untracked `new.txt`; `folder/gone.txt` is committed then deleted.
+pub(crate) fn glob_folder_repo(folder: &str, siblings: &[&str]) -> std::path::PathBuf {
+    let dir = diff_test_repo("glob-folder");
+    let pages: Vec<String> = std::iter::once(folder).chain(siblings.iter().copied()).map(|d| format!("{d}/page.txt")).collect();
+    let gone = format!("{folder}/gone.txt");
+    let mut files: Vec<(&str, &str)> = pages.iter().map(|p| (p.as_str(), "one\n")).collect();
+    files.push((&gone, "deleted soon\n"));
+    commit_test_files(&dir, &files);
+    for page in &pages {
+        std::fs::write(dir.join(page), "two\n").unwrap();
+        std::fs::write(dir.join(page).with_file_name("new.txt"), "new\n").unwrap();
+    }
+    std::fs::remove_file(dir.join(&gone)).unwrap();
+    dir
+}

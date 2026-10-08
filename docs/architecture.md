@@ -192,8 +192,9 @@ Git paths when the workspace folder is a subdirectory of the repo (`GitRepoInfo.
   the literal prefix (`folder_scope`; its libgit2 pathspec is only a pre-filter, since libgit2
   globs can't match a folder like `app/[id]/` or `a!b/` literally). The status scan, Unstage all
   and commit still see the whole repo, so anything staged outside the folder is committed without
-  appearing in the Diff tab; the frontend drops status entries outside the folder. When a stale
-  status read lands after the root changed, it is dropped like the diff path mapping.
+  appearing in the Diff tab; the frontend drops status entries outside the folder. A status read
+  that lands (or fails) after the root changed is dropped, like the diff path mapping. A move out of
+  the folder stays one staged rename row keyed by its in-folder path.
 - Blame takes a folder-relative path. Remote blame runs inside the folder; local blame
   (`git_blame_blocking`) prepends the canonicalized `repo_prefix` itself, since HEAD's tree and
   `blame_file` resolve paths from the repo root.

@@ -1202,27 +1202,31 @@ describe("WorkspacePanel diff <-> file jump (issue 280)", () => {
       expect(screen.getByTestId("pane-tab-badge")).toHaveTextContent("1");
     });
 
-    it("drops a git status read that lands after the root changed", async () => {
+    it.each([
+      ["succeeds", (settle: { resolve: (s: object) => void }) => settle.resolve({ "packages/app/src/a.rs": "M" })],
+      ["fails", (settle: { reject: (e: Error) => void }) => settle.reject(new Error("boom"))],
+    ] as const)("ignores a git status read that %s after the root changed", async (_label, settleStale) => {
       const OTHER = "/home/user/other";
-      let resolveStale: (status: Record<string, string>) => void = () => {};
+      const stale = { resolve: (_s: object) => {}, reject: (_e: Error) => {} };
       mockRepoInfo((folder) => Promise.resolve(repoInfo(folder === APP ? "packages/app/" : "")));
       const base = mockInvoke.getMockImplementation()!;
       mockInvoke.mockImplementation((cmd: string, args?: { folder?: string }) => {
         if (cmd !== "read_git_status") return base(cmd, args);
-        return args?.folder === APP ? new Promise((resolve) => { resolveStale = resolve; }) : Promise.resolve({});
+        if (args?.folder !== APP) return Promise.resolve({ "src/b.rs": "M" });
+        return new Promise((resolve, reject) => Object.assign(stale, { resolve, reject }));
       });
       const { rerender } = renderPanel({ folder: APP });
       await waitFor(() => expect(mockInvoke).toHaveBeenCalledWith("read_git_status", { folder: APP }));
 
       rerender(<WorkspacePanel {...DEFAULT_PROPS} folder={OTHER} />);
-      await waitFor(() => expect(mockInvoke).toHaveBeenCalledWith("read_git_status", { folder: OTHER }));
+      await waitFor(() => expect(capturedFileExplorerProps.current?.gitStatus).toEqual({ "src/b.rs": "M" }));
       await act(async () => {
-        resolveStale({ "packages/app/src/a.rs": "M" });
+        settleStale(stale);
         await Promise.resolve();
         await Promise.resolve();
       });
 
-      expect(capturedFileExplorerProps.current?.gitStatus).toEqual({});
+      expect(capturedFileExplorerProps.current?.gitStatus).toEqual({ "src/b.rs": "M" });
     });
 
     it("Show-diff maps a folder-relative path onto the repo-root-relative diff row", async () => {

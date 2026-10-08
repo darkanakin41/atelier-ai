@@ -226,12 +226,21 @@ export function WorkspacePanel({
         return "";
       });
   }, [activeRoot, remoteHost]);
-  const withRepoPrefix = useCallback(<T,>(apply: (prefix: string, value: T) => void, load?: Promise<T>) => {
-    const pending = repoPrefixRef.current;
-    return Promise.all([pending, load]).then(([prefix, value]) => {
-      if (repoPrefixRef.current === pending) apply(prefix, value as T);
-    });
-  }, []);
+  const withRepoPrefix = useCallback(
+    <T,>(load: Promise<T>, apply: (prefix: string, value: T) => void, onError?: () => void) => {
+      const pending = repoPrefixRef.current;
+      const isCurrent = () => repoPrefixRef.current === pending;
+      void Promise.all([pending, load]).then(
+        ([prefix, value]) => {
+          if (isCurrent()) apply(prefix, value);
+        },
+        () => {
+          if (isCurrent()) onError?.();
+        },
+      );
+    },
+    [],
+  );
 
   const jumpToDiff = useCallback((path: string) => {
     // Reset to "all" so the requested file — which may only be staged,
@@ -240,14 +249,14 @@ export function WorkspacePanel({
     // otherwise exclude it and silently strand the request.
     setDiffScope("all");
     setActiveTab("diff");
-    void withRepoPrefix((prefix) =>
+    withRepoPrefix(Promise.resolve(), (prefix) =>
       setDiffSelectRequest((prev) => ({ path: `${prefix}${path}`, token: (prev?.token ?? 0) + 1 })),
     );
   }, [setActiveTab, withRepoPrefix]);
 
   const openFileFromDiff = useCallback((path: string) => {
     const name = path.split("/").pop()!;
-    void withRepoPrefix((prefix) => {
+    withRepoPrefix(Promise.resolve(), (prefix) => {
       const file = { name, path: diffPathToFilePath(activeRoot, path, prefix) };
       openFile(workspaceId, file);
       addRecentFile(workspaceId, file);
@@ -276,9 +285,10 @@ export function WorkspacePanel({
 
   const fetchGitStatus = useCallback(() => {
     withRepoPrefix(
-      (prefix, status: Record<string, string>) => setGitStatus(folderRelativeStatus(status, prefix)),
       readGitStatus(activeRoot, remoteHost),
-    ).catch(() => setGitStatus({}));
+      (prefix, status) => setGitStatus(folderRelativeStatus(status, prefix)),
+      () => setGitStatus({}),
+    );
   }, [activeRoot, remoteHost, withRepoPrefix]);
 
   // Guards against an in-flight fetch from a since-superseded folder/scope

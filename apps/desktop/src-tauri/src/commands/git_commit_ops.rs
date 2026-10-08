@@ -449,7 +449,7 @@ mod tests {
     use super::*;
     use crate::commands::git_diff::read_git_diff_blocking;
     use crate::commands::git_status::git_statuses;
-    use crate::commands::git_test_support::{commit_test_files, diff_test_repo, disable_autocrlf, set_test_identity};
+    use crate::commands::git_test_support::{commit_test_files, diff_test_repo, disable_autocrlf, glob_folder_cases, glob_folder_repo, set_test_identity};
 
     fn is_staged(folder: &str, path: &str) -> bool {
         git_statuses(folder).unwrap_or_default().by_path.get(path).is_some_and(|(_, staged)| *staged)
@@ -751,26 +751,21 @@ mod tests {
         std::fs::remove_dir_all(&dir).ok();
     }
 
-    // libgit2 globs can't express these folders literally (`[id]` is a class,
-    // and `?` or `*` would cross `/`), so the prefix check has to hold.
     #[test]
     fn stage_all_git_changes_matches_a_folder_with_glob_characters_literally() {
-        for (folder, outside) in [("app/[id]", vec!["app/i/page.txt"]), ("a!b", vec!["axb/page.txt", "a/b/page.txt"])] {
-            let dir = diff_test_repo("stage-all-glob");
+        for (folder, siblings) in glob_folder_cases() {
+            let dir = glob_folder_repo(folder, &siblings);
             let root = dir.to_str().unwrap();
-            let inside = format!("{folder}/page.txt");
-            let mut files = vec![(inside.as_str(), "one\n")];
-            files.extend(outside.iter().map(|p| (*p, "one\n")));
-            commit_test_files(&dir, &files);
-            for (path, _) in &files {
-                std::fs::write(dir.join(path), "two\n").unwrap();
-            }
 
             stage_all_git_changes_blocking(dir.join(folder).to_str().unwrap()).unwrap();
 
-            assert!(is_staged(root, &inside), "{folder}");
-            for path in &outside {
-                assert!(!is_staged(root, path), "{folder}: {path}");
+            for file in ["page.txt", "new.txt", "gone.txt"] {
+                assert!(is_staged(root, &format!("{folder}/{file}")), "{folder:?}/{file}");
+            }
+            for sibling in &siblings {
+                for file in ["page.txt", "new.txt"] {
+                    assert!(!is_staged(root, &format!("{sibling}/{file}")), "{folder:?}: {sibling}/{file}");
+                }
             }
 
             std::fs::remove_dir_all(&dir).ok();

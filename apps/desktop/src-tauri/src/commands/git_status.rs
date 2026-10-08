@@ -477,6 +477,21 @@ mod tests {
     use git2::Status as S;
 
     #[test]
+    fn folder_scope_pre_filters_only_a_literal_prefix() {
+        let dir = diff_test_repo("folder-scope");
+        let repo = git2::Repository::open(&dir).unwrap();
+        #[allow(unused_mut)]
+        let mut cases = vec![("", "", "*"), ("apps/web", "apps/web/", "apps/web/*"), ("app/[id]", "app/[id]/", "*"), ("a!b", "a!b/", "*")];
+        #[cfg(unix)]
+        cases.extend([("a*b", "a*b/", "*"), ("a\nb", "a\nb/", "*")]);
+        for (folder, prefix, spec) in cases {
+            std::fs::create_dir_all(dir.join(folder)).unwrap();
+            assert_eq!(folder_scope(&repo, &dir.join(folder)), (prefix.to_string(), spec.to_string()), "{folder:?}");
+        }
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
     fn untracked_maps_to_question_mark() {
         assert_eq!(status_char(S::WT_NEW), Some("?"));
     }
