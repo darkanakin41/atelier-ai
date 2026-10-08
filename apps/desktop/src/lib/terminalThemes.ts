@@ -140,8 +140,9 @@ export const TERMINAL_THEMES: TerminalTheme[] = [
       brightCyan: "#93a1a1",
       brightWhite: "#fdf6e3",
     },
-    // Lighter than the palette's #268bd2, which measured 3.77:1 as text on --card.
-    accent: "#3d9ee6",
+    // Lighter than the palette's #268bd2, which measured 3.77:1 as text on --card
+    // and 3.4:1 on --accent; this clears 4.5:1 on both.
+    accent: "#51a8e9",
   },
   {
     id: "cyberpunk",
@@ -192,6 +193,8 @@ export const TERMINAL_THEMES: TerminalTheme[] = [
       brightCyan: "#7afcff",
       brightWhite: "#ffffff",
     },
+    // The cursor's #ff6ac1 measured 4.44:1 as text on --accent; same hue, lighter.
+    accent: "#ff6fc3",
   },
   {
     id: "forest",
@@ -292,8 +295,9 @@ export const TERMINAL_THEMES: TerminalTheme[] = [
       brightCyan: "#7fc4bb",
       brightWhite: "#fffefb",
     },
-    // The cursor's #c6613f measured 3.17:1 as text on --card; same hue, lighter.
-    accent: "#e8805d",
+    // The cursor's #c6613f measured 3.17:1 as text on --card, and the first
+    // lift (#e8805d) still only 3.62:1 on --accent; same hue, lighter again.
+    accent: "#ed9c81",
   },
   {
     // Normal ANSI colours clear 5.2:1 on --card (#eeedeb) and the brights 4.6:1

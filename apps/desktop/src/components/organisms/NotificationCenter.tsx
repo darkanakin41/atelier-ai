@@ -189,7 +189,7 @@ export function NotificationCenter() {
                   />
                   <TruncatedText value={group.name} className="flex-1 text-xs font-medium text-foreground" />
                   {group.unread > 0 && (
-                    <span className="ml-1 shrink-0 rounded-full bg-primary/20 px-1.5 text-xs font-semibold leading-4 text-primary">
+                    <span className="ml-1 shrink-0 rounded-full bg-primary/20 px-1.5 text-xs font-semibold leading-4 text-foreground">
                       {group.unread}
                     </span>
                   )}
