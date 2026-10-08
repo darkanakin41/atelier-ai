@@ -62,7 +62,6 @@ pub(crate) fn commit_log_test_repo(tag: &str, commit_count: usize) -> (std::path
     (dir, hashes)
 }
 
-// Commits `files` (repo-root-relative path, content) on top of `dir`'s HEAD.
 pub(crate) fn commit_test_files(dir: &Path, files: &[(&str, &str)]) {
     let repo = git2::Repository::open(dir).unwrap();
     let mut index = repo.index().unwrap();

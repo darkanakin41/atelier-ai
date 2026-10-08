@@ -77,6 +77,10 @@ describe("folderRelativeStatus", () => {
     };
     expect(folderRelativeStatus(status, "apps/web/")).toEqual({ "src/a.ts": "M", "new.ts": "?" });
   });
+
+  it("drops an entry for the folder itself instead of keying it by an empty path", () => {
+    expect(folderRelativeStatus({ "apps/web/": "?" }, "apps/web/")).toEqual({});
+  });
 });
 
 describe("diffPathToFilePath", () => {

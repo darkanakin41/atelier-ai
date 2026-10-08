@@ -188,10 +188,12 @@ Git paths when the workspace folder is a subdirectory of the repo (`GitRepoInfo.
 
 - Status keys (`read_git_status`) and diff paths are repo-root relative, locally and remotely.
 - The working-tree diff (`read_git_diff`) and Stage all cover only the folder: remotely via
-  `-- .` (and `ls-files --others` run inside the folder), locally via a libgit2 pathspec built
-  from the prefix (`folder_pathspec`, glob characters bracketed so `app/[id]/` matches literally).
-  The status scan, Unstage all and commit still see the whole repo; the frontend drops status
-  entries outside the folder.
+  `-- .` (and `ls-files --others` run inside the folder), locally by checking each path against
+  the literal prefix (`folder_scope`; its libgit2 pathspec is only a pre-filter, since libgit2
+  globs can't match a folder like `app/[id]/` or `a!b/` literally). The status scan, Unstage all
+  and commit still see the whole repo, so anything staged outside the folder is committed without
+  appearing in the Diff tab; the frontend drops status entries outside the folder. When a stale
+  status read lands after the root changed, it is dropped like the diff path mapping.
 - Blame takes a folder-relative path. Remote blame runs inside the folder; local blame
   (`git_blame_blocking`) prepends the canonicalized `repo_prefix` itself, since HEAD's tree and
   `blame_file` resolve paths from the repo root.

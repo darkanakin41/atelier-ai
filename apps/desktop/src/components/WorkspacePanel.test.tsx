@@ -1202,6 +1202,29 @@ describe("WorkspacePanel diff <-> file jump (issue 280)", () => {
       expect(screen.getByTestId("pane-tab-badge")).toHaveTextContent("1");
     });
 
+    it("drops a git status read that lands after the root changed", async () => {
+      const OTHER = "/home/user/other";
+      let resolveStale: (status: Record<string, string>) => void = () => {};
+      mockRepoInfo((folder) => Promise.resolve(repoInfo(folder === APP ? "packages/app/" : "")));
+      const base = mockInvoke.getMockImplementation()!;
+      mockInvoke.mockImplementation((cmd: string, args?: { folder?: string }) => {
+        if (cmd !== "read_git_status") return base(cmd, args);
+        return args?.folder === APP ? new Promise((resolve) => { resolveStale = resolve; }) : Promise.resolve({});
+      });
+      const { rerender } = renderPanel({ folder: APP });
+      await waitFor(() => expect(mockInvoke).toHaveBeenCalledWith("read_git_status", { folder: APP }));
+
+      rerender(<WorkspacePanel {...DEFAULT_PROPS} folder={OTHER} />);
+      await waitFor(() => expect(mockInvoke).toHaveBeenCalledWith("read_git_status", { folder: OTHER }));
+      await act(async () => {
+        resolveStale({ "packages/app/src/a.rs": "M" });
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+
+      expect(capturedFileExplorerProps.current?.gitStatus).toEqual({});
+    });
+
     it("Show-diff maps a folder-relative path onto the repo-root-relative diff row", async () => {
       mockReadGitDiff.mockResolvedValue([
         { path: "packages/app/src/a.rs", status: "M", hunks: [{ header: "@@", lines: [{ origin: "+", content: "AAA", oldLineno: null, newLineno: 1 }] }] },

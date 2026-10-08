@@ -1,4 +1,4 @@
-use crate::commands::git_status::{folder_pathspec, git_statuses, parse_porcelain_line};
+use crate::commands::git_status::{folder_scope, git_statuses, parse_porcelain_line};
 use crate::commands::ssh::{check_ssh_output, remote_path_arg, shell_quote, ssh_exec};
 use crate::AppError;
 use serde::Serialize;
@@ -247,9 +247,8 @@ pub(crate) fn read_git_diff_blocking(folder: &str, scope: &str) -> Vec<FileDiff>
         .recurse_untracked_dirs(true)
         .show_untracked_content(true);
     // Scoped to the workspace folder, like the remote diff's `-- .`; paths stay repo-root relative.
-    if let Some(spec) = folder_pathspec(&repo, std::path::Path::new(folder)) {
-        opts.pathspec(spec);
-    }
+    let (prefix, spec) = folder_scope(&repo, std::path::Path::new(folder));
+    opts.pathspec(spec);
 
     let diff = match scope {
         "staged" => repo.diff_tree_to_index(tree.as_ref(), None, Some(&mut opts)),
@@ -268,9 +267,10 @@ pub(crate) fn read_git_diff_blocking(folder: &str, scope: &str) -> Vec<FileDiff>
         find_opts.renames(true);
         let _ = diff.find_similar(Some(&mut find_opts));
     }
-    let mut files = diff_to_file_diffs(&diff, |_delta, path| {
-        statuses.get(path).map(|(c, _)| c.clone()).unwrap_or_else(|| "M".to_string())
+    let mut files = diff_to_file_diffs(&diff, |delta, path| {
+        statuses.get(path).map(|(c, _)| c.clone()).unwrap_or_else(|| delta_status_char(delta.status()).to_string())
     });
+    files.retain(|f| f.path.starts_with(&prefix));
     match scope {
         "staged" => files.iter_mut().for_each(|f| f.staged = true),
         "unstaged" => {}
@@ -654,14 +654,58 @@ rename to new_name.txt
 
     #[test]
     fn local_git_diff_scopes_a_folder_with_glob_characters_literally() {
-        let dir = diff_test_repo("subfolder-glob");
-        commit_test_files(&dir, &[("app/[id]/page.txt", "one\n"), ("app/i/page.txt", "one\n")]);
-        std::fs::write(dir.join("app/[id]/page.txt"), "two\n").unwrap();
-        std::fs::write(dir.join("app/i/page.txt"), "two\n").unwrap();
+        for (folder, outside) in [("app/[id]", vec!["app/i/page.txt"]), ("a!b", vec!["axb/page.txt", "a/b/page.txt"])] {
+            let dir = diff_test_repo("subfolder-glob");
+            let inside = format!("{folder}/page.txt");
+            let mut files = vec![(inside.as_str(), "one\n")];
+            files.extend(outside.iter().map(|p| (*p, "one\n")));
+            commit_test_files(&dir, &files);
+            for (path, _) in &files {
+                std::fs::write(dir.join(path), "two\n").unwrap();
+            }
 
-        let diffs = read_git_diff_blocking(dir.join("app/[id]").to_str().unwrap(), "all");
+            let diffs = read_git_diff_blocking(dir.join(folder).to_str().unwrap(), "all");
+            let paths: Vec<&str> = diffs.iter().map(|f| f.path.as_str()).collect();
+            assert_eq!(paths, [inside.as_str()], "{folder}");
+
+            std::fs::remove_dir_all(&dir).ok();
+        }
+    }
+
+    #[test]
+    fn local_git_diff_staged_scope_in_a_subfolder_workspace_lists_only_that_folder() {
+        let dir = diff_test_repo("subfolder-staged");
+        let root = dir.to_str().unwrap();
+        commit_test_files(&dir, &[("apps/web/page.txt", "one\n")]);
+        std::fs::write(dir.join("apps/web/page.txt"), "two\n").unwrap();
+        std::fs::write(dir.join("tracked.txt"), "root change\n").unwrap();
+        stage_git_file_blocking(root, "apps/web/page.txt").unwrap();
+        stage_git_file_blocking(root, "tracked.txt").unwrap();
+
+        let diffs = read_git_diff_blocking(dir.join("apps/web").to_str().unwrap(), "staged");
         let paths: Vec<&str> = diffs.iter().map(|f| f.path.as_str()).collect();
-        assert_eq!(paths, ["app/[id]/page.txt"]);
+        assert_eq!(paths, ["apps/web/page.txt"]);
+
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    // Only the deletion half of the move is in the folder's diff; the status
+    // scan keys a rename under its old path too, so the row stays a staged
+    // "R" (which also keeps Discard hidden for half a rename).
+    #[test]
+    fn local_git_diff_keeps_a_staged_move_out_of_the_folder_a_staged_rename() {
+        let dir = diff_test_repo("subfolder-move-out");
+        let root = dir.to_str().unwrap();
+        commit_test_files(&dir, &[("apps/web/page.txt", "a file that moves out of the folder\n")]);
+        std::fs::rename(dir.join("apps/web/page.txt"), dir.join("moved.txt")).unwrap();
+        stage_git_file_blocking(root, "apps/web/page.txt").unwrap();
+        stage_git_file_blocking(root, "moved.txt").unwrap();
+
+        let diffs = read_git_diff_blocking(dir.join("apps/web").to_str().unwrap(), "all");
+        assert_eq!(diffs.len(), 1);
+        assert_eq!(diffs[0].path, "apps/web/page.txt");
+        assert_eq!(diffs[0].status, "R");
+        assert!(diffs[0].staged);
 
         std::fs::remove_dir_all(&dir).ok();
     }

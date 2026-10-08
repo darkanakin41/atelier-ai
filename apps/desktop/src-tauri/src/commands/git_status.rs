@@ -202,26 +202,15 @@ pub(crate) fn repo_prefix(repo: &git2::Repository, folder: &Path) -> String {
     rel.components().map(|c| format!("{}/", c.as_os_str().to_string_lossy())).collect()
 }
 
-// A libgit2 pathspec for everything under `folder`, or `None` at the repo root.
-// Glob characters in the prefix are wrapped in a bracket class so they match
-// literally (libgit2 ignores a `\` escape here on Windows); `!` and `\` can't
-// be bracketed and fall back to `?`. The trailing `*` also matches `/`, so it
-// covers the whole subtree.
-pub(crate) fn folder_pathspec(repo: &git2::Repository, folder: &Path) -> Option<String> {
+// `folder`'s repo prefix, and a libgit2 pathspec that only pre-filters to it:
+// libgit2 can't match a literal prefix (`?`/`*` cross `/`, a `\` escape doesn't
+// take, control characters cut the pattern), so a prefix with glob or control
+// characters gets match-all and callers must still check the prefix itself.
+pub(crate) fn folder_scope(repo: &git2::Repository, folder: &Path) -> (String, String) {
     let prefix = repo_prefix(repo, folder);
-    if prefix.is_empty() {
-        return None;
-    }
-    let mut spec = String::with_capacity(prefix.len() + 1);
-    for c in prefix.chars() {
-        match c {
-            '[' | '*' | '?' | '#' => spec.extend(['[', c, ']']),
-            '!' | '\\' => spec.push('?'),
-            _ => spec.push(c),
-        }
-    }
-    spec.push('*');
-    Some(spec)
+    let literal = !prefix.chars().any(|c| c.is_control() || "[]*?\\!#".contains(c));
+    let spec = if literal { format!("{prefix}*") } else { "*".to_string() };
+    (prefix, spec)
 }
 
 fn git_repo_info_blocking(folder: &str) -> Result<GitRepoInfo, AppError> {

@@ -2,7 +2,7 @@
 // and stage_git_file/unstage_git_file below.
 
 use crate::commands::fs::rel_escapes;
-use crate::commands::git_status::folder_pathspec;
+use crate::commands::git_status::folder_scope;
 use crate::commands::ssh::{check_ssh_output, remote_path_arg, shell_quote, ssh_exec};
 use crate::AppError;
 use std::path::Path;
@@ -129,10 +129,13 @@ fn run_remote_git(host: &str, command: &str) -> Result<(), AppError> {
 // folder (the diff's scope), honoring .gitignore.
 fn stage_all_git_changes_blocking(folder: &str) -> Result<(), AppError> {
     let repo = git2::Repository::discover(folder)?;
-    let spec = folder_pathspec(&repo, Path::new(folder)).unwrap_or_else(|| "*".to_string());
+    let (prefix, spec) = folder_scope(&repo, Path::new(folder));
+    let mut in_folder = |path: &Path, _: &[u8]| -> i32 {
+        if path.to_str().is_some_and(|p| p.starts_with(&prefix)) { 0 } else { 1 }
+    };
     let mut index = repo.index()?;
-    index.add_all([&spec], git2::IndexAddOption::DEFAULT, None)?;
-    index.update_all([&spec], None)?;
+    index.add_all([&spec], git2::IndexAddOption::DEFAULT, Some(&mut in_folder))?;
+    index.update_all([&spec], Some(&mut in_folder))?;
     index.write()?;
     Ok(())
 }
@@ -732,18 +735,46 @@ mod tests {
     fn stage_all_git_changes_in_a_subfolder_workspace_leaves_the_rest_of_the_repo_unstaged() {
         let dir = diff_test_repo("stage-all-subfolder");
         let root = dir.to_str().unwrap();
-        commit_test_files(&dir, &[("apps/web/page.txt", "one\n")]);
+        commit_test_files(&dir, &[("apps/web/page.txt", "one\n"), ("apps/web/gone.txt", "deleted soon\n")]);
         std::fs::write(dir.join("apps/web/page.txt"), "two\n").unwrap();
         std::fs::write(dir.join("apps/web/new.txt"), "new\n").unwrap();
+        std::fs::remove_file(dir.join("apps/web/gone.txt")).unwrap();
         std::fs::write(dir.join("tracked.txt"), "root change\n").unwrap();
 
         stage_all_git_changes_blocking(dir.join("apps/web").to_str().unwrap()).unwrap();
 
         assert!(is_staged(root, "apps/web/page.txt"));
         assert!(is_staged(root, "apps/web/new.txt"));
+        assert!(is_staged(root, "apps/web/gone.txt"));
         assert!(!is_staged(root, "tracked.txt"));
 
         std::fs::remove_dir_all(&dir).ok();
+    }
+
+    // libgit2 globs can't express these folders literally (`[id]` is a class,
+    // and `?` or `*` would cross `/`), so the prefix check has to hold.
+    #[test]
+    fn stage_all_git_changes_matches_a_folder_with_glob_characters_literally() {
+        for (folder, outside) in [("app/[id]", vec!["app/i/page.txt"]), ("a!b", vec!["axb/page.txt", "a/b/page.txt"])] {
+            let dir = diff_test_repo("stage-all-glob");
+            let root = dir.to_str().unwrap();
+            let inside = format!("{folder}/page.txt");
+            let mut files = vec![(inside.as_str(), "one\n")];
+            files.extend(outside.iter().map(|p| (*p, "one\n")));
+            commit_test_files(&dir, &files);
+            for (path, _) in &files {
+                std::fs::write(dir.join(path), "two\n").unwrap();
+            }
+
+            stage_all_git_changes_blocking(dir.join(folder).to_str().unwrap()).unwrap();
+
+            assert!(is_staged(root, &inside), "{folder}");
+            for path in &outside {
+                assert!(!is_staged(root, path), "{folder}: {path}");
+            }
+
+            std::fs::remove_dir_all(&dir).ok();
+        }
     }
 
     #[test]

@@ -21,13 +21,13 @@ export function readGitStatus(folder: string, remoteHost?: string): Promise<Reco
   return invoke<Record<string, string>>(cmd, args);
 }
 
-// Status keys are repo-root relative; the Files tree looks files up by their
-// folder-relative path, so keep only the entries under `folder` and rekey them.
+// An entry equal to the prefix is the folder itself (remote porcelain reports a
+// wholly untracked folder that way) and has no file to badge.
 export function folderRelativeStatus(status: Record<string, string>, repoPrefix: string): Record<string, string> {
   if (!repoPrefix) return status;
   return Object.fromEntries(
     Object.entries(status)
-      .filter(([path]) => path.startsWith(repoPrefix))
+      .filter(([path]) => path.startsWith(repoPrefix) && path.length > repoPrefix.length)
       .map(([path, code]) => [path.slice(repoPrefix.length), code]),
   );
 }
