@@ -2,7 +2,8 @@
 // and stage_git_file/unstage_git_file below.
 
 use crate::commands::fs::rel_escapes;
-use crate::commands::git_status::folder_scope;
+use crate::commands::git_diff::head_tree;
+use crate::commands::git_status::{folder_scope, repo_prefix};
 use crate::commands::ssh::{check_ssh_output, remote_path_arg, shell_quote, ssh_exec};
 use crate::AppError;
 use std::path::Path;
@@ -61,7 +62,21 @@ fn git_index_path(rel: &Path) -> String {
 }
 
 fn head_tree_entry(repo: &git2::Repository, rel: &Path) -> Option<git2::TreeEntry<'static>> {
-    repo.head().ok()?.peel_to_tree().ok()?.get_path(rel).ok()
+    head_tree(repo)?.get_path(rel).ok()
+}
+
+// Both sides of every staged change with at least one side under `prefix`, so
+// a rename across the folder boundary (one in-folder row in the Diff tab) is
+// taken whole once `diff` has had its renames found.
+fn staged_paths_touching(diff: &git2::Diff, prefix: &str) -> std::collections::BTreeSet<String> {
+    let mut paths = std::collections::BTreeSet::new();
+    for delta in diff.deltas() {
+        let sides: Vec<String> = [delta.old_file(), delta.new_file()].iter().filter_map(|f| f.path().map(git_index_path)).collect();
+        if sides.iter().any(|p| p.starts_with(prefix)) {
+            paths.extend(sides);
+        }
+    }
+    paths
 }
 
 fn reset_index_path_to_head(repo: &git2::Repository, path: &str, head_entry: Option<&git2::TreeEntry>) -> Result<(), AppError> {
@@ -160,8 +175,24 @@ pub async fn stage_all_remote_git_changes(host: String, folder: String) -> Resul
 
 // `git reset` (mixed): the index goes back to HEAD, the worktree is untouched.
 // An unborn branch has no HEAD to reset to, so its index is simply emptied.
+// In a subfolder workspace only the folder's entries are reset, as
+// `git reset -- .` would.
 fn unstage_all_git_changes_blocking(folder: &str) -> Result<(), AppError> {
     let repo = git2::Repository::discover(folder)?;
+    let prefix = repo_prefix(&repo, Path::new(folder));
+    if !prefix.is_empty() {
+        let mut index = repo.index()?;
+        let head = head_tree(&repo);
+        let diff = repo.diff_tree_to_index(head.as_ref(), Some(&index), None)?;
+        for path in staged_paths_touching(&diff, &prefix) {
+            index.remove_path(Path::new(&path))?;
+            if let Some(entry) = head.as_ref().and_then(|t| t.get_path(Path::new(&path)).ok()) {
+                index.add(&head_index_entry(&path, &entry))?;
+            }
+        }
+        index.write()?;
+        return Ok(());
+    }
     match repo.head().ok().and_then(|h| h.peel(git2::ObjectType::Commit).ok()) {
         Some(head) => repo.reset(&head, git2::ResetType::Mixed, None)?,
         None => {
@@ -181,7 +212,8 @@ pub async fn unstage_all_git_changes(folder: String) -> Result<(), AppError> {
 }
 
 fn build_unstage_all_remote_command(folder: &str) -> String {
-    format!("git -C {} reset -q", remote_path_arg(folder))
+    let script = format!("cd -- {} && if [ -z \"$(git rev-parse --show-prefix)\" ]; then git reset -q; else git reset -q -- .; fi", remote_path_arg(folder));
+    format!("bash -c {}", shell_quote(&script))
 }
 
 #[tauri::command]
@@ -368,7 +400,8 @@ fn build_commit_message(summary: &str, body: Option<&str>) -> String {
 // "Nothing staged" means the index tree matches HEAD's (or, on an unborn
 // branch with no HEAD yet, an empty index) — the same condition `git commit`
 // itself refuses on, so surfacing it here rather than letting an identical
-// commit through keeps the CLI and in-app behavior aligned.
+// commit through keeps the CLI and in-app behavior aligned. In a subfolder
+// workspace only the folder's staged changes are committed.
 fn commit_git_changes_blocking(folder: &str, summary: &str, body: Option<&str>) -> Result<(), AppError> {
     let repo = git2::Repository::discover(folder)?;
     // A mid-merge/rebase/cherry-pick repo needs the extra parents (MERGE_HEAD
@@ -380,21 +413,54 @@ fn commit_git_changes_blocking(folder: &str, summary: &str, body: Option<&str>) 
         return Err(AppError::git("Repository has an in-progress merge, rebase, or cherry-pick — finish it in the terminal"));
     }
     let mut index = repo.index()?;
-    let tree_id = index.write_tree()?;
     let head = repo.head().ok().and_then(|h| h.peel_to_commit().ok());
-    let nothing_staged = match &head {
-        Some(parent) => parent.tree_id() == tree_id,
-        None => index.len() == 0,
+    let prefix = repo_prefix(&repo, Path::new(folder));
+    let tree_id = if prefix.is_empty() {
+        let tree_id = index.write_tree()?;
+        let nothing_staged = match &head {
+            Some(parent) => parent.tree_id() == tree_id,
+            None => index.len() == 0,
+        };
+        if nothing_staged {
+            return Err(AppError::git("Nothing staged to commit"));
+        }
+        tree_id
+    } else {
+        let head_tree = head.as_ref().map(git2::Commit::tree).transpose()?;
+        folder_commit_tree(&repo, &index, head_tree.as_ref(), &prefix)?
     };
-    if nothing_staged {
-        return Err(AppError::git("Nothing staged to commit"));
-    }
     let tree = repo.find_tree(tree_id)?;
     let sig = repo.signature()?;
     let message = build_commit_message(summary, body);
     let parents: Vec<&git2::Commit> = head.iter().collect();
     repo.commit(Some("HEAD"), &sig, &sig, &message, &tree, &parents)?;
     Ok(())
+}
+
+// HEAD's tree with the folder's staged changes applied, written from a scratch
+// in-memory index. The real index needs no update: its in-folder entries match
+// the new HEAD, and changes staged outside the folder stay staged.
+fn folder_commit_tree(repo: &git2::Repository, index: &git2::Index, head: Option<&git2::Tree>, prefix: &str) -> Result<git2::Oid, AppError> {
+    if index.has_conflicts() {
+        return Err(AppError::git("The index has unresolved conflicts — resolve them before committing"));
+    }
+    let mut diff = repo.diff_tree_to_index(head, Some(index), None)?;
+    diff.find_similar(Some(git2::DiffFindOptions::new().renames(true)))?;
+    let paths = staged_paths_touching(&diff, prefix);
+    if paths.is_empty() {
+        return Err(AppError::git("Nothing staged in this folder to commit"));
+    }
+    let mut folder_index = git2::Index::new()?;
+    if let Some(tree) = head {
+        folder_index.read_tree(tree)?;
+    }
+    for path in &paths {
+        folder_index.remove_path(Path::new(path))?;
+        if let Some(entry) = index.get_path(Path::new(path), 0) {
+            folder_index.add(&entry)?;
+        }
+    }
+    Ok(folder_index.write_tree_to(repo)?)
 }
 
 #[tauri::command]
@@ -404,9 +470,37 @@ pub async fn commit_git_changes(folder: String, summary: String, body: Option<St
         .map_err(AppError::io)?
 }
 
+// At the repo root this is a plain `git commit`. In a subfolder it commits a
+// scratch index (`GIT_INDEX_FILE`) built from HEAD plus the folder's staged
+// changes, both sides of a rename across the folder boundary included, like
+// `folder_commit_tree`. `git commit -- .` can't do this: it commits the
+// paths' working-tree state, unstaged edits included. Going through
+// `git commit` itself keeps hooks, signing and the reflog unchanged.
 fn build_remote_commit_command(folder: &str, summary: &str, body: Option<&str>) -> String {
-    let message = build_commit_message(summary, body);
-    format!("git -C {} commit -m {}", remote_path_arg(folder), shell_quote(&message))
+    let message = shell_quote(&build_commit_message(summary, body));
+    let in_progress = shell_quote("Repository has an in-progress merge, rebase, or cherry-pick — finish it in the terminal");
+    let nothing = shell_quote("Nothing staged in this folder to commit");
+    let script = format!(
+        "cd -- {safe} && prefix=$(git rev-parse --show-prefix) || exit 1; \
+         if [ -z \"$prefix\" ]; then exec git commit -m {message}; fi; \
+         cd -- \"$(git rev-parse --show-toplevel)\" || exit 1; \
+         for s in MERGE_HEAD CHERRY_PICK_HEAD REVERT_HEAD rebase-merge rebase-apply; do \
+         if [ -e \"$(git rev-parse --git-path \"$s\")\" ]; then printf '%s\\n' {in_progress} >&2; exit 1; fi; done; \
+         tmp=$(mktemp -d) || exit 1; trap 'rm -rf -- \"$tmp\"' EXIT; \
+         git diff --cached -M --name-status -z > \"$tmp/changes\" || exit 1; \
+         while IFS= read -r -d '' st && IFS= read -r -d '' a; do b=$a; \
+         case $st in R*) IFS= read -r -d '' b;; esac; \
+         case $a in \"$prefix\"*) ;; *) case $b in \"$prefix\"*) ;; *) continue;; esac;; esac; \
+         printf '%s\\0%s\\0' \"$a\" \"$b\"; done < \"$tmp/changes\" > \"$tmp/paths\"; \
+         if [ ! -s \"$tmp/paths\" ]; then printf '%s\\n' {nothing} >&2; exit 1; fi; \
+         xargs -0 env GIT_LITERAL_PATHSPECS=1 git ls-files -s -z -- < \"$tmp/paths\" > \"$tmp/entries\" || exit 1; \
+         export GIT_INDEX_FILE=\"$tmp/index\"; \
+         if git rev-parse -q --verify HEAD >/dev/null; then git read-tree HEAD || exit 1; fi; \
+         git update-index -z --force-remove --stdin < \"$tmp/paths\" && \
+         git update-index -z --index-info < \"$tmp/entries\" && git commit -q -m {message}",
+        safe = remote_path_arg(folder),
+    );
+    format!("bash -c {}", shell_quote(&script))
 }
 
 // `check_ssh_output` reads stderr only, but several `git` subcommands' most
@@ -660,6 +754,186 @@ mod tests {
         std::fs::remove_dir_all(&dir).ok();
     }
 
+    fn head_blob(dir: &Path, path: &str) -> Option<String> {
+        let repo = git2::Repository::open(dir).unwrap();
+        let tree = repo.head().ok()?.peel_to_tree().ok()?;
+        let blob = tree.get_path(Path::new(path)).ok()?.to_object(&repo).ok()?.peel_to_blob().ok()?;
+        Some(String::from_utf8_lossy(blob.content()).into_owned())
+    }
+
+    // `apps/web/a.txt` modified and `apps/web/gone.txt` deleted inside the
+    // folder, `other/b.txt` modified outside it — all staged.
+    fn subfolder_commit_repo(tag: &str) -> (std::path::PathBuf, String) {
+        let dir = diff_test_repo(tag);
+        set_test_identity(&dir);
+        commit_test_files(&dir, &[("apps/web/a.txt", "a1\n"), ("apps/web/gone.txt", "gone\n"), ("other/b.txt", "b1\n")]);
+        std::fs::write(dir.join("apps/web/a.txt"), "a2\n").unwrap();
+        std::fs::write(dir.join("other/b.txt"), "b2\n").unwrap();
+        std::fs::remove_file(dir.join("apps/web/gone.txt")).unwrap();
+        let root = dir.to_str().unwrap().to_string();
+        for path in ["apps/web/a.txt", "apps/web/gone.txt", "other/b.txt"] {
+            stage_git_file_blocking(&root, path).unwrap();
+        }
+        (dir, root)
+    }
+
+    fn assert_subfolder_commit(dir: &Path, root: &str, message: &str) {
+        let repo = git2::Repository::open(dir).unwrap();
+        assert_eq!(repo.head().unwrap().peel_to_commit().unwrap().message().map(str::trim_end), Some(message));
+        assert_eq!(head_blob(dir, "apps/web/a.txt").as_deref(), Some("a2\n"));
+        assert_eq!(head_blob(dir, "apps/web/gone.txt"), None);
+        assert_eq!(head_blob(dir, "other/b.txt").as_deref(), Some("b1\n"));
+        assert!(!is_staged(root, "apps/web/a.txt"));
+        assert!(!is_staged(root, "apps/web/gone.txt"));
+        assert!(is_staged(root, "other/b.txt"));
+    }
+
+    fn assert_subfolder_unstaged(root: &str) {
+        assert!(!is_staged(root, "apps/web/a.txt"));
+        assert!(!is_staged(root, "apps/web/gone.txt"));
+        assert!(is_staged(root, "other/b.txt"));
+    }
+
+    fn move_out_repo(tag: &str) -> (std::path::PathBuf, String) {
+        let dir = diff_test_repo(tag);
+        set_test_identity(&dir);
+        commit_test_files(&dir, &[("apps/web/page.txt", "a file that moves out of the folder\n")]);
+        std::fs::rename(dir.join("apps/web/page.txt"), dir.join("moved.txt")).unwrap();
+        let root = dir.to_str().unwrap().to_string();
+        stage_git_file_blocking(&root, "apps/web/page.txt").unwrap();
+        stage_git_file_blocking(&root, "moved.txt").unwrap();
+        (dir, root)
+    }
+
+    fn assert_move_out_committed(dir: &Path, root: &str) {
+        assert_eq!(head_blob(dir, "apps/web/page.txt"), None);
+        assert_eq!(head_blob(dir, "moved.txt").as_deref(), Some("a file that moves out of the folder\n"));
+        assert!(!is_staged(root, "moved.txt"));
+    }
+
+    #[test]
+    fn commit_git_changes_in_a_subfolder_commits_only_the_folder_and_keeps_the_rest_staged() {
+        let (dir, root) = subfolder_commit_repo("commit-subfolder");
+
+        commit_git_changes_blocking(dir.join("apps/web").to_str().unwrap(), "Web change", None).unwrap();
+
+        assert_subfolder_commit(&dir, &root, "Web change");
+        assert_eq!(std::fs::read_to_string(dir.join("other/b.txt")).unwrap(), "b2\n");
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn commit_git_changes_at_the_repo_root_still_commits_every_staged_change() {
+        let (dir, root) = subfolder_commit_repo("commit-root-whole-index");
+
+        commit_git_changes_blocking(&root, "Everything", None).unwrap();
+
+        assert_eq!(head_blob(&dir, "apps/web/a.txt").as_deref(), Some("a2\n"));
+        assert_eq!(head_blob(&dir, "other/b.txt").as_deref(), Some("b2\n"));
+        assert!(!is_staged(&root, "other/b.txt"));
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn commit_git_changes_in_a_subfolder_errors_when_nothing_is_staged_there() {
+        let dir = diff_test_repo("commit-subfolder-nothing");
+        set_test_identity(&dir);
+        commit_test_files(&dir, &[("apps/web/a.txt", "a\n"), ("other/b.txt", "b\n")]);
+        std::fs::write(dir.join("apps/web/a.txt"), "unstaged\n").unwrap();
+        std::fs::write(dir.join("other/b.txt"), "b2\n").unwrap();
+        stage_git_file_blocking(dir.to_str().unwrap(), "other/b.txt").unwrap();
+        let head = git2::Repository::open(&dir).unwrap().head().unwrap().target();
+
+        let err = commit_git_changes_blocking(dir.join("apps/web").to_str().unwrap(), "msg", None).unwrap_err();
+
+        assert!(format!("{err:?}").contains("Nothing staged in this folder"), "{err:?}");
+        assert_eq!(git2::Repository::open(&dir).unwrap().head().unwrap().target(), head);
+        assert!(is_staged(dir.to_str().unwrap(), "other/b.txt"));
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    // An unborn branch with `apps/web/a.txt` and `other/b.txt` staged.
+    fn unborn_subfolder_repo(tag: &str) -> (std::path::PathBuf, String) {
+        let dir = std::env::temp_dir().join(format!(
+            "atelier-{tag}-{}-{:?}",
+            std::process::id(),
+            std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()
+        ));
+        std::fs::create_dir_all(dir.join("apps/web")).unwrap();
+        std::fs::create_dir_all(dir.join("other")).unwrap();
+        git2::Repository::init(&dir).unwrap();
+        set_test_identity(&dir);
+        std::fs::write(dir.join("apps/web/a.txt"), "a\n").unwrap();
+        std::fs::write(dir.join("other/b.txt"), "b\n").unwrap();
+        let root = dir.to_str().unwrap().to_string();
+        stage_git_file_blocking(&root, "apps/web/a.txt").unwrap();
+        stage_git_file_blocking(&root, "other/b.txt").unwrap();
+        (dir, root)
+    }
+
+    fn assert_unborn_folder_committed(dir: &Path, root: &str) {
+        let repo = git2::Repository::open(dir).unwrap();
+        assert_eq!(repo.head().unwrap().peel_to_commit().unwrap().parent_count(), 0);
+        assert_eq!(head_blob(dir, "apps/web/a.txt").as_deref(), Some("a\n"));
+        assert_eq!(head_blob(dir, "other/b.txt"), None);
+        assert!(is_staged(root, "other/b.txt"));
+        assert!(!is_staged(root, "apps/web/a.txt"));
+    }
+
+    #[test]
+    fn commit_git_changes_in_a_subfolder_makes_the_first_commit_of_an_unborn_branch() {
+        let (dir, root) = unborn_subfolder_repo("commit-subfolder-unborn");
+
+        commit_git_changes_blocking(dir.join("apps/web").to_str().unwrap(), "First", None).unwrap();
+
+        assert_unborn_folder_committed(&dir, &root);
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    // The Diff tab shows a move out of the folder as one staged rename row, so
+    // committing it takes both halves rather than leaving the file gone from
+    // HEAD with its new copy still staged.
+    #[test]
+    fn commit_git_changes_in_a_subfolder_takes_a_rename_out_of_the_folder_whole() {
+        let (dir, root) = move_out_repo("commit-subfolder-move-out");
+
+        commit_git_changes_blocking(dir.join("apps/web").to_str().unwrap(), "Move", None).unwrap();
+
+        assert_move_out_committed(&dir, &root);
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn commit_git_changes_in_a_glob_named_subfolder_matches_it_literally() {
+        for (folder, siblings) in glob_folder_cases() {
+            let dir = glob_folder_repo(folder, &siblings);
+            set_test_identity(&dir);
+            let root = dir.to_str().unwrap();
+            stage_all_git_changes_blocking(root).unwrap();
+
+            commit_git_changes_blocking(dir.join(folder).to_str().unwrap(), "Folder only", None).unwrap();
+
+            assert_eq!(head_blob(&dir, &format!("{folder}/page.txt")).as_deref(), Some("two\n"), "{folder}");
+            for sibling in &siblings {
+                let page = format!("{sibling}/page.txt");
+                assert_eq!(head_blob(&dir, &page).as_deref(), Some("one\n"), "{sibling}");
+                assert!(is_staged(root, &page), "{sibling}");
+            }
+            std::fs::remove_dir_all(&dir).ok();
+        }
+    }
+
+    #[test]
+    fn unstage_all_git_changes_in_a_subfolder_leaves_the_rest_of_the_repo_staged() {
+        let (dir, root) = subfolder_commit_repo("unstage-all-subfolder");
+
+        unstage_all_git_changes_blocking(dir.join("apps/web").to_str().unwrap()).unwrap();
+
+        assert_subfolder_unstaged(&root);
+        assert_eq!(std::fs::read_to_string(dir.join("apps/web/a.txt")).unwrap(), "a2\n");
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
     #[test]
     fn build_commit_message_omits_blank_body() {
         assert_eq!(build_commit_message("Summary", None), "Summary");
@@ -672,15 +946,115 @@ mod tests {
     }
 
     #[test]
-    fn build_remote_commit_command_quotes_the_message() {
-        let cmd = build_remote_commit_command("/repo", "Fix bug", None);
-        assert_eq!(cmd, "git -C '/repo' commit -m 'Fix bug'");
+    fn build_remote_commit_command_runs_a_plain_commit_at_the_repo_root() {
+        let script = remote_script(&build_remote_commit_command("~/repo", "Fix bug", None));
+        assert!(script.starts_with("cd -- \"$HOME\"/'repo' && prefix=$(git rev-parse --show-prefix) || exit 1; if [ -z \"$prefix\" ]; then exec git commit -m 'Fix bug'; fi;"));
     }
 
     #[test]
-    fn build_remote_commit_command_includes_body_in_the_quoted_message() {
-        let cmd = build_remote_commit_command("/repo", "Fix bug", Some("Details here"));
-        assert_eq!(cmd, "git -C '/repo' commit -m 'Fix bug\n\nDetails here'");
+    fn build_remote_commit_command_commits_a_scratch_index_in_a_subfolder_never_the_pathspec_form() {
+        let script = remote_script(&build_remote_commit_command("/repo", "Fix bug", Some("Details here")));
+        assert!(script.contains("export GIT_INDEX_FILE=\"$tmp/index\""));
+        assert!(script.ends_with("git commit -q -m 'Fix bug\n\nDetails here'"));
+        assert!(!script.contains("commit -- ."));
+        assert!(!script.contains("--only"));
+    }
+
+    fn remote_commit_shell() -> Option<std::path::PathBuf> {
+        let shell = guard_shell();
+        if shell.is_none() {
+            eprintln!("skipping: no bash available");
+        }
+        shell
+    }
+
+    fn run_remote_command(shell: &Path, cmd: &str) -> std::process::Output {
+        std::process::Command::new(shell).arg("-c").arg(cmd).output().unwrap()
+    }
+
+    fn slash_path(path: &Path) -> String {
+        path.to_str().unwrap().replace('\\', "/")
+    }
+
+    #[test]
+    fn remote_commit_in_a_subfolder_commits_only_the_folder_and_keeps_the_rest_staged() {
+        let Some(shell) = remote_commit_shell() else { return };
+        let (dir, root) = subfolder_commit_repo("remote-commit-subfolder");
+        let folder = slash_path(&dir.join("apps/web"));
+
+        let output = run_remote_command(&shell, &build_remote_commit_command(&folder, "Web's change", None));
+
+        assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+        assert_subfolder_commit(&dir, &root, "Web's change");
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn remote_commit_in_a_subfolder_makes_the_first_commit_of_an_unborn_branch() {
+        let Some(shell) = remote_commit_shell() else { return };
+        let (dir, root) = unborn_subfolder_repo("remote-commit-subfolder-unborn");
+
+        let output = run_remote_command(&shell, &build_remote_commit_command(&slash_path(&dir.join("apps/web")), "First", None));
+
+        assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+        assert_unborn_folder_committed(&dir, &root);
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn remote_commit_at_the_repo_root_still_commits_every_staged_change() {
+        let Some(shell) = remote_commit_shell() else { return };
+        let (dir, root) = subfolder_commit_repo("remote-commit-root");
+
+        let output = run_remote_command(&shell, &build_remote_commit_command(&slash_path(&dir), "Everything", None));
+
+        assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+        assert_eq!(head_blob(&dir, "apps/web/a.txt").as_deref(), Some("a2\n"));
+        assert_eq!(head_blob(&dir, "other/b.txt").as_deref(), Some("b2\n"));
+        assert!(!is_staged(&root, "other/b.txt"));
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn remote_commit_in_a_subfolder_errors_when_nothing_is_staged_there() {
+        let Some(shell) = remote_commit_shell() else { return };
+        let dir = diff_test_repo("remote-commit-nothing");
+        set_test_identity(&dir);
+        commit_test_files(&dir, &[("apps/web/a.txt", "a\n"), ("other/b.txt", "b\n")]);
+        std::fs::write(dir.join("other/b.txt"), "b2\n").unwrap();
+        stage_git_file_blocking(dir.to_str().unwrap(), "other/b.txt").unwrap();
+        let head = git2::Repository::open(&dir).unwrap().head().unwrap().target();
+
+        let output = run_remote_command(&shell, &build_remote_commit_command(&slash_path(&dir.join("apps/web")), "msg", None));
+
+        assert!(!output.status.success());
+        assert!(String::from_utf8_lossy(&output.stderr).contains("Nothing staged in this folder to commit"));
+        assert_eq!(git2::Repository::open(&dir).unwrap().head().unwrap().target(), head);
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn remote_commit_in_a_subfolder_takes_a_rename_out_of_the_folder_whole() {
+        let Some(shell) = remote_commit_shell() else { return };
+        let (dir, root) = move_out_repo("remote-commit-move-out");
+
+        let output = run_remote_command(&shell, &build_remote_commit_command(&slash_path(&dir.join("apps/web")), "Move", None));
+
+        assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+        assert_move_out_committed(&dir, &root);
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn remote_unstage_all_in_a_subfolder_leaves_the_rest_of_the_repo_staged() {
+        let Some(shell) = remote_commit_shell() else { return };
+        let (dir, root) = subfolder_commit_repo("remote-unstage-subfolder");
+
+        let output = run_remote_command(&shell, &build_unstage_all_remote_command(&slash_path(&dir.join("apps/web"))));
+
+        assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+        assert_subfolder_unstaged(&root);
+        std::fs::remove_dir_all(&dir).ok();
     }
 
     #[test]
@@ -1042,8 +1416,11 @@ mod tests {
     }
 
     #[test]
-    fn build_unstage_all_remote_command_runs_a_quiet_reset() {
-        assert_eq!(build_unstage_all_remote_command("~/repo"), "git -C \"$HOME\"/'repo' reset -q");
+    fn build_unstage_all_remote_command_resets_the_whole_index_only_at_the_repo_root() {
+        assert_eq!(
+            remote_script(&build_unstage_all_remote_command("~/repo")),
+            "cd -- \"$HOME\"/'repo' && if [ -z \"$(git rev-parse --show-prefix)\" ]; then git reset -q; else git reset -q -- .; fi"
+        );
     }
 
     #[test]
