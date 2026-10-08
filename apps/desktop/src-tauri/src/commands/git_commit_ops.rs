@@ -65,9 +65,8 @@ fn head_tree_entry(repo: &git2::Repository, rel: &Path) -> Option<git2::TreeEntr
     head_tree(repo)?.get_path(rel).ok()
 }
 
-// Both sides of every staged change with at least one side under `prefix`, so
-// a rename across the folder boundary (one in-folder row in the Diff tab) is
-// taken whole once `diff` has had its renames found.
+// Both sides of each staged change touching `prefix`, so a rename found in
+// `diff` across the folder boundary is taken whole.
 fn staged_paths_touching(diff: &git2::Diff, prefix: &str) -> std::collections::BTreeSet<String> {
     let mut paths = std::collections::BTreeSet::new();
     for delta in diff.deltas() {
@@ -81,11 +80,16 @@ fn staged_paths_touching(diff: &git2::Diff, prefix: &str) -> std::collections::B
 
 fn reset_index_path_to_head(repo: &git2::Repository, path: &str, head_entry: Option<&git2::TreeEntry>) -> Result<(), AppError> {
     let mut index = repo.index()?;
+    reset_entry_to_head(&mut index, path, head_entry)?;
+    index.write()?;
+    Ok(())
+}
+
+fn reset_entry_to_head(index: &mut git2::Index, path: &str, head_entry: Option<&git2::TreeEntry>) -> Result<(), AppError> {
     index.remove_path(Path::new(path))?;
     if let Some(entry) = head_entry {
         index.add(&head_index_entry(path, entry))?;
     }
-    index.write()?;
     Ok(())
 }
 
@@ -185,10 +189,8 @@ fn unstage_all_git_changes_blocking(folder: &str) -> Result<(), AppError> {
         let head = head_tree(&repo);
         let diff = repo.diff_tree_to_index(head.as_ref(), Some(&index), None)?;
         for path in staged_paths_touching(&diff, &prefix) {
-            index.remove_path(Path::new(&path))?;
-            if let Some(entry) = head.as_ref().and_then(|t| t.get_path(Path::new(&path)).ok()) {
-                index.add(&head_index_entry(&path, &entry))?;
-            }
+            let head_entry = head.as_ref().and_then(|t| t.get_path(Path::new(&path)).ok());
+            reset_entry_to_head(&mut index, &path, head_entry.as_ref())?;
         }
         index.write()?;
         return Ok(());
@@ -211,8 +213,13 @@ pub async fn unstage_all_git_changes(folder: String) -> Result<(), AppError> {
         .map_err(AppError::io)?
 }
 
+// Enters `folder` and sets `$prefix` to its repo prefix (empty at the root).
+fn remote_folder_prefix_script(folder: &str) -> String {
+    format!("cd -- {} && prefix=$(git rev-parse --show-prefix) || exit 1;", remote_path_arg(folder))
+}
+
 fn build_unstage_all_remote_command(folder: &str) -> String {
-    let script = format!("cd -- {} && if [ -z \"$(git rev-parse --show-prefix)\" ]; then git reset -q; else git reset -q -- .; fi", remote_path_arg(folder));
+    let script = format!("{} if [ -z \"$prefix\" ]; then git reset -q; else git reset -q -- .; fi", remote_folder_prefix_script(folder));
     format!("bash -c {}", shell_quote(&script))
 }
 
@@ -426,8 +433,8 @@ fn commit_git_changes_blocking(folder: &str, summary: &str, body: Option<&str>) 
         }
         tree_id
     } else {
-        let head_tree = head.as_ref().map(git2::Commit::tree).transpose()?;
-        folder_commit_tree(&repo, &index, head_tree.as_ref(), &prefix)?
+        let parent_tree = head.as_ref().map(git2::Commit::tree).transpose()?;
+        folder_commit_tree(&repo, &index, parent_tree.as_ref(), &prefix)?
     };
     let tree = repo.find_tree(tree_id)?;
     let sig = repo.signature()?;
@@ -475,17 +482,25 @@ pub async fn commit_git_changes(folder: String, summary: String, body: Option<St
 // changes, both sides of a rename across the folder boundary included, like
 // `folder_commit_tree`. `git commit -- .` can't do this: it commits the
 // paths' working-tree state, unstaged edits included. Going through
-// `git commit` itself keeps hooks, signing and the reflog unchanged.
+// `git commit` itself keeps hooks, signing and the reflog unchanged; as with
+// `git commit --only`, every path the commit changed (hook re-stages
+// included) is then copied from the scratch index back into the real one.
+// `entries` keeps only exact-path `ls-files` records, since even a literal
+// pathspec also matches a directory's contents.
 fn build_remote_commit_command(folder: &str, summary: &str, body: Option<&str>) -> String {
     let message = shell_quote(&build_commit_message(summary, body));
     let in_progress = shell_quote("Repository has an in-progress merge, rebase, or cherry-pick — finish it in the terminal");
+    let conflicts = shell_quote("The index has unresolved conflicts — resolve them before committing");
     let nothing = shell_quote("Nothing staged in this folder to commit");
     let script = format!(
-        "cd -- {safe} && prefix=$(git rev-parse --show-prefix) || exit 1; \
+        "{enter} \
          if [ -z \"$prefix\" ]; then exec git commit -m {message}; fi; \
          cd -- \"$(git rev-parse --show-toplevel)\" || exit 1; \
          for s in MERGE_HEAD CHERRY_PICK_HEAD REVERT_HEAD rebase-merge rebase-apply; do \
          if [ -e \"$(git rev-parse --git-path \"$s\")\" ]; then printf '%s\\n' {in_progress} >&2; exit 1; fi; done; \
+         if [ -n \"$(git ls-files -u)\" ]; then printf '%s\\n' {conflicts} >&2; exit 1; fi; \
+         entries() {{ while IFS= read -r -d '' p; do GIT_LITERAL_PATHSPECS=1 git ls-files -s -z -- \"$p\" | \
+         while IFS= read -r -d '' e; do if [ \"${{e#*\t}}\" = \"$p\" ]; then printf '%s\\0' \"$e\"; fi; done; done; }}; \
          tmp=$(mktemp -d) || exit 1; trap 'rm -rf -- \"$tmp\"' EXIT; \
          git diff --cached -M --name-status -z > \"$tmp/changes\" || exit 1; \
          while IFS= read -r -d '' st && IFS= read -r -d '' a; do b=$a; \
@@ -493,12 +508,16 @@ fn build_remote_commit_command(folder: &str, summary: &str, body: Option<&str>) 
          case $a in \"$prefix\"*) ;; *) case $b in \"$prefix\"*) ;; *) continue;; esac;; esac; \
          printf '%s\\0%s\\0' \"$a\" \"$b\"; done < \"$tmp/changes\" > \"$tmp/paths\"; \
          if [ ! -s \"$tmp/paths\" ]; then printf '%s\\n' {nothing} >&2; exit 1; fi; \
-         xargs -0 env GIT_LITERAL_PATHSPECS=1 git ls-files -s -z -- < \"$tmp/paths\" > \"$tmp/entries\" || exit 1; \
+         entries < \"$tmp/paths\" > \"$tmp/entries\" || exit 1; \
          export GIT_INDEX_FILE=\"$tmp/index\"; \
          if git rev-parse -q --verify HEAD >/dev/null; then git read-tree HEAD || exit 1; fi; \
          git update-index -z --force-remove --stdin < \"$tmp/paths\" && \
-         git update-index -z --index-info < \"$tmp/entries\" && git commit -q -m {message}",
-        safe = remote_path_arg(folder),
+         git update-index -z --index-info < \"$tmp/entries\" && git commit -q -m {message} || exit 1; \
+         git diff-tree --root -r -z --name-only --no-commit-id HEAD > \"$tmp/committed\" && \
+         entries < \"$tmp/committed\" > \"$tmp/synced\" || exit 1; unset GIT_INDEX_FILE; \
+         git update-index -z --force-remove --stdin < \"$tmp/committed\" && \
+         git update-index -z --index-info < \"$tmp/synced\"",
+        enter = remote_folder_prefix_script(folder),
     );
     format!("bash -c {}", shell_quote(&script))
 }
@@ -543,7 +562,7 @@ mod tests {
     use super::*;
     use crate::commands::git_diff::read_git_diff_blocking;
     use crate::commands::git_status::git_statuses;
-    use crate::commands::git_test_support::{commit_test_files, diff_test_repo, disable_autocrlf, glob_folder_cases, glob_folder_repo, set_test_identity};
+    use crate::commands::git_test_support::{commit_test_files, diff_test_repo, disable_autocrlf, glob_folder_cases, glob_folder_repo, set_test_identity, unique_test_dir};
 
     fn is_staged(folder: &str, path: &str) -> bool {
         git_statuses(folder).unwrap_or_default().by_path.get(path).is_some_and(|(_, staged)| *staged)
@@ -854,11 +873,7 @@ mod tests {
 
     // An unborn branch with `apps/web/a.txt` and `other/b.txt` staged.
     fn unborn_subfolder_repo(tag: &str) -> (std::path::PathBuf, String) {
-        let dir = std::env::temp_dir().join(format!(
-            "atelier-{tag}-{}-{:?}",
-            std::process::id(),
-            std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()
-        ));
+        let dir = unique_test_dir(tag);
         std::fs::create_dir_all(dir.join("apps/web")).unwrap();
         std::fs::create_dir_all(dir.join("other")).unwrap();
         git2::Repository::init(&dir).unwrap();
@@ -923,6 +938,113 @@ mod tests {
         }
     }
 
+    // Stages a three-way conflict on `other/b.txt`, outside the folder, with no
+    // merge in progress.
+    fn stage_outside_conflict(dir: &Path) {
+        let repo = git2::Repository::open(dir).unwrap();
+        let mut index = repo.index().unwrap();
+        let path = "other/b.txt";
+        index.remove_path(Path::new(path)).unwrap();
+        for stage in 1..=3u16 {
+            let id = repo.blob(format!("side {stage}\n").as_bytes()).unwrap();
+            index
+                .add(&git2::IndexEntry {
+                    ctime: git2::IndexTime::new(0, 0),
+                    mtime: git2::IndexTime::new(0, 0),
+                    dev: 0,
+                    ino: 0,
+                    mode: 0o100644,
+                    uid: 0,
+                    gid: 0,
+                    file_size: 0,
+                    id,
+                    flags: path.len() as u16 | (stage << 12),
+                    flags_extended: 0,
+                    path: path.as_bytes().to_vec(),
+                })
+                .unwrap();
+        }
+        index.write().unwrap();
+        assert!(index.has_conflicts());
+    }
+
+    fn head_id(dir: &Path) -> Option<git2::Oid> {
+        git2::Repository::open(dir).unwrap().head().unwrap().target()
+    }
+
+    #[test]
+    fn commit_git_changes_in_a_subfolder_refuses_any_conflicted_index_entry() {
+        let (dir, _) = subfolder_commit_repo("commit-subfolder-conflict");
+        stage_outside_conflict(&dir);
+        let head = head_id(&dir);
+
+        let err = commit_git_changes_blocking(dir.join("apps/web").to_str().unwrap(), "msg", None).unwrap_err();
+
+        assert!(format!("{err:?}").contains("unresolved conflicts"), "{err:?}");
+        assert_eq!(head_id(&dir), head);
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    // `lib` (a file) moves into the folder while a new `lib/x.txt` is staged
+    // outside it, so the moved path names a directory in the index.
+    fn file_becomes_dir_repo(tag: &str) -> (std::path::PathBuf, String) {
+        let dir = diff_test_repo(tag);
+        set_test_identity(&dir);
+        commit_test_files(&dir, &[("lib", "a file named lib\n"), ("apps/web/keep.txt", "keep\n")]);
+        std::fs::rename(dir.join("lib"), dir.join("apps/web/lib")).unwrap();
+        std::fs::create_dir_all(dir.join("lib")).unwrap();
+        std::fs::write(dir.join("lib/x.txt"), "outside\n").unwrap();
+        let root = dir.to_str().unwrap().to_string();
+        let repo = git2::Repository::open(&dir).unwrap();
+        let mut index = repo.index().unwrap();
+        index.remove_path(Path::new("lib")).unwrap();
+        index.add_path(Path::new("apps/web/lib")).unwrap();
+        index.add_path(Path::new("lib/x.txt")).unwrap();
+        index.write().unwrap();
+        (dir, root)
+    }
+
+    fn assert_file_moved_in_without_the_new_dir(dir: &Path, root: &str) {
+        assert_eq!(head_blob(dir, "apps/web/lib").as_deref(), Some("a file named lib\n"));
+        assert_eq!(head_blob(dir, "lib"), None);
+        assert_eq!(head_blob(dir, "lib/x.txt"), None);
+        assert!(is_staged(root, "lib/x.txt"));
+    }
+
+    #[test]
+    fn commit_git_changes_in_a_subfolder_takes_a_moved_path_exactly_not_as_a_directory() {
+        let (dir, root) = file_becomes_dir_repo("commit-subfolder-file-to-dir");
+
+        commit_git_changes_blocking(dir.join("apps/web").to_str().unwrap(), "Move lib", None).unwrap();
+
+        assert_file_moved_in_without_the_new_dir(&dir, &root);
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn unstage_all_git_changes_in_a_subfolder_on_an_unborn_branch_keeps_the_rest_staged() {
+        let (dir, root) = unborn_subfolder_repo("unstage-all-subfolder-unborn");
+
+        unstage_all_git_changes_blocking(dir.join("apps/web").to_str().unwrap()).unwrap();
+
+        assert!(!is_staged(&root, "apps/web/a.txt"));
+        assert!(is_staged(&root, "other/b.txt"));
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn unstage_all_git_changes_in_a_subfolder_resets_only_the_folder_half_of_a_rename() {
+        let (dir, root) = move_out_repo("unstage-all-subfolder-move-out");
+
+        unstage_all_git_changes_blocking(dir.join("apps/web").to_str().unwrap()).unwrap();
+
+        let index = git2::Repository::open(&dir).unwrap().index().unwrap();
+        assert!(index.get_path(Path::new("apps/web/page.txt"), 0).is_some());
+        assert!(index.get_path(Path::new("moved.txt"), 0).is_some());
+        assert!(is_staged(&root, "moved.txt"));
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
     #[test]
     fn unstage_all_git_changes_in_a_subfolder_leaves_the_rest_of_the_repo_staged() {
         let (dir, root) = subfolder_commit_repo("unstage-all-subfolder");
@@ -955,7 +1077,7 @@ mod tests {
     fn build_remote_commit_command_commits_a_scratch_index_in_a_subfolder_never_the_pathspec_form() {
         let script = remote_script(&build_remote_commit_command("/repo", "Fix bug", Some("Details here")));
         assert!(script.contains("export GIT_INDEX_FILE=\"$tmp/index\""));
-        assert!(script.ends_with("git commit -q -m 'Fix bug\n\nDetails here'"));
+        assert!(script.contains("git commit -q -m 'Fix bug\n\nDetails here'"));
         assert!(!script.contains("commit -- ."));
         assert!(!script.contains("--only"));
     }
@@ -1012,6 +1134,70 @@ mod tests {
         assert_eq!(head_blob(&dir, "apps/web/a.txt").as_deref(), Some("a2\n"));
         assert_eq!(head_blob(&dir, "other/b.txt").as_deref(), Some("b2\n"));
         assert!(!is_staged(&root, "other/b.txt"));
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    fn commit_remotely(shell: &Path, dir: &Path, message: &str) -> std::process::Output {
+        run_remote_command(shell, &build_remote_commit_command(&slash_path(&dir.join("apps/web")), message, None))
+    }
+
+    #[test]
+    fn remote_commit_in_a_subfolder_syncs_the_real_index_with_a_hook_that_restages() {
+        let Some(shell) = remote_commit_shell() else { return };
+        let (dir, root) = subfolder_commit_repo("remote-commit-hook");
+        let hook = dir.join(".git/hooks/pre-commit");
+        std::fs::write(&hook, "#!/bin/sh\nprintf 'hooked\\n' > apps/web/a.txt && git add apps/web/a.txt\n").unwrap();
+        #[cfg(unix)]
+        std::fs::set_permissions(&hook, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+
+        let output = commit_remotely(&shell, &dir, "Hooked");
+
+        assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+        assert_eq!(head_blob(&dir, "apps/web/a.txt").as_deref(), Some("hooked\n"));
+        assert!(git_statuses(&root).unwrap().by_path.get("apps/web/a.txt").is_none());
+        assert!(is_staged(&root, "other/b.txt"));
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn remote_commit_in_a_subfolder_takes_a_moved_path_exactly_not_as_a_directory() {
+        let Some(shell) = remote_commit_shell() else { return };
+        let (dir, root) = file_becomes_dir_repo("remote-commit-file-to-dir");
+
+        let output = commit_remotely(&shell, &dir, "Move lib");
+
+        assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+        assert_file_moved_in_without_the_new_dir(&dir, &root);
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn remote_commit_in_a_subfolder_refuses_a_repo_mid_merge() {
+        let Some(shell) = remote_commit_shell() else { return };
+        let (dir, _) = subfolder_commit_repo("remote-commit-mid-merge");
+        let head = head_id(&dir);
+        std::fs::write(dir.join(".git/MERGE_HEAD"), format!("{}\n", head.unwrap())).unwrap();
+
+        let output = commit_remotely(&shell, &dir, "Blocked");
+
+        assert!(!output.status.success());
+        assert!(String::from_utf8_lossy(&output.stderr).contains("in-progress merge"));
+        assert_eq!(head_id(&dir), head);
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn remote_commit_in_a_subfolder_refuses_any_conflicted_index_entry() {
+        let Some(shell) = remote_commit_shell() else { return };
+        let (dir, _) = subfolder_commit_repo("remote-commit-conflict");
+        stage_outside_conflict(&dir);
+        let head = head_id(&dir);
+
+        let output = commit_remotely(&shell, &dir, "Blocked");
+
+        assert!(!output.status.success());
+        assert!(String::from_utf8_lossy(&output.stderr).contains("unresolved conflicts"));
+        assert_eq!(head_id(&dir), head);
         std::fs::remove_dir_all(&dir).ok();
     }
 
@@ -1165,11 +1351,7 @@ mod tests {
 
     #[test]
     fn unstage_all_git_changes_empties_the_index_on_an_unborn_branch() {
-        let dir = std::env::temp_dir().join(format!(
-            "atelier-unstage-all-unborn-{}-{:?}",
-            std::process::id(),
-            std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()
-        ));
+        let dir = unique_test_dir("unstage-all-unborn");
         std::fs::create_dir_all(&dir).unwrap();
         git2::Repository::init(&dir).unwrap();
         std::fs::write(dir.join("a.txt"), "a\n").unwrap();
@@ -1419,7 +1601,7 @@ mod tests {
     fn build_unstage_all_remote_command_resets_the_whole_index_only_at_the_repo_root() {
         assert_eq!(
             remote_script(&build_unstage_all_remote_command("~/repo")),
-            "cd -- \"$HOME\"/'repo' && if [ -z \"$(git rev-parse --show-prefix)\" ]; then git reset -q; else git reset -q -- .; fi"
+            "cd -- \"$HOME\"/'repo' && prefix=$(git rev-parse --show-prefix) || exit 1; if [ -z \"$prefix\" ]; then git reset -q; else git reset -q -- .; fi"
         );
     }
 

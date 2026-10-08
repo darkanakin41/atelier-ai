@@ -197,11 +197,14 @@ Git paths when the workspace folder is a subdirectory of the repo (`GitRepoInfo.
   HEAD's tree, with every staged change touching the prefix copied over from the real index
   (deletions included). Remotely the same index is built in a `mktemp -d` file and committed with
   `GIT_INDEX_FILE=… git commit`, so hooks and signing still run; `git commit -- .` is not used
-  because it commits the paths' working-tree state, unstaged edits included. Either way the real
-  index is left alone: its in-folder entries now match the new HEAD and the rest stay staged. A
+  because it commits the paths' working-tree state, unstaged edits included. Index records are
+  copied by exact path (a literal pathspec still matches a directory's contents). Locally the real
+  index is left alone: its in-folder entries now match the new HEAD and the rest stay staged.
+  Remotely, like `git commit --only`, every path the commit changed is copied back from the scratch
+  index into the real one, so a pre-commit hook that re-stages files can't desync it. A
   rename across the folder boundary is one staged row in the Diff tab, so both halves are committed
   together. Nothing staged inside the folder is an error ("Nothing staged in this folder to
-  commit"), conflicted index entries are refused, and the first commit of an unborn branch works.
+  commit"), any conflicted index entry (in the folder or not) is refused, as is a repo mid-merge, rebase or cherry-pick, and the first commit of an unborn branch works.
   At the repo root (empty prefix) commit is unchanged: the whole index, a plain `git commit` remotely.
 - Unstage all resets only the folder's index entries to HEAD (`git reset -- .`; at the repo root
   still a full `git reset`). It does not pair renames, so unstaging a move out of the folder leaves
