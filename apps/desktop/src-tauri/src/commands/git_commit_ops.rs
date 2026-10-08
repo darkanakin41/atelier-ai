@@ -486,12 +486,16 @@ pub async fn commit_git_changes(folder: String, summary: String, body: Option<St
 // `git commit --only`, every path the commit changed (hook re-stages
 // included) is then copied from the scratch index back into the real one.
 // `entries` keeps only exact-path `ls-files` records, since even a literal
-// pathspec also matches a directory's contents.
+// pathspec also matches a directory's contents: one batched `ls-files`
+// filtered through an associative array, or one call per path on bash < 4
+// (macOS's 3.2). Any failure aborts, so a missed lookup can never turn into
+// a committed deletion.
 fn build_remote_commit_command(folder: &str, summary: &str, body: Option<&str>) -> String {
     let message = shell_quote(&build_commit_message(summary, body));
     let in_progress = shell_quote("Repository has an in-progress merge, rebase, or cherry-pick — finish it in the terminal");
     let conflicts = shell_quote("The index has unresolved conflicts — resolve them before committing");
     let nothing = shell_quote("Nothing staged in this folder to commit");
+    let sync_failed = shell_quote("The commit was created, but updating the index afterwards failed — check git status in the terminal");
     let script = format!(
         "{enter} \
          if [ -z \"$prefix\" ]; then exec git commit -m {message}; fi; \
@@ -499,8 +503,14 @@ fn build_remote_commit_command(folder: &str, summary: &str, body: Option<&str>) 
          for s in MERGE_HEAD CHERRY_PICK_HEAD REVERT_HEAD rebase-merge rebase-apply; do \
          if [ -e \"$(git rev-parse --git-path \"$s\")\" ]; then printf '%s\\n' {in_progress} >&2; exit 1; fi; done; \
          if [ -n \"$(git ls-files -u)\" ]; then printf '%s\\n' {conflicts} >&2; exit 1; fi; \
-         entries() {{ while IFS= read -r -d '' p; do GIT_LITERAL_PATHSPECS=1 git ls-files -s -z -- \"$p\" | \
-         while IFS= read -r -d '' e; do if [ \"${{e#*\t}}\" = \"$p\" ]; then printf '%s\\0' \"$e\"; fi; done; done; }}; \
+         entries() {{ if [ \"${{BASH_VERSINFO[0]}}\" -ge 4 ]; then declare -A want=(); \
+         while IFS= read -r -d '' p; do want[\"$p\"]=1; done < \"$1\"; \
+         xargs -0 env GIT_LITERAL_PATHSPECS=1 git ls-files -s -z -- < \"$1\" > \"$tmp/ls\" || return 1; \
+         while IFS= read -r -d '' e; do if [ -n \"${{want[\"${{e#*\t}}\"]+x}}\" ]; then printf '%s\\0' \"$e\"; fi; done < \"$tmp/ls\"; \
+         else while IFS= read -r -d '' p; do GIT_LITERAL_PATHSPECS=1 git ls-files -s -z -- \"$p\" > \"$tmp/ls\" || return 1; \
+         while IFS= read -r -d '' e; do if [ \"${{e#*\t}}\" = \"$p\" ]; then printf '%s\\0' \"$e\"; fi; done < \"$tmp/ls\"; \
+         done < \"$1\"; fi; }}; \
+         sync_failed() {{ printf '%s\\n' {sync_failed} >&2; exit 1; }}; \
          tmp=$(mktemp -d) || exit 1; trap 'rm -rf -- \"$tmp\"' EXIT; \
          git diff --cached -M --name-status -z > \"$tmp/changes\" || exit 1; \
          while IFS= read -r -d '' st && IFS= read -r -d '' a; do b=$a; \
@@ -508,15 +518,15 @@ fn build_remote_commit_command(folder: &str, summary: &str, body: Option<&str>) 
          case $a in \"$prefix\"*) ;; *) case $b in \"$prefix\"*) ;; *) continue;; esac;; esac; \
          printf '%s\\0%s\\0' \"$a\" \"$b\"; done < \"$tmp/changes\" > \"$tmp/paths\"; \
          if [ ! -s \"$tmp/paths\" ]; then printf '%s\\n' {nothing} >&2; exit 1; fi; \
-         entries < \"$tmp/paths\" > \"$tmp/entries\" || exit 1; \
+         entries \"$tmp/paths\" > \"$tmp/entries\" || exit 1; \
          export GIT_INDEX_FILE=\"$tmp/index\"; \
          if git rev-parse -q --verify HEAD >/dev/null; then git read-tree HEAD || exit 1; fi; \
          git update-index -z --force-remove --stdin < \"$tmp/paths\" && \
          git update-index -z --index-info < \"$tmp/entries\" && git commit -q -m {message} || exit 1; \
          git diff-tree --root -r -z --name-only --no-commit-id HEAD > \"$tmp/committed\" && \
-         entries < \"$tmp/committed\" > \"$tmp/synced\" || exit 1; unset GIT_INDEX_FILE; \
+         entries \"$tmp/committed\" > \"$tmp/synced\" || sync_failed; unset GIT_INDEX_FILE; \
          git update-index -z --force-remove --stdin < \"$tmp/committed\" && \
-         git update-index -z --index-info < \"$tmp/synced\"",
+         git update-index -z --index-info < \"$tmp/synced\" || sync_failed",
         enter = remote_folder_prefix_script(folder),
     );
     format!("bash -c {}", shell_quote(&script))
@@ -640,12 +650,7 @@ mod tests {
 
     #[test]
     fn stage_git_file_blocking_errors_on_a_non_repo() {
-        let dir = std::env::temp_dir().join(format!(
-            "atelier-stage-non-repo-{}-{:?}",
-            std::process::id(),
-            std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()
-        ));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = unique_test_dir("stage-non-repo");
         let result = stage_git_file_blocking(dir.to_str().unwrap(), "nope.txt");
         assert!(result.is_err());
         std::fs::remove_dir_all(&dir).ok();
@@ -1141,34 +1146,97 @@ mod tests {
         run_remote_command(shell, &build_remote_commit_command(&slash_path(&dir.join("apps/web")), message, None))
     }
 
-    #[test]
-    fn remote_commit_in_a_subfolder_syncs_the_real_index_with_a_hook_that_restages() {
-        let Some(shell) = remote_commit_shell() else { return };
-        let (dir, root) = subfolder_commit_repo("remote-commit-hook");
+    const BATCHED_LOOKUP: &str = "\"${BASH_VERSINFO[0]}\" -ge 4";
+
+    // The same command forced onto the per-path lookup bash < 4 takes.
+    fn per_path_lookup(cmd: &str) -> String {
+        assert!(cmd.contains(BATCHED_LOOKUP));
+        cmd.replace(BATCHED_LOOKUP, "\"${BASH_VERSINFO[0]}\" -ge 99")
+    }
+
+    fn install_hook(dir: &Path, body: &str) {
         let hook = dir.join(".git/hooks/pre-commit");
-        std::fs::write(&hook, "#!/bin/sh\nprintf 'hooked\\n' > apps/web/a.txt && git add apps/web/a.txt\n").unwrap();
+        std::fs::write(&hook, format!("#!/bin/sh\n{body}\n")).unwrap();
         #[cfg(unix)]
         std::fs::set_permissions(&hook, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    }
 
-        let output = commit_remotely(&shell, &dir, "Hooked");
+    #[test]
+    fn remote_commit_in_a_subfolder_works_with_either_index_lookup() {
+        let Some(shell) = remote_commit_shell() else { return };
+        for per_path in [false, true] {
+            let (dir, root) = subfolder_commit_repo("remote-commit-lookup");
+            install_hook(&dir, "printf 'hooked\\n' > apps/web/a.txt && git add apps/web/a.txt");
+            let cmd = build_remote_commit_command(&slash_path(&dir.join("apps/web")), "Web change", None);
+            let cmd = if per_path { per_path_lookup(&cmd) } else { cmd };
 
-        assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
-        assert_eq!(head_blob(&dir, "apps/web/a.txt").as_deref(), Some("hooked\n"));
-        assert!(git_statuses(&root).unwrap().by_path.get("apps/web/a.txt").is_none());
-        assert!(is_staged(&root, "other/b.txt"));
+            let output = run_remote_command(&shell, &cmd);
+
+            assert!(output.status.success(), "per_path={per_path}: {}", String::from_utf8_lossy(&output.stderr));
+            assert_eq!(head_blob(&dir, "apps/web/a.txt").as_deref(), Some("hooked\n"), "per_path={per_path}");
+            assert_eq!(head_blob(&dir, "apps/web/gone.txt"), None, "per_path={per_path}");
+            assert_eq!(head_blob(&dir, "other/b.txt").as_deref(), Some("b1\n"), "per_path={per_path}");
+            assert!(git_statuses(&root).unwrap().by_path.get("apps/web/a.txt").is_none(), "per_path={per_path}");
+            assert!(is_staged(&root, "other/b.txt"), "per_path={per_path}");
+            std::fs::remove_dir_all(&dir).ok();
+        }
+    }
+
+    #[test]
+    fn remote_commit_in_a_glob_named_subfolder_matches_it_literally() {
+        let Some(shell) = remote_commit_shell() else { return };
+        for (folder, siblings) in glob_folder_cases() {
+            let dir = glob_folder_repo(folder, &siblings);
+            set_test_identity(&dir);
+            let root = dir.to_str().unwrap();
+            stage_all_git_changes_blocking(root).unwrap();
+
+            let output = run_remote_command(&shell, &build_remote_commit_command(&slash_path(&dir.join(folder)), "Folder only", None));
+
+            assert!(output.status.success(), "{folder}: {}", String::from_utf8_lossy(&output.stderr));
+            assert_eq!(head_blob(&dir, &format!("{folder}/page.txt")).as_deref(), Some("two\n"), "{folder}");
+            assert_eq!(head_blob(&dir, &format!("{folder}/gone.txt")), None, "{folder}");
+            for sibling in &siblings {
+                let page = format!("{sibling}/page.txt");
+                assert_eq!(head_blob(&dir, &page).as_deref(), Some("one\n"), "{sibling}");
+                assert!(is_staged(root, &page), "{sibling}");
+            }
+            std::fs::remove_dir_all(&dir).ok();
+        }
+    }
+
+    #[test]
+    fn remote_commit_in_a_subfolder_leaves_head_and_index_alone_when_a_hook_rejects() {
+        let Some(shell) = remote_commit_shell() else { return };
+        let (dir, root) = subfolder_commit_repo("remote-commit-hook-rejects");
+        install_hook(&dir, "exit 1");
+        let head = head_id(&dir);
+        let index_before = std::fs::read(dir.join(".git/index")).unwrap();
+
+        let output = commit_remotely(&shell, &dir, "Rejected");
+
+        assert!(!output.status.success());
+        assert!(!String::from_utf8_lossy(&output.stderr).contains("commit was created"));
+        assert_eq!(head_id(&dir), head);
+        assert_eq!(std::fs::read(dir.join(".git/index")).unwrap(), index_before);
+        assert!(is_staged(&root, "apps/web/a.txt"));
         std::fs::remove_dir_all(&dir).ok();
     }
 
     #[test]
     fn remote_commit_in_a_subfolder_takes_a_moved_path_exactly_not_as_a_directory() {
         let Some(shell) = remote_commit_shell() else { return };
-        let (dir, root) = file_becomes_dir_repo("remote-commit-file-to-dir");
+        for per_path in [false, true] {
+            let (dir, root) = file_becomes_dir_repo("remote-commit-file-to-dir");
+            let cmd = build_remote_commit_command(&slash_path(&dir.join("apps/web")), "Move lib", None);
+            let cmd = if per_path { per_path_lookup(&cmd) } else { cmd };
 
-        let output = commit_remotely(&shell, &dir, "Move lib");
+            let output = run_remote_command(&shell, &cmd);
 
-        assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
-        assert_file_moved_in_without_the_new_dir(&dir, &root);
-        std::fs::remove_dir_all(&dir).ok();
+            assert!(output.status.success(), "per_path={per_path}: {}", String::from_utf8_lossy(&output.stderr));
+            assert_file_moved_in_without_the_new_dir(&dir, &root);
+            std::fs::remove_dir_all(&dir).ok();
+        }
     }
 
     #[test]

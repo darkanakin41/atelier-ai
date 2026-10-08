@@ -191,26 +191,31 @@ Git paths when the workspace folder is a subdirectory of the repo (`GitRepoInfo.
   `-- .` (and `ls-files --others` run inside the folder), locally by checking each path against
   the literal prefix (`folder_scope`; its libgit2 pathspec is only a pre-filter, since libgit2
   globs can't match a folder like `app/[id]/` or `a!b/` literally). The status scan still sees the
-  whole repo; the frontend drops status entries outside the folder.
-- Commit takes only the folder's staged changes; changes staged outside it stay staged and are not
-  committed. Locally (`folder_commit_tree`) the tree is written from a scratch in-memory index:
-  HEAD's tree, with every staged change touching the prefix copied over from the real index
-  (deletions included). Remotely the same index is built in a `mktemp -d` file and committed with
-  `GIT_INDEX_FILE=… git commit`, so hooks and signing still run; `git commit -- .` is not used
-  because it commits the paths' working-tree state, unstaged edits included. Index records are
-  copied by exact path (a literal pathspec still matches a directory's contents). Locally the real
-  index is left alone: its in-folder entries now match the new HEAD and the rest stay staged.
-  Remotely, like `git commit --only`, every path the commit changed is copied back from the scratch
-  index into the real one, so a pre-commit hook that re-stages files can't desync it. A
-  rename across the folder boundary is one staged row in the Diff tab, so both halves are committed
-  together. Nothing staged inside the folder is an error ("Nothing staged in this folder to
-  commit"), any conflicted index entry (in the folder or not) is refused, as is a repo mid-merge, rebase or cherry-pick, and the first commit of an unborn branch works.
-  At the repo root (empty prefix) commit is unchanged: the whole index, a plain `git commit` remotely.
+  whole repo; the frontend drops status entries outside the folder. A status read that lands (or
+  fails) after the root changed is dropped, like the diff path mapping. A move out of the folder
+  stays one staged rename row keyed by its in-folder path.
+- Commit takes only the folder's staged changes; changes staged outside it stay staged and are
+  not committed. A rename across the folder boundary is one staged row in the Diff tab, so both
+  halves are committed together. Nothing staged inside the folder is an error ("Nothing staged in
+  this folder to commit"). Any conflicted index entry, in the folder or not, is refused, as is a
+  repo mid-merge, rebase or cherry-pick. The first commit of an unborn branch works. At the repo
+  root (empty prefix) commit is unchanged: the whole index, a plain `git commit` remotely.
+  - Locally (`folder_commit_tree`) the tree is written from a scratch in-memory index: HEAD's
+    tree, with every staged change touching the prefix copied over from the real index (deletions
+    included). The real index is left alone: its in-folder entries now match the new HEAD.
+  - Remotely the same index is built in a `mktemp -d` file and committed with
+    `GIT_INDEX_FILE=… git commit`, so hooks and signing still run. `git commit -- .` is not used
+    because it commits the paths' working-tree state, unstaged edits included. Index records are
+    looked up with one batched `ls-files` and kept by exact path (a literal pathspec still matches
+    a directory's contents); bash < 4 falls back to one `ls-files` per path. Any lookup failure
+    aborts before the commit. Afterwards, like `git commit --only`, every path the commit changed
+    is copied from the scratch index back into the real one, so a pre-commit hook that re-stages
+    files can't desync it; if that copy fails, the error says the commit was still created.
+  - The real index isn't locked while hooks run: a `git add` of a committed path made during a
+    slow hook is overwritten by the copy-back (the working tree keeps the edit).
 - Unstage all resets only the folder's index entries to HEAD (`git reset -- .`; at the repo root
   still a full `git reset`). It does not pair renames, so unstaging a move out of the folder leaves
-  the outside half staged. A status read
-  that lands (or fails) after the root changed is dropped, like the diff path mapping. A move out of
-  the folder stays one staged rename row keyed by its in-folder path.
+  the outside half staged.
 - Blame takes a folder-relative path. Remote blame runs inside the folder; local blame
   (`git_blame_blocking`) prepends the canonicalized `repo_prefix` itself, since HEAD's tree and
   `blame_file` resolve paths from the repo root.
