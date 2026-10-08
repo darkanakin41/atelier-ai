@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import { readSessionStats, type SessionStats } from "@/lib/sessionStats";
+import { forgetSessionStats, readSessionStats, type SessionStats } from "@/lib/sessionStats";
 
 // Keyed by claudeSessionId so a pane's header chip and the status bar (for the
 // focused pane) read one shared fetch instead of each invoking their own.
@@ -58,6 +58,7 @@ export const useSessionStats = create<State>((set) => {
       generations.set(claudeSessionId, (generations.get(claudeSessionId) ?? 0) + 1);
       versions.delete(claudeSessionId);
       pending.delete(claudeSessionId);
+      forgetSessionStats(claudeSessionId).catch(() => {});
       set((s) => {
         if (!(claudeSessionId in s.byId)) return s;
         const { [claudeSessionId]: _removed, ...byId } = s.byId;

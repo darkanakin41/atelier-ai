@@ -213,6 +213,7 @@ pub fn run() {
             commands::usage::read_remote_usage,
             commands::session_stats::read_local_session_stats,
             commands::session_stats::read_remote_session_stats,
+            commands::session_stats::forget_session_stats,
             commands::rate_limits::read_local_rate_limits,
             commands::rate_limits::read_remote_rate_limits,
             commands::run_config::read_run_config,

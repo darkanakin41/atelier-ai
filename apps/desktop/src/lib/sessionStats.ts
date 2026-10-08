@@ -32,6 +32,11 @@ export function readSessionStats(
     : invoke<SessionStatsRead>("read_local_session_stats", { sessionId: claudeSessionId, knownVersion });
 }
 
+// Frees the backend's cached parse of a closed pane's transcript.
+export function forgetSessionStats(claudeSessionId: string): Promise<void> {
+  return invoke("forget_session_stats", { sessionId: claudeSessionId });
+}
+
 // Only Claude Code writes transcripts under ~/.claude/projects; other agents'
 // panes also carry a claudeSessionId (see makeSession) that never resolves.
 export function statsSessionId(session: Session, agentId: AgentId): string | undefined {

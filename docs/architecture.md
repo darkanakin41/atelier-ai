@@ -364,18 +364,24 @@ Account-detection commands (`src/commands/claude_account.rs`):
   parsed once and feeds the Usage ledger's own `DayBuckets`, and the parent
   and subagent files go through the ledger's owner rule (`session_days`), so
   a pane's tokens/cost match its ledger row: the parent owns any message it
-  shares with a subagent, even when its own copy is truncated. Two parent
-  transcripts sharing ids (a forked or copied session) would break that
-  parity, since only one of them owns each shared id; that hasn't been seen in
-  real transcripts. A session can have hundreds of subagent files, so they're
+  shares with a subagent, even when its own copy is truncated. Two cases
+  would break that parity, neither seen in real transcripts: two parent
+  transcripts sharing ids (a forked or copied session), since only one of
+  them owns each shared id; and one session id in two project folders, which
+  the ledger folds into one row while the chip reads only the first folder
+  it finds. A session can have hundreds of subagent files, so they're
   never all re-read: they're cached per file in the ledger's own `UsageCache`
   (seeded from disk first, so whatever the ledger already parsed is reused;
-  written back in memory only, the ledger persists it), and a read lists the
+  written back in memory only and marked unsaved, so the ledger's next save
+  writes them even when its own rows didn't change), and a read lists the
   folder's sizes/mtimes and parses only new or changed files
   (`with_fresh_files`). The parent's last parse is kept per (host, session)
   in `SessionStatsCache`, so a read where only subagents changed doesn't
-  re-read or re-transfer it. Remote: one SSH command prints the subagents'
-  `find -printf` listing, then the parent's `stat` version and either its
+  re-read or re-transfer it; the entry is dropped when the transcript goes
+  missing or the pane closes (`forget_session_stats`, called from the store's
+  `forget`). Remote: one SSH command prints the subagents' `find -maxdepth 1
+  -type f` listing (rows outside the session's `subagents/` folder are
+  dropped), then the parent's `stat` version and either its
   content or an unchanged marker (compared against the cached parse); a
   second round trip `cat`s only stale subagent files, when there are any.
   Returns `missing` / `unchanged` / `fresh { version, stats }`: the version
