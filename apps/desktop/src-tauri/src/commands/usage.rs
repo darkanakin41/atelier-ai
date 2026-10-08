@@ -100,8 +100,22 @@ fn local_date(ts: &str) -> String {
 /// Day×model usage buckets built up one parsed transcript line at a time, so
 /// a caller that also reads other fields from each line (`session_stats`)
 /// parses the JSON once and still gets numbers identical to the ledger's.
+///
+/// Claude Code writes one assistant message as several lines sharing a
+/// `message.id`, each repeating `usage` (only `output_tokens` grows as the
+/// message streams). Lines with an id are therefore held until `finish`, the
+/// last one seen per id winning; lines without an id count individually.
 #[derive(Default)]
-pub(crate) struct DayBuckets(HashMap<(String, String), (UsageTotals, HashSet<String>)>);
+pub(crate) struct DayBuckets {
+    buckets: HashMap<(String, String), (UsageTotals, HashSet<String>)>,
+    by_message: HashMap<String, MessageUsage>,
+}
+
+struct MessageUsage {
+    key: (String, String),
+    session: String,
+    totals: UsageTotals,
+}
 
 impl DayBuckets {
     /// Lines without `message.usage` (user messages, summaries) are skipped.
@@ -114,25 +128,48 @@ impl DayBuckets {
         if ts.len() < 10 {
             return;
         }
-        let date = local_date(ts);
-        let model = v["message"]["model"].as_str().unwrap_or("unknown").to_string();
-        let session = v["sessionId"].as_str().unwrap_or("").to_string();
-
-        let entry = self.0.entry((date, model)).or_default();
-        let t = &mut entry.0;
-        t.input_tokens += usage["input_tokens"].as_u64().unwrap_or(0);
-        t.output_tokens += usage["output_tokens"].as_u64().unwrap_or(0);
-        t.cache_read_tokens += usage["cache_read_input_tokens"].as_u64().unwrap_or(0);
-        t.cache_creation_tokens += usage["cache_creation_input_tokens"].as_u64().unwrap_or(0);
-        t.messages += 1;
-        if !session.is_empty() {
-            entry.1.insert(session);
+        let field = |k: &str| usage[k].as_u64().unwrap_or(0);
+        let message = MessageUsage {
+            key: (local_date(ts), v["message"]["model"].as_str().unwrap_or("unknown").to_string()),
+            session: v["sessionId"].as_str().unwrap_or("").to_string(),
+            totals: UsageTotals {
+                input_tokens: field("input_tokens"),
+                output_tokens: field("output_tokens"),
+                cache_read_tokens: field("cache_read_input_tokens"),
+                cache_creation_tokens: field("cache_creation_input_tokens"),
+                messages: 1,
+            },
+        };
+        match v["message"]["id"].as_str().filter(|id| !id.is_empty()) {
+            Some(id) => {
+                self.by_message.insert(id.to_string(), message);
+            }
+            None => self.add(message),
         }
     }
 
-    pub(crate) fn finish(self) -> Vec<DayModel> {
-        finish(self.0)
+    fn add(&mut self, m: MessageUsage) {
+        let entry = self.buckets.entry(m.key).or_default();
+        add_totals(&mut entry.0, &m.totals);
+        if !m.session.is_empty() {
+            entry.1.insert(m.session);
+        }
     }
+
+    pub(crate) fn finish(mut self) -> Vec<DayModel> {
+        for m in std::mem::take(&mut self.by_message).into_values() {
+            self.add(m);
+        }
+        finish(self.buckets)
+    }
+}
+
+fn add_totals(t: &mut UsageTotals, d: &UsageTotals) {
+    t.input_tokens += d.input_tokens;
+    t.output_tokens += d.output_tokens;
+    t.cache_read_tokens += d.cache_read_tokens;
+    t.cache_creation_tokens += d.cache_creation_tokens;
+    t.messages += d.messages;
 }
 
 /// Each transcript line is one JSON object; blank and unparseable lines are
@@ -226,11 +263,7 @@ pub fn merge(files: &[FileStats]) -> UsageStats {
     for f in files {
         for d in &f.days {
             let entry = map.entry((d.date.clone(), d.model.clone())).or_default();
-            entry.0.input_tokens += d.totals.input_tokens;
-            entry.0.output_tokens += d.totals.output_tokens;
-            entry.0.cache_read_tokens += d.totals.cache_read_tokens;
-            entry.0.cache_creation_tokens += d.totals.cache_creation_tokens;
-            entry.0.messages += d.totals.messages;
+            add_totals(&mut entry.0, &d.totals);
             for s in &d.session_ids {
                 entry.1.insert(s.clone());
             }
@@ -246,10 +279,15 @@ pub struct UsageCache(pub Mutex<HashMap<String, HashMap<String, FileStats>>>);
 fn cache_file(app: &AppHandle) -> Option<std::path::PathBuf> {
     let dir = app.path().app_data_dir().ok()?;
     let _ = fs::create_dir_all(&dir);
-    Some(dir.join("usage-cache.json"))
+    Some(dir.join("usage-cache-v2.json"))
 }
 
 fn load_disk(app: &AppHandle) -> HashMap<String, HashMap<String, FileStats>> {
+    // Cached stats are only re-parsed when a file's size/mtime changes, so a
+    // change to how files are counted needs a new name; v1 overcounted (#538).
+    if let Ok(dir) = app.path().app_data_dir() {
+        let _ = fs::remove_file(dir.join("usage-cache.json"));
+    }
     cache_file(app)
         .and_then(|p| fs::read_to_string(p).ok())
         .and_then(|s| serde_json::from_str(&s).ok())
@@ -364,7 +402,7 @@ pub async fn read_local_usage(
     cache: State<'_, UsageCache>,
 ) -> Result<UsageStats, String> {
     // One disk read shared by the "old" snapshot below and the in-memory cache
-    // seed, instead of parsing usage-cache.json twice per call.
+    // seed, instead of parsing the cache file twice per call.
     let mut disk = load_disk(&app);
     let old = disk.get("local").cloned().unwrap_or_default();
     // Parsing ~/.claude/projects can be hundreds of MB; run it off the IPC
@@ -487,7 +525,7 @@ pub async fn read_remote_usage(
     cache: State<'_, UsageCache>,
 ) -> Result<UsageStats, String> {
     // One disk read shared by the "old" snapshot below and the in-memory cache
-    // seed, instead of parsing usage-cache.json twice per call.
+    // seed, instead of parsing the cache file twice per call.
     let mut disk = load_disk(&app);
     let old = disk.get(&host).cloned().unwrap_or_default();
     let h = host.clone();
@@ -504,6 +542,41 @@ pub async fn read_remote_usage(
     }
     save_if_changed(&app, &mut guard, host, submap);
     Ok(stats)
+}
+
+/// A real-shaped transcript (#538): each assistant message spans several
+/// lines that repeat its `usage`, one of them growing `output_tokens` as it
+/// streams; plus id-less lines and a trailing sidechain, across two days.
+#[cfg(test)]
+pub(crate) fn multi_line_transcript() -> String {
+    fn assistant(ts: &str, id: Option<&str>, model: &str, sidechain: bool, u: [u64; 4]) -> String {
+        let id = id.map(|i| format!(r#""id":"{i}","#)).unwrap_or_default();
+        format!(
+            r#"{{"type":"assistant","isSidechain":{sidechain},"timestamp":"{ts}","sessionId":"s1","requestId":"req","message":{{{id}"model":"{model}","role":"assistant","content":[{{"type":"text","text":"…"}}],"usage":{{"input_tokens":{},"output_tokens":{},"cache_read_input_tokens":{},"cache_creation_input_tokens":{}}}}}}}"#,
+            u[0], u[1], u[2], u[3]
+        )
+    }
+    let d1 = "2026-05-01T12:00:00Z";
+    let d2 = "2026-05-03T12:00:00Z";
+    let opus = "claude-opus-4-8";
+    [
+        r#"{"type":"user","timestamp":"2026-05-01T11:59:00Z","sessionId":"s1","message":{"role":"user","content":"go"}}"#.to_string(),
+        assistant(d1, Some("msg_A"), opus, false, [10, 1, 100, 20]),
+        assistant(d1, Some("msg_A"), opus, false, [10, 1, 100, 20]),
+        r#"{"type":"user","timestamp":"2026-05-01T12:00:01Z","sessionId":"s1","message":{"role":"user","content":[{"type":"tool_result"}]}}"#.to_string(),
+        assistant(d1, Some("msg_A"), opus, false, [10, 30, 100, 20]),
+        assistant(d1, Some("msg_B"), opus, false, [5, 7, 200, 0]),
+        assistant(d1, Some("msg_B"), opus, false, [5, 7, 200, 0]),
+        assistant(d1, None, opus, false, [1, 1, 0, 0]),
+        assistant(d1, None, opus, false, [1, 1, 0, 0]),
+        assistant(d2, Some("msg_D"), opus, false, [3, 4, 300, 10]),
+        assistant(d2, Some("msg_D"), opus, false, [3, 4, 300, 10]),
+        assistant(d2, Some("msg_E"), "claude-sonnet-4-6", false, [2, 2, 400, 0]),
+        assistant(d2, Some("msg_E"), "claude-sonnet-4-6", false, [2, 6, 400, 0]),
+        assistant(d2, Some("msg_C"), "claude-haiku-4-5", true, [50, 5, 0, 0]),
+        assistant(d2, Some("msg_C"), "claude-haiku-4-5", true, [50, 9, 0, 0]),
+    ]
+    .join("\n")
 }
 
 #[cfg(test)]
@@ -575,6 +648,59 @@ mod tests {
         .join("\n");
         let days = parse_file(Cursor::new(input));
         assert_eq!(days.len(), 1);
+        assert_eq!(days[0].totals.messages, 1);
+    }
+
+    #[test]
+    fn counts_each_message_id_once_with_its_last_usage() {
+        let days = parse_file(Cursor::new(multi_line_transcript()));
+        let totals = |date: &str, model: &str| {
+            days.iter()
+                .find(|d| d.date == local_date(date) && d.model == model)
+                .map(|d| d.totals.clone())
+                .unwrap()
+        };
+        let t = |input_tokens, output_tokens, cache_read_tokens, cache_creation_tokens, messages| UsageTotals {
+            input_tokens,
+            output_tokens,
+            cache_read_tokens,
+            cache_creation_tokens,
+            messages,
+        };
+        assert_eq!(days.len(), 4);
+        assert_eq!(totals("2026-05-01T12:00:00Z", "claude-opus-4-8"), t(17, 39, 300, 20, 4));
+        assert_eq!(totals("2026-05-03T12:00:00Z", "claude-opus-4-8"), t(3, 4, 300, 10, 1));
+        assert_eq!(totals("2026-05-03T12:00:00Z", "claude-sonnet-4-6"), t(2, 6, 400, 0, 1));
+        assert_eq!(totals("2026-05-03T12:00:00Z", "claude-haiku-4-5"), t(50, 9, 0, 0, 1));
+        assert!(days.iter().all(|d| d.session_ids == vec!["s1".to_string()]));
+    }
+
+    #[test]
+    fn empty_message_ids_count_individually() {
+        let l = r#"{"timestamp":"2026-05-01T12:00:00Z","message":{"id":"","model":"m","usage":{"input_tokens":3}}}"#;
+        let days = parse_file(Cursor::new([l, l].join("\n")));
+        assert_eq!(days[0].totals.messages, 2);
+        assert_eq!(days[0].totals.input_tokens, 6);
+    }
+
+    #[test]
+    fn a_message_id_spanning_dates_or_models_lands_only_in_its_last_bucket() {
+        let l = |ts: &str, model: &str, out: u64| {
+            format!(
+                r#"{{"timestamp":"{ts}","message":{{"id":"msg_X","model":"{model}","usage":{{"output_tokens":{out}}}}}}}"#
+            )
+        };
+        let input = [
+            l("2026-05-01T12:00:00Z", "claude-opus-4-8", 1),
+            l("2026-05-03T12:00:00Z", "claude-opus-4-8", 2),
+            l("2026-05-03T12:00:00Z", "claude-sonnet-4-6", 5),
+        ]
+        .join("\n");
+        let days = parse_file(Cursor::new(input));
+        assert_eq!(days.len(), 1);
+        assert_eq!(days[0].date, local_date("2026-05-03T12:00:00Z"));
+        assert_eq!(days[0].model, "claude-sonnet-4-6");
+        assert_eq!(days[0].totals.output_tokens, 5);
         assert_eq!(days[0].totals.messages, 1);
     }
 
@@ -736,7 +862,7 @@ mod tests {
     fn save_if_changed_at_creates_then_skips_then_rewrites() {
         let dir = std::env::temp_dir().join(format!("atelier-usage-test-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        let path = dir.join("usage-cache.json");
+        let path = dir.join("usage-cache-v2.json");
         let _ = std::fs::remove_file(&path);
 
         let read_disk = |p: &std::path::Path| -> HashMap<String, HashMap<String, FileStats>> {
