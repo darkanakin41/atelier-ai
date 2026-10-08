@@ -3,7 +3,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 const mocks = vi.hoisted(() => ({ invoke: vi.fn() }));
 vi.mock("@tauri-apps/api/core", () => ({ invoke: mocks.invoke }));
 
-import { readGitRepoInfo, readGitStatus, diffPathToFilePath, repoPrefixDepth, type GitRepoInfo } from "./gitRepoInfo";
+import { readGitRepoInfo, readGitStatus, diffPathToFilePath, folderRelativeStatus, repoPrefixDepth, type GitRepoInfo } from "./gitRepoInfo";
 
 beforeEach(() => {
   mocks.invoke.mockReset();
@@ -59,6 +59,23 @@ describe("readGitStatus", () => {
       folder: "/repo",
       host: "dev.example.com",
     });
+  });
+});
+
+describe("folderRelativeStatus", () => {
+  it("returns the map unchanged when the folder is the repo root", () => {
+    const status = { "src/a.ts": "M" };
+    expect(folderRelativeStatus(status, "")).toBe(status);
+  });
+
+  it("rekeys entries under a subfolder workspace to folder-relative paths and drops the rest", () => {
+    const status = {
+      "apps/web/src/a.ts": "M",
+      "apps/web/new.ts": "?",
+      "apps/website/b.ts": "M",
+      "README.md": "M",
+    };
+    expect(folderRelativeStatus(status, "apps/web/")).toEqual({ "src/a.ts": "M", "new.ts": "?" });
   });
 });
 

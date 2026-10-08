@@ -21,6 +21,17 @@ export function readGitStatus(folder: string, remoteHost?: string): Promise<Reco
   return invoke<Record<string, string>>(cmd, args);
 }
 
+// Status keys are repo-root relative; the Files tree looks files up by their
+// folder-relative path, so keep only the entries under `folder` and rekey them.
+export function folderRelativeStatus(status: Record<string, string>, repoPrefix: string): Record<string, string> {
+  if (!repoPrefix) return status;
+  return Object.fromEntries(
+    Object.entries(status)
+      .filter(([path]) => path.startsWith(repoPrefix))
+      .map(([path, code]) => [path.slice(repoPrefix.length), code]),
+  );
+}
+
 // How many folders deep a `repoPrefix` ("" or "sub/dir/") sits in the repo.
 export function repoPrefixDepth(repoPrefix: string): number {
   return repoPrefix.split("/").filter(Boolean).length;

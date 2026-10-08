@@ -1196,6 +1196,20 @@ describe("WorkspacePanel diff <-> file jump (issue 280)", () => {
       expect(mockOpenFile).not.toHaveBeenCalled();
     });
 
+    it("hands the file explorer a status map keyed by folder-relative paths", async () => {
+      mockRepoInfo(() => Promise.resolve(repoInfo("packages/app/")));
+      const base = mockInvoke.getMockImplementation()!;
+      mockInvoke.mockImplementation((cmd: string, args?: { folder?: string }) =>
+        cmd === "read_git_status"
+          ? Promise.resolve({ "packages/app/src/a.rs": "M", "README.md": "M" })
+          : base(cmd, args),
+      );
+      renderPanel({ folder: APP });
+
+      await waitFor(() => expect(capturedFileExplorerProps.current?.gitStatus).toEqual({ "src/a.rs": "M" }));
+      expect(screen.getByTestId("pane-tab-badge")).toHaveTextContent("1");
+    });
+
     it("Show-diff maps a folder-relative path onto the repo-root-relative diff row", async () => {
       mockReadGitDiff.mockResolvedValue([
         { path: "packages/app/src/a.rs", status: "M", hunks: [{ header: "@@", lines: [{ origin: "+", content: "AAA", oldLineno: null, newLineno: 1 }] }] },

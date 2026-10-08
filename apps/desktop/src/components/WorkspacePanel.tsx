@@ -10,7 +10,7 @@ import { startGitWatch, stopGitWatch } from "@/lib/gitWatch";
 import { openInJetBrains } from "@/lib/jetbrains";
 import { resolveSkillPath } from "@/lib/skillPath";
 import { skillScope, type MergedSkill } from "@/lib/mergeSkills";
-import { readGitRepoInfo, readGitStatus, diffPathToFilePath } from "@/lib/gitRepoInfo";
+import { readGitRepoInfo, readGitStatus, diffPathToFilePath, folderRelativeStatus } from "@/lib/gitRepoInfo";
 import {
   readGitDiff,
   readRemoteGitDiff,
@@ -276,9 +276,9 @@ export function WorkspacePanel({
 
   const fetchGitStatus = useCallback(() => {
     readGitStatus(activeRoot, remoteHost)
-      .then(setGitStatus)
+      .then((status) => withRepoPrefix((prefix) => setGitStatus(folderRelativeStatus(status, prefix))))
       .catch(() => setGitStatus({}));
-  }, [activeRoot, remoteHost]);
+  }, [activeRoot, remoteHost, withRepoPrefix]);
 
   // Guards against an in-flight fetch from a since-superseded folder/scope
   // (e.g. rapid scope toggling, or a workspace switch mid-request) landing
