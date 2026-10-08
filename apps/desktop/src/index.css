@@ -118,9 +118,9 @@
     /* The fill under --primary-foreground (buttons), split from --primary on
        purpose: against this near-black ground no single crimson carries light
        text at 4.5:1 *and* reads at 4.5:1 as text itself — the best one ties at
-       ~4.4:1 on both. --primary keeps the text role (5.28:1 on --background,
-       5.18:1 on --card, 4.98:1 on --accent); the deeper fill takes the button
-       role (4.77:1 under --primary-foreground). */
+       ~4.4:1 on both. --primary keeps the text role (5.29:1 on --background,
+       5.18:1 on --card, 5.00:1 on --accent); the deeper fill takes the button
+       role (4.80:1 under --primary-foreground). */
     --primary-fill:        oklch(0.56  0.22  17);
     --primary-foreground:  oklch(0.97  0.005 80);
     --secondary:           oklch(0.15  0.010 252);

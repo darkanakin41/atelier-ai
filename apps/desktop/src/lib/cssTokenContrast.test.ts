@@ -3,7 +3,8 @@ import { fileURLToPath } from "node:url";
 import { dirname, resolve } from "node:path";
 import { describe, it, expect } from "vitest";
 import { TERMINAL_FONT_STACK } from "./terminalThemes";
-import { contrast } from "./oklchContrast";
+import { contrast, oklchToLinear } from "./oklchContrast";
+import { contrast as hexContrast, mix } from "@/test/wcag";
 
 // `--destructive` regressed twice inside a single branch: once to a value equal
 // to `--primary`, once to one that could not clear 4.5:1 against any surface.
@@ -30,6 +31,21 @@ function tokenIn(block: string, name: string): string {
   const m = new RegExp(`${name}:\\s*(oklch\\([^)]*\\))`).exec(block);
   if (!m) throw new Error(`no ${name} in block`);
   return m[1];
+}
+
+// Tailwind's `bg-primary/10` composites in sRGB, so the tint is measured on
+// 8-bit hex like the themed gate in themeVars.test.ts.
+function oklchToHex(css: string): string {
+  return (
+    "#" +
+    oklchToLinear(css)
+      .map((c) => {
+        const x = Math.min(1, Math.max(0, c));
+        const v = x <= 0.0031308 ? 12.92 * x : 1.055 * x ** (1 / 2.4) - 0.055;
+        return Math.round(v * 255).toString(16).padStart(2, "0");
+      })
+      .join("")
+  );
 }
 
 describe("index.css invariants", () => {
@@ -78,6 +94,12 @@ describe("index.css authored token contrast", () => {
         }
       });
 
+      it("keeps text-primary legible on the bg-primary/10 tint over --card", () => {
+        const primary = oklchToHex(tokenIn(block, "--primary"));
+        const tint = mix(primary, oklchToHex(surfaces.card), 0.1);
+        expect(hexContrast(primary, tint)).toBeGreaterThanOrEqual(4.5);
+      });
+
       it("keeps primary-foreground legible on a primary fill", () => {
         expect(contrast(tokenIn(block, "--primary-fill"), tokenIn(block, "--primary-foreground")))
           .toBeGreaterThanOrEqual(4.5);
@@ -88,4 +110,15 @@ describe("index.css authored token contrast", () => {
       });
     });
   }
+
+  // Button fills read --primary-fill, so a variant that forgets to set it
+  // silently inherits :root's crimson fill under its own accent.
+  it("keeps dev mode's button fill on its own accent", () => {
+    const dev = blockOf(".dev");
+    expect(tokenIn(dev, "--primary-fill")).toBe(tokenIn(dev, "--primary"));
+  });
+
+  it("keeps a themed button fill on the theme's accent", () => {
+    expect(blockOf(":root.themed")).toMatch(/--primary-fill:\s*var\(--theme-accent\);/);
+  });
 });

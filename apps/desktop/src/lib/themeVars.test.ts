@@ -214,9 +214,11 @@ describe("themeBaseVars", () => {
   // --primary is `text-primary` at many call sites, and the fill under
   // --primary-foreground on buttons. `.themed` maps --primary-foreground to
   // --theme-bg, so the background assertion covers the button pair as well.
-  // --accent (86%) is the lightest surface, so clearing it clears --popover and
-  // --secondary too; the `bg-primary/10` tint (IconButton's active state) over
-  // --card is gated separately because the tint pulls the ground toward the text.
+  // --accent (86%) is the worst-case surface, the one closest to --theme-fg
+  // (lightest on a dark theme, darkest on a light one), so clearing it clears
+  // --popover and --secondary too. The `bg-primary/10` tint (IconButton's
+  // active state) over --card is gated separately because the tint pulls the
+  // ground toward the text.
   // atelier-dark is exempt: it is the unthemed default, so useThemeVars discards
   // these vars and index.css's authored :root chrome applies instead
   // (cssTokenContrast.test.ts gates that).
@@ -225,10 +227,10 @@ describe("themeBaseVars", () => {
       const v = themeBaseVars(entry);
       const accent = v["--theme-accent"];
       const card = mix(v["--theme-bg"], v["--theme-fg"], 0.94);
-      const lightest = mix(v["--theme-bg"], v["--theme-fg"], 0.86);
+      const worstCase = mix(v["--theme-bg"], v["--theme-fg"], 0.86);
       expect(contrast(accent, v["--theme-bg"]), `${entry.id} on background`).toBeGreaterThanOrEqual(4.5);
       expect(contrast(accent, card), `${entry.id} on card`).toBeGreaterThanOrEqual(4.5);
-      expect(contrast(accent, lightest), `${entry.id} on accent surface`).toBeGreaterThanOrEqual(4.5);
+      expect(contrast(accent, worstCase), `${entry.id} on accent surface`).toBeGreaterThanOrEqual(4.5);
       expect(contrast(accent, mix(accent, card, 0.1)), `${entry.id} on primary/10 tint`)
         .toBeGreaterThanOrEqual(4.5);
     }
