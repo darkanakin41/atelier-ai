@@ -37,17 +37,8 @@ export function repoPrefixDepth(repoPrefix: string): number {
   return repoPrefix.split("/").filter(Boolean).length;
 }
 
-// Diff paths are repo-root relative; `repoPrefix` ("" or "sub/dir/") locates
-// `folder` inside the repo. A local diff covers the whole repo, so paths
-// outside `folder` resolve by trimming its trailing segments.
+// Diff paths are repo-root relative, but the diff is scoped to `folder`, so
+// each one starts with `folder`'s `repoPrefix` ("" or "sub/dir/").
 export function diffPathToFilePath(folder: string, repoPath: string, repoPrefix: string): string {
-  let base = folder.replace(/[\\/]+$/, "");
-  if (repoPath.startsWith(repoPrefix)) return `${base}/${repoPath.slice(repoPrefix.length)}`;
-  const depth = repoPrefixDepth(repoPrefix);
-  for (let i = 0; i < depth; i++) {
-    const idx = Math.max(base.lastIndexOf("/"), base.lastIndexOf("\\"));
-    if (idx < 0) break;
-    base = base.slice(0, idx);
-  }
-  return `${base}/${repoPath}`;
+  return `${folder.replace(/[\\/]+$/, "")}/${repoPath.slice(repoPrefix.length)}`;
 }

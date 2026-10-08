@@ -202,6 +202,28 @@ pub(crate) fn repo_prefix(repo: &git2::Repository, folder: &Path) -> String {
     rel.components().map(|c| format!("{}/", c.as_os_str().to_string_lossy())).collect()
 }
 
+// A libgit2 pathspec for everything under `folder`, or `None` at the repo root.
+// Glob characters in the prefix are wrapped in a bracket class so they match
+// literally (libgit2 ignores a `\` escape here on Windows); `!` and `\` can't
+// be bracketed and fall back to `?`. The trailing `*` also matches `/`, so it
+// covers the whole subtree.
+pub(crate) fn folder_pathspec(repo: &git2::Repository, folder: &Path) -> Option<String> {
+    let prefix = repo_prefix(repo, folder);
+    if prefix.is_empty() {
+        return None;
+    }
+    let mut spec = String::with_capacity(prefix.len() + 1);
+    for c in prefix.chars() {
+        match c {
+            '[' | '*' | '?' | '#' => spec.extend(['[', c, ']']),
+            '!' | '\\' => spec.push('?'),
+            _ => spec.push(c),
+        }
+    }
+    spec.push('*');
+    Some(spec)
+}
+
 fn git_repo_info_blocking(folder: &str) -> Result<GitRepoInfo, AppError> {
     let repo = match git2::Repository::discover(folder) {
         Ok(repo) => repo,

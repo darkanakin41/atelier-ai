@@ -2,6 +2,7 @@
 // and stage_git_file/unstage_git_file below.
 
 use crate::commands::fs::rel_escapes;
+use crate::commands::git_status::folder_pathspec;
 use crate::commands::ssh::{check_ssh_output, remote_path_arg, shell_quote, ssh_exec};
 use crate::AppError;
 use std::path::Path;
@@ -124,12 +125,14 @@ fn run_remote_git(host: &str, command: &str) -> Result<(), AppError> {
     check_ssh_output(&output).map_err(AppError::ssh)
 }
 
-// `git add -A`: new, modified and deleted files alike, honoring .gitignore.
+// `git add -A -- .`: new, modified and deleted files alike under the workspace
+// folder (the diff's scope), honoring .gitignore.
 fn stage_all_git_changes_blocking(folder: &str) -> Result<(), AppError> {
     let repo = git2::Repository::discover(folder)?;
+    let spec = folder_pathspec(&repo, Path::new(folder)).unwrap_or_else(|| "*".to_string());
     let mut index = repo.index()?;
-    index.add_all(["*"], git2::IndexAddOption::DEFAULT, None)?;
-    index.update_all(["*"], None)?;
+    index.add_all([&spec], git2::IndexAddOption::DEFAULT, None)?;
+    index.update_all([&spec], None)?;
     index.write()?;
     Ok(())
 }
@@ -142,7 +145,7 @@ pub async fn stage_all_git_changes(folder: String) -> Result<(), AppError> {
 }
 
 fn build_stage_all_remote_command(folder: &str) -> String {
-    format!("git -C {} add -A", remote_path_arg(folder))
+    format!("git -C {} add -A -- .", remote_path_arg(folder))
 }
 
 #[tauri::command]
@@ -443,7 +446,7 @@ mod tests {
     use super::*;
     use crate::commands::git_diff::read_git_diff_blocking;
     use crate::commands::git_status::git_statuses;
-    use crate::commands::git_test_support::{diff_test_repo, disable_autocrlf, set_test_identity};
+    use crate::commands::git_test_support::{commit_test_files, diff_test_repo, disable_autocrlf, set_test_identity};
 
     fn is_staged(folder: &str, path: &str) -> bool {
         git_statuses(folder).unwrap_or_default().by_path.get(path).is_some_and(|(_, staged)| *staged)
@@ -726,6 +729,24 @@ mod tests {
     }
 
     #[test]
+    fn stage_all_git_changes_in_a_subfolder_workspace_leaves_the_rest_of_the_repo_unstaged() {
+        let dir = diff_test_repo("stage-all-subfolder");
+        let root = dir.to_str().unwrap();
+        commit_test_files(&dir, &[("apps/web/page.txt", "one\n")]);
+        std::fs::write(dir.join("apps/web/page.txt"), "two\n").unwrap();
+        std::fs::write(dir.join("apps/web/new.txt"), "new\n").unwrap();
+        std::fs::write(dir.join("tracked.txt"), "root change\n").unwrap();
+
+        stage_all_git_changes_blocking(dir.join("apps/web").to_str().unwrap()).unwrap();
+
+        assert!(is_staged(root, "apps/web/page.txt"));
+        assert!(is_staged(root, "apps/web/new.txt"));
+        assert!(!is_staged(root, "tracked.txt"));
+
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
     fn unstage_all_git_changes_resets_the_index_but_keeps_worktree_edits() {
         let dir = diff_test_repo("unstage-all");
         let folder = dir.to_str().unwrap();
@@ -991,7 +1012,7 @@ mod tests {
 
     #[test]
     fn build_stage_all_remote_command_runs_add_all() {
-        assert_eq!(build_stage_all_remote_command("/repo"), "git -C '/repo' add -A");
+        assert_eq!(build_stage_all_remote_command("/repo"), "git -C '/repo' add -A -- .");
     }
 
     #[test]

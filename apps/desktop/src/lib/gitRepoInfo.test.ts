@@ -84,24 +84,12 @@ describe("diffPathToFilePath", () => {
     expect(diffPathToFilePath("/repo", "src/a.ts", "")).toBe("/repo/src/a.ts");
   });
 
-  it("stops climbing once the folder has no separator left instead of chopping characters", () => {
-    expect(diffPathToFilePath("C:", "README.md", "a/b/")).toBe("C:/README.md");
+  it("strips the prefix from a path in a subfolder workspace", () => {
+    expect(diffPathToFilePath("/repo/apps/web/", "apps/web/src/a.ts", "apps/web/")).toBe("/repo/apps/web/src/a.ts");
   });
 
-  it("strips the folder's prefix from a path inside it", () => {
-    expect(diffPathToFilePath("/repo/packages/app/", "packages/app/src/a.ts", "packages/app/")).toBe("/repo/packages/app/src/a.ts");
-  });
-
-  it("resolves a path elsewhere in the repo against the repo root, without '..' segments", () => {
-    expect(diffPathToFilePath("/repo/packages/app", "README.md", "packages/app/")).toBe("/repo/README.md");
-  });
-
-  it("trims Windows-separated folder segments too", () => {
-    expect(diffPathToFilePath("C:\\repo\\packages\\app", "README.md", "packages/app/")).toBe("C:\\repo/README.md");
-  });
-
-  it("does not treat a sibling sharing the prefix's leading characters as inside the folder", () => {
-    expect(diffPathToFilePath("/repo/packages/app", "packages/application/a.ts", "packages/app/")).toBe("/repo/packages/application/a.ts");
+  it("joins onto a Windows-separated folder", () => {
+    expect(diffPathToFilePath("C:\\repo\\apps\\web", "apps/web/src/a.ts", "apps/web/")).toBe("C:\\repo\\apps\\web/src/a.ts");
   });
 });
 

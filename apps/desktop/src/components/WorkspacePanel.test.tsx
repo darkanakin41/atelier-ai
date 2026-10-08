@@ -1153,14 +1153,6 @@ describe("WorkspacePanel diff <-> file jump (issue 280)", () => {
       expect(mockAddRecentFile).toHaveBeenCalledWith("ws-1", file);
     });
 
-    it("ctrl-clicking a diff row outside the workspace folder opens it at the repo root, with no '..' segments", async () => {
-      mockReadGitDiff.mockResolvedValue([{ path: "README.md", status: "M", hunks: [] }]);
-      renderPanel({ folder: APP });
-      await ctrlClickDiffRow("README.md");
-
-      await waitFor(() => expect(mockOpenFile).toHaveBeenCalledWith("ws-1", { name: "README.md", path: "/home/user/repo/README.md" }));
-    });
-
     it("asks the remote host for the prefix in a remote workspace", async () => {
       renderPanel({ folder: APP, remoteHost: "myserver" });
       await waitFor(() => expect(mockInvoke).toHaveBeenCalledWith("read_remote_git_repo_info", { host: "myserver", folder: APP }));

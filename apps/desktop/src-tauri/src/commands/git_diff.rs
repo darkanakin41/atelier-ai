@@ -1,4 +1,4 @@
-use crate::commands::git_status::{git_statuses, parse_porcelain_line};
+use crate::commands::git_status::{folder_pathspec, git_statuses, parse_porcelain_line};
 use crate::commands::ssh::{check_ssh_output, remote_path_arg, shell_quote, ssh_exec};
 use crate::AppError;
 use serde::Serialize;
@@ -246,6 +246,10 @@ pub(crate) fn read_git_diff_blocking(folder: &str, scope: &str) -> Vec<FileDiff>
     opts.include_untracked(true)
         .recurse_untracked_dirs(true)
         .show_untracked_content(true);
+    // Scoped to the workspace folder, like the remote diff's `-- .`; paths stay repo-root relative.
+    if let Some(spec) = folder_pathspec(&repo, std::path::Path::new(folder)) {
+        opts.pathspec(spec);
+    }
 
     let diff = match scope {
         "staged" => repo.diff_tree_to_index(tree.as_ref(), None, Some(&mut opts)),
@@ -456,7 +460,7 @@ pub async fn read_remote_git_diff(host: String, folder: String, scope: Option<St
 mod tests {
     use super::*;
     use crate::commands::git_commit_ops::stage_git_file_blocking;
-    use crate::commands::git_test_support::{commit_log_test_repo, diff_test_repo};
+    use crate::commands::git_test_support::{commit_log_test_repo, commit_test_files, diff_test_repo};
     use std::path::Path;
 
     #[test]
@@ -625,6 +629,39 @@ rename to new_name.txt
         let new_file = diffs.iter().find(|f| f.path == "new_file.txt").unwrap();
         assert_eq!(new_file.status, "?");
         assert!(new_file.hunks[0].lines.iter().any(|l| l.origin == '+' && l.content == "brand new"));
+
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn local_git_diff_in_a_subfolder_workspace_lists_only_that_folder_with_root_relative_paths() {
+        let dir = diff_test_repo("subfolder-scope");
+        commit_test_files(&dir, &[("apps/web/page.txt", "one\n"), ("apps/website/other.txt", "one\n")]);
+        std::fs::write(dir.join("tracked.txt"), "root change\n").unwrap();
+        std::fs::write(dir.join("apps/web/page.txt"), "two\n").unwrap();
+        std::fs::write(dir.join("apps/web/new.txt"), "new\n").unwrap();
+        std::fs::write(dir.join("apps/website/other.txt"), "two\n").unwrap();
+        let folder = dir.join("apps/web");
+
+        for scope in ["all", "unstaged"] {
+            let mut paths: Vec<String> = read_git_diff_blocking(folder.to_str().unwrap(), scope).into_iter().map(|f| f.path).collect();
+            paths.sort();
+            assert_eq!(paths, ["apps/web/new.txt", "apps/web/page.txt"], "scope {scope}");
+        }
+
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn local_git_diff_scopes_a_folder_with_glob_characters_literally() {
+        let dir = diff_test_repo("subfolder-glob");
+        commit_test_files(&dir, &[("app/[id]/page.txt", "one\n"), ("app/i/page.txt", "one\n")]);
+        std::fs::write(dir.join("app/[id]/page.txt"), "two\n").unwrap();
+        std::fs::write(dir.join("app/i/page.txt"), "two\n").unwrap();
+
+        let diffs = read_git_diff_blocking(dir.join("app/[id]").to_str().unwrap(), "all");
+        let paths: Vec<&str> = diffs.iter().map(|f| f.path.as_str()).collect();
+        assert_eq!(paths, ["app/[id]/page.txt"]);
 
         std::fs::remove_dir_all(&dir).ok();
     }

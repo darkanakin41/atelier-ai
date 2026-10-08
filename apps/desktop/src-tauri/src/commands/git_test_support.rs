@@ -61,3 +61,21 @@ pub(crate) fn commit_log_test_repo(tag: &str, commit_count: usize) -> (std::path
     hashes.reverse();
     (dir, hashes)
 }
+
+// Commits `files` (repo-root-relative path, content) on top of `dir`'s HEAD.
+pub(crate) fn commit_test_files(dir: &Path, files: &[(&str, &str)]) {
+    let repo = git2::Repository::open(dir).unwrap();
+    let mut index = repo.index().unwrap();
+    for (path, content) in files {
+        let full = dir.join(path);
+        std::fs::create_dir_all(full.parent().unwrap()).unwrap();
+        std::fs::write(&full, content).unwrap();
+        index.add_path(Path::new(path)).unwrap();
+    }
+    let tree_id = index.write_tree().unwrap();
+    index.write().unwrap();
+    let tree = repo.find_tree(tree_id).unwrap();
+    let parent = repo.head().unwrap().peel_to_commit().unwrap();
+    let sig = git2::Signature::now("Test", "test@example.com").unwrap();
+    repo.commit(Some("HEAD"), &sig, &sig, "add files", &tree, &[&parent]).unwrap();
+}
