@@ -35,6 +35,7 @@ pub struct DayModel {
 /// Input, output, cache-read and cache-creation tokens of one message; an
 /// array rather than a struct so the per-message cache stays small on disk.
 pub type MessageTokens = [u64; 4];
+const OUTPUT_TOKENS: usize = 1;
 
 /// One transcript's usage for a date×model, keeping each message id's tokens
 /// so the merge can count a message shared by several files only once.
@@ -115,7 +116,7 @@ fn sum_days<'a>(days: impl IntoIterator<Item = &'a DayModel>) -> Vec<DayModel> {
 fn message_totals(t: &MessageTokens) -> UsageTotals {
     UsageTotals {
         input_tokens: t[0],
-        output_tokens: t[1],
+        output_tokens: t[OUTPUT_TOKENS],
         cache_read_tokens: t[2],
         cache_creation_tokens: t[3],
         messages: 1,
@@ -161,6 +162,8 @@ fn local_date(ts: &str) -> String {
 /// `message.id`, each repeating `usage` (only `output_tokens` grows as the
 /// message streams). Lines with an id are therefore held until `finish`, the
 /// last one seen per id winning; lines without an id count individually.
+/// This dedupes within one file only: which file owns an id that several
+/// transcripts share is decided in `merge`.
 #[derive(Default)]
 pub(crate) struct DayBuckets {
     buckets: HashMap<(String, String), FileDay>,
@@ -332,21 +335,36 @@ pub fn stale_paths(
         .collect()
 }
 
+/// A file's claim on a message it shares with other transcripts. Fields are
+/// compared in declaration order, so the highest rank owns the message.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+struct OwnerRank<'a> {
+    parent: bool,
+    output_tokens: u64,
+    path: Reverse<&'a str>,
+}
+
 /// Merge one host's cached per-file stats, counting each message id once.
 ///
 /// A subagent transcript repeats messages of its parent or of a sibling
 /// subagent (same id, request and timestamp; only a truncated copy's
 /// `output_tokens` can differ). Each id is credited to one owner file: the
-/// parent session over a subagent, so a session's row keeps matching its own
-/// transcript (#529's stat chip), then the most complete copy, then the
-/// first path, so the choice doesn't depend on map order.
+/// parent session over a subagent, even when the parent's copy is the
+/// truncated one, so a session's row keeps matching its own transcript
+/// (#529's stat chip); then the most complete copy; then the first path, so
+/// the choice doesn't depend on map order.
+///
+/// That parity only covers parent vs subagent. Two parent transcripts sharing
+/// ids (a forked or copied session) would credit each id to one of them, and
+/// the other session's chip would then exceed its ledger row; no such case
+/// has been seen in real transcripts.
 pub fn merge(submap: &HashMap<String, FileStats>) -> UsageStats {
-    let mut owners: HashMap<&str, (bool, u64, Reverse<&str>)> = HashMap::new();
+    let mut owners: HashMap<&str, OwnerRank> = HashMap::new();
     for (path, stats) in submap {
         let parent = !is_subagent_transcript(path);
         for d in &stats.days {
             for (id, t) in &d.messages {
-                let rank = (parent, t[1], Reverse(path.as_str()));
+                let rank = OwnerRank { parent, output_tokens: t[OUTPUT_TOKENS], path: Reverse(path.as_str()) };
                 let best = owners.entry(id).or_insert(rank);
                 if rank > *best {
                     *best = rank;
@@ -358,7 +376,7 @@ pub fn merge(submap: &HashMap<String, FileStats>) -> UsageStats {
         .iter()
         .map(|(path, stats)| FileUsage {
             session_id: session_id_from_path(path),
-            days: owned_days(&stats.days, |id| owners[id].2 .0 == path),
+            days: owned_days(&stats.days, |id| owners[id].path.0 == path),
         })
         .collect();
     UsageStats { days: sum_days(files.iter().flat_map(|f| &f.days)), files }
@@ -386,6 +404,16 @@ fn load_disk(app: &AppHandle) -> HashMap<String, HashMap<String, FileStats>> {
         .and_then(|p| fs::read_to_string(p).ok())
         .and_then(|s| serde_json::from_str(&s).ok())
         .unwrap_or_default()
+}
+
+/// `host`'s cached submap. The in-memory cache is seeded from disk only while
+/// it is empty, so a refresh doesn't re-read and re-parse the whole file.
+fn cached_submap(app: &AppHandle, cache: &UsageCache, host: &str) -> HashMap<String, FileStats> {
+    let mut guard = cache.0.lock().unwrap_or_else(|e| e.into_inner());
+    if guard.is_empty() {
+        *guard = load_disk(app);
+    }
+    guard.get(host).cloned().unwrap_or_default()
 }
 
 fn save_disk_at(path: &std::path::Path, map: &HashMap<String, HashMap<String, FileStats>>) {
@@ -495,10 +523,7 @@ pub async fn read_local_usage(
     app: AppHandle,
     cache: State<'_, UsageCache>,
 ) -> Result<UsageStats, String> {
-    // One disk read shared by the "old" snapshot below and the in-memory cache
-    // seed, instead of parsing the cache file twice per call.
-    let mut disk = load_disk(&app);
-    let old = disk.get("local").cloned().unwrap_or_default();
+    let old = cached_submap(&app, &cache, "local");
     // Parsing ~/.claude/projects can be hundreds of MB; run it off the IPC
     // thread so a heavy local scan never blocks the webview or delays the other
     // machines' results.
@@ -508,9 +533,6 @@ pub async fn read_local_usage(
     let stats = merge(&submap);
 
     let mut guard = cache.0.lock().unwrap_or_else(|e| e.into_inner());
-    if guard.is_empty() {
-        *guard = std::mem::take(&mut disk);
-    }
     save_if_changed(&app, &mut guard, "local".to_string(), submap);
     Ok(stats)
 }
@@ -617,10 +639,7 @@ pub async fn read_remote_usage(
     app: AppHandle,
     cache: State<'_, UsageCache>,
 ) -> Result<UsageStats, String> {
-    // One disk read shared by the "old" snapshot below and the in-memory cache
-    // seed, instead of parsing the cache file twice per call.
-    let mut disk = load_disk(&app);
-    let old = disk.get(&host).cloned().unwrap_or_default();
+    let old = cached_submap(&app, &cache, &host);
     let h = host.clone();
     let submap = tauri::async_runtime::spawn_blocking(move || remote_usage_inner(&h, &old))
         .await
@@ -629,9 +648,6 @@ pub async fn read_remote_usage(
 
     // Re-load under the in-memory lock so concurrent hosts don't clobber each other.
     let mut guard = cache.0.lock().unwrap_or_else(|e| e.into_inner());
-    if guard.is_empty() {
-        *guard = std::mem::take(&mut disk);
-    }
     save_if_changed(&app, &mut guard, host, submap);
     Ok(stats)
 }
@@ -949,6 +965,18 @@ mod tests {
     }
 
     #[test]
+    fn merge_keeps_the_parent_as_owner_even_when_a_subagent_copy_has_more_output() {
+        let parent = parent_v1();
+        let subagent = keyed(TS, "msg_B", "s1", 20, 99);
+        let merged = merge(&submap(&[(PARENT, &parent), (SUBAGENT, &subagent)]));
+        assert_eq!(row(&merged, "s1"), parse(&parent).as_slice());
+        assert_eq!(row(&merged, "s1")[0].totals.output_tokens, 10);
+        assert!(row(&merged, "agent-a").is_empty());
+        assert_eq!(merged.days[0].totals.messages, 2);
+        assert_eq!(merged.days[0].totals.output_tokens, 10);
+    }
+
+    #[test]
     fn merge_drops_a_file_day_whose_messages_all_belong_elsewhere() {
         let merged = merge(&submap(&[(PARENT, &parent_v1()), (SUBAGENT, &keyed(TS, "msg_A", "s1", 10, 5))]));
         assert!(row(&merged, "agent-a").is_empty());
@@ -1023,6 +1051,13 @@ mod tests {
         assert!(is_subagent_transcript(SUBAGENT));
         assert!(!is_subagent_transcript(PARENT));
         assert!(!is_subagent_transcript("/h/.claude/projects/subagents.jsonl"));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn subagent_transcripts_are_recognised_with_windows_separators() {
+        assert!(is_subagent_transcript("C:\\Users\\x\\.claude\\projects\\p\\s1\\subagents\\agent-a.jsonl"));
+        assert!(!is_subagent_transcript("C:\\Users\\x\\.claude\\projects\\p\\s1.jsonl"));
     }
 
     #[test]
