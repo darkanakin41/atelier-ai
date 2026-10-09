@@ -125,6 +125,9 @@ vi.mock("@tauri-apps/plugin-clipboard-manager", () => ({
   readImage: h.readImage,
 }));
 vi.mock("sonner", () => ({ toast: h.toast }));
+vi.mock("@/lib/windowsPty", () => ({
+  detectWindowsPty: () => Promise.resolve({ backend: "conpty", buildNumber: 22000 }),
+}));
 
 class FakeResizeObserver {
   constructor(callback: () => void) {
@@ -1064,6 +1067,22 @@ describe("Terminal screen reader mode", () => {
     });
 
     expect(h.xtermInstance!.options.screenReaderMode).toBe(false);
+  });
+});
+
+describe("Terminal ConPTY compatibility", () => {
+  it("tells xterm it is hosted on ConPTY once detection resolves", async () => {
+    render(<Terminal {...baseProps} />);
+    await act(flush);
+    expect(h.xtermInstance!.options.windowsPty).toEqual({ backend: "conpty", buildNumber: 22000 });
+  });
+
+  it("leaves a terminal disposed before detection resolves untouched", async () => {
+    const { unmount } = render(<Terminal {...baseProps} />);
+    const instance = h.xtermInstance!;
+    unmount();
+    await flush();
+    expect(instance.options.windowsPty).toBeUndefined();
   });
 });
 

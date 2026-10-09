@@ -55,6 +55,7 @@ import {
   type SearchToggles,
 } from "@/lib/terminalSearch";
 import { registerPaneFocus } from "@/lib/paneFocusRegistry";
+import { detectWindowsPty } from "@/lib/windowsPty";
 import "@xterm/xterm/css/xterm.css";
 
 // Shared, process-wide budget: the cap must be enforced across ALL mounted
@@ -62,6 +63,8 @@ import "@xterm/xterm/css/xterm.css";
 // singleton by design. WebView2 caps simultaneous contexts (~16); hidden panes
 // release theirs. Overridable via the `rendererPool` prop for tests.
 const DEFAULT_RENDERER_POOL = new RendererPool(16);
+
+const WINDOWS_PTY = detectWindowsPty();
 
 // Below this grid size, TUIs like the Claude Code CLI can't render reliably
 // (wrapped/garbled frames) — surface a watermark instead of a broken pane. See #235.
@@ -343,6 +346,12 @@ export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
     xtermRef.current = term;
     fitAddon.fit();
     checkPaneSize();
+
+    void WINDOWS_PTY
+      .then((windowsPty) => {
+        if (windowsPty && xtermRef.current === term) term.options.windowsPty = windowsPty;
+      })
+      .catch(() => {});
 
     // The terminal's font (Geist Mono Variable) loads async via font-display:
     // swap, so the initial fit() above measures against the fallback font's
