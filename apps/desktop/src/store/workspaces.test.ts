@@ -49,7 +49,7 @@ const {
   useSessionUnreadMap,
   useWorkspaceStatusSignatures,
   useOpenWorkspaceIds,
-  useHasLiveAgentSessionsOnHost,
+  useActiveSessionAccountId,
 } = await import("./workspaces");
 const { useProjects } = await import("./projects");
 
@@ -1104,35 +1104,6 @@ describe("tree layout actions", () => {
     useWorkspaces.getState().addSession(id);
     const before = leavesOf(id)[0].session;
     useWorkspaces.getState().markAgentSessionStarted(id, "nonexistent-session");
-    expect(leavesOf(id)[0].session).toEqual(before);
-  });
-
-  it("markSessionAccount stamps the session's accountId", () => {
-    const id = seedActiveWorkspace();
-    useWorkspaces.getState().addSession(id);
-    const sid = leavesOf(id)[0].session.sessionId;
-    useWorkspaces.getState().markSessionAccount(id, sid, "acc-1");
-    expect(leavesOf(id)[0].session.accountId).toBe("acc-1");
-  });
-
-  it("markSessionAccount is idempotent — setting the same accountId again does not re-persist", () => {
-    const id = seedActiveWorkspace();
-    useWorkspaces.getState().addSession(id);
-    const sid = leavesOf(id)[0].session.sessionId;
-    useWorkspaces.getState().markSessionAccount(id, sid, "acc-1");
-
-    const before = leavesOf(id)[0].session;
-    useWorkspaces.getState().markSessionAccount(id, sid, "acc-1");
-    const after = leavesOf(id)[0].session;
-
-    expect(after).toBe(before); // same object reference: no state churn on the second call
-  });
-
-  it("markSessionAccount is a no-op for an unknown sessionId", () => {
-    const id = seedActiveWorkspace();
-    useWorkspaces.getState().addSession(id);
-    const before = leavesOf(id)[0].session;
-    useWorkspaces.getState().markSessionAccount(id, "nonexistent-session", "acc-1");
     expect(leavesOf(id)[0].session).toEqual(before);
   });
 
@@ -3764,8 +3735,28 @@ describe("useActiveWorkspace", () => {
   });
 });
 
-describe("useActiveLayout", () => {
-  it("returns undefined when no workspace is active", () => {
+describe("useActiveSessionAccountId", () => {
+  it("is the focused pane's Claude account in the active workspace", () => {
+    const ws = makeWs({ id: "ws-1" });
+    useWorkspaces.setState({
+      workspaces: [ws],
+      activeId: "ws-1",
+      layouts: { "ws-1": { root: null, activeSessionId: "" } },
+      loaded: true,
+    } as unknown as Parameters<typeof useWorkspaces.setState>[0]);
+    const { result } = renderHook(() => useActiveSessionAccountId());
+    expect(result.current).toBeUndefined();
+    act(() => useWorkspaces.getState().addSession("ws-1", { accountId: "p-1" }));
+    expect(result.current).toBe("p-1");
+  });
+
+  it("is undefined with no active workspace", () => {
+    useWorkspaces.setState({ activeId: undefined } as unknown as Parameters<typeof useWorkspaces.setState>[0]);
+    expect(renderHook(() => useActiveSessionAccountId()).result.current).toBeUndefined();
+  });
+});
+
+describe("useActiveLayout", () => {  it("returns undefined when no workspace is active", () => {
     const { result } = renderHook(() => useActiveLayout());
     expect(result.current).toBeUndefined();
   });
@@ -4170,21 +4161,6 @@ describe("useWorkspaces.launchDefaults", () => {
     expect(ws.launchDefaults).toEqual({});
   });
 
-  it("updateAccount stores the given accountId", async () => {
-    const id = await useWorkspaces.getState().create({ name: "w", folder: "/p", agentId: "claude", projectId: "p1" });
-    await useWorkspaces.getState().updateAccount(id, "acc-1");
-    const ws = useWorkspaces.getState().workspaces.find((w) => w.id === id)!;
-    expect(ws.accountId).toBe("acc-1");
-  });
-
-  it("updateAccount clears the accountId when passed undefined", async () => {
-    const id = await useWorkspaces.getState().create({ name: "w", folder: "/p", agentId: "claude", projectId: "p1" });
-    await useWorkspaces.getState().updateAccount(id, "acc-1");
-    await useWorkspaces.getState().updateAccount(id, undefined);
-    const ws = useWorkspaces.getState().workspaces.find((w) => w.id === id)!;
-    expect(ws.accountId).toBeUndefined();
-  });
-
   it("addSession resolves a new agent pane's launchOptions from workspace defaults", async () => {
     const ws = makeWs({ id: "ws-1", launchDefaults: { model: "opus" } });
     useWorkspaces.setState({
@@ -4196,11 +4172,26 @@ describe("useWorkspaces.launchDefaults", () => {
     useWorkspaces.getState().addSession("ws-1");
     const leaves = collectLeaves(useWorkspaces.getState().layouts["ws-1"].root);
     const agentLeaf = leaves.find((l) => l.session.kind === "agent")!;
-    expect(agentLeaf.session.launchOptions).toEqual({ model: "opus", planMode: undefined, extraArgs: undefined });
+    expect(agentLeaf.session.launchOptions).toEqual({ model: "opus", planMode: undefined, extraArgs: undefined, accountId: undefined });
   });
 
-  it("addSession override beats workspace defaults", async () => {
-    const ws = makeWs({ id: "ws-1", launchDefaults: { model: "opus" } });
+  it("addSession inherits the workspace's default Claude account", async () => {
+    const ws = makeWs({ id: "ws-1", launchDefaults: { accountId: "p-1" } });
+    useWorkspaces.setState({
+      workspaces: [ws],
+      activeId: "ws-1",
+      layouts: { "ws-1": { root: null, activeSessionId: "" } },
+      loaded: true,
+    } as unknown as Parameters<typeof useWorkspaces.setState>[0]);
+    useWorkspaces.getState().addSession("ws-1");
+    useWorkspaces.getState().addSession("ws-1", { accountId: "p-2" });
+    useWorkspaces.getState().addSession("ws-1", { accountId: "" });
+    const accounts = collectLeaves(useWorkspaces.getState().layouts["ws-1"].root).map((l) => l.session.launchOptions?.accountId);
+    // A per-session pick, including the explicit host default (""), beats the workspace default.
+    expect(accounts).toEqual(["p-1", "p-2", ""]);
+  });
+
+  it("addSession override beats workspace defaults", async () => {    const ws = makeWs({ id: "ws-1", launchDefaults: { model: "opus" } });
     useWorkspaces.setState({
       workspaces: [ws],
       activeId: "ws-1",
@@ -4210,7 +4201,7 @@ describe("useWorkspaces.launchDefaults", () => {
     useWorkspaces.getState().addSession("ws-1", { model: "sonnet" });
     const leaves = collectLeaves(useWorkspaces.getState().layouts["ws-1"].root);
     const agentLeaf = leaves.find((l) => l.session.kind === "agent")!;
-    expect(agentLeaf.session.launchOptions).toEqual({ model: "sonnet", planMode: undefined, extraArgs: undefined });
+    expect(agentLeaf.session.launchOptions).toEqual({ model: "sonnet", planMode: undefined, extraArgs: undefined, accountId: undefined });
   });
 
   it("splitPane resolves a new agent pane's launchOptions from workspace defaults", async () => {
@@ -4276,7 +4267,7 @@ describe("useWorkspaces.launchDefaults", () => {
     useWorkspaces.getState().addSession("ws-1");
     const leaves = collectLeaves(useWorkspaces.getState().layouts["ws-1"].root);
     const agentLeaf = leaves.find((l) => l.session.kind === "agent")!;
-    expect(agentLeaf.session.launchOptions).toEqual({ model: "opus", planMode: undefined, extraArgs: undefined });
+    expect(agentLeaf.session.launchOptions).toEqual({ model: "opus", planMode: undefined, extraArgs: undefined, accountId: undefined });
   });
 
   it("addSession lets the workspace's own launch defaults override the project's per field", async () => {
@@ -4622,16 +4613,5 @@ describe("derived selectors avoid over-invalidation (#493)", () => {
     expect(result.current.sort()).toEqual([wsId, ws2.id].sort());
   });
 
-  it("useHasLiveAgentSessionsOnHost only flips when the live/exited state on that host actually changes", () => {
-    const { wsId, sid } = seedWorkspaceWithSession();
-    const { result } = renderHook(() => useHasLiveAgentSessionsOnHost("local"));
-    expect(result.current).toBe(true);
-
-    act(() => { useWorkspaces.getState().updateLiveCwd(wsId, sid, "/tmp/elsewhere"); });
-    expect(result.current).toBe(true);
-
-    act(() => { useWorkspaces.getState().applySessionEvent(wsId, sid, "exited"); });
-    expect(result.current).toBe(false);
-  });
 });
 

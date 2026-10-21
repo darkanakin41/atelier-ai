@@ -1,4 +1,6 @@
+use crate::commands::claude_config_dir::profile_dir;
 use crate::commands::remote_file::{resolve_local, resolve_remote, write_remote_file};
+use crate::commands::ssh::shell_quote;
 use crate::AppError;
 use serde_json::{json, Map, Value};
 use std::path::PathBuf;
@@ -168,12 +170,24 @@ pub fn unmerge_status_hooks(settings: &mut Value, cfg: &JsonHookConfig) {
     }
 }
 
-fn local_settings_path(cfg: &JsonHookConfig) -> PathBuf {
-    resolve_local(cfg.path_components, None)
+fn settings_file_name(cfg: &JsonHookConfig) -> &'static str {
+    cfg.path_components.last().copied().unwrap_or_default()
 }
 
-fn remote_settings_path(cfg: &JsonHookConfig) -> String {
-    resolve_remote(cfg.path_components, None)
+/// A profile's `CLAUDE_CONFIG_DIR` holds the settings file directly, in place
+/// of the `$HOME`-relative config dir.
+fn local_settings_path(cfg: &JsonHookConfig, config_dir: Option<&str>) -> PathBuf {
+    match profile_dir(config_dir) {
+        Some(dir) => PathBuf::from(dir).join(settings_file_name(cfg)),
+        None => resolve_local(cfg.path_components, None),
+    }
+}
+
+fn remote_settings_path(cfg: &JsonHookConfig, config_dir: Option<&str>) -> String {
+    match profile_dir(config_dir) {
+        Some(dir) => shell_quote(&format!("{dir}/{}", settings_file_name(cfg))),
+        None => resolve_remote(cfg.path_components, None),
+    }
 }
 
 fn host_os() -> &'static str {
@@ -184,10 +198,10 @@ fn load_json(text: &str) -> Value {
     serde_json::from_str(text).unwrap_or_else(|_| Value::Object(Map::new()))
 }
 
-pub async fn install(cfg: &'static JsonHookConfig, host: Option<String>) -> Result<(), AppError> {
+pub async fn install(cfg: &'static JsonHookConfig, host: Option<String>, config_dir: Option<String>) -> Result<(), AppError> {
     tauri::async_runtime::spawn_blocking(move || match host {
         None => {
-            let path = local_settings_path(cfg);
+            let path = local_settings_path(cfg, config_dir.as_deref());
             let text = std::fs::read_to_string(&path).unwrap_or_default();
             let mut json = load_json(&text);
             merge_status_hooks(&mut json, host_os(), cfg, false);
@@ -199,7 +213,7 @@ pub async fn install(cfg: &'static JsonHookConfig, host: Option<String>) -> Resu
             std::fs::write(&path, body).map_err(AppError::io)
         }
         Some(host) => {
-            let remote_path = remote_settings_path(cfg);
+            let remote_path = remote_settings_path(cfg, config_dir.as_deref());
             let text = String::from_utf8_lossy(
                 &crate::commands::skills::ssh_run(&host, &format!("cat {remote_path} 2>/dev/null"))?,
             )
@@ -215,10 +229,10 @@ pub async fn install(cfg: &'static JsonHookConfig, host: Option<String>) -> Resu
     .map_err(AppError::io)?
 }
 
-pub async fn uninstall(cfg: &'static JsonHookConfig, host: Option<String>) -> Result<(), AppError> {
+pub async fn uninstall(cfg: &'static JsonHookConfig, host: Option<String>, config_dir: Option<String>) -> Result<(), AppError> {
     tauri::async_runtime::spawn_blocking(move || match host {
         None => {
-            let path = local_settings_path(cfg);
+            let path = local_settings_path(cfg, config_dir.as_deref());
             let Ok(text) = std::fs::read_to_string(&path) else { return Ok(()) };
             let mut json = load_json(&text);
             unmerge_status_hooks(&mut json, cfg);
@@ -227,7 +241,7 @@ pub async fn uninstall(cfg: &'static JsonHookConfig, host: Option<String>) -> Re
             std::fs::write(&path, body).map_err(AppError::io)
         }
         Some(host) => {
-            let remote_path = remote_settings_path(cfg);
+            let remote_path = remote_settings_path(cfg, config_dir.as_deref());
             let text = String::from_utf8_lossy(
                 &crate::commands::skills::ssh_run(&host, &format!("cat {remote_path} 2>/dev/null"))?,
             )
@@ -384,7 +398,22 @@ mod tests {
 
     #[test]
     fn remote_settings_path_is_home_relative() {
-        assert_eq!(remote_settings_path(&CLAUDE), "~/.claude/settings.json");
+        assert_eq!(remote_settings_path(&CLAUDE, None), "~/.claude/settings.json");
+        assert_eq!(remote_settings_path(&CLAUDE, Some(" ")), "~/.claude/settings.json");
+    }
+
+    #[test]
+    fn remote_settings_path_lives_quoted_in_a_profile_dir() {
+        assert_eq!(remote_settings_path(&CLAUDE, Some("/home/u/work")), "'/home/u/work/settings.json'");
+    }
+
+    #[test]
+    fn local_settings_path_lives_in_a_profile_dir() {
+        assert_eq!(
+            local_settings_path(&CLAUDE, Some("C:\\profiles\\work")),
+            PathBuf::from("C:\\profiles\\work").join("settings.json")
+        );
+        assert_eq!(local_settings_path(&CLAUDE, None), resolve_local(&[".claude", "settings.json"], None));
     }
 
     #[test]

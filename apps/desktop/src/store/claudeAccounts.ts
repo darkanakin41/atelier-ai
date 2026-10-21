@@ -1,34 +1,47 @@
 import { create } from "zustand";
 import { LazyStore } from "@tauri-apps/plugin-store";
 import { getPersisted, setPersisted } from "@/lib/lazyStorePersist";
+import { hostKeyFor, NO_PROFILES, type ClaudeProfile } from "@/lib/claudeProfiles";
 
-// hostKey is "local" or an SSH host alias. This mapping is advisory only —
-// it goes stale the moment a user runs `claude login`/`logout` outside
-// Atelier, or another process swaps the same host's credential files. It
-// exists solely to power the pre-launch same-host-different-account warning,
-// not as a source of truth for which identity is actually live on a host.
-export type HostActiveAccount = Record<string, string>;
+// hostKey ("local" or an SSH host alias) → that machine's Claude accounts.
+export type ProfilesByHost = Record<string, ClaudeProfile[]>;
 
-const KEY = "hostActiveAccount";
+const KEY = "profiles";
 const store = new LazyStore("claude-accounts.json");
 
 type State = {
-  hostActiveAccount: HostActiveAccount;
+  profiles: ProfilesByHost;
   load: () => Promise<void>;
-  setHostActiveAccount: (hostKey: string, accountId: string) => Promise<void>;
+  addProfile: (hostKey: string, label: string, configDir: string) => Promise<void>;
+  removeProfile: (hostKey: string, id: string) => Promise<void>;
 };
 
-export const useClaudeAccounts = create<State>((set, get) => ({
-  hostActiveAccount: {},
+export const useClaudeAccounts = create<State>((set, get) => {
+  const save = async (profiles: ProfilesByHost) => {
+    set({ profiles });
+    await setPersisted(store, KEY, profiles);
+  };
 
-  load: async () => {
-    const saved = await getPersisted<HostActiveAccount>(store, KEY, {});
-    set({ hostActiveAccount: saved });
-  },
+  return {
+    profiles: {},
 
-  setHostActiveAccount: async (hostKey, accountId) => {
-    const next = { ...get().hostActiveAccount, [hostKey]: accountId };
-    set({ hostActiveAccount: next });
-    await setPersisted(store, KEY, next);
-  },
-}));
+    load: async () => {
+      set({ profiles: await getPersisted<ProfilesByHost>(store, KEY, {}) });
+    },
+
+    addProfile: async (hostKey, label, configDir) => {
+      const current = get().profiles;
+      const profile: ClaudeProfile = { id: crypto.randomUUID(), label, configDir };
+      await save({ ...current, [hostKey]: [...(current[hostKey] ?? []), profile] });
+    },
+
+    removeProfile: async (hostKey, id) => {
+      const current = get().profiles;
+      await save({ ...current, [hostKey]: (current[hostKey] ?? []).filter((p) => p.id !== id) });
+    },
+  };
+});
+
+export function useHostProfiles(remoteHost?: string): ClaudeProfile[] {
+  return useClaudeAccounts((s) => s.profiles[hostKeyFor(remoteHost)]) ?? NO_PROFILES;
+}

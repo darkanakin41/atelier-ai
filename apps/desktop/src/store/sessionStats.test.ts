@@ -25,7 +25,7 @@ describe("useSessionStats", () => {
   it("stores fresh stats, passing the host through", async () => {
     mockRead.mockResolvedValue(fresh("v1"));
     await useSessionStats.getState().refresh(id, "box");
-    expect(mockRead).toHaveBeenCalledWith(id, "box", undefined);
+    expect(mockRead).toHaveBeenCalledWith(id, "box", undefined, undefined);
     expect(useSessionStats.getState().byId[id]).toBe(stats);
   });
 
@@ -34,7 +34,7 @@ describe("useSessionStats", () => {
     await useSessionStats.getState().refresh(id);
     mockRead.mockResolvedValueOnce({ kind: "unchanged" });
     await useSessionStats.getState().refresh(id);
-    expect(mockRead).toHaveBeenLastCalledWith(id, undefined, "v1");
+    expect(mockRead).toHaveBeenLastCalledWith(id, undefined, "v1", undefined);
     expect(useSessionStats.getState().byId[id]).toBe(stats);
   });
 
@@ -46,7 +46,7 @@ describe("useSessionStats", () => {
     expect(useSessionStats.getState().byId[id]).toBeNull();
     mockRead.mockResolvedValueOnce({ kind: "missing" });
     await useSessionStats.getState().refresh(id);
-    expect(mockRead).toHaveBeenLastCalledWith(id, undefined, undefined);
+    expect(mockRead).toHaveBeenLastCalledWith(id, undefined, undefined, undefined);
   });
 
   it("keeps the last known stats when a read fails", async () => {
@@ -67,7 +67,7 @@ describe("useSessionStats", () => {
     resolve(fresh("v1"));
     await first;
     expect(mockRead).toHaveBeenCalledTimes(2);
-    expect(mockRead).toHaveBeenLastCalledWith(id, undefined, "v1");
+    expect(mockRead).toHaveBeenLastCalledWith(id, undefined, "v1", undefined);
     expect(useSessionStats.getState().byId[id]).toBe(newer);
   });
 
@@ -78,14 +78,14 @@ describe("useSessionStats", () => {
     expect(id in useSessionStats.getState().byId).toBe(false);
     expect(mockForget).toHaveBeenCalledWith(id);
     await useSessionStats.getState().refresh(id);
-    expect(mockRead).toHaveBeenLastCalledWith(id, undefined, undefined);
+    expect(mockRead).toHaveBeenLastCalledWith(id, undefined, undefined, undefined);
   });
 
   it("does not keep a null version, so the next read is a full one", async () => {
     mockRead.mockResolvedValue({ kind: "fresh", version: null, stats });
     await useSessionStats.getState().refresh(id);
     await useSessionStats.getState().refresh(id);
-    expect(mockRead).toHaveBeenLastCalledWith(id, undefined, undefined);
+    expect(mockRead).toHaveBeenLastCalledWith(id, undefined, undefined, undefined);
     expect(useSessionStats.getState().byId[id]).toBe(stats);
   });
 
@@ -100,7 +100,7 @@ describe("useSessionStats", () => {
     expect(mockForget).toHaveBeenCalledTimes(2);
     mockRead.mockResolvedValueOnce(fresh("v2"));
     await useSessionStats.getState().refresh(id);
-    expect(mockRead).toHaveBeenLastCalledWith(id, undefined, undefined);
+    expect(mockRead).toHaveBeenLastCalledWith(id, undefined, undefined, undefined);
     expect(useSessionStats.getState().byId[id]).toBe(stats);
   });
 

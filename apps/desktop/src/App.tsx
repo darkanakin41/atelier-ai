@@ -68,9 +68,8 @@ import { useAnnouncer } from "@/store/announcer";
 import { useProjects } from "@/store/projects";
 import { resolveInheritedLaunchDefaults } from "@/lib/resolveInheritedConfig";
 import { useSettings } from "@/store/settings";
-import { useClaudeAccounts } from "@/store/claudeAccounts";
-import { useActiveAccountLabel } from "@/lib/useActiveAccountLabel";
-import { hostKeyFor, hasLiveAgentSessionsOnHost, confirmAccountSwitchIfNeeded } from "@/lib/accountSwitchWarning";
+import { useHostProfiles } from "@/store/claudeAccounts";
+import { findProfile, hostKeyFor } from "@/lib/claudeProfiles";
 import { openFolderAsWorkspace, launchRemoteFolderAsWorkspace, NEW_WORKSPACE_ACTION, NEW_WORKSPACE_LABEL } from "@/lib/openFolderWorkspace";
 import { focusActivePane } from "@/lib/paneFocusRegistry";
 import type { AgentId, LaunchOptions } from "@/lib/agents";
@@ -180,15 +179,7 @@ function App() {
   useAppBootstrap();
   const { confirm: confirmQuit, confirmDialogJsx: quitConfirmDialogJsx } = useConfirm();
   const { requestClose: requestClosePane, confirmDialogJsx: closePaneConfirmDialogJsx } = useConfirmedPaneClose();
-  const { confirm: confirmAccountSwitch, confirmDialogJsx: accountSwitchConfirmDialogJsx } = useConfirm();
-  const hostActiveAccount = useClaudeAccounts((s) => s.hostActiveAccount);
-  const activeHostKey = hostKeyFor(activeWorkspace?.remoteHost);
-  // hostActiveAccount is the same advisory, may-go-stale mapping the account-switch
-  // warning uses (see store/claudeAccounts.ts) — last known, not a live read of the
-  // host's actual credentials file.
-  const activeAccountId = hostActiveAccount[activeHostKey];
-  const activeAccountLabel = useActiveAccountLabel(activeWorkspace?.remoteHost, activeAccountId);
-  const activeIdentity = activeAccountLabel ? `${activeAccountLabel}@${activeHostKey}` : undefined;
+  const activeProfiles = useHostProfiles(activeWorkspace?.remoteHost);
 
   const activeWorkspaceProject = useProjects((s) =>
     activeWorkspace ? s.projects.find((p) => p.id === activeWorkspace.projectId) : undefined,
@@ -204,6 +195,8 @@ function App() {
 
   const focusedSession = activeLayout ? findLeaf(activeLayout.root, activeLayout.activeSessionId)?.session : undefined;
   const activeStatsId = focusedSession && activeWorkspace ? statsSessionId(focusedSession, activeWorkspace.agentId) : undefined;
+  const activeAccountLabel = activeStatsId ? findProfile(activeProfiles, focusedSession?.launchOptions?.accountId)?.label : undefined;
+  const activeIdentity = activeAccountLabel ? `${activeAccountLabel}@${hostKeyFor(activeWorkspace?.remoteHost)}` : undefined;
   const activeSessionStats = useSessionStats((s) => (activeStatsId ? s.byId[activeStatsId] : undefined));
 
   const [paletteOpen, setPaletteOpen] = useState(false);
@@ -443,33 +436,12 @@ function App() {
     [updateLayout],
   );
 
-  // Swapping credentials for a workspace's account changes the shared identity
-  // for every process on that host — warn before launching (or re-launching)
-  // when doing so would displace an account another live session there is
-  // relying on. See docs/superpowers/specs/2026-07-16-claude-account-switch-design.md.
   const launchAgentSession = useCallback(
     async (wsId: string, opts?: LaunchOptions) => {
-      const ws = workspaces.find((w) => w.id === wsId);
-      if (!ws) return;
-      const hostKey = hostKeyFor(ws.remoteHost);
-      const proceed = await confirmAccountSwitchIfNeeded({
-        hostKey,
-        targetAccountId: ws.accountId,
-        hostActiveAccount,
-        // Exclude this workspace: every session in it shares the workspace's single accountId, so there's no intra-workspace identity conflict to warn about — only other workspaces on the same host could be affected.
-        // Read layouts fresh via getState() rather than closing over the reactive
-        // `layouts` value — that value's identity changes on every PTY event in
-        // every open workspace, and closing over it here would make this callback
-        // (passed down to every WorkspacePaneLayer) change identity just as often,
-        // defeating that component's React.memo.
-        hasLiveSessionsOnHost: hasLiveAgentSessionsOnHost(workspaces, useWorkspaces.getState().layouts, hostKey, wsId),
-        confirm: confirmAccountSwitch,
-      });
-      if (!proceed) return;
       if (opts) addSession(wsId, opts);
       else addSession(wsId);
     },
-    [workspaces, hostActiveAccount, confirmAccountSwitch, addSession],
+    [addSession],
   );
 
   // Opens a freshly created workspace and starts a session in it — shared by
@@ -791,6 +763,7 @@ function App() {
                 {activeId && activeLayout && (
                   <LaunchPopover
                     agentId={toolbarWorkspace.agentId}
+                    remoteHost={toolbarWorkspace.remoteHost}
                     defaults={resolveInheritedLaunchDefaults(
                       globalLaunchDefaults,
                       activeWorkspaceProject?.launchDefaults,
@@ -1106,7 +1079,6 @@ function App() {
       <ShortcutsModal open={shortcutsOpen} onClose={() => { setShortcutsOpen(false); focusActiveTerminalIfWorkspace(isWorkspaceView); }} />
       {quitConfirmDialogJsx}
       {closePaneConfirmDialogJsx}
-      {accountSwitchConfirmDialogJsx}
       <div aria-live="polite" aria-atomic="true" className="sr-only">
         <span key={announcementId}>{announcement}</span>
       </div>

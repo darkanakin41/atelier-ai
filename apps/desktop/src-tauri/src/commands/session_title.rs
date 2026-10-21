@@ -1,3 +1,4 @@
+use crate::commands::claude_config_dir::local_projects_dir;
 use crate::commands::pending_registry::{start_or_reject, stop_or_mark_pending};
 use std::io::BufRead;
 use std::path::Path;
@@ -31,17 +32,17 @@ struct SessionTitleEvent {
     title: String,
 }
 
-pub(crate) fn projects_dir(cwd: &str) -> Option<std::path::PathBuf> {
-    dirs::home_dir().map(|h| h.join(".claude").join("projects").join(encode_project_dir(cwd)))
+fn projects_dir(cwd: &str, config_dir: Option<&str>) -> std::path::PathBuf {
+    local_projects_dir(config_dir).join(encode_project_dir(cwd))
 }
 
 /// Starts watching the transcript directory for `cwd` for a NEW .jsonl file
 /// (one not present at call time), then emits its first user message once
-/// found. Silently no-ops if the home dir or watch setup can't be resolved —
+/// found. Silently no-ops if the watch setup can't be resolved —
 /// this is a best-effort UX nicety, not a critical path.
 #[tauri::command]
-pub fn session_title_watch_start(app: AppHandle, id: String, cwd: String) {
-    let Some(dir) = projects_dir(&cwd) else { return };
+pub fn session_title_watch_start(app: AppHandle, id: String, cwd: String, config_dir: Option<String>) {
+    let dir = projects_dir(&cwd, config_dir.as_deref());
     let existing: HashSet<OsString> = std::fs::read_dir(&dir)
         .map(|rd| rd.filter_map(|e| e.ok().map(|e| e.file_name())).collect())
         .unwrap_or_default();
@@ -172,6 +173,15 @@ mod tests {
     #[test]
     fn encodes_unix_style_path() {
         assert_eq!(encode_project_dir("/home/user/project"), "-home-user-project");
+    }
+
+    #[test]
+    fn watches_the_profile_projects_dir_when_given_one() {
+        assert_eq!(
+            projects_dir("/home/user/project", Some("C:\\profiles\\work")),
+            std::path::PathBuf::from("C:\\profiles\\work").join("projects").join("-home-user-project")
+        );
+        assert_eq!(projects_dir("/p", None), local_projects_dir(None).join("-p"));
     }
 
     #[test]

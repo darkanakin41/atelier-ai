@@ -24,7 +24,7 @@ describe("useSessionStatsRefresh", () => {
 
   it("refreshes immediately and on an interval while working", () => {
     renderHook(() => useSessionStatsRefresh("cs-1", "box", "working"));
-    expect(mockRefresh).toHaveBeenCalledWith("cs-1", "box");
+    expect(mockRefresh).toHaveBeenCalledWith("cs-1", "box", undefined);
     vi.advanceTimersByTime(WORKING_REFRESH_MS * 2);
     expect(mockRefresh).toHaveBeenCalledTimes(3);
   });

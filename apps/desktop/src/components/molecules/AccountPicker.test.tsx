@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeAll, beforeEach } from "vitest";
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 beforeAll(() => {
@@ -10,130 +10,71 @@ beforeAll(() => {
   Element.prototype.scrollIntoView = () => {};
 });
 
-const { mockListLocal, mockListRemote } = vi.hoisted(() => ({
-  mockListLocal: vi.fn(),
-  mockListRemote: vi.fn(),
-}));
-vi.mock("@/lib/claudeAccounts", () => ({
-  listLocalAccounts: mockListLocal,
-  listRemoteAccounts: mockListRemote,
-}));
-
-const { mockUpdateAccount, mockWorkspacesState } = vi.hoisted(() => ({
-  mockUpdateAccount: vi.fn(() => Promise.resolve()),
-  mockWorkspacesState: { workspaces: [] as unknown[], layouts: {} as Record<string, unknown> },
-}));
-vi.mock("@/store/workspaces", () => ({
-  useWorkspaces: Object.assign(
-    (sel: (s: { updateAccount: typeof mockUpdateAccount }) => unknown) => sel({ updateAccount: mockUpdateAccount }),
-    { getState: () => mockWorkspacesState },
-  ),
-}));
-
-const mockClaudeAccountsState = vi.hoisted(() => ({ hostActiveAccount: {} as Record<string, string> }));
+const mockProfiles = vi.hoisted(() => ({ byHost: {} as Record<string, { id: string; label: string; configDir: string }[]> }));
 vi.mock("@/store/claudeAccounts", () => ({
-  useClaudeAccounts: (sel: (s: typeof mockClaudeAccountsState) => unknown) => sel(mockClaudeAccountsState),
+  useHostProfiles: (remoteHost?: string) => mockProfiles.byHost[remoteHost ?? "local"] ?? [],
 }));
 
 import { AccountPicker } from "./AccountPicker";
 
-const ACCOUNTS = [
-  { id: "acc-1", label: "Work", email: "w@y.z", organizationName: null, displayName: null, createdAt: "1" },
-  { id: "acc-2", label: "Personal", email: "p@y.z", organizationName: null, displayName: null, createdAt: "2" },
-];
+const WORK = { id: "p-1", label: "Work", configDir: "C:\\Users\\u\\.claude-work" };
+const SOCIOS = { id: "p-2", label: "Socios", configDir: "/home/u/.claude-socios" };
 
 beforeEach(() => {
-  mockListLocal.mockReset().mockResolvedValue(ACCOUNTS);
-  mockListRemote.mockReset().mockResolvedValue(ACCOUNTS);
-  mockUpdateAccount.mockReset().mockResolvedValue(undefined);
-  mockClaudeAccountsState.hostActiveAccount = {};
-  mockWorkspacesState.workspaces = [];
-  mockWorkspacesState.layouts = {};
+  mockProfiles.byHost = { local: [WORK], prod: [SOCIOS] };
 });
 
 describe("AccountPicker", () => {
-  it("renders nothing while there are no managed accounts", async () => {
-    mockListLocal.mockResolvedValue([]);
-    const { container } = render(<AccountPicker workspaceId="ws-1" />);
-    await waitFor(() => expect(mockListLocal).toHaveBeenCalled());
+  it("renders nothing when the machine has no Claude accounts", () => {
+    mockProfiles.byHost = {};
+    const { container } = render(<AccountPicker onChange={vi.fn()} />);
     expect(container).toBeEmptyDOMElement();
   });
 
-  it("lists local accounts by default, with the email as a secondary line", async () => {
+  it("lists this machine's accounts by default, with the config folder as a secondary line", async () => {
     const user = userEvent.setup();
-    render(<AccountPicker workspaceId="ws-1" />);
-    await user.click(await screen.findByRole("combobox"));
-    expect(await screen.findByRole("option", { name: "Work w@y.z" })).toBeInTheDocument();
-    expect(screen.getByRole("option", { name: "Personal p@y.z" })).toBeInTheDocument();
-    expect(mockListLocal).toHaveBeenCalled();
-    expect(mockListRemote).not.toHaveBeenCalled();
+    render(<AccountPicker onChange={vi.fn()} />);
+    await user.click(screen.getByRole("combobox", { name: "Claude account" }));
+    expect(await screen.findByRole("option", { name: `Work ${WORK.configDir}` })).toBeInTheDocument();
+    expect(screen.queryByRole("option", { name: /Socios/ })).not.toBeInTheDocument();
   });
 
-  it("lists remote accounts for a given host", async () => {
+  it("lists the remote host's accounts for a remote workspace", async () => {
     const user = userEvent.setup();
-    render(<AccountPicker workspaceId="ws-1" remoteHost="prod" />);
-    await waitFor(() => expect(mockListRemote).toHaveBeenCalledWith("prod"));
-    await user.click(await screen.findByRole("combobox"));
-    expect(await screen.findByRole("option", { name: "Work w@y.z" })).toBeInTheDocument();
-    expect(screen.getByRole("option", { name: "Personal p@y.z" })).toBeInTheDocument();
-    expect(mockListLocal).not.toHaveBeenCalled();
+    render(<AccountPicker remoteHost="prod" onChange={vi.fn()} />);
+    await user.click(screen.getByRole("combobox"));
+    expect(await screen.findByRole("option", { name: `Socios ${SOCIOS.configDir}` })).toBeInTheDocument();
   });
 
-  it("distinguishes two accounts with the same label by their email", async () => {
-    mockListLocal.mockResolvedValue([
-      { id: "acc-1", label: "Work", email: "a@y.z", organizationName: null, displayName: null, createdAt: "1" },
-      { id: "acc-2", label: "Work", email: "b@y.z", organizationName: null, displayName: null, createdAt: "2" },
-    ]);
+  it("shows the selected account", () => {
+    render(<AccountPicker value="p-1" onChange={vi.fn()} />);
+    expect(screen.getByRole("combobox")).toHaveTextContent("Work");
+  });
+
+  it("shows 'Host default' for no value, the explicit default, and a removed account", () => {
+    const { rerender } = render(<AccountPicker onChange={vi.fn()} />);
+    expect(screen.getByRole("combobox")).toHaveTextContent("Host default");
+    rerender(<AccountPicker value="" onChange={vi.fn()} />);
+    expect(screen.getByRole("combobox")).toHaveTextContent("Host default");
+    rerender(<AccountPicker value="gone" onChange={vi.fn()} />);
+    expect(screen.getByRole("combobox")).toHaveTextContent("Host default");
+  });
+
+  it("reports the picked account id", async () => {
+    const onChange = vi.fn();
     const user = userEvent.setup();
-    render(<AccountPicker workspaceId="ws-1" />);
-    await user.click(await screen.findByRole("combobox"));
-    expect(await screen.findByRole("option", { name: "Work a@y.z" })).toBeInTheDocument();
-    expect(screen.getByRole("option", { name: "Work b@y.z" })).toBeInTheDocument();
+    render(<AccountPicker onChange={onChange} />);
+    await user.click(screen.getByRole("combobox"));
+    await user.click(await screen.findByText("Work"));
+    expect(onChange).toHaveBeenCalledWith("p-1");
   });
 
-  it("updates the workspace account directly when no other live session exists", async () => {
+  it("reports '' when the host default is picked", async () => {
+    const onChange = vi.fn();
     const user = userEvent.setup();
-    render(<AccountPicker workspaceId="ws-1" accountId="acc-1" />);
-    await user.click(await screen.findByRole("combobox"));
-    await user.click(await screen.findByText("Personal"));
-    expect(mockUpdateAccount).toHaveBeenCalledWith("ws-1", "acc-2");
-  });
-
-  it("clears the account to host default when that option is selected", async () => {
-    const user = userEvent.setup();
-    render(<AccountPicker workspaceId="ws-1" accountId="acc-1" />);
-    await user.click(await screen.findByRole("combobox"));
-    await user.click(await screen.findByText("Host default"));
-    expect(mockUpdateAccount).toHaveBeenCalledWith("ws-1", undefined);
-  });
-
-  it("warns before switching when another live agent session shares the host", async () => {
-    const user = userEvent.setup();
-    mockClaudeAccountsState.hostActiveAccount = { local: "acc-1" };
-    mockWorkspacesState.workspaces = [{ id: "ws-other", remoteHost: undefined }];
-    mockWorkspacesState.layouts = {
-      "ws-other": { root: { id: "r", type: "leaf", session: { sessionId: "s1", kind: "agent", status: "working" } } },
-    };
-    render(<AccountPicker workspaceId="ws-1" accountId="acc-1" />);
-    await user.click(await screen.findByRole("combobox"));
-    await user.click(await screen.findByText("Personal"));
-
-    expect(await screen.findByRole("alertdialog")).toBeInTheDocument();
-    expect(mockUpdateAccount).not.toHaveBeenCalled();
-
-    await user.click(screen.getByRole("button", { name: "Switch anyway" }));
-    expect(mockUpdateAccount).toHaveBeenCalledWith("ws-1", "acc-2");
-  });
-
-  it("shows 'Host default' as the initial value when no accountId is given", async () => {
-    render(<AccountPicker workspaceId="ws-1" />);
-    expect(await screen.findByText("Host default")).toBeInTheDocument();
-  });
-
-  it("renders nothing (rather than throwing) when the account list fetch rejects", async () => {
-    mockListLocal.mockReset().mockRejectedValue(new Error("ssh: connection refused"));
-    const { container } = render(<AccountPicker workspaceId="ws-1" />);
-    await waitFor(() => expect(mockListLocal).toHaveBeenCalled());
-    expect(container).toBeEmptyDOMElement();
+    render(<AccountPicker value="p-1" onChange={onChange} />);
+    await user.click(screen.getByRole("combobox"));
+    await user.click(await screen.findByRole("option", { name: "Host default" }));
+    expect(onChange).toHaveBeenCalledWith("");
   });
 });

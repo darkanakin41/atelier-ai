@@ -59,12 +59,6 @@ vi.mock("@/store/workspaces", () => ({
   },
 }));
 
-const mockSetHostActiveAccount = vi.hoisted(() => vi.fn());
-vi.mock("@/store/claudeAccounts", () => ({
-  useClaudeAccounts: {
-    getState: () => ({ setHostActiveAccount: mockSetHostActiveAccount }),
-  },
-}));
 
 const mockStatus = vi.hoisted(() => ({
   startLocal: vi.fn(),
@@ -678,20 +672,6 @@ describe("usePtySession", () => {
       await act(async () => {});
       expect(mockTransport.attach).toHaveBeenCalledWith("s1", expect.any(Function));
       expect(mockTransport.start).not.toHaveBeenCalled();
-    });
-
-    it("does not re-run account activation when reattaching", async () => {
-      mockTransport.attach.mockResolvedValue(true);
-      const term = makeFakeTerm();
-      const ref = { current: term };
-      renderHook(() =>
-        usePtySession("s1", ref as any, {
-          agentId: "claude", agentSession: true, command: "pwsh", args: [], accountId: "acc-1",
-        }),
-      );
-      await act(async () => {});
-      expect(mockInvoke).not.toHaveBeenCalledWith("activate_local_account", expect.anything());
-      expect(mockSetHostActiveAccount).not.toHaveBeenCalled();
     });
 
     it("flushes buffered input and wires resize immediately on a successful attach", async () => {
@@ -1757,7 +1737,7 @@ describe("usePtySession", () => {
         usePtySession("s1", ref as any, { command: "opencode", args: ["tui"], agentId: "opencode", agentSession: true }),
       );
       await act(async () => {});
-      expect(mockInvoke).toHaveBeenCalledWith("ensure_status_integration", { agentId: "opencode", host: null });
+      expect(mockInvoke).toHaveBeenCalledWith("ensure_status_integration", { agentId: "opencode", host: null, configDir: null });
     });
 
     it("dedupes the install: a second launch to the same agent+host skips the round-trip", async () => {
@@ -1827,7 +1807,7 @@ describe("usePtySession", () => {
         }),
       );
       await act(async () => {});
-      expect(mockInvoke).toHaveBeenCalledWith("ensure_status_integration", { agentId: "claude", host: "myhost" });
+      expect(mockInvoke).toHaveBeenCalledWith("ensure_status_integration", { agentId: "claude", host: "myhost", configDir: null });
     });
 
     it("falls back without throwing when install fails, and does not start a status watch", async () => {
@@ -1916,77 +1896,50 @@ describe("usePtySession", () => {
     });
   });
 
-  describe("account swap", () => {
-    it("does not call activate_*_account when no accountId is given", async () => {
-      const term = makeFakeTerm();
-      const ref = { current: term };
-      renderHook(() =>
-        usePtySession("s1", ref as any, { agentId: "claude", agentSession: true, command: "pwsh", args: [] }),
-      );
-      await act(async () => {});
-      expect(mockInvoke).not.toHaveBeenCalledWith("activate_local_account", expect.anything());
-      expect(mockInvoke).not.toHaveBeenCalledWith("activate_remote_account", expect.anything());
-    });
-
-    it("calls activate_local_account with the given accountId before pty_start, for a local session", async () => {
-      const term = makeFakeTerm();
-      const ref = { current: term };
-      renderHook(() =>
-        usePtySession("s1", ref as any, {
-          agentId: "claude", agentSession: true, command: "pwsh", args: [], accountId: "acc-1",
-        }),
-      );
-      await act(async () => {});
-      expect(mockInvoke).toHaveBeenCalledWith("activate_local_account", { id: "acc-1" });
-      expect(mockTransport.start).toHaveBeenCalled();
-      expect(mockSetHostActiveAccount).toHaveBeenCalledWith("local", "acc-1");
-    });
-
-    it("calls activate_remote_account with host + accountId for a remote session", async () => {
-      const term = makeFakeTerm();
-      const ref = { current: term };
+  describe("Claude config dir", () => {
+    it("installs the status hooks into the pane's config dir", async () => {
+      const ref = { current: makeFakeTerm() };
       renderHook(() =>
         usePtySession("s1", ref as any, {
           agentId: "claude", agentSession: true, command: "ssh", args: [],
-          remoteHost: "h1", statusPath: "$HOME/.atelier/status/s1.jsonl", accountId: "acc-1",
+          remoteHost: "h1", statusPath: "$HOME/.atelier/status/s1.jsonl", claudeConfigDir: "/home/u/.claude-socios",
         }),
       );
       await act(async () => {});
-      expect(mockInvoke).toHaveBeenCalledWith("activate_remote_account", { host: "h1", id: "acc-1" });
-      expect(mockSetHostActiveAccount).toHaveBeenCalledWith("h1", "acc-1");
+      expect(mockInvoke).toHaveBeenCalledWith("ensure_status_integration", {
+        agentId: "claude", host: "h1", configDir: "/home/u/.claude-socios",
+      });
     });
 
-    it("does not swap accounts for non-agent sessions even if accountId is set", async () => {
-      const term = makeFakeTerm();
-      const ref = { current: term };
-      renderHook(() =>
-        usePtySession("s1", ref as any, {
-          agentId: "claude", agentSession: false, command: "pwsh", args: [], accountId: "acc-1",
-        }),
-      );
+    it("installs once per config dir, not once per host", async () => {
+      const launch = (id: string, claudeConfigDir?: string) =>
+        renderHook(() =>
+          usePtySession(id, { current: makeFakeTerm() } as any, {
+            agentId: "claude", agentSession: true, command: "pwsh", args: [], claudeConfigDir,
+          }),
+        );
+      launch("s1");
       await act(async () => {});
-      expect(mockInvoke).not.toHaveBeenCalledWith("activate_local_account", expect.anything());
+      launch("s2", "C:\\claude-work");
+      await act(async () => {});
+      launch("s3", "C:\\claude-work");
+      await act(async () => {});
+      const installs = mockInvoke.mock.calls.filter(([cmd]) => cmd === "ensure_status_integration");
+      expect(installs.map(([, args]) => (args as { configDir: string | null }).configDir)).toEqual([null, "C:\\claude-work"]);
     });
 
-    it("aborts the launch and writes an error when the account swap fails", async () => {
-      mockInvoke.mockImplementation((cmd: string) =>
-        cmd === "activate_local_account" ? Promise.reject(new Error("account has no captured identity yet")) : Promise.resolve(undefined),
-      );
-      const term = makeFakeTerm();
-      const ref = { current: term };
+    it("watches the pane's config dir for the session title", async () => {
+      const ref = { current: makeFakeTerm() };
       renderHook(() =>
         usePtySession("s1", ref as any, {
-          agentId: "claude", agentSession: true, command: "pwsh", args: [], accountId: "acc-1",
+          agentId: "claude", agentSession: true, command: "pwsh", args: [], cwd: "/home/user",
+          onTitle: vi.fn(), claudeConfigDir: "C:\\claude-work",
         }),
       );
       await act(async () => {});
-      expect(term.writeln).toHaveBeenCalledWith(
-        "\r\n[failed to switch Claude account: Error: account has no captured identity yet]",
-      );
-      expect(mockTransport.start).not.toHaveBeenCalled();
+      expect(mockTitle.start).toHaveBeenCalledWith(expect.any(String), "/home/user", "C:\\claude-work");
     });
   });
-
   describe("session title watch", () => {
     it("starts the title watch when onTitle + cwd are provided locally", async () => {
       const term = makeFakeTerm();
@@ -1996,7 +1949,7 @@ describe("usePtySession", () => {
         usePtySession("s1", ref as any, { agentId: "claude", agentSession: true, command: "pwsh", args: [], cwd: "/home/user", onTitle }),
       );
       await act(async () => {});
-      expect(mockTitle.start).toHaveBeenCalledWith(expect.any(String), "/home/user");
+      expect(mockTitle.start).toHaveBeenCalledWith(expect.any(String), "/home/user", undefined);
     });
 
     it("does not start the title watch when onTitle is absent", async () => {

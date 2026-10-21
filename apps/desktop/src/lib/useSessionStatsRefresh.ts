@@ -10,11 +10,16 @@ export const SETTLE_REFRESH_MS = 1_500;
 
 // Event-driven: one read per status change (turn start/end, blocked), plus a
 // slow interval only while the agent is working. No polling at rest.
-export function useSessionStatsRefresh(claudeSessionId: string | undefined, remoteHost: string | undefined, status: SessionStatus) {
+export function useSessionStatsRefresh(
+  claudeSessionId: string | undefined,
+  remoteHost: string | undefined,
+  status: SessionStatus,
+  configDir?: string,
+) {
   const refresh = useSessionStats((s) => s.refresh);
   useEffect(() => {
     if (!claudeSessionId) return;
-    const run = () => void refresh(claudeSessionId, remoteHost);
+    const run = () => void refresh(claudeSessionId, remoteHost, configDir);
     if (status !== "working") {
       const t = setTimeout(run, SETTLE_REFRESH_MS);
       return () => clearTimeout(t);
@@ -22,5 +27,5 @@ export function useSessionStatsRefresh(claudeSessionId: string | undefined, remo
     run();
     const t = setInterval(run, WORKING_REFRESH_MS);
     return () => clearInterval(t);
-  }, [claudeSessionId, remoteHost, status, refresh]);
+  }, [claudeSessionId, remoteHost, status, configDir, refresh]);
 }

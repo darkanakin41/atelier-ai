@@ -102,8 +102,6 @@ export async function installTauriMock(page: Page, seed: TauriMockSeed = {}): Pr
           return seedArg.folderPath ?? null;
 
         case "read_ssh_hosts":
-        case "list_local_accounts":
-        case "list_remote_accounts":
           return [];
         case "check_agent_binary":
           return true;

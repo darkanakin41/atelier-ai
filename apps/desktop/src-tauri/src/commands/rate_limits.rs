@@ -4,7 +4,7 @@ use std::time::Duration;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use super::claude_accounts::{local_credentials_path, CREDENTIALS_RELATIVE_PATH};
+use super::claude_config_dir::{local_credentials_path, remote_credentials_path};
 use super::usage::{cat_forcing_newline, ssh_capture};
 
 /// Undocumented endpoint the Claude Code CLI itself calls to render its own
@@ -125,9 +125,9 @@ fn rate_limits_for_credentials_content(content: Option<String>, missing_reason: 
 }
 
 #[tauri::command]
-pub async fn read_local_rate_limits() -> Result<RateLimitStatus, String> {
-    tauri::async_runtime::spawn_blocking(|| {
-        let content = fs::read_to_string(local_credentials_path()).ok();
+pub async fn read_local_rate_limits(config_dir: Option<String>) -> Result<RateLimitStatus, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let content = fs::read_to_string(local_credentials_path(config_dir.as_deref())).ok();
         rate_limits_for_credentials_content(content, "no local OAuth credentials file")
     })
     .await
@@ -135,9 +135,10 @@ pub async fn read_local_rate_limits() -> Result<RateLimitStatus, String> {
 }
 
 #[tauri::command]
-pub async fn read_remote_rate_limits(host: String) -> Result<RateLimitStatus, String> {
+pub async fn read_remote_rate_limits(host: String, config_dir: Option<String>) -> Result<RateLimitStatus, String> {
     tauri::async_runtime::spawn_blocking(move || {
-        let content = ssh_capture(&host, &cat_forcing_newline(CREDENTIALS_RELATIVE_PATH), None).ok();
+        let path = remote_credentials_path(config_dir.as_deref());
+        let content = ssh_capture(&host, &cat_forcing_newline(&path), None).ok();
         rate_limits_for_credentials_content(content, "no remote OAuth credentials file")
     })
     .await

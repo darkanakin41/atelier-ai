@@ -104,8 +104,8 @@ type Props = {
    * into — root of the ppid chain remote background-shell detection walks.
    * See lib/statusFile.ts's remoteRootPidFilePath. */
   rootPidPath?: string;
-  /** The managed Claude account to swap in before this session's PTY starts. */
-  accountId?: string;
+  /** The pane's CLAUDE_CONFIG_DIR — see lib/usePtySession.ts's Options.claudeConfigDir. */
+  claudeConfigDir?: string;
   /** Whether this pane's agent process has been launched at least once before —
    * see lib/usePtySession.ts's Options.agentSessionStarted. */
   agentSessionStarted?: boolean;
@@ -132,7 +132,7 @@ type Props = {
 };
 
 export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
-  { sessionId, ptyId, kind, scrollbackId, workspaceId, command, args, cwd, env, stdin, agentId, label, remoteHost, statusPath, rootPidPath, accountId, agentSessionStarted, fontSize, visible, rendererPool = DEFAULT_RENDERER_POOL, onExit, onEvent, onShortcut, onTitle, onCwdChange, onShellReady, onFirstSubmit },
+  { sessionId, ptyId, kind, scrollbackId, workspaceId, command, args, cwd, env, stdin, agentId, label, remoteHost, statusPath, rootPidPath, claudeConfigDir, agentSessionStarted, fontSize, visible, rendererPool = DEFAULT_RENDERER_POOL, onExit, onEvent, onShortcut, onTitle, onCwdChange, onShellReady, onFirstSubmit },
   ref,
 ) {
   const containerRef = useRef<HTMLDivElement>(null);
@@ -570,7 +570,7 @@ export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
     remoteHost,
     statusPath,
     rootPidPath,
-    accountId,
+    claudeConfigDir,
     agentSessionStarted,
     agentSession: kind === "agent",
     onFirstOutput: () => setConnecting(false),

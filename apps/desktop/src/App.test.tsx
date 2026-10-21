@@ -129,7 +129,7 @@ vi.mock("@/store/workspaces", () => ({
   useSessionUnreadMap: () => ({}),
   useWorkspaceStatusSignatures: () => ({}),
   useOpenWorkspaceIds: () => [],
-  useHasLiveAgentSessionsOnHost: () => false,
+  useActiveSessionAccountId: () => undefined,
 }));
 
 vi.mock("@/store/sessionMru", () => ({
@@ -187,19 +187,10 @@ vi.mock("@/store/settings", async () => {
   return { useSettings };
 });
 
-const mockClaudeAccounts = vi.hoisted(() => ({ hostActiveAccount: {} as Record<string, string> }));
+const mockClaudeAccounts = vi.hoisted(() => ({ profiles: [] as { id: string; label: string; configDir: string }[] }));
 vi.mock("@/store/claudeAccounts", () => ({
-  useClaudeAccounts: (sel: (s: { load: ReturnType<typeof vi.fn>; hostActiveAccount: Record<string, string> }) => unknown) =>
-    sel({ load: vi.fn(), hostActiveAccount: mockClaudeAccounts.hostActiveAccount }),
-}));
-
-const mockClaudeAccountsLib = vi.hoisted(() => ({
-  listLocalAccounts: vi.fn().mockResolvedValue([]),
-  listRemoteAccounts: vi.fn().mockResolvedValue([]),
-}));
-vi.mock("@/lib/claudeAccounts", () => ({
-  listLocalAccounts: (...args: unknown[]) => mockClaudeAccountsLib.listLocalAccounts(...args),
-  listRemoteAccounts: (...args: unknown[]) => mockClaudeAccountsLib.listRemoteAccounts(...args),
+  useClaudeAccounts: (sel: (s: { load: ReturnType<typeof vi.fn> }) => unknown) => sel({ load: vi.fn() }),
+  useHostProfiles: () => mockClaudeAccounts.profiles,
 }));
 
 const mockRecentFiles = vi.hoisted(() => ({
@@ -456,9 +447,7 @@ beforeEach(() => {
   mockStore.focusNextBlockedSession.mockReset();
   mockStore.focusPreviousBlockedSession.mockReset();
   useSettings.setState({ lastSeenVersion: undefined, defaultLaunchOptions: undefined });
-  mockClaudeAccounts.hostActiveAccount = {};
-  mockClaudeAccountsLib.listLocalAccounts.mockReset().mockResolvedValue([]);
-  mockClaudeAccountsLib.listRemoteAccounts.mockReset().mockResolvedValue([]);
+  mockClaudeAccounts.profiles = [];
   eventApi.quitRequestedCb = undefined;
   eventApi.listen.mockClear();
   winApi.destroy.mockReset();
@@ -1232,75 +1221,6 @@ describe("isWorkbenchSpace — keyboard shortcuts", () => {
     expect(mockStore.addSession).toHaveBeenCalledWith(WORKBENCH.id);
   });
 
-  it("warns before launching when another live session on the same host is under a different account", async () => {
-    const user = userEvent.setup();
-    const other = { ...WORKBENCH, id: "ws-other" };
-    const target = { ...WORKBENCH, accountId: "acc-2" };
-    mockStore.workspaces = [target, other];
-    mockStore.activeId = target.id;
-    mockStore.layouts = { [target.id]: LAYOUT, [other.id]: { activeSessionId: "s1", root: leafRoot("working") } };
-    mockClaudeAccounts.hostActiveAccount = { local: "acc-1" };
-    renderApp();
-    fireEvent.keyDown(window, { ctrlKey: true, shiftKey: true, key: "T" });
-    expect(await screen.findByRole("alertdialog")).toBeInTheDocument();
-    expect(mockStore.addSession).not.toHaveBeenCalled();
-
-    await user.click(screen.getByRole("button", { name: "Switch anyway" }));
-    expect(mockStore.addSession).toHaveBeenCalledWith(target.id);
-  });
-
-  it("does not launch when the account-switch confirmation is dismissed", async () => {
-    const user = userEvent.setup();
-    const other = { ...WORKBENCH, id: "ws-other" };
-    const target = { ...WORKBENCH, accountId: "acc-2" };
-    mockStore.workspaces = [target, other];
-    mockStore.activeId = target.id;
-    mockStore.layouts = { [target.id]: LAYOUT, [other.id]: { activeSessionId: "s1", root: leafRoot("working") } };
-    mockClaudeAccounts.hostActiveAccount = { local: "acc-1" };
-    renderApp();
-    fireEvent.keyDown(window, { ctrlKey: true, shiftKey: true, key: "T" });
-    expect(await screen.findByRole("alertdialog")).toBeInTheDocument();
-
-    await user.click(screen.getByRole("button", { name: "Cancel" }));
-    expect(mockStore.addSession).not.toHaveBeenCalled();
-  });
-
-  it("does not warn when re-selecting the host's already-active account", async () => {
-    const other = { ...WORKBENCH, id: "ws-other" };
-    const target = { ...WORKBENCH, accountId: "acc-1" };
-    mockStore.workspaces = [target, other];
-    mockStore.activeId = target.id;
-    mockStore.layouts = { [target.id]: LAYOUT, [other.id]: { activeSessionId: "s1", root: leafRoot("working") } };
-    mockClaudeAccounts.hostActiveAccount = { local: "acc-1" };
-    renderApp();
-    await act(async () => {
-      fireEvent.keyDown(window, { ctrlKey: true, shiftKey: true, key: "T" });
-    });
-    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
-    expect(mockStore.addSession).toHaveBeenCalledWith(target.id);
-  });
-
-  it("reads layouts fresh at launch time, warning on a live session added after the last render", async () => {
-    // Regression guard: launchAgentSession must read layouts via
-    // useWorkspaces.getState() at call time, not close over the reactive
-    // `layouts` from a selector. We mutate layouts to a NEW object with a live
-    // session on the same host *without* re-rendering; a stale closed-over
-    // reference would miss it and skip the warning.
-    const other = { ...WORKBENCH, id: "ws-other" };
-    const target = { ...WORKBENCH, accountId: "acc-2" };
-    mockStore.workspaces = [target, other];
-    mockStore.activeId = target.id;
-    mockStore.layouts = { [target.id]: LAYOUT, [other.id]: { activeSessionId: "s1", root: leafRoot("idle") } };
-    mockClaudeAccounts.hostActiveAccount = { local: "acc-1" };
-    renderApp();
-
-    mockStore.layouts = { [target.id]: LAYOUT, [other.id]: { activeSessionId: "s1", root: leafRoot("working") } };
-
-    fireEvent.keyDown(window, { ctrlKey: true, shiftKey: true, key: "T" });
-    expect(await screen.findByRole("alertdialog")).toBeInTheDocument();
-    expect(mockStore.addSession).not.toHaveBeenCalled();
-  });
-
   it("calls addTerminalSession on Ctrl+Shift+S when a workbench space is active", () => {
     mockStore.workspaces = [WORKBENCH];
     mockStore.activeId = WORKBENCH.id;
@@ -1740,46 +1660,6 @@ describe("workspace pane actions", () => {
     commandPaletteApi.props?.onGoToNextBlocked();
     expect(mockStore.focusNextBlockedSession).toHaveBeenCalledTimes(1);
     expect(mockStore.focusPreviousBlockedSession).not.toHaveBeenCalled();
-  });
-
-  it("gates CommandPalette's new-agent-session action on the account-switch confirmation, same as the header/keyboard launch paths", async () => {
-    const user = userEvent.setup();
-    const other = { ...WORKBENCH, id: "ws-other" };
-    const target = { ...WORKBENCH, accountId: "acc-2" };
-    mockStore.workspaces = [target, other];
-    mockStore.activeId = target.id;
-    mockStore.layouts = { [target.id]: LAYOUT, [other.id]: { activeSessionId: "s1", root: leafRoot("working") } };
-    mockClaudeAccounts.hostActiveAccount = { local: "acc-1" };
-    renderApp();
-
-    act(() => {
-      commandPaletteApi.props?.onNewAgentSession();
-    });
-    expect(await screen.findByRole("alertdialog")).toBeInTheDocument();
-    expect(mockStore.addSession).not.toHaveBeenCalled();
-
-    await user.click(screen.getByRole("button", { name: "Switch anyway" }));
-    await waitFor(() => expect(mockStore.addSession).toHaveBeenCalledWith(target.id));
-  });
-
-  it("does not start an agent session when the command palette's account-switch confirmation is cancelled", async () => {
-    const user = userEvent.setup();
-    const other = { ...WORKBENCH, id: "ws-other" };
-    const target = { ...WORKBENCH, accountId: "acc-2" };
-    mockStore.workspaces = [target, other];
-    mockStore.activeId = target.id;
-    mockStore.layouts = { [target.id]: LAYOUT, [other.id]: { activeSessionId: "s1", root: leafRoot("working") } };
-    mockClaudeAccounts.hostActiveAccount = { local: "acc-1" };
-    renderApp();
-
-    act(() => {
-      commandPaletteApi.props?.onNewAgentSession();
-    });
-    expect(await screen.findByRole("alertdialog")).toBeInTheDocument();
-
-    await user.click(screen.getByRole("button", { name: "Cancel" }));
-    await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
-    expect(mockStore.addSession).not.toHaveBeenCalled();
   });
 
   it("does not invoke CommandPalette split/close actions when there is no focused session", () => {
@@ -2769,15 +2649,22 @@ describe("status bar — active account and model", () => {
     expect(await screen.findByText("model: sonnet")).toBeInTheDocument();
   });
 
-  it("shows an account@host identity chip once the active account's label resolves", async () => {
-    mockClaudeAccounts.hostActiveAccount = { local: "acc-1" };
-    mockClaudeAccountsLib.listLocalAccounts.mockResolvedValue([
-      { id: "acc-1", label: "Work", email: null, organizationName: null, displayName: null, createdAt: "2024-01-01T00:00:00.000Z" },
-    ]);
+  it("shows the focused pane's Claude account as an account@host identity chip", async () => {
+    mockClaudeAccounts.profiles = [{ id: "p-1", label: "Work", configDir: "C:\\claude-work" }];
+    const root = { ...leafRoot("working"), session: { ...leafRoot("working").session, claudeSessionId: "cs-1", launchOptions: { accountId: "p-1" } } };
+    mockStore.workspaces = [WORKBENCH];
+    mockStore.activeId = WORKBENCH.id;
+    mockStore.layouts = { [WORKBENCH.id]: { activeSessionId: "s1", root } };
+    renderApp();
+    expect(await screen.findByText("Work@local")).toBeInTheDocument();
+  });
+
+  it("shows no identity chip for a pane on the host default account", () => {
+    mockClaudeAccounts.profiles = [{ id: "p-1", label: "Work", configDir: "C:\\claude-work" }];
     mockStore.workspaces = [WORKBENCH];
     mockStore.activeId = WORKBENCH.id;
     mockStore.layouts = { [WORKBENCH.id]: { activeSessionId: "s1", root: leafRoot("working") } };
     renderApp();
-    expect(await screen.findByText("Work@local")).toBeInTheDocument();
+    expect(screen.queryByText("Work@local")).not.toBeInTheDocument();
   });
 });

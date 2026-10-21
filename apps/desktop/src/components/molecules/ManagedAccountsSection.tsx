@@ -1,133 +1,131 @@
-import { useCallback, useState } from "react";
+import { useCallback, useId, useState } from "react";
 import { Plus, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Chip } from "@/components/atoms/Chip";
-import { FocusableTooltipTarget } from "@/components/atoms/FocusableTooltipTarget";
+import { Input } from "@/components/ui/input";
 import { Eyebrow } from "@/components/atoms/Eyebrow";
 import { AccountRow } from "@/components/molecules/AccountRow";
-import { AsyncStatusIndicator } from "@/components/molecules/AsyncStatusIndicator";
-import { AddAccountDialog } from "@/components/organisms/AddAccountDialog";
 import { useConfirm } from "@/lib/useConfirm";
-import {
-  listLocalAccounts,
-  listRemoteAccounts,
-  deleteLocalAccount,
-  deleteRemoteAccount,
-  type AccountMeta,
-} from "@/lib/claudeAccounts";
+import { readLocalAccount, readRemoteAccount, type ClaudeAccount } from "@/lib/claudeAccount";
+import { configDirError, hostKeyFor } from "@/lib/claudeProfiles";
 import { useAsyncList } from "@/lib/useAsyncList";
-import { formatRelativeTime } from "@/lib/time";
-import { hostKeyFor } from "@/lib/accountSwitchWarning";
-import { useHasLiveAgentSessionsOnHost } from "@/store/workspaces";
-import { useClaudeAccounts } from "@/store/claudeAccounts";
-import { parseError } from "@/lib/error";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { useClaudeAccounts, useHostProfiles } from "@/store/claudeAccounts";
 
 // undefined host = this machine; otherwise an SSH host alias.
 export function ManagedAccountsSection({ host }: { host?: string }) {
-  const [dialogOpen, setDialogOpen] = useState(false);
-  const [deleteErrors, setDeleteErrors] = useState<Record<string, unknown>>({});
-  const { confirm, confirmDialogJsx } = useConfirm();
-  const hostActiveAccount = useClaudeAccounts((s) => s.hostActiveAccount);
-
-  const load = useCallback(() => (host ? listRemoteAccounts(host) : listLocalAccounts()), [host]);
-  const { data: accounts, status, error, reload } = useAsyncList<AccountMeta>(load);
-
+  const baseId = useId();
   const hostKey = hostKeyFor(host);
-  const activeId = hostActiveAccount[hostKey];
-  // A single boolean derived selector instead of the raw layouts tree (#493) —
-  // an unrelated session's field ticking (liveCwd, shellReady, …) no longer
-  // re-renders this section; only this host's live-agent-session state flipping does.
-  const hasLiveSessions = useHasLiveAgentSessionsOnHost(hostKey);
-  const showSharedIdentityNote = accounts.length > 1 && hasLiveSessions;
+  const profiles = useHostProfiles(host);
+  const addProfile = useClaudeAccounts((s) => s.addProfile);
+  const removeProfile = useClaudeAccounts((s) => s.removeProfile);
+  const { confirm, confirmDialogJsx } = useConfirm();
+  const [label, setLabel] = useState("");
+  const [configDir, setConfigDir] = useState("");
+  const [submitted, setSubmitted] = useState(false);
 
-  const handleDelete = async (id: string) => {
+  // One identity read per account, index-aligned with `profiles`; a failed read
+  // is null so one unreachable config dir doesn't blank the others.
+  const readIdentities = useCallback(
+    () =>
+      Promise.all(
+        profiles.map((p) =>
+          (host ? readRemoteAccount(host, p.configDir) : readLocalAccount(p.configDir)).catch(
+            (): ClaudeAccount | null => null,
+          ),
+        ),
+      ),
+    [host, profiles],
+  );
+  const { data: identities, status } = useAsyncList(readIdentities, { deps: [readIdentities] });
+
+  const dirError = configDirError(configDir, !!host);
+  const labelError = label.trim() ? null : "Name the account";
+
+  const handleAdd = async () => {
+    setSubmitted(true);
+    if (dirError || labelError) return;
+    await addProfile(hostKey, label.trim(), configDir.trim());
+    setLabel("");
+    setConfigDir("");
+    setSubmitted(false);
+  };
+
+  const handleRemove = async (id: string, name: string) => {
     const ok = await confirm({
-      title: "Delete this account?",
+      title: `Remove ${name}?`,
       description:
-        "Atelier deletes its saved copy of this login. Sessions using it will fall back to whatever account is currently active on this machine.",
-      confirmLabel: "Delete",
+        "Atelier forgets this account. Its folder and login stay on disk. Sessions that used it launch on the host default account from now on.",
+      confirmLabel: "Remove",
       destructive: true,
     });
-    if (!ok) return;
-
-    setDeleteErrors((prev) => {
-      const { [id]: _removed, ...rest } = prev;
-      return rest;
-    });
-    try {
-      if (host) await deleteRemoteAccount(host, id);
-      else await deleteLocalAccount(id);
-      reload();
-    } catch (e) {
-      setDeleteErrors((prev) => ({ ...prev, [id]: e }));
-    }
+    if (ok) await removeProfile(hostKey, id);
   };
+
+  const labelId = `${baseId}-label`;
+  const dirId = `${baseId}-dir`;
 
   return (
     <div className="flex flex-col gap-1.5">
-      <Eyebrow tone="field">Saved logins Atelier can swap in</Eyebrow>
-      {showSharedIdentityNote && (
-        <p className="rounded border border-signal-amber/30 bg-signal-amber-glow px-2 py-1.5 font-mono text-xs text-signal-amber">
-          Sessions on this machine share one login. Launching a workspace with a different account will switch it
-          for all of them.
-        </p>
-      )}
+      <Eyebrow tone="field">Claude accounts</Eyebrow>
+      <p className="font-mono text-xs text-subtle-foreground">
+        Each account is a Claude config folder, passed to its sessions as CLAUDE_CONFIG_DIR. Sessions on different
+        accounts run side by side. To sign in, launch a session with the account.
+      </p>
       <div className="flex flex-col gap-1">
-        {status === "loading" ? (
-          <AsyncStatusIndicator status="loading" />
-        ) : status === "error" ? (
-          <AsyncStatusIndicator status="error" error={error} onRetry={reload} />
-        ) : (
-          accounts.map((a) => (
+        {profiles.map((p, i) => {
+          const identity = status === "ready" ? identities[i] : undefined;
+          const email = identity?.status === "ok" ? identity.email : null;
+          return (
             <AccountRow
-              key={a.id}
-              label={a.label}
-              dot={a.email ? { tone: "primary" } : { status: "idle" }}
-              lines={a.email ? [a.email, a.organizationName].filter((v): v is string => !!v) : undefined}
-              placeholder={a.email ? undefined : "Not linked yet"}
-              badge={a.id === activeId ? <Chip tone="success">ACTIVE</Chip> : undefined}
+              key={p.id}
+              label={p.label}
+              dot={email ? { tone: "primary" } : { status: "idle" }}
+              lines={[...(email ? [email] : []), p.configDir]}
               footnote={
-                <>
-                  <span className="font-mono text-xs text-subtle-foreground">
-                    Last used {formatRelativeTime(new Date(a.createdAt).getTime())}
-                  </span>
-                  {deleteErrors[a.id] != null && (
-                    <Tooltip>
-                      <TooltipTrigger asChild>
-                        <FocusableTooltipTarget className="w-fit font-mono text-xs text-destructive">
-                          Delete failed.
-                        </FocusableTooltipTarget>
-                      </TooltipTrigger>
-                      <TooltipContent>{parseError(deleteErrors[a.id])}</TooltipContent>
-                    </Tooltip>
-                  )}
-                </>
+                !email && status === "ready" ? (
+                  <span className="font-mono text-xs text-subtle-foreground">Not signed in yet</span>
+                ) : undefined
               }
               trailing={
                 <Button
                   variant="ghost"
                   size="icon-xs"
-                  onClick={() => void handleDelete(a.id)}
-                  aria-label={`Delete account ${a.label}`}
+                  onClick={() => void handleRemove(p.id, p.label)}
+                  aria-label={`Remove account ${p.label}`}
                   className="text-subtle-foreground hover:text-destructive"
                 >
                   <Trash2 className="size-3" />
                 </Button>
               }
             />
-          ))
-        )}
+          );
+        })}
       </div>
-      <Button variant="ghost" size="xs" onClick={() => setDialogOpen(true)} className="self-start">
-        <Plus className="size-3" /> Add account
-      </Button>
-      <AddAccountDialog
-        open={dialogOpen}
-        onOpenChange={setDialogOpen}
-        host={host}
-        onAccountAdded={() => reload()}
-      />
+      <div className="flex flex-col gap-1">
+        <Input
+          id={labelId}
+          aria-label="Account name"
+          value={label}
+          onChange={(e) => setLabel(e.target.value)}
+          placeholder="Name, e.g. Work"
+          className="font-mono text-xs"
+        />
+        <Input
+          id={dirId}
+          aria-label="Account config folder"
+          value={configDir}
+          onChange={(e) => setConfigDir(e.target.value)}
+          placeholder={host ? "/home/you/.claude-work" : "C:\\Users\\you\\.claude-work"}
+          className="font-mono text-xs"
+        />
+        {submitted && (labelError || dirError) && (
+          <p role="alert" className="font-mono text-xs text-destructive">
+            {labelError ?? dirError}
+          </p>
+        )}
+        <Button variant="ghost" size="xs" onClick={() => void handleAdd()} className="self-start">
+          <Plus className="size-3" /> Add account
+        </Button>
+      </div>
       {confirmDialogJsx}
     </div>
   );

@@ -184,6 +184,10 @@ export type LaunchOptions = {
   model?: string;
   planMode?: boolean;
   extraArgs?: string;
+  // A ClaudeProfile id (see lib/claudeProfiles.ts) — not a CLI flag; it picks
+  // the pane's CLAUDE_CONFIG_DIR. "" = explicitly the host default, so a
+  // session can opt out of a workspace default account.
+  accountId?: string;
 };
 
 // Ordered flags from launch options, capability-gated per agent. extraArgs is
@@ -229,6 +233,7 @@ export function resolveLaunchOptions(
     model: override?.model ?? defaults?.model,
     planMode: override?.planMode ?? defaults?.planMode,
     extraArgs: override?.extraArgs ?? defaults?.extraArgs,
+    accountId: override?.accountId ?? defaults?.accountId,
   };
 }
 

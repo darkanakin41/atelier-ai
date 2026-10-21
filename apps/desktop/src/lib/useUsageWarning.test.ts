@@ -17,8 +17,14 @@ const mockTransport = vi.hoisted(() => ({ onExit: vi.fn() }));
 vi.mock("./SessionManager", () => ({ default: mockTransport }));
 
 const activeWorkspaceMock = vi.hoisted(() => ({ current: undefined as { remoteHost?: string } | undefined }));
+const activeAccountMock = vi.hoisted(() => ({ current: undefined as string | undefined }));
 vi.mock("@/store/workspaces", () => ({
   useActiveWorkspace: () => activeWorkspaceMock.current,
+  useActiveSessionAccountId: () => activeAccountMock.current,
+}));
+const profilesMock = vi.hoisted(() => ({ current: [] as { id: string; label: string; configDir: string }[] }));
+vi.mock("@/store/claudeAccounts", () => ({
+  useHostProfiles: () => profilesMock.current,
 }));
 
 import { useUsageWarning, quotaIndicator } from "./useUsageWarning";
@@ -49,6 +55,8 @@ beforeEach(() => {
   focusHandler = undefined;
   exitHandler = undefined;
   activeWorkspaceMock.current = undefined;
+  activeAccountMock.current = undefined;
+  profilesMock.current = [];
   mockUnlistenExit.mockReset();
   mockTransport.onExit.mockReset().mockImplementation((handler: () => void) => {
     exitHandler = handler;
@@ -176,7 +184,7 @@ describe("useUsageWarning — remote-host resolution", () => {
     const { result } = renderHook(() => useUsageWarning());
     await waitFor(() => expect(result.current.source).toBe("quota"));
     expect(result.current.machine).toBe("local");
-    expect(invoke).toHaveBeenCalledWith("read_local_rate_limits");
+    expect(invoke).toHaveBeenCalledWith("read_local_rate_limits", { configDir: null });
   });
 
   it("queries the remote variants for the focused workspace's SSH host", async () => {
@@ -187,10 +195,10 @@ describe("useUsageWarning — remote-host resolution", () => {
     const { result } = renderHook(() => useUsageWarning());
     await waitFor(() => expect(result.current.source).toBe("quota"));
     expect(result.current.machine).toBe("chiliz");
-    expect(invoke).toHaveBeenCalledWith("read_remote_rate_limits", { host: "chiliz" });
-    expect(invoke).toHaveBeenCalledWith("read_remote_usage", { host: "chiliz" });
-    expect(invoke).not.toHaveBeenCalledWith("read_local_rate_limits");
-    expect(invoke).not.toHaveBeenCalledWith("read_local_usage");
+    expect(invoke).toHaveBeenCalledWith("read_remote_rate_limits", { host: "chiliz", configDir: null });
+    expect(invoke).toHaveBeenCalledWith("read_remote_usage", { host: "chiliz", configDirs: [] });
+    expect(invoke).not.toHaveBeenCalledWith("read_local_rate_limits", expect.anything());
+    expect(invoke).not.toHaveBeenCalledWith("read_local_usage", expect.anything());
   });
 
   it("re-resolves against the new host when the focused workspace changes", async () => {
@@ -198,42 +206,59 @@ describe("useUsageWarning — remote-host resolution", () => {
       rateLimits: { status: "available", fiveHour: { percent: 10, resetsAt: null }, sevenDay: null },
     });
     const { result, rerender } = renderHook(() => useUsageWarning());
-    await waitFor(() => expect(invoke).toHaveBeenCalledWith("read_local_rate_limits"));
+    await waitFor(() => expect(invoke).toHaveBeenCalledWith("read_local_rate_limits", { configDir: null }));
     expect(result.current.machine).toBe("local");
     invoke.mockClear();
 
     activeWorkspaceMock.current = { remoteHost: "chiliz" };
     rerender();
 
-    await waitFor(() => expect(invoke).toHaveBeenCalledWith("read_remote_rate_limits", { host: "chiliz" }));
+    await waitFor(() => expect(invoke).toHaveBeenCalledWith("read_remote_rate_limits", { host: "chiliz", configDir: null }));
     await waitFor(() => expect(result.current.machine).toBe("chiliz"));
+  });
+
+  it("reads the quota of the focused pane's account, and usage across every account", async () => {
+    activeWorkspaceMock.current = { remoteHost: "chiliz" };
+    profilesMock.current = [
+      { id: "p-1", label: "Socios", configDir: "/home/u/.claude-socios" },
+      { id: "p-2", label: "Other", configDir: "/home/u/.claude-other" },
+    ];
+    activeAccountMock.current = "p-1";
+    mockInvoke();
+    renderHook(() => useUsageWarning());
+    await waitFor(() =>
+      expect(invoke).toHaveBeenCalledWith("read_remote_rate_limits", { host: "chiliz", configDir: "/home/u/.claude-socios" }),
+    );
+    expect(invoke).toHaveBeenCalledWith("read_remote_usage", {
+      host: "chiliz",
+      configDirs: ["/home/u/.claude-socios", "/home/u/.claude-other"],
+    });
   });
 });
 
-describe("useUsageWarning — refresh triggers", () => {
-  it("re-polls rate limits every 60s", async () => {
+describe("useUsageWarning — refresh triggers", () => {  it("re-polls rate limits every 60s", async () => {
     vi.useFakeTimers();
     mockInvoke({
       rateLimits: { status: "available", fiveHour: { percent: 10, resetsAt: null }, sevenDay: null },
     });
     renderHook(() => useUsageWarning());
-    await vi.waitFor(() => expect(invoke).toHaveBeenCalledWith("read_local_rate_limits"));
+    await vi.waitFor(() => expect(invoke).toHaveBeenCalledWith("read_local_rate_limits", { configDir: null }));
     invoke.mockClear();
 
     await vi.advanceTimersByTimeAsync(60_000);
-    expect(invoke).toHaveBeenCalledWith("read_local_rate_limits");
-    expect(invoke).not.toHaveBeenCalledWith("read_local_usage");
+    expect(invoke).toHaveBeenCalledWith("read_local_rate_limits", { configDir: null });
+    expect(invoke).not.toHaveBeenCalledWith("read_local_usage", expect.anything());
   });
 
   it("re-polls local usage every 5 minutes", async () => {
     vi.useFakeTimers();
     mockInvoke({ localUsage: { days: [day(RECENTLY, 100), day(TODAY, 10)] } });
     renderHook(() => useUsageWarning());
-    await vi.waitFor(() => expect(invoke).toHaveBeenCalledWith("read_local_usage"));
+    await vi.waitFor(() => expect(invoke).toHaveBeenCalledWith("read_local_usage", { configDirs: [] }));
     invoke.mockClear();
 
     await vi.advanceTimersByTimeAsync(5 * 60_000);
-    expect(invoke).toHaveBeenCalledWith("read_local_usage");
+    expect(invoke).toHaveBeenCalledWith("read_local_usage", { configDirs: [] });
   });
 
   it("re-fetches rate limits when the window regains focus", async () => {
@@ -243,7 +268,7 @@ describe("useUsageWarning — refresh triggers", () => {
     invoke.mockClear();
 
     focusHandler!(true);
-    await waitFor(() => expect(invoke).toHaveBeenCalledWith("read_local_rate_limits"));
+    await waitFor(() => expect(invoke).toHaveBeenCalledWith("read_local_rate_limits", { configDir: null }));
   });
 
   it("does not re-fetch when the window loses focus", async () => {
@@ -264,7 +289,7 @@ describe("useUsageWarning — refresh triggers", () => {
     invoke.mockClear();
 
     exitHandler!();
-    await waitFor(() => expect(invoke).toHaveBeenCalledWith("read_local_rate_limits"));
+    await waitFor(() => expect(invoke).toHaveBeenCalledWith("read_local_rate_limits", { configDir: null }));
   });
 
   it("unsubscribes the PTY-exit listener on unmount", async () => {

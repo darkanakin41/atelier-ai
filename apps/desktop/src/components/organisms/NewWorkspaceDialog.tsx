@@ -9,6 +9,7 @@ import { WorktreeFields } from "@/components/molecules/WorktreeFields";
 import { AgentPicker } from "@/components/molecules/AgentPicker";
 import { CollapsibleSection } from "@/components/molecules/CollapsibleSection";
 import { LaunchControls } from "@/components/molecules/LaunchControls";
+import { AccountPicker } from "@/components/molecules/AccountPicker";
 import { ButtonWithReason } from "@/components/molecules/ButtonWithReason";
 import { useSshHosts } from "@/store/sshHosts";
 import { useSettings } from "@/store/settings";
@@ -91,6 +92,8 @@ export function NewWorkspaceDialog({ open, onOpenChange, onLaunch }: Props) {
   function changeHost(next: string | undefined) {
     setHost(next);
     setFolder("");
+    // Account ids belong to one machine.
+    setLaunchOptions((o) => ({ ...o, accountId: undefined }));
   }
 
   async function launch() {
@@ -176,6 +179,13 @@ export function NewWorkspaceDialog({ open, onOpenChange, onLaunch }: Props) {
         </FormRow>
 
         <CollapsibleSection title="Launch options" defaultCollapsed>
+          {agentId === "claude" && (
+            <AccountPicker
+              remoteHost={host}
+              value={launchOptions.accountId}
+              onChange={(accountId) => setLaunchOptions({ ...launchOptions, accountId })}
+            />
+          )}
           <LaunchControls
             agentId={agentId}
             value={launchOptions}

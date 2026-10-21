@@ -6,7 +6,7 @@ import { forgetSessionStats, readSessionStats, type SessionStats } from "@/lib/s
 // `null` means the transcript doesn't exist yet (no turn submitted).
 type State = {
   byId: Record<string, SessionStats | null>;
-  refresh: (claudeSessionId: string, remoteHost?: string) => Promise<void>;
+  refresh: (claudeSessionId: string, remoteHost?: string, configDir?: string) => Promise<void>;
   forget: (claudeSessionId: string) => void;
 };
 
@@ -20,10 +20,10 @@ const versions = new Map<string, string>();
 const generations = new Map<string, number>();
 
 export const useSessionStats = create<State>((set) => {
-  const readOnce = async (id: string, remoteHost?: string) => {
+  const readOnce = async (id: string, remoteHost?: string, configDir?: string) => {
     const generation = generations.get(id) ?? 0;
     try {
-      const result = await readSessionStats(id, remoteHost, versions.get(id));
+      const result = await readSessionStats(id, remoteHost, versions.get(id), configDir);
       if ((generations.get(id) ?? 0) !== generation) {
         // The pane closed mid-read, so this read may have re-cached the
         // parent the backend released in `forget`.
@@ -44,7 +44,7 @@ export const useSessionStats = create<State>((set) => {
   return {
     byId: {},
 
-    refresh: async (claudeSessionId, remoteHost) => {
+    refresh: async (claudeSessionId, remoteHost, configDir) => {
       if (inFlight.has(claudeSessionId)) {
         pending.add(claudeSessionId);
         return;
@@ -53,7 +53,7 @@ export const useSessionStats = create<State>((set) => {
       try {
         do {
           pending.delete(claudeSessionId);
-          await readOnce(claudeSessionId, remoteHost);
+          await readOnce(claudeSessionId, remoteHost, configDir);
         } while (pending.has(claudeSessionId));
       } finally {
         inFlight.delete(claudeSessionId);

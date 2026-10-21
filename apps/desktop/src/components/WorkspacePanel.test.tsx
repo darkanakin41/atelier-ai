@@ -18,6 +18,7 @@ vi.mock("@tanstack/react-virtual", async () => {
 // ---------------------------------------------------------------------------
 const {
   mockWorkspaces,
+  mockUpdateLaunchDefaults,
   mockOpenFile,
   mockLayouts,
   mockLastFocusedTerminalPane,
@@ -29,7 +30,10 @@ const {
   mockViewSkills,
   mockLoadSkillContent,
 } = vi.hoisted(() => ({
-  mockWorkspaces: { current: [] as { id: string; accountId?: string; env?: Record<string, string>; projectId?: string }[] },
+  mockWorkspaces: {
+    current: [] as { id: string; launchDefaults?: { model?: string; accountId?: string }; env?: Record<string, string>; projectId?: string }[],
+  },
+  mockUpdateLaunchDefaults: vi.fn(),
   mockOpenFile: vi.fn(),
   mockLayouts: { current: {} as Record<string, { root: unknown; activeSessionId?: string }> },
   mockLastFocusedTerminalPane: { current: {} as Record<string, string> },
@@ -79,6 +83,7 @@ vi.mock("@/store/workspaces", () => {
     previewDetections: mockPreviewDetections.current,
     envEditRequest: mockEnvEditRequest.current,
     openPreviewPane: mockOpenPreviewPane,
+    updateLaunchDefaults: mockUpdateLaunchDefaults,
   });
   return {
     useWorkspaces: Object.assign((sel: (s: ReturnType<typeof state>) => unknown) => sel(state()), {
@@ -492,7 +497,6 @@ describe("account picker", () => {
   it("renders AccountPicker for a local workspace", () => {
     renderPanel();
     expect(screen.getByTestId("account-picker")).toBeInTheDocument();
-    expect(capturedAccountPickerProps.current!.workspaceId).toBe("ws-1");
     expect(capturedAccountPickerProps.current!.remoteHost).toBeUndefined();
   });
 
@@ -502,19 +506,33 @@ describe("account picker", () => {
     expect(capturedAccountPickerProps.current!.remoteHost).toBe("myserver");
   });
 
-  it("passes the current workspace's own accountId, not another workspace's", () => {
+  it("shows the current workspace's own default account, not another workspace's", () => {
     mockWorkspaces.current = [
-      { id: "ws-1", accountId: "acc-1" },
-      { id: "ws-2", accountId: "acc-2" },
+      { id: "ws-1", launchDefaults: { accountId: "p-1" } },
+      { id: "ws-2", launchDefaults: { accountId: "p-2" } },
     ];
     renderPanel({ workspaceId: "ws-1" });
-    expect(capturedAccountPickerProps.current!.accountId).toBe("acc-1");
+    expect(capturedAccountPickerProps.current!.value).toBe("p-1");
   });
 
-  it("passes accountId undefined when the workspace has none set", () => {
+  it("shows no account when the workspace has none set", () => {
     mockWorkspaces.current = [{ id: "ws-1" }];
     renderPanel();
-    expect(capturedAccountPickerProps.current!.accountId).toBeUndefined();
+    expect(capturedAccountPickerProps.current!.value).toBeUndefined();
+  });
+
+  it("saves a pick as the workspace's default account, keeping its other launch defaults", () => {
+    mockWorkspaces.current = [{ id: "ws-1", launchDefaults: { model: "opus" } }];
+    renderPanel();
+    (capturedAccountPickerProps.current!.onChange as (id: string) => void)("p-1");
+    expect(mockUpdateLaunchDefaults).toHaveBeenCalledWith("ws-1", { model: "opus", accountId: "p-1" });
+  });
+
+  it("clears the workspace default when the host default is picked", () => {
+    mockWorkspaces.current = [{ id: "ws-1", launchDefaults: { accountId: "p-1" } }];
+    renderPanel();
+    (capturedAccountPickerProps.current!.onChange as (id: string) => void)("");
+    expect(mockUpdateLaunchDefaults).toHaveBeenCalledWith("ws-1", { accountId: undefined });
   });
 });
 

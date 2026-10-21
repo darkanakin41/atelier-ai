@@ -17,12 +17,13 @@ export type MachineRow = {
   account: ClaudeAccount | null;
 };
 
-export function readLocalAccount(): Promise<ClaudeAccount> {
-  return invoke<ClaudeAccount>("read_local_claude_account");
+// configDir: a ClaudeProfile's CLAUDE_CONFIG_DIR; omitted = the host default login.
+export function readLocalAccount(configDir?: string): Promise<ClaudeAccount> {
+  return invoke<ClaudeAccount>("read_local_claude_account", { configDir: configDir ?? null });
 }
 
-export function readRemoteAccount(host: string): Promise<ClaudeAccount> {
-  return invoke<ClaudeAccount>("read_remote_claude_account", { host });
+export function readRemoteAccount(host: string, configDir?: string): Promise<ClaudeAccount> {
+  return invoke<ClaudeAccount>("read_remote_claude_account", { host, configDir: configDir ?? null });
 }
 
 export function errorAccount(message: string): ClaudeAccount {

@@ -12,6 +12,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tauri::{AppHandle, Manager, State};
 
+use super::claude_config_dir::{local_projects_dir, profile_dir, remote_config_home};
 use super::ssh::{check_ssh_output, ssh_exec_opts};
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
@@ -531,11 +532,20 @@ fn rebuild_submap(
     next
 }
 
-pub(crate) fn local_projects_dir() -> std::path::PathBuf {
-    let home = std::env::var("USERPROFILE")
-        .or_else(|_| std::env::var("HOME"))
-        .unwrap_or_default();
-    std::path::Path::new(&home).join(".claude").join("projects")
+/// The default `projects` dir plus each profile's, without duplicates.
+fn projects_dirs<T: PartialEq>(config_dirs: &[String], projects_dir: impl Fn(Option<&str>) -> T) -> Vec<T> {
+    let mut dirs = vec![projects_dir(None)];
+    for d in config_dirs.iter().filter_map(|d| profile_dir(Some(d))) {
+        let dir = projects_dir(Some(d));
+        if !dirs.contains(&dir) {
+            dirs.push(dir);
+        }
+    }
+    dirs
+}
+
+fn remote_projects_dir(config_dir: Option<&str>) -> String {
+    format!("{}/projects", remote_config_home(config_dir))
 }
 
 pub(crate) fn mtime_nanos(m: &fs::Metadata) -> String {
@@ -562,9 +572,9 @@ pub(crate) fn read_jsonl_dir(dir: &std::path::Path) -> (Vec<FileListing>, Vec<st
     (files, dirs)
 }
 
-fn local_listing() -> Vec<FileListing> {
+fn local_listing(dirs: Vec<std::path::PathBuf>) -> Vec<FileListing> {
     let mut out = Vec::new();
-    let mut stack = vec![local_projects_dir()];
+    let mut stack = dirs;
     while let Some(dir) = stack.pop() {
         let (files, dirs) = read_jsonl_dir(&dir);
         out.extend(files);
@@ -584,8 +594,8 @@ pub(crate) fn local_fetch(paths: &[String]) -> HashMap<String, Vec<FileDay>> {
         .collect()
 }
 
-fn local_usage_inner(old: &HashMap<String, FileStats>) -> HashMap<String, FileStats> {
-    let listing = local_listing();
+fn local_usage_inner(old: &HashMap<String, FileStats>, config_dirs: &[String]) -> HashMap<String, FileStats> {
+    let listing = local_listing(projects_dirs(config_dirs, local_projects_dir));
     let stale = stale_paths(&listing, old);
     rebuild_submap(&listing, old, local_fetch(&stale))
 }
@@ -627,12 +637,13 @@ fn save_if_changed(app: &AppHandle, cache: &UsageCache, host: String, submap: Ha
 pub async fn read_local_usage(
     app: AppHandle,
     cache: State<'_, UsageCache>,
+    config_dirs: Vec<String>,
 ) -> Result<UsageStats, String> {
     let old = cached_submap(&app, &cache, LOCAL_HOST);
     // Parsing ~/.claude/projects can be hundreds of MB; run it off the IPC
     // thread so a heavy local scan never blocks the webview or delays the other
     // machines' results.
-    let submap = tauri::async_runtime::spawn_blocking(move || local_usage_inner(&old))
+    let submap = tauri::async_runtime::spawn_blocking(move || local_usage_inner(&old, &config_dirs))
         .await
         .map_err(|e| e.to_string())?;
     let stats = merge(&submap);
@@ -668,9 +679,19 @@ pub(crate) fn ssh_capture(host: &str, remote_cmd: &str, stdin_data: Option<&str>
     Ok(String::from_utf8_lossy(&out.stdout).into_owned())
 }
 
-fn remote_listing(host: &str) -> Result<Vec<FileListing>, String> {
-    let out = ssh_capture(host, &format!("find ~/.claude/projects -name '*.jsonl' {LISTING_PRINTF} 2>/dev/null || true"), None)?;
-    Ok(parse_listing(&out))
+/// One `find` over every projects dir; a missing one only fails `find`'s exit
+/// status, which `|| true` swallows.
+fn remote_listing_command(dirs: &[String]) -> String {
+    format!("find {} -name '*.jsonl' {LISTING_PRINTF} 2>/dev/null || true", dirs.join(" "))
+}
+
+/// A profile dir naming the default one (`/home/u/.claude`) can't be told
+/// apart before the remote shell expands `~`, so its files list twice; drop
+/// the repeats by path.
+fn remote_listing(host: &str, config_dirs: &[String]) -> Result<Vec<FileListing>, String> {
+    let out = ssh_capture(host, &remote_listing_command(&projects_dirs(config_dirs, remote_projects_dir)), None)?;
+    let mut seen = HashSet::new();
+    Ok(parse_listing(&out).into_iter().filter(|l| seen.insert(l.path.clone())).collect())
 }
 
 /// Newline-join paths for the `while IFS= read -r f` remote script, WITH a
@@ -690,9 +711,8 @@ fn marker_stdin(paths: &[String]) -> String {
 /// `~/.claude.json`, written via a single `serde_json::to_string` call with
 /// no final newline, does not. Without this, the last line of one file runs
 /// straight into the next marker, hiding it from `split_marked` and
-/// corrupting both files' reconstructed content. Shared by every
-/// marker-delimited script (`fetch_marked` here, and the account
-/// snapshot/activate scripts in `commands::claude_accounts`) so the fix
+/// corrupting both files' reconstructed content. Shared by `fetch_marked`
+/// and the remote credentials read in `commands::rate_limits` so the fix
 /// lives in exactly one place.
 pub(crate) fn cat_forcing_newline(path_expr: &str) -> String {
     format!("cat {path_expr} 2>/dev/null; printf '\\n'")
@@ -700,8 +720,7 @@ pub(crate) fn cat_forcing_newline(path_expr: &str) -> String {
 
 /// Fetch several remote files in one SSH round trip, keyed by their remote
 /// path. For each path on stdin, the remote script emits a marker line then
-/// the file's contents; used both for transcript scans and for reading a
-/// managed Claude account's small identity files in one hop.
+/// the file's contents; used for transcript scans.
 pub(crate) fn fetch_marked(host: &str, paths: &[String]) -> Result<HashMap<String, String>, String> {
     if paths.is_empty() {
         return Ok(HashMap::new());
@@ -726,8 +745,12 @@ pub(crate) fn remote_fetch(host: &str, paths: &[String]) -> Result<HashMap<Strin
         .collect())
 }
 
-fn remote_usage_inner(host: &str, old: &HashMap<String, FileStats>) -> Result<HashMap<String, FileStats>, String> {
-    let listing = remote_listing(host)?;
+fn remote_usage_inner(
+    host: &str,
+    old: &HashMap<String, FileStats>,
+    config_dirs: &[String],
+) -> Result<HashMap<String, FileStats>, String> {
+    let listing = remote_listing(host, config_dirs)?;
     let stale = stale_paths(&listing, old);
     let fresh = remote_fetch(host, &stale)?;
     Ok(rebuild_submap(&listing, old, fresh))
@@ -738,10 +761,11 @@ pub async fn read_remote_usage(
     host: String,
     app: AppHandle,
     cache: State<'_, UsageCache>,
+    config_dirs: Vec<String>,
 ) -> Result<UsageStats, String> {
     let old = cached_submap(&app, &cache, &host);
     let h = host.clone();
-    let submap = tauri::async_runtime::spawn_blocking(move || remote_usage_inner(&h, &old))
+    let submap = tauri::async_runtime::spawn_blocking(move || remote_usage_inner(&h, &old, &config_dirs))
         .await
         .map_err(|e| e.to_string())??;
     let stats = merge(&submap);
@@ -1376,6 +1400,51 @@ mod tests {
         assert_eq!(LISTING_PRINTF, "-printf '%p\\t%s\\t%T@\\n'");
         let row = format!("{}\t12\t1700000000.5\n", SUBAGENT);
         assert_eq!(parse_listing(&row)[0].size, 12);
+    }
+
+    #[test]
+    fn projects_dirs_add_each_distinct_profile_after_the_default() {
+        let dirs = |c: &[&str]| -> Vec<String> {
+            projects_dirs(&c.iter().map(|s| s.to_string()).collect::<Vec<_>>(), remote_projects_dir)
+        };
+        assert_eq!(dirs(&[]), vec!["~/.claude/projects"]);
+        assert_eq!(
+            dirs(&["/home/u/work", " ", "/home/u/work", "/home/u/perso"]),
+            vec!["~/.claude/projects", "'/home/u/work'/projects", "'/home/u/perso'/projects"]
+        );
+    }
+
+    #[test]
+    fn local_projects_dirs_skip_a_profile_equal_to_the_default() {
+        let default_home = local_projects_dir(None).parent().unwrap().to_string_lossy().into_owned();
+        assert_eq!(projects_dirs(&[default_home], local_projects_dir), vec![local_projects_dir(None)]);
+    }
+
+    #[test]
+    fn remote_listing_command_finds_across_every_projects_dir_at_once() {
+        assert_eq!(
+            remote_listing_command(&["~/.claude/projects".into(), "'/home/u/w'/projects".into()]),
+            format!("find ~/.claude/projects '/home/u/w'/projects -name '*.jsonl' {LISTING_PRINTF} 2>/dev/null || true")
+        );
+    }
+
+    #[test]
+    fn local_listing_walks_every_projects_dir() {
+        let root = std::env::temp_dir().join(format!("atelier-usage-dirs-{}", std::process::id()));
+        let (a, b) = (root.join("a").join("p"), root.join("b").join("p").join("s1").join("subagents"));
+        std::fs::create_dir_all(&a).unwrap();
+        std::fs::create_dir_all(&b).unwrap();
+        std::fs::write(a.join("s1.jsonl"), "{}").unwrap();
+        std::fs::write(b.join("agent-a.jsonl"), "{}").unwrap();
+        std::fs::write(b.join("notes.txt"), "x").unwrap();
+
+        let mut names: Vec<String> = local_listing(vec![root.join("a"), root.join("b"), root.join("missing")])
+            .into_iter()
+            .map(|l| std::path::Path::new(&l.path).file_name().unwrap().to_string_lossy().into_owned())
+            .collect();
+        names.sort();
+        assert_eq!(names, vec!["agent-a.jsonl", "s1.jsonl"]);
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]

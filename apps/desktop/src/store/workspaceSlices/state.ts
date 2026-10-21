@@ -80,11 +80,6 @@ export type Workspace = {
   // stay independent afterward (a project's folders/defaultAgent are just
   // creation-time defaults, not a live reference).
   projectId: string;
-  // The managed Claude account (see store/claudeAccounts.ts) to swap in
-  // before launching a session in this workspace. Local-only, like env —
-  // not synced to the backend. Undefined = use whatever identity is
-  // currently live on the host, unchanged.
-  accountId?: string;
 };
 
 // Legacy persisted workspaces predate the `type` field; treat them as workbenches.
@@ -271,7 +266,6 @@ export type State = {
   updateConfig: (workspaceId: string, config: { env?: Record<string, string>; setup?: string; run?: string }) => Promise<void>;
   updateLaunchDefaults: (workspaceId: string, launchDefaults: LaunchOptions) => Promise<void>;
   updateAgent: (workspaceId: string, agentId: AgentId) => Promise<void>;
-  updateAccount: (workspaceId: string, accountId: string | undefined) => Promise<void>;
   togglePin: (id: string) => Promise<void>;
   toggleMute: (id: string) => Promise<void>;
   setProject: (id: string, projectId: string) => Promise<void>;
@@ -319,7 +313,6 @@ export type State = {
   setHandoffNote: (workspaceId: string, sessionId: string, note: string) => void;
   markClaudeSessionStarted: (workspaceId: string, sessionId: string) => void;
   markAgentSessionStarted: (workspaceId: string, sessionId: string) => void;
-  markSessionAccount: (workspaceId: string, sessionId: string, accountId: string) => void;
   focusAdjacentPane: (direction: "left" | "right" | "up" | "down") => void;
   focusNextBlockedSession: () => boolean;
   focusPreviousBlockedSession: () => boolean;
