@@ -200,7 +200,6 @@ export function createSessionSlice(
   | "setHandoffNote"
   | "markClaudeSessionStarted"
   | "markAgentSessionStarted"
-  | "markSessionAccount"
 > {
   return {
     layouts: {},
@@ -630,24 +629,5 @@ export function createSessionSlice(
 
     markAgentSessionStarted: (workspaceId, sessionId) =>
       markSessionFlagOnce(get, set, workspaceId, sessionId, "agentSessionStarted"),
-
-    markSessionAccount: (workspaceId, sessionId, accountId) => {
-      // accountId is part of the restore blueprint (usage attribution needs it
-      // after a restart too) — persist immediately, same as markClaudeSessionStarted.
-      // No-op (and no persist) if already set to this value or the session isn't
-      // found — replaceSession returns the same root reference.
-      let nextLayouts: Record<string, WorkspaceLayout> | undefined;
-      set((s) => {
-        const layout = s.layouts[workspaceId];
-        if (!layout || !layout.root) return s;
-        const root = replaceSession(layout.root, sessionId, (sess) =>
-          sess.accountId === accountId ? sess : { ...sess, accountId },
-        );
-        if (root === layout.root) return s;
-        nextLayouts = { ...s.layouts, [workspaceId]: { ...layout, root } };
-        return { layouts: nextLayouts };
-      });
-      if (nextLayouts) void persistSessions(nextLayouts, get().restorable);
-    },
   };
 }

@@ -26,10 +26,11 @@ export function readSessionStats(
   claudeSessionId: string,
   remoteHost: string | undefined,
   knownVersion: string | undefined,
+  configDir?: string,
 ): Promise<SessionStatsRead> {
   return remoteHost
-    ? invoke<SessionStatsRead>("read_remote_session_stats", { host: remoteHost, sessionId: claudeSessionId, knownVersion })
-    : invoke<SessionStatsRead>("read_local_session_stats", { sessionId: claudeSessionId, knownVersion });
+    ? invoke<SessionStatsRead>("read_remote_session_stats", { host: remoteHost, sessionId: claudeSessionId, knownVersion, configDir: configDir ?? null })
+    : invoke<SessionStatsRead>("read_local_session_stats", { sessionId: claudeSessionId, knownVersion, configDir: configDir ?? null });
 }
 
 // Frees the backend's cached parse of a closed pane's transcript.
@@ -37,7 +38,7 @@ export function forgetSessionStats(claudeSessionId: string): Promise<void> {
   return invoke("forget_session_stats", { sessionId: claudeSessionId });
 }
 
-// Only Claude Code writes transcripts under ~/.claude/projects; other agents'
+// Only Claude Code writes transcripts under its config dir's projects/; other agents'
 // panes also carry a claudeSessionId (see makeSession) that never resolves.
 export function statsSessionId(session: Session, agentId: AgentId): string | undefined {
   return session.kind === "agent" && agentId === "claude" ? session.claudeSessionId : undefined;

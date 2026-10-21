@@ -72,12 +72,13 @@ export type RateLimitStatus =
   | { status: "available"; fiveHour: RateLimitWindow | null; sevenDay: RateLimitWindow | null }
   | { status: "unavailable"; reason: string };
 
-export function readLocalRateLimits(): Promise<RateLimitStatus> {
-  return invoke<RateLimitStatus>("read_local_rate_limits");
+// configDir: a ClaudeProfile's CLAUDE_CONFIG_DIR, whose login the quota belongs to; omitted = the host default.
+export function readLocalRateLimits(configDir?: string): Promise<RateLimitStatus> {
+  return invoke<RateLimitStatus>("read_local_rate_limits", { configDir: configDir ?? null });
 }
 
-export function readRemoteRateLimits(host: string): Promise<RateLimitStatus> {
-  return invoke<RateLimitStatus>("read_remote_rate_limits", { host });
+export function readRemoteRateLimits(host: string, configDir?: string): Promise<RateLimitStatus> {
+  return invoke<RateLimitStatus>("read_remote_rate_limits", { host, configDir: configDir ?? null });
 }
 
 /**

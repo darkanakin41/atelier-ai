@@ -28,7 +28,6 @@ beforeEach(() => {
   invoke.mockImplementation((cmd: string) => {
     if (cmd === "read_local_claude_account" || cmd === "read_remote_claude_account")
       return Promise.resolve({ status: "not_logged_in", email: null, organizationName: null, displayName: null });
-    if (cmd === "list_local_accounts" || cmd === "list_remote_accounts") return Promise.resolve([]);
     if (cmd === "read_ssh_hosts") return Promise.resolve([]);
     return Promise.resolve(null);
   });
@@ -44,7 +43,6 @@ describe("MachineAccounts", () => {
         return args?.host === "prod"
           ? Promise.resolve({ status: "not_installed", email: null, organizationName: null, displayName: null })
           : Promise.reject("ssh: connect timeout");
-      if (cmd === "list_local_accounts" || cmd === "list_remote_accounts") return Promise.resolve([]);
       return Promise.resolve(null);
     });
 
@@ -59,30 +57,28 @@ describe("MachineAccounts", () => {
     await waitFor(() => expect(screen.getByText("Connection failed")).toBeInTheDocument());
   });
 
-  it("queries local accounts for the local row and remote accounts per registered host", async () => {
+  it("queries the logged-in account for the local row and per registered host", async () => {
     useSshHosts.setState({ hosts: [{ alias: "prod", hostname: "10.0.0.1" }, { alias: "lab", hostname: "10.0.0.2" }] });
     invoke.mockImplementation((cmd: string) => {
       if (cmd === "read_local_claude_account")
         return Promise.resolve({ status: "ok", email: "me@home.dev", organizationName: null, displayName: null });
       if (cmd === "read_remote_claude_account")
         return Promise.resolve({ status: "ok", email: "team@home.dev", organizationName: null, displayName: null });
-      if (cmd === "list_local_accounts" || cmd === "list_remote_accounts") return Promise.resolve([]);
       return Promise.resolve(null);
     });
 
     render(<MachineAccounts />);
 
     expect(await screen.findByText("prod")).toBeInTheDocument();
-    await waitFor(() => expect(invoke).toHaveBeenCalledWith("list_local_accounts"));
-    await waitFor(() => expect(invoke).toHaveBeenCalledWith("list_remote_accounts", { host: "prod" }));
-    await waitFor(() => expect(invoke).toHaveBeenCalledWith("list_remote_accounts", { host: "lab" }));
+    await waitFor(() => expect(invoke).toHaveBeenCalledWith("read_local_claude_account", { configDir: null }));
+    await waitFor(() => expect(invoke).toHaveBeenCalledWith("read_remote_claude_account", { host: "prod", configDir: null }));
+    await waitFor(() => expect(invoke).toHaveBeenCalledWith("read_remote_claude_account", { host: "lab", configDir: null }));
   });
 
   it("renders only the local machine when no hosts are registered", async () => {
     invoke.mockImplementation((cmd: string) => {
       if (cmd === "read_local_claude_account")
         return Promise.resolve({ status: "not_logged_in", email: null, organizationName: null, displayName: null });
-      if (cmd === "list_local_accounts" || cmd === "list_remote_accounts") return Promise.resolve([]);
       return Promise.resolve(null);
     });
 
@@ -99,7 +95,6 @@ describe("MachineAccounts", () => {
         return Promise.resolve({ status: "ok", email: "solo@home.dev", organizationName: null, displayName: null });
       if (cmd === "read_remote_claude_account")
         return Promise.resolve({ status: "ok", email: "team@home.dev", organizationName: null, displayName: null });
-      if (cmd === "list_local_accounts" || cmd === "list_remote_accounts") return Promise.resolve([]);
       return Promise.resolve(null);
     });
 
@@ -108,7 +103,7 @@ describe("MachineAccounts", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Refresh machines" }));
 
-    await waitFor(() => expect(invoke).toHaveBeenCalledWith("read_local_claude_account"));
+    await waitFor(() => expect(invoke).toHaveBeenCalledWith("read_local_claude_account", { configDir: null }));
   });
 
   it("opens the add-host dialog in add mode", async () => {

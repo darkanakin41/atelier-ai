@@ -61,10 +61,12 @@ const mockWorkspacesStore = vi.hoisted(() => ({
   setHandoffNote: vi.fn(),
   markClaudeSessionStarted: vi.fn(),
   markAgentSessionStarted: vi.fn(),
-  markSessionAccount: vi.fn(),
 }));
 vi.mock("@/store/workspaces", () => ({
   useWorkspaces: (sel: (s: typeof mockWorkspacesStore) => unknown) => sel(mockWorkspacesStore),
+}));
+vi.mock("@/store/claudeAccounts", () => ({
+  useHostProfiles: () => [{ id: "p-1", label: "Socios", configDir: "/home/u/.claude-socios" }],
 }));
 vi.mock("@/store/settings", () => ({
   useSettings: (sel: (s: { terminalFontSize: number }) => unknown) => sel({ terminalFontSize: 13 }),
@@ -322,17 +324,36 @@ describe("WorkspacePaneLayer", () => {
       expect(mockWorkspacesStore.updateLiveCwd).toHaveBeenCalledWith("ws1", "s1", "/new/cwd");
     });
 
-    describe("onShellReady", () => {
-      it("marks the shell ready without an account when the workspace has none", () => {
-        renderLeafClosure()(leaf).props.onShellReady();
-        expect(mockWorkspacesStore.markShellReady).toHaveBeenCalledWith("ws1", "s1");
-        expect(mockWorkspacesStore.markSessionAccount).not.toHaveBeenCalled();
+    describe("Claude account", () => {
+      const withAccount = (accountId: string) => ({ ...leaf, session: { ...leaf.session, launchOptions: { accountId } } });
+
+      it("launches a Claude pane with its account's CLAUDE_CONFIG_DIR", () => {
+        const el = renderLeafClosure()(withAccount("p-1"));
+        expect(el.props.claudeConfigDir).toBe("/home/u/.claude-socios");
+        expect(el.props.env).toEqual({ CLAUDE_CONFIG_DIR: "/home/u/.claude-socios" });
       });
 
-      it("stamps the workspace account when present", () => {
-        renderLeafClosure({ ws: { ...ws, accountId: "acc1" } })(leaf).props.onShellReady();
-        expect(mockWorkspacesStore.markSessionAccount).toHaveBeenCalledWith("ws1", "s1", "acc1");
+      it("launches on the host default for no account, the explicit default, or a removed account", () => {
+        for (const l of [leaf, withAccount(""), withAccount("gone")]) {
+          const el = renderLeafClosure()(l);
+          expect(el.props.claudeConfigDir).toBeUndefined();
+          expect(el.props.env).toBeUndefined();
+        }
       });
+
+      it("never sets it for another agent, whose CLI would ignore it", () => {
+        const el = renderLeafClosure({ ws: { ...ws, agentId: "opencode" } })(withAccount("p-1"));
+        expect(el.props.claudeConfigDir).toBeUndefined();
+      });
+
+      it("hands every pane on one account the same env object", () => {
+        const renderLeaf = renderLeafClosure();
+        expect(renderLeaf(withAccount("p-1")).props.env).toBe(renderLeaf(withAccount("p-1")).props.env);
+      });
+    });
+
+    it("marks the shell ready", () => {      renderLeafClosure()(leaf).props.onShellReady();
+      expect(mockWorkspacesStore.markShellReady).toHaveBeenCalledWith("ws1", "s1");
     });
 
     describe("onFirstSubmit", () => {

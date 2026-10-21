@@ -2,274 +2,117 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { screen, waitFor } from "@testing-library/react";
 import { renderWithTooltip as render } from "@/test/renderWithProviders";
 import userEvent from "@testing-library/user-event";
-import type { AccountMeta } from "@/lib/claudeAccounts";
-import { hasLiveAgentSessionsOnHost } from "@/lib/accountSwitchWarning";
-import type { WorkspaceLayout } from "@/lib/workspaceTypes";
 
-const { mockListLocal, mockListRemote, mockDeleteLocal, mockDeleteRemote } = vi.hoisted(() => ({
-  mockListLocal: vi.fn(),
-  mockListRemote: vi.fn(),
-  mockDeleteLocal: vi.fn(),
-  mockDeleteRemote: vi.fn(),
+const { mockReadLocal, mockReadRemote } = vi.hoisted(() => ({
+  mockReadLocal: vi.fn(),
+  mockReadRemote: vi.fn(),
 }));
-vi.mock("@/lib/claudeAccounts", () => ({
-  listLocalAccounts: mockListLocal,
-  listRemoteAccounts: mockListRemote,
-  deleteLocalAccount: mockDeleteLocal,
-  deleteRemoteAccount: mockDeleteRemote,
+vi.mock("@/lib/claudeAccount", () => ({
+  readLocalAccount: mockReadLocal,
+  readRemoteAccount: mockReadRemote,
 }));
 
-const mockWorkspacesState = vi.hoisted(() => ({
-  workspaces: [] as { id: string; remoteHost?: string }[],
-  layouts: {} as Record<string, WorkspaceLayout>,
-}));
-vi.mock("@/store/workspaces", () => ({
-  useWorkspaces: (sel: (s: typeof mockWorkspacesState) => unknown) => sel(mockWorkspacesState),
-  // Mirrors the real useHasLiveAgentSessionsOnHost (store/workspaces.ts)
-  // against this test's own mocked shape, using the real
-  // hasLiveAgentSessionsOnHost (lib/accountSwitchWarning.ts isn't mocked in
-  // this file) so it can't drift from it.
-  useHasLiveAgentSessionsOnHost: (hostKey: string) =>
-    hasLiveAgentSessionsOnHost(mockWorkspacesState.workspaces, mockWorkspacesState.layouts, hostKey),
-}));
-
-const mockClaudeAccountsState = vi.hoisted(() => ({ hostActiveAccount: {} as Record<string, string> }));
-vi.mock("@/store/claudeAccounts", () => ({
-  useClaudeAccounts: (sel: (s: typeof mockClaudeAccountsState) => unknown) => sel(mockClaudeAccountsState),
-}));
-
-const { mockDialog } = vi.hoisted(() => ({ mockDialog: vi.fn() }));
-vi.mock("@/components/organisms/AddAccountDialog", () => ({
-  AddAccountDialog: (props: {
-    open: boolean;
-    onAccountAdded: (a: AccountMeta) => void;
-  }) => {
-    mockDialog(props);
-    return props.open ? (
-      <div
-        data-testid="add-dialog"
-        onClick={() => props.onAccountAdded({ id: "new", label: "New", email: null, organizationName: null, displayName: null, createdAt: "1" })}
-      >
-        add-dialog
-      </div>
-    ) : null;
+// Stable like the real useHostProfiles' NO_PROFILES — a fresh [] per render
+// would re-run the identity fetch forever.
+const { mockStore, EMPTY } = vi.hoisted(() => ({
+  EMPTY: [] as never[],
+  mockStore: {
+    byHost: {} as Record<string, { id: string; label: string; configDir: string }[]>,
+    addProfile: vi.fn(),
+    removeProfile: vi.fn(),
   },
+}));
+vi.mock("@/store/claudeAccounts", () => ({
+  useHostProfiles: (remoteHost?: string) => mockStore.byHost[remoteHost ?? "local"] ?? EMPTY,
+  useClaudeAccounts: (sel: (s: typeof mockStore) => unknown) => sel(mockStore),
 }));
 
 import { ManagedAccountsSection } from "./ManagedAccountsSection";
 
-const account = (over: Partial<AccountMeta>): AccountMeta => ({
-  id: "acc-1",
-  label: "Work",
-  email: null,
-  organizationName: null,
-  displayName: null,
-  createdAt: "2026-01-01T00:00:00Z",
-  ...over,
-});
+const WORK = { id: "p-1", label: "Work", configDir: "C:\\Users\\u\\.claude-work" };
+const SOCIOS = { id: "p-2", label: "Socios", configDir: "/home/u/.claude-socios" };
+const ok = (email: string) => ({ status: "ok", email, organizationName: null, displayName: null });
+const notLoggedIn = { status: "not_logged_in", email: null, organizationName: null, displayName: null };
 
 beforeEach(() => {
-  vi.clearAllMocks();
-  mockListLocal.mockResolvedValue([account({ id: "acc-1", label: "Work" })]);
-  mockListRemote.mockResolvedValue([account({ id: "acc-2", label: "Prod" })]);
-  mockDeleteLocal.mockResolvedValue(undefined);
-  mockDeleteRemote.mockResolvedValue(undefined);
-  mockWorkspacesState.workspaces = [];
-  mockWorkspacesState.layouts = {};
-  mockClaudeAccountsState.hostActiveAccount = {};
+  mockStore.byHost = {};
+  mockStore.addProfile.mockReset().mockResolvedValue(undefined);
+  mockStore.removeProfile.mockReset().mockResolvedValue(undefined);
+  mockReadLocal.mockReset().mockResolvedValue(notLoggedIn);
+  mockReadRemote.mockReset().mockResolvedValue(notLoggedIn);
 });
 
 describe("ManagedAccountsSection", () => {
-  it("shows a loading indicator while the account list is being fetched", () => {
-    let resolveList!: (accounts: AccountMeta[]) => void;
-    mockListLocal.mockReturnValue(new Promise((resolve) => (resolveList = resolve)));
-
+  it("lists each account with its signed-in email read from its own config folder", async () => {
+    mockStore.byHost = { local: [WORK] };
+    mockReadLocal.mockResolvedValue(ok("w@y.z"));
     render(<ManagedAccountsSection />);
-
-    expect(screen.getByText("Loading…")).toBeInTheDocument();
-    resolveList([]);
+    expect(screen.getByText("Work")).toBeInTheDocument();
+    expect(screen.getByText(WORK.configDir)).toBeInTheDocument();
+    expect(await screen.findByText("w@y.z")).toBeInTheDocument();
+    expect(mockReadLocal).toHaveBeenCalledWith(WORK.configDir);
   });
 
-  it("shows an error message when the account list fails to load", async () => {
-    mockListLocal.mockRejectedValue(new Error("network down"));
-
-    render(<ManagedAccountsSection />);
-
-    const errorEl = await screen.findByText("Couldn't load — network down");
-    errorEl.focus();
-    expect(await screen.findByRole("tooltip")).toHaveTextContent("network down");
-  });
-
-  it("retries the failed load when the Retry action is clicked", async () => {
-    const user = userEvent.setup();
-    mockListLocal.mockRejectedValueOnce(new Error("network down"));
-
-    render(<ManagedAccountsSection />);
-    await screen.findByText("Couldn't load — network down");
-
-    mockListLocal.mockResolvedValueOnce([]);
-    await user.click(screen.getByRole("button", { name: "Retry" }));
-
-    expect(mockListLocal).toHaveBeenCalledTimes(2);
-  });
-
-  it("renders local accounts once listLocalAccounts resolves", async () => {
-    render(<ManagedAccountsSection />);
-    expect(await screen.findByText("Work")).toBeInTheDocument();
-    expect(mockListLocal).toHaveBeenCalled();
-    expect(mockListRemote).not.toHaveBeenCalled();
-  });
-
-  it("renders remote accounts via listRemoteAccounts when a host is given", async () => {
+  it("reads a remote host's accounts over that host", async () => {
+    mockStore.byHost = { prod: [SOCIOS] };
     render(<ManagedAccountsSection host="prod" />);
-    expect(await screen.findByText("Prod")).toBeInTheDocument();
-    expect(mockListRemote).toHaveBeenCalledWith("prod");
-    expect(mockListLocal).not.toHaveBeenCalled();
+    await waitFor(() => expect(mockReadRemote).toHaveBeenCalledWith("prod", SOCIOS.configDir));
+    expect(mockReadLocal).not.toHaveBeenCalled();
   });
 
-  it("shows a last-used line derived from createdAt", async () => {
-    mockListLocal.mockResolvedValue([account({ id: "acc-1", label: "Work", createdAt: new Date().toISOString() })]);
+  it("marks an account nobody has signed into yet", async () => {
+    mockStore.byHost = { local: [WORK] };
     render(<ManagedAccountsSection />);
-    expect(await screen.findByText(/Last used/)).toBeInTheDocument();
+    expect(await screen.findByText("Not signed in yet")).toBeInTheDocument();
   });
 
-  it("shows an ACTIVE badge for the account matching hostActiveAccount", async () => {
-    mockClaudeAccountsState.hostActiveAccount = { local: "acc-1" };
+  it("keeps the other rows when one account's identity read fails", async () => {
+    const other = { id: "p-3", label: "Other", configDir: "D:\\other" };
+    mockStore.byHost = { local: [WORK, other] };
+    mockReadLocal.mockImplementation((dir: string) =>
+      dir === WORK.configDir ? Promise.reject(new Error("io")) : Promise.resolve(ok("o@y.z")),
+    );
     render(<ManagedAccountsSection />);
-    await screen.findByText("Work");
-    expect(screen.getByText("ACTIVE")).toBeInTheDocument();
+    expect(await screen.findByText("o@y.z")).toBeInTheDocument();
+    expect(screen.getByText("Work")).toBeInTheDocument();
   });
 
-  it("does not show an ACTIVE badge when no account matches", async () => {
-    mockClaudeAccountsState.hostActiveAccount = { local: "some-other-id" };
-    render(<ManagedAccountsSection />);
-    await screen.findByText("Work");
-    expect(screen.queryByText("ACTIVE")).not.toBeInTheDocument();
-  });
-
-  it("shows the shared-identity note when there are multiple saved logins and a live session on the host", async () => {
-    mockListLocal.mockResolvedValue([
-      account({ id: "acc-1", label: "Work" }),
-      account({ id: "acc-2", label: "Personal" }),
-    ]);
-    mockWorkspacesState.workspaces = [{ id: "ws-1", remoteHost: undefined }];
-    mockWorkspacesState.layouts = {
-      "ws-1": { root: { id: "r", type: "leaf", session: { sessionId: "s1", kind: "agent", status: "working" } }, activeSessionId: "s1" },
-    };
-    render(<ManagedAccountsSection />);
-    expect(await screen.findByText(/Sessions on this machine share one login/)).toBeInTheDocument();
-  });
-
-  it("does not show the shared-identity note with only one saved login", async () => {
-    mockWorkspacesState.workspaces = [{ id: "ws-1", remoteHost: undefined }];
-    mockWorkspacesState.layouts = {
-      "ws-1": { root: { id: "r", type: "leaf", session: { sessionId: "s1", kind: "agent", status: "working" } }, activeSessionId: "s1" },
-    };
-    render(<ManagedAccountsSection />);
-    await screen.findByText("Work");
-    expect(screen.queryByText(/Sessions on this machine share one login/)).not.toBeInTheDocument();
-  });
-
-  it("does not show the shared-identity note without a live session on the host", async () => {
-    mockListLocal.mockResolvedValue([
-      account({ id: "acc-1", label: "Work" }),
-      account({ id: "acc-2", label: "Personal" }),
-    ]);
-    render(<ManagedAccountsSection />);
-    await screen.findByText("Work");
-    expect(screen.queryByText(/Sessions on this machine share one login/)).not.toBeInTheDocument();
-  });
-
-  it("asks for confirmation before deleting a local account, then reloads the list", async () => {
-    const user = userEvent.setup();
-    render(<ManagedAccountsSection />);
-    await screen.findByText("Work");
-
-    await user.click(screen.getByRole("button", { name: "Delete account Work" }));
-    expect(mockDeleteLocal).not.toHaveBeenCalled();
-
-    await user.click(await screen.findByRole("button", { name: "Delete" }));
-
-    expect(mockDeleteLocal).toHaveBeenCalledWith("acc-1");
-    expect(mockDeleteRemote).not.toHaveBeenCalled();
-    await waitFor(() => expect(mockListLocal).toHaveBeenCalledTimes(2));
-  });
-
-  it("does not delete the account when the confirmation is cancelled", async () => {
-    const user = userEvent.setup();
-    render(<ManagedAccountsSection />);
-    await screen.findByText("Work");
-
-    await user.click(screen.getByRole("button", { name: "Delete account Work" }));
-    await user.click(await screen.findByRole("button", { name: "Cancel" }));
-
-    expect(mockDeleteLocal).not.toHaveBeenCalled();
-    expect(mockListLocal).toHaveBeenCalledTimes(1);
-  });
-
-  it("deletes a remote account with the host and reloads the list", async () => {
+  it("adds an account with a trimmed name and folder", async () => {
     const user = userEvent.setup();
     render(<ManagedAccountsSection host="prod" />);
-    await screen.findByText("Prod");
-
-    await user.click(screen.getByRole("button", { name: "Delete account Prod" }));
-    await user.click(await screen.findByRole("button", { name: "Delete" }));
-
-    expect(mockDeleteRemote).toHaveBeenCalledWith("prod", "acc-2");
-    expect(mockDeleteLocal).not.toHaveBeenCalled();
-    await waitFor(() => expect(mockListRemote).toHaveBeenCalledTimes(2));
+    await user.type(screen.getByLabelText("Account name"), "  Socios ");
+    await user.type(screen.getByLabelText("Account config folder"), " /home/u/.claude-socios ");
+    await user.click(screen.getByRole("button", { name: /Add account/ }));
+    expect(mockStore.addProfile).toHaveBeenCalledWith("prod", "Socios", "/home/u/.claude-socios");
+    await waitFor(() => expect(screen.getByLabelText("Account name")).toHaveValue(""));
   });
 
-  it("surfaces a delete failure in the row instead of throwing", async () => {
+  it("refuses a ~ folder on a remote host and says why", async () => {
     const user = userEvent.setup();
-    mockDeleteLocal.mockRejectedValue(new Error("account is locked"));
-    render(<ManagedAccountsSection />);
-    await screen.findByText("Work");
-
-    await user.click(screen.getByRole("button", { name: "Delete account Work" }));
-    await user.click(await screen.findByRole("button", { name: "Delete" }));
-
-    const errorEl = await screen.findByText("Delete failed.");
-    errorEl.focus();
-    expect(await screen.findByRole("tooltip")).toHaveTextContent("account is locked");
-    expect(mockListLocal).toHaveBeenCalledTimes(1);
+    render(<ManagedAccountsSection host="prod" />);
+    await user.type(screen.getByLabelText("Account name"), "Socios");
+    await user.type(screen.getByLabelText("Account config folder"), "~/.claude-socios");
+    await user.click(screen.getByRole("button", { name: /Add account/ }));
+    expect(screen.getByRole("alert")).toHaveTextContent(/absolute/);
+    expect(mockStore.addProfile).not.toHaveBeenCalled();
   });
 
-  it("clears a previous delete error once a retry succeeds", async () => {
+  it("requires a name", async () => {
     const user = userEvent.setup();
-    mockDeleteLocal.mockRejectedValueOnce(new Error("account is locked"));
     render(<ManagedAccountsSection />);
-    await screen.findByText("Work");
-
-    await user.click(screen.getByRole("button", { name: "Delete account Work" }));
-    await user.click(await screen.findByRole("button", { name: "Delete" }));
-    await screen.findByText("Delete failed.");
-
-    await user.click(screen.getByRole("button", { name: "Delete account Work" }));
-    await user.click(await screen.findByRole("button", { name: "Delete" }));
-
-    await waitFor(() => expect(screen.queryByText("Delete failed.")).not.toBeInTheDocument());
-    await waitFor(() => expect(mockListLocal).toHaveBeenCalledTimes(2));
+    await user.type(screen.getByLabelText("Account config folder"), "C:\\x");
+    await user.click(screen.getByRole("button", { name: /Add account/ }));
+    expect(screen.getByRole("alert")).toHaveTextContent("Name the account");
+    expect(mockStore.addProfile).not.toHaveBeenCalled();
   });
 
-  it("opens the AddAccountDialog when 'Add account' is clicked", async () => {
+  it("removes an account only after confirming", async () => {
+    mockStore.byHost = { prod: [SOCIOS] };
     const user = userEvent.setup();
-    render(<ManagedAccountsSection />);
-    await screen.findByText("Work");
-
-    expect(screen.queryByTestId("add-dialog")).not.toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: /add account/i }));
-    expect(screen.getByTestId("add-dialog")).toBeInTheDocument();
-  });
-
-  it("reloads the account list when the dialog fires onAccountAdded", async () => {
-    const user = userEvent.setup();
-    render(<ManagedAccountsSection />);
-    await screen.findByText("Work");
-    await user.click(screen.getByRole("button", { name: /add account/i }));
-
-    await user.click(screen.getByTestId("add-dialog"));
-
-    await waitFor(() => expect(mockListLocal).toHaveBeenCalledTimes(2));
+    render(<ManagedAccountsSection host="prod" />);
+    await user.click(screen.getByRole("button", { name: "Remove account Socios" }));
+    expect(mockStore.removeProfile).not.toHaveBeenCalled();
+    await user.click(await screen.findByRole("button", { name: "Remove" }));
+    expect(mockStore.removeProfile).toHaveBeenCalledWith("prod", "p-2");
   });
 });

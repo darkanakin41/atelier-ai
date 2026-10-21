@@ -11,7 +11,8 @@ import { UsageTrendChart, type TrendMetric } from "@/components/organisms/UsageT
 import { UsageWorkspaceRollup } from "@/components/organisms/UsageWorkspaceRollup";
 import { compareRows, type SortKey } from "@/lib/sessionRowSort";
 import { readLocalAccount, readRemoteAccount } from "@/lib/claudeAccount";
-import { listLocalAccounts, listRemoteAccounts, type AccountMeta } from "@/lib/claudeAccounts";
+import { hostKeyFor, type ClaudeProfile } from "@/lib/claudeProfiles";
+import { useClaudeAccounts } from "@/store/claudeAccounts";
 import {
   readLocalRateLimits,
   readRemoteRateLimits,
@@ -60,11 +61,12 @@ type MachineState = {
   email: string | null;
   days: DayModel[];
   files: FileUsage[];
-  accounts: AccountMeta[];
+  accounts: ClaudeProfile[];
   // Fetched independently of `status` (below) — a machine can be "done" for
-  // usage/account purposes while its quota fetch is still pending, failed, or
-  // simply unavailable (e.g. API-key-only). `null` means "not resolved yet".
-  rateLimit: RateLimitStatus | null;
+  // usage/account purposes while its quota fetches are still pending, failed, or
+  // simply unavailable (e.g. API-key-only). One entry per resolved login: the
+  // host default plus each Claude account, each with its own quota.
+  rateLimits: RateLimitStatus[];
 };
 
 const WINDOWS: { id: Window; label: string }[] = [
@@ -106,19 +108,17 @@ export function UsageView({ onClose }: Props) {
       id: string,
       account: Promise<{ status: string; email: string | null }>,
       usage: Promise<{ days: DayModel[]; files: FileUsage[] }>,
-      accounts: Promise<AccountMeta[]>,
     ) =>
-      withTimeout(Promise.all([account, usage, accounts.catch(() => [])]), MACHINE_TIMEOUT_MS)
-        .then(([acc, u, accs]) =>
+      withTimeout(Promise.all([account, usage]), MACHINE_TIMEOUT_MS)
+        .then(([acc, u]) =>
           update(id, {
             status: "done",
             email: acc.status === "ok" ? acc.email : null,
             days: u.days,
             files: u.files,
-            accounts: accs,
           }),
         )
-        .catch(() => update(id, { status: "error", email: null, days: [], files: [], accounts: [] }));
+        .catch(() => update(id, { status: "error", email: null, days: [], files: [] }));
 
     // Deliberately independent of `run` above: the OAuth usage endpoint is
     // undocumented and can fail on its own without that meaning the machine
@@ -127,24 +127,32 @@ export function UsageView({ onClose }: Props) {
     // "unavailable" mapping lives in `resolveRateLimit` (rateLimits.ts),
     // where it's unit-tested directly.
     const runRateLimit = (id: string, rateLimit: Promise<RateLimitStatus>) =>
-      resolveRateLimit(rateLimit, MACHINE_TIMEOUT_MS).then((rl) => update(id, { rateLimit: rl }));
+      resolveRateLimit(rateLimit, MACHINE_TIMEOUT_MS).then((rl) =>
+        setMachines((ms) => ms.map((m) => (m.id === id ? { ...m, rateLimits: [...m.rateLimits, rl] } : m))),
+      );
+
+    // A snapshot: accounts added while the tab is open show up on refresh.
+    const profiles = useClaudeAccounts.getState().profiles;
+    const accountsOf = (remoteHost?: string) => profiles[hostKeyFor(remoteHost)] ?? [];
 
     setMachines([
       {
         id: "local", label: "This machine", status: "pending", email: null,
-        days: [], files: [], accounts: [], rateLimit: null,
+        days: [], files: [], accounts: accountsOf(), rateLimits: [],
       },
       ...hosts.map((h) => ({
         id: h.alias, label: h.alias, status: "pending" as const, email: null,
-        days: [], files: [], accounts: [], rateLimit: null,
+        days: [], files: [], accounts: accountsOf(h.alias), rateLimits: [],
       })),
     ]);
 
-    void run("local", readLocalAccount(), readLocalUsage(), listLocalAccounts());
-    void runRateLimit("local", readLocalRateLimits());
+    const localDirs = accountsOf().map((p) => p.configDir);
+    void run("local", readLocalAccount(), readLocalUsage(localDirs));
+    for (const dir of [undefined, ...localDirs]) void runRateLimit("local", readLocalRateLimits(dir));
     for (const h of hosts) {
-      void run(h.alias, readRemoteAccount(h.alias), readRemoteUsage(h.alias), listRemoteAccounts(h.alias));
-      void runRateLimit(h.alias, readRemoteRateLimits(h.alias));
+      const dirs = accountsOf(h.alias).map((p) => p.configDir);
+      void run(h.alias, readRemoteAccount(h.alias), readRemoteUsage(h.alias, dirs));
+      for (const dir of [undefined, ...dirs]) void runRateLimit(h.alias, readRemoteRateLimits(h.alias, dir));
     }
   }, []);
 
@@ -228,7 +236,7 @@ export function UsageView({ onClose }: Props) {
   useEscapeToClose(onClose);
 
   const quotaSummary = useMemo(
-    () => tightestQuotaAcross(machines.map((m) => m.rateLimit).filter((r): r is RateLimitStatus => r !== null)),
+    () => tightestQuotaAcross(machines.flatMap((m) => m.rateLimits)),
     [machines],
   );
   const quota: QuotaTileData | null = quotaSummary

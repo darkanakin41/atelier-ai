@@ -311,16 +311,33 @@ SSH host options and connection test (`src/commands/ssh.rs`, `src/commands/ssh_c
 
 Account-detection commands (`src/commands/claude_account.rs`):
 
-- `read_local_claude_account` / `read_remote_claude_account(host)` — report the
+- `read_local_claude_account` / `read_remote_claude_account(host, configDir?)` — report the
   logged-in Claude account for a machine by reading `oauthAccount`
-  (email / organization / display name) from `~/.claude.json` and parsing it with
+  (email / organization / display name) from `~/.claude.json` (or
+  `<configDir>/.claude.json` for a Claude account, see below) and parsing it with
   `serde_json`. Local reads the file directly; remote streams it over the
   encrypted SSH channel (`cat`) and runs the **same** parser — robust to
   pretty-printed JSON, which a hand-rolled grep was not. Each resolves to `ok` /
   `not_logged_in` / `not_installed`, or the remote command errors on connection
   failure.
 
-- `read_local_usage` / `read_remote_usage(host)` — Claude usage for a machine,
+Claude accounts. A machine can hold several Claude logins side by side: each
+account is a Claude Code config folder (`lib/claudeProfiles.ts`'s
+`ClaudeProfile`, kept per host in `store/claudeAccounts.ts`, edited in the
+Machines tab's `ManagedAccountsSection`). An agent pane picks one through
+`LaunchOptions.accountId` (launch popover / new-workspace dialog per session,
+`AccountPicker` in the Config tab for the workspace default; `""` means the
+host default) and `WorkspacePaneLayer` adds `CLAUDE_CONFIG_DIR=<folder>` to
+that pane's env, for Claude panes only. Nothing on disk is swapped, so panes on
+different accounts run at once and a resumed session keeps reading its own
+account's transcripts. Every Rust reader of Claude's files takes the folder as
+an optional `configDir` (`commands/claude_config_dir.rs` resolves it; absent =
+`~/.claude` / `~/.claude.json`): status hooks go into `<configDir>/settings.json`,
+session titles and stats read `<configDir>/projects`, rate limits read
+`<configDir>/.credentials.json`, and `read_*_usage(configDirs)` scans every
+account's `projects` on top of the default one. Folders must be absolute: the
+value reaches a remote shell single-quoted, so `~` would never expand.
+
   parsed from `~/.claude/projects/**/*.jsonl` with `serde_json` into day×model
   token/session buckets (`commands/usage.rs`). Claude Code writes one assistant
   message as several lines sharing a `message.id`, each repeating `usage`
@@ -459,7 +476,7 @@ The Rust side keeps a `Mutex<HashMap<String, PtySession>>` so multiple PTYs run 
 1. **Open workspace.** The store generates a fresh `sessionId` (uuid) and inserts a runtime entry.
 2. **Terminal mounts**, keyed on `ptyId` (`<sessionId>:<epoch>`, computed by `lib/workspaceTypes.ts`'s `ptyIdFor`). Creates xterm and attaches `FitAddon`. The `WebglAddon` is acquired through a bounded **renderer pool** (`lib/rendererPool.ts`, cap 16) only while the pane is visible — fullscreen siblings (`display:none`, still mounted) release their WebGL context and fall back to xterm's DOM renderer, so live GL contexts never exceed WebView2's ~16 limit regardless of pane count. The `visible` prop is computed in `App` and threaded through `SessionPane`. `App.tsx` only mounts the **active workspace's** pane tree at all — see "Switching workspaces" below. On Windows every PTY is a ConPTY, so `Terminal` sets xterm's `windowsPty` option (`lib/windowsPty.ts`, detected from the webview's user-agent client hints): without it, growing the pane pulls scrollback rows into the viewport while ConPTY keeps repainting by absolute row against its own blank rows, garbling the history above the viewport until a remount replays the raw stream.
 3. **Exit listener armed.** Calls `listen("pty-exit", ...)`, filtering by `payload.id === ptyId`. Output is not a global event — see step 4.
-4. **Attach-or-start.** `usePtySession` first calls `pty_attach(id, onData)` with a fresh `Channel<ArrayBuffer>` addressed by the stable `ptyId`. If a live Rust session already exists for that id (the pane was unmounted only because its workspace was backgrounded — see below), Rust swaps the session's channel in place and the frontend skips straight to "connected" (no account-swap, no new child). Only when `pty_attach` reports no live session does the hook fall through to `pty_start` with `{ id, command, args, cwd, rows, cols }` plus a channel of its own. Because `ptyId` (not a per-mount uuid) is the Rust map key, React StrictMode's mount → cleanup → mount cycle addresses the *same* key from both mounts; the microtask yield at the top of `usePtySession`'s effect lets the phantom (first) mount's cleanup finish — and, since nothing has attached/started yet at that point, its conditional `pty_kill` is a no-op — before the live (second) mount ever calls attach/start.
+4. **Attach-or-start.** `usePtySession` first calls `pty_attach(id, onData)` with a fresh `Channel<ArrayBuffer>` addressed by the stable `ptyId`. If a live Rust session already exists for that id (the pane was unmounted only because its workspace was backgrounded — see below), Rust swaps the session's channel in place and the frontend skips straight to "connected" (no new child). Only when `pty_attach` reports no live session does the hook fall through to `pty_start` with `{ id, command, args, cwd, rows, cols }` plus a channel of its own. Because `ptyId` (not a per-mount uuid) is the Rust map key, React StrictMode's mount → cleanup → mount cycle addresses the *same* key from both mounts; the microtask yield at the top of `usePtySession`'s effect lets the phantom (first) mount's cleanup finish — and, since nothing has attached/started yet at that point, its conditional `pty_kill` is a no-op — before the live (second) mount ever calls attach/start.
 5. **Rust side** (on a genuine `pty_start`) opens a PTY pair, spawns the child on the slave side, inserts `{ writer, master, channel }` into the map (`channel` is an `Arc<Mutex<Channel>>`, swappable by `pty_attach`), and spawns a reader thread that forwards each `&buf[..n]` read as raw bytes over whichever channel is currently attached (`InvokeResponseBody::Raw`) — no `from_utf8_lossy`, so multi-byte chars split across a read boundary stay intact for xterm's streaming decoder.
 6. **Bidirectional flow.** xterm `onData` → `invoke("pty_write")` → Rust writer. PTY output → reader thread → attached channel (raw bytes) → xterm `write(Uint8Array)`.
    - **Input quirks (`lib/terminalInput.ts`).** Two behaviors a raw xterm doesn't give Claude Code for free, both handled in `Terminal`'s key handler and injected via `term.input(...)`: Shift+Enter sends `ESC+CR` (`\x1b\r`, the soft newline Claude's `/terminal-setup` binds for non-kitty terminals) instead of a bare CR that would submit. Ctrl+V forwards the `\x16` control byte so Claude reads the OS clipboard image itself — but only for an image-only clipboard: WebView2 never exposes clipboard images to the DOM `paste` event, so `lib/terminalClipboard.ts`'s `pasteClipboard` reads the clipboard through the `clipboard-manager` plugin (`readText`, then `readImage`; each rejects when that kind is absent). Text always wins and is pasted via `term.paste()` (bracketed-paste aware); the handler `preventDefault`s so the browser's own paste event doesn't paste it a second time. Before pasting, `pasteClipboard` strips the bracketed-paste markers (`ESC[200~` / `ESC[201~`, repeatedly) so clipboard content can't close the bracket early and run the remainder as typed input. **Trust decision:** `capabilities/default.json` grants `clipboard-manager:allow-read-text`, so the main window's webview (and only it — the capability is scoped to `windows: ["main"]`) can read clipboard text at any time; the app only calls `readText` on an explicit user paste (Ctrl+V / Ctrl+Shift+V / the context menu's Paste), never in the background.

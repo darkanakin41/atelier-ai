@@ -1312,17 +1312,17 @@ describe("SessionPane session stats (#529)", () => {
 
   it("refreshes a local Claude pane's stats with its id and status", () => {
     render(<SessionPane {...baseProps} session={makeSession({ claudeSessionId: "cs-1", status: "done" })} />);
-    expect(mockStatsRefresh).toHaveBeenLastCalledWith("cs-1", undefined, "done");
+    expect(mockStatsRefresh).toHaveBeenLastCalledWith("cs-1", undefined, "done", undefined);
   });
 
   it("refreshes a remote pane's stats through its host", () => {
     render(<SessionPane {...baseProps} remoteHost="box" session={makeSession({ claudeSessionId: "cs-1" })} />);
-    expect(mockStatsRefresh).toHaveBeenLastCalledWith("cs-1", "box", "working");
+    expect(mockStatsRefresh).toHaveBeenLastCalledWith("cs-1", "box", "working", undefined);
   });
 
   it("does not refresh for a non-Claude agent", () => {
     render(<SessionPane {...baseProps} agentId="pi" session={makeSession({ claudeSessionId: "cs-1" })} />);
-    expect(mockStatsRefresh).toHaveBeenLastCalledWith(undefined, undefined, "working");
+    expect(mockStatsRefresh).toHaveBeenLastCalledWith(undefined, undefined, "working", undefined);
   });
 
   it.each([

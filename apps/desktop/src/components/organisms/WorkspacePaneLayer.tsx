@@ -18,6 +18,8 @@ import { shouldMarkClaudeSessionStarted } from "@/lib/claudeSession";
 import { shouldMarkAgentSessionStarted } from "@/lib/agentSession";
 import { ptyIdFor } from "@/lib/workspaceTypes";
 import { resolveInheritedEnv } from "@/lib/resolveInheritedConfig";
+import { findProfile, withClaudeConfigDir } from "@/lib/claudeProfiles";
+import { useHostProfiles } from "@/store/claudeAccounts";
 import { useWorkspaces, type Workspace, type WorkspaceLayout } from "@/store/workspaces";
 import { useProjects } from "@/store/projects";
 import { useSettings } from "@/store/settings";
@@ -70,10 +72,20 @@ export const WorkspacePaneLayer = memo(function WorkspacePaneLayer({
   const setHandoffNote = useWorkspaces((s) => s.setHandoffNote);
   const markClaudeSessionStarted = useWorkspaces((s) => s.markClaudeSessionStarted);
   const markAgentSessionStarted = useWorkspaces((s) => s.markAgentSessionStarted);
-  const markSessionAccount = useWorkspaces((s) => s.markSessionAccount);
   const terminalFontSize = useSettings((s) => s.terminalFontSize);
   const project = useProjects((s) => s.projects.find((p) => p.id === ws.projectId));
   const effectiveEnv = useMemo(() => resolveInheritedEnv(project?.env, ws.env), [project?.env, ws.env]);
+  const profiles = useHostProfiles(ws.remoteHost);
+  // One env object per config dir, so SessionPane's `env` identity check
+  // doesn't see a fresh object on every render of this layer.
+  const envFor = useMemo(() => {
+    const cache = new Map<string, Record<string, string> | undefined>();
+    return (configDir: string | undefined) => {
+      if (!configDir) return effectiveEnv;
+      if (!cache.has(configDir)) cache.set(configDir, withClaudeConfigDir(effectiveEnv, configDir));
+      return cache.get(configDir);
+    };
+  }, [effectiveEnv]);
   const combinedContext = useMultiRootContext(ws.folder, ws.folders);
   const agentLabel = AGENTS[ws.agentId]?.label ?? "Agent";
 
@@ -128,7 +140,13 @@ export const WorkspacePaneLayer = memo(function WorkspacePaneLayer({
                 ws.remoteHost && supportsRemoteBackgroundShellDetection(session.kind)
                   ? remoteRootPidFilePath(ptyId)
                   : undefined;
-              const cmd = resolveSessionCommand({ ...ws, combinedContext, env: effectiveEnv }, session, remoteStatus);
+              // CLAUDE_CONFIG_DIR is Claude Code's own variable — other agents ignore it.
+              const claudeConfigDir =
+                isAgentSession && ws.agentId === "claude"
+                  ? findProfile(profiles, session.launchOptions?.accountId)?.configDir
+                  : undefined;
+              const env = envFor(claudeConfigDir);
+              const cmd = resolveSessionCommand({ ...ws, combinedContext, env }, session, remoteStatus);
               return (
                 <SessionPane
                   key={`${session.sessionId}:${session.epoch ?? 0}`}
@@ -145,7 +163,7 @@ export const WorkspacePaneLayer = memo(function WorkspacePaneLayer({
                   remoteHost={ws.remoteHost}
                   statusPath={remoteStatus}
                   rootPidPath={remoteRootPid}
-                  accountId={ws.accountId}
+                  claudeConfigDir={claudeConfigDir}
                   fontSize={terminalFontSize}
                   isFullscreen={session.sessionId === fsId}
                   hidden={!!fsId && session.sessionId !== fsId}
@@ -190,7 +208,7 @@ export const WorkspacePaneLayer = memo(function WorkspacePaneLayer({
                     }
                   }}
                   onEvent={(ev) => applySessionEvent(wsId, session.sessionId, ev)}
-                  env={effectiveEnv}
+                  env={env}
                   onRename={(name) => renameSession(wsId, session.sessionId, name)}
                   onFlag={(flagged) => flagSession(wsId, session.sessionId, flagged)}
                   onMute={(muted) => muteSession(wsId, session.sessionId, muted)}
@@ -204,10 +222,7 @@ export const WorkspacePaneLayer = memo(function WorkspacePaneLayer({
                       : undefined
                   }
                   onCwdChange={(cwd) => updateLiveCwd(wsId, session.sessionId, cwd)}
-                  onShellReady={() => {
-                    markShellReady(wsId, session.sessionId);
-                    if (ws.accountId) markSessionAccount(wsId, session.sessionId, ws.accountId);
-                  }}
+                  onShellReady={() => markShellReady(wsId, session.sessionId)}
                   onFirstSubmit={(() => {
                     // Every agent-kind session carries a claudeSessionId (see makeSession),
                     // so marksClaude is also true for a Pi pane here — harmless, since

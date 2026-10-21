@@ -9,9 +9,10 @@ use serde::Serialize;
 use serde_json::Value;
 use tauri::{AppHandle, Manager};
 
+use super::claude_config_dir::{local_projects_dir, remote_config_home};
 use super::id_validation::is_safe_id;
 use super::usage::{
-    for_each_json_line, local_fetch, local_projects_dir, lock_seeded, mtime_nanos, parse_listing, read_jsonl_dir,
+    for_each_json_line, local_fetch, lock_seeded, mtime_nanos, parse_listing, read_jsonl_dir,
     remote_fetch, session_days, ssh_capture, with_fresh_files, DayBuckets, DayModel, FileDay, FileListing, FileStats,
     Transcript, UsageCache, LISTING_PRINTF, LOCAL_HOST,
 };
@@ -283,19 +284,20 @@ fn is_safe_version(v: &str) -> bool {
 /// (macOS, busybox) leaves `v` empty: the parent is then always sent, under
 /// an empty version line. Changed subagent files are fetched in a second
 /// round trip, only when there are any.
-fn remote_command(session_id: &str, cached_version: Option<&str>) -> String {
+fn remote_command(config_home: &str, session_id: &str, cached_version: Option<&str>) -> String {
     let compare = cached_version
         .filter(|v| is_safe_version(v))
         .map(|known| format!("[ -n \"$v\" ] && [ \"$v\" = '{known}' ] && {{ echo '{UNCHANGED_MARKER}'; exit 0; }}; "))
         .unwrap_or_default();
     format!(
         concat!(
-            "set -- ~/.claude/projects/*/{id}.jsonl; [ -f \"$1\" ] || exit 0; ",
+            "set -- {home}/projects/*/{id}.jsonl; [ -f \"$1\" ] || exit 0; ",
             "find \"${{1%.jsonl}}/subagents\" -maxdepth 1 -type f -name '*.jsonl' {listing} 2>/dev/null; ",
             "echo '{parent}'; ",
             "v=$(stat -c '%s %Y' \"$1\" 2>/dev/null); {compare}",
             "printf '%s\\n' \"$v\"; cat \"$1\""
         ),
+        home = config_home,
         id = session_id,
         listing = LISTING_PRINTF,
         parent = PARENT_MARKER,
@@ -328,9 +330,9 @@ fn parse_remote(out: &str, session_id: &str) -> Option<(ParentSnapshot, Vec<File
     Some((snapshot, listing))
 }
 
-fn read_remote(host: &str, session_id: &str, known_version: Option<&str>, caches: Caches) -> Result<SessionStatsRead, String> {
+fn read_remote(host: &str, config_dir: Option<&str>, session_id: &str, known_version: Option<&str>, caches: Caches) -> Result<SessionStatsRead, String> {
     let cached = caches.parents.cached_version(host, session_id);
-    let out = ssh_capture(host, &remote_command(session_id, cached.as_deref()), None)?;
+    let out = ssh_capture(host, &remote_command(&remote_config_home(config_dir), session_id, cached.as_deref()), None)?;
     read_remote_output(host, session_id, known_version, &out, caches)
 }
 
@@ -375,9 +377,11 @@ pub async fn read_local_session_stats(
     app: AppHandle,
     session_id: String,
     known_version: Option<String>,
+    config_dir: Option<String>,
 ) -> Result<SessionStatsRead, String> {
     validate(&session_id)?;
-    with_caches(app, move |caches| read_local(&local_projects_dir(), &session_id, known_version.as_deref(), caches)).await
+    let projects = local_projects_dir(config_dir.as_deref());
+    with_caches(app, move |caches| read_local(&projects, &session_id, known_version.as_deref(), caches)).await
 }
 
 #[tauri::command]
@@ -386,9 +390,10 @@ pub async fn read_remote_session_stats(
     host: String,
     session_id: String,
     known_version: Option<String>,
+    config_dir: Option<String>,
 ) -> Result<SessionStatsRead, String> {
     validate(&session_id)?;
-    with_caches(app, move |caches| read_remote(&host, &session_id, known_version.as_deref(), caches)).await
+    with_caches(app, move |caches| read_remote(&host, config_dir.as_deref(), &session_id, known_version.as_deref(), caches)).await
 }
 
 /// Drop a closed pane's cached parent parse, on every host.
@@ -756,7 +761,7 @@ mod tests {
 
     #[test]
     fn remote_command_lists_subagents_then_the_parent_and_embeds_only_a_safe_version() {
-        let cmd = remote_command("abc-123", Some("10 1700000000"));
+        let cmd = remote_command("~/.claude", "abc-123", Some("10 1700000000"));
         assert!(cmd.starts_with("set -- ~/.claude/projects/*/abc-123.jsonl; [ -f \"$1\" ] || exit 0; "));
         assert!(cmd.contains(&format!(
             "find \"${{1%.jsonl}}/subagents\" -maxdepth 1 -type f -name '*.jsonl' {LISTING_PRINTF} 2>/dev/null; echo '::ATELIER_PARENT::';"
@@ -769,9 +774,15 @@ mod tests {
     }
 
     #[test]
+    fn remote_command_globs_a_quoted_profile_config_home() {
+        let cmd = remote_command(&remote_config_home(Some("/home/u/work")), "abc", None);
+        assert!(cmd.starts_with("set -- '/home/u/work'/projects/*/abc.jsonl; [ -f \"$1\" ] || exit 0; "));
+    }
+
+    #[test]
     fn remote_command_never_compares_without_a_safe_cached_version() {
         for known in [None, Some(""), Some("1'; rm -rf ~; '")] {
-            let cmd = remote_command("abc", known);
+            let cmd = remote_command("~/.claude", "abc", known);
             assert!(!cmd.contains(UNCHANGED_MARKER), "{known:?}");
             assert!(cmd.ends_with("printf '%s\\n' \"$v\"; cat \"$1\""));
         }

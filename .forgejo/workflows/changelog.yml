@@ -1,0 +1,47 @@
+# Changelog sync (tag only). semantic-release creates the tag and the Forgejo release with generated notes, but never
+# writes them into the repo. This mirrors that release's notes into CHANGELOG.md so the desktop app can bundle real
+# release history at build time (its build is manual, not CI-driven, so the data has to already be in the repo).
+#
+# The tag only exists because ci.yml's release job already ran and pushed it, so ordering is implicit.
+# Runs as release-bot: Forgejo doesn't trigger workflows from the automatic token's pushes, and the push to main
+# carries [skip ci] so it doesn't start a release of its own.
+on:
+    push:
+        tags: ['v*']
+
+defaults:
+    run:
+        shell: sh
+
+jobs:
+    sync:
+        runs-on: ubuntu-latest
+        container:
+            image: harbor.local.darkanakin41.com/docker-hub/library/alpine:latest
+        env:
+            TOKEN: ${{ secrets.SEMANTIC_RELEASE_TOKEN }}
+            REPO_URL: https://forgejo.local.darkanakin41.com/${{ github.repository }}.git
+            API_URL: https://forgejo.local.darkanakin41.com/api/v1/repos/${{ github.repository }}
+        steps:
+            # The image has no node for actions/checkout, so the repo is cloned by hand
+            -   run: apk add --no-cache curl git jq
+            -   run: git clone -q "https://release-bot:${TOKEN}@${REPO_URL#https://}" .
+            -   run: |
+                    curl --fail --silent --show-error --header "Authorization: token ${TOKEN}" "${API_URL}/releases/tags/${GITHUB_REF_NAME}" -o release.json
+                    NOTES=$(jq -r '.body // empty' release.json)
+                    test -n "$NOTES" || { echo "No release notes found for ${GITHUB_REF_NAME}, skipping changelog sync"; exit 0; }
+                    git fetch origin main
+                    git checkout -B main origin/main
+                    printf '%s\n\n' "$NOTES" | cat - CHANGELOG.md > CHANGELOG.md.new
+                    mv CHANGELOG.md.new CHANGELOG.md
+                    git config user.name "Semantic Release"
+                    git config user.email "semantic-release@atelier-ai.local"
+                    git add CHANGELOG.md
+                    git commit -m "docs(changelog): sync ${GITHUB_REF_NAME} [skip ci]"
+                    for i in 1 2 3; do
+                      git push "https://release-bot:${TOKEN}@${REPO_URL#https://}" HEAD:main && break
+                      [ "$i" = 3 ] && { echo "Push failed after 3 attempts"; exit 1; }
+                      git fetch origin main
+                      git rebase origin/main
+                      sleep 2
+                    done

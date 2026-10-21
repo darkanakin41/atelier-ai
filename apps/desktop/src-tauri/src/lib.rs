@@ -103,7 +103,6 @@ pub fn run() {
             app.manage(commands::file_watch::FileWatcherMap::default());
             app.manage(commands::usage::UsageCache::default());
             app.manage(commands::session_stats::SessionStatsCache::default());
-            app.manage(commands::claude_accounts::AccountSwapLocks::default());
             app.manage(commands::status_watch::StatusWatcherMap::default());
             app.manage(commands::status_watch::RemoteWatchMap::default());
             app.manage(commands::preview::PreviewState::default());
@@ -199,16 +198,6 @@ pub fn run() {
             commands::ssh_connection_test::test_ssh_connection,
             commands::claude_account::read_local_claude_account,
             commands::claude_account::read_remote_claude_account,
-            commands::claude_accounts::list_local_accounts,
-            commands::claude_accounts::create_local_account,
-            commands::claude_accounts::snapshot_local_account,
-            commands::claude_accounts::delete_local_account,
-            commands::claude_accounts::activate_local_account,
-            commands::claude_accounts::list_remote_accounts,
-            commands::claude_accounts::create_remote_account,
-            commands::claude_accounts::snapshot_remote_account,
-            commands::claude_accounts::delete_remote_account,
-            commands::claude_accounts::activate_remote_account,
             commands::usage::read_local_usage,
             commands::usage::read_remote_usage,
             commands::session_stats::read_local_session_stats,

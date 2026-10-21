@@ -1,7 +1,8 @@
 use serde::Serialize;
 use serde_json::Value;
 
-use super::ssh::{check_ssh_output, ssh_exec};
+use super::claude_config_dir::{local_claude_json, remote_claude_json};
+use super::ssh::{check_ssh_output, shell_quote, ssh_exec};
 
 #[derive(Serialize, Debug, PartialEq)]
 #[serde(rename_all = "snake_case")]
@@ -51,9 +52,7 @@ pub(crate) fn build_account(
     }
 }
 
-/// Extract email/org/display from an already-isolated `oauthAccount` value
-/// (as stored standalone in a managed account's `oauth-account.json` snapshot).
-pub(crate) fn oauth_fields(acct: &Value) -> (Option<String>, Option<String>, Option<String>) {
+fn oauth_fields(acct: &Value) -> (Option<String>, Option<String>, Option<String>) {
     let s = |key: &str| acct[key].as_str().map(str::to_string);
     (s("emailAddress"), s("organizationName"), s("displayName"))
 }
@@ -67,30 +66,32 @@ pub(crate) fn parse_claude_json(content: &str) -> (Option<String>, Option<String
 }
 
 #[tauri::command]
-pub fn read_local_claude_account() -> ClaudeAccount {
-    let home = std::env::var("USERPROFILE")
-        .or_else(|_| std::env::var("HOME"))
-        .unwrap_or_default();
-    let path = std::path::Path::new(&home).join(".claude.json");
+pub fn read_local_claude_account(config_dir: Option<String>) -> ClaudeAccount {
     // The desktop app running implies a working local install, so a missing
     // file is "not logged in" rather than "not installed".
-    let (email, org, display) = match std::fs::read_to_string(&path) {
+    let (email, org, display) = match std::fs::read_to_string(local_claude_json(config_dir.as_deref())) {
         Ok(content) => parse_claude_json(&content),
         Err(_) => (None, None, None),
     };
     build_account(true, email, org, display)
 }
 
-fn read_remote_claude_account_inner(host: &str) -> Result<ClaudeAccount, String> {
-    // Login shell (so nvm/npm PATH resolves) reports whether `claude` is on
-    // PATH, then streams ~/.claude.json over the encrypted SSH channel so it can
-    // be parsed with serde — the same parser as the local path, robust to
-    // whitespace/pretty-printing (a hand-rolled grep was not). `|| true` keeps
-    // the remote exit code 0 on a clean connection (cat fails when the file is
-    // absent), so a non-zero ssh exit unambiguously means a connection failure.
-    let remote_cmd = "bash -lc 'command -v claude >/dev/null 2>&1 && echo INSTALLED || echo MISSING; cat ~/.claude.json 2>/dev/null || true'";
+/// Login shell (so nvm/npm PATH resolves) reports whether `claude` is on
+/// PATH, then streams the `.claude.json` over the encrypted SSH channel so it
+/// can be parsed with serde — the same parser as the local path, robust to
+/// whitespace/pretty-printing (a hand-rolled grep was not). `|| true` keeps
+/// the remote exit code 0 on a clean connection (cat fails when the file is
+/// absent), so a non-zero ssh exit unambiguously means a connection failure.
+fn remote_account_command(config_dir: Option<&str>) -> String {
+    let script = format!(
+        "command -v claude >/dev/null 2>&1 && echo INSTALLED || echo MISSING; cat {} 2>/dev/null || true",
+        remote_claude_json(config_dir)
+    );
+    format!("bash -lc {}", shell_quote(&script))
+}
 
-    let output = ssh_exec(host, remote_cmd)
+fn read_remote_claude_account_inner(host: &str, config_dir: Option<&str>) -> Result<ClaudeAccount, String> {
+    let output = ssh_exec(host, &remote_account_command(config_dir))
         .output()
         .map_err(|e| e.to_string())?;
     check_ssh_output(&output)?;
@@ -103,8 +104,8 @@ fn read_remote_claude_account_inner(host: &str) -> Result<ClaudeAccount, String>
 }
 
 #[tauri::command]
-pub async fn read_remote_claude_account(host: String) -> Result<ClaudeAccount, String> {
-    tauri::async_runtime::spawn_blocking(move || read_remote_claude_account_inner(&host))
+pub async fn read_remote_claude_account(host: String, config_dir: Option<String>) -> Result<ClaudeAccount, String> {
+    tauri::async_runtime::spawn_blocking(move || read_remote_claude_account_inner(&host, config_dir.as_deref()))
         .await
         .map_err(|e| e.to_string())?
 }
@@ -151,6 +152,22 @@ mod tests {
                 Some("Acme".into()),
                 Some("Jane".into())
             )
+        );
+    }
+
+    #[test]
+    fn remote_command_reads_the_default_claude_json() {
+        assert_eq!(
+            remote_account_command(None),
+            "bash -lc 'command -v claude >/dev/null 2>&1 && echo INSTALLED || echo MISSING; cat ~/.claude.json 2>/dev/null || true'"
+        );
+    }
+
+    #[test]
+    fn remote_command_reads_a_profile_claude_json_quoted_inside_the_login_shell() {
+        assert_eq!(
+            remote_account_command(Some("/home/u/work")),
+            "bash -lc 'command -v claude >/dev/null 2>&1 && echo INSTALLED || echo MISSING; cat '\\''/home/u/work/.claude.json'\\'' 2>/dev/null || true'"
         );
     }
 

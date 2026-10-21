@@ -11,7 +11,9 @@ import {
 } from "@/lib/rateLimits";
 import tauriTransport from "@/lib/SessionManager";
 import { useWindowFocusChanged } from "@/lib/useWindowFocusChanged";
-import { useActiveWorkspace } from "@/store/workspaces";
+import { useActiveSessionAccountId, useActiveWorkspace } from "@/store/workspaces";
+import { useHostProfiles } from "@/store/claudeAccounts";
+import { findProfile } from "@/lib/claudeProfiles";
 
 const NONE_WARNING: UsageWarning = { level: "ok", percentOfPeak: 0, todayTokens: 0, peakTokens: 0 };
 
@@ -78,6 +80,10 @@ function heuristicIndicator(warning: UsageWarning, machine: string): UsageIndica
 export function useUsageWarning(): UsageIndicator {
   const remoteHost = useActiveWorkspace()?.remoteHost;
   const machine = remoteHost ?? "local";
+  const profiles = useHostProfiles(remoteHost);
+  // The quota belongs to the focused pane's account; the peak-day heuristic
+  // stays machine-wide, over every account's transcripts.
+  const configDir = findProfile(profiles, useActiveSessionAccountId())?.configDir;
   const [warning, setWarning] = useState<UsageWarning>(NONE_WARNING);
   const [quota, setQuota] = useState<RateLimitStatus | null>(null);
 
@@ -98,21 +104,22 @@ export function useUsageWarning(): UsageIndicator {
 
   const refreshUsage = useCallback(() => {
     const mine = ++usageSeqRef.current;
-    (remoteHost ? readRemoteUsage(remoteHost) : readLocalUsage())
+    const configDirs = profiles.map((p) => p.configDir);
+    (remoteHost ? readRemoteUsage(remoteHost, configDirs) : readLocalUsage(configDirs))
       .then((stats) => {
         if (mountedRef.current && mine === usageSeqRef.current) setWarning(computeUsageWarning(stats.days, Date.now()));
       })
       .catch(() => {});
-  }, [remoteHost]);
+  }, [remoteHost, profiles]);
 
   const refreshQuota = useCallback(() => {
     const mine = ++quotaSeqRef.current;
-    resolveRateLimit(remoteHost ? readRemoteRateLimits(remoteHost) : readLocalRateLimits(), QUOTA_TIMEOUT_MS)
+    resolveRateLimit(remoteHost ? readRemoteRateLimits(remoteHost, configDir) : readLocalRateLimits(configDir), QUOTA_TIMEOUT_MS)
       .then((status) => {
         if (mountedRef.current && mine === quotaSeqRef.current) setQuota(status);
       })
       .catch(() => {});
-  }, [remoteHost]);
+  }, [remoteHost, configDir]);
 
   useEffect(() => {
     refreshUsage();

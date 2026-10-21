@@ -5,7 +5,7 @@ import type { WorkspaceLayout } from "@/lib/workspaceTypes";
 
 function layoutWith(claudeSessionId: string | undefined, accountId: string | undefined): WorkspaceLayout {
   return {
-    root: makeLeaf({ sessionId: "s1", kind: "agent", status: "working", claudeSessionId, accountId }),
+    root: makeLeaf({ sessionId: "s1", kind: "agent", status: "working", claudeSessionId, launchOptions: { accountId } }),
     activeSessionId: "s1",
   };
 }
@@ -32,6 +32,11 @@ describe("sessionAccountMap", () => {
       { "ws-1": layoutWith("cs-1", "acc-1"), "ws-2": layoutWith("cs-2", "acc-2") },
     );
     expect(map).toEqual({ "cs-1": "acc-1", "cs-2": "acc-2" });
+  });
+
+  it("omits a session launched on the explicit host default", () => {
+    const map = sessionAccountMap([{ id: "ws-1" }], { "ws-1": layoutWith("cs-1", "") });
+    expect(map).toEqual({});
   });
 
   it("skips a workspace with no layout yet", () => {

@@ -216,6 +216,11 @@ the Refresh button re-runs detection (it no longer re-fetches the host list —
 that comes from the registry). Indicators: green = logged in, amber = not
 logged in, grey = Claude Code not installed, red = connection failed.
 
+Each machine card also lists that machine's Claude accounts (name + absolute
+config folder, passed to a pane as `CLAUDE_CONFIG_DIR`). Adding one only
+records it; sign in by launching a session with it. Removing one leaves the
+folder on disk. See "Claude accounts" in `architecture.md`.
+
 - **Settings → Usage tab.** Per-account Claude usage (tokens / est. cost /
   sessions / model breakdown) across the same machines, grouped by account email
   (`UsageTab` → `read_*_usage`). A window switcher (Today / 7d / 30d / All) filters

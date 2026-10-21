@@ -11,7 +11,6 @@ import { subscribePaneStatusEvents, clearPendingState } from "./statusEventCorre
 import { scheduleDone, cancelPendingDone, flushPendingDone } from "./statusDoneDebounce";
 import { shouldStartStatusWatcher, shouldStopStatusWatcher } from "./statusWatcherLifecycle";
 import { sessionTitleTransport } from "./sessionTitleTransport";
-import { activateLocalAccount, activateRemoteAccount } from "./claudeAccounts";
 import type { SessionEvent } from "./sessionStatus";
 import { createDevServerTracker } from "./devServerDetector";
 import { startTracking, stopTracking } from "./backgroundShellDetector";
@@ -21,7 +20,6 @@ import {
 } from "./remoteBackgroundShellDetector";
 import { isHoverMouseReport } from "./mouseReports";
 import { useWorkspaces } from "@/store/workspaces";
-import { useClaudeAccounts } from "@/store/claudeAccounts";
 import { findLeafByPtyId } from "./paneTree";
 
 // Reclassify shortly after output settles. The screen itself reports whether
@@ -39,8 +37,8 @@ const CLASSIFY_DEBOUNCE_MS = 250;
 const PI_SESSION_ID_PATTERN = /^[0-9a-f-]{8,64}$/i;
 
 // Per-app-session dedup of confirmed status-hook installs, keyed on
-// `${agentId}:${host}`. Once a launch has confirmed hooks are on disk for a
-// given (agent, host) pair, subsequent launches skip the install round-trip —
+// `${agentId}:${host}:${configDir}`. Once a launch has confirmed hooks are on disk for a
+// given (agent, host, config dir), subsequent launches skip the install round-trip —
 // which for remote hosts costs 1-2 serial SSH hops before the terminal shows.
 // In-memory only: re-confirming once per app restart is cheap and avoids the
 // invalidation complexity of a persisted cache.
@@ -79,9 +77,10 @@ type Options = {
    * (see lib/statusFile.ts's remoteRootPidFilePath, lib/agents.ts). Only
    * meaningful when remoteHost is set. */
   rootPidPath?: string;
-  /** The managed Claude account to swap in (see store/claudeAccounts.ts)
-   * before this session's PTY starts. Only applied for agent sessions. */
-  accountId?: string;
+  /** The pane's CLAUDE_CONFIG_DIR (see lib/claudeProfiles.ts) — where Claude
+   * keeps the settings.json the status hooks go into and the transcripts the
+   * title watcher reads. Undefined = Claude's default ~/.claude. */
+  claudeConfigDir?: string;
   enabled?: boolean;
   /** True only for `kind === "agent"` sessions; gates status-integration install/watch. */
   agentSession: boolean;
@@ -415,7 +414,7 @@ export function usePtySession(
       });
 
       if (options.agentSession) {
-        const integrationKey = `${options.agentId}:${options.remoteHost ?? "local"}`;
+        const integrationKey = `${options.agentId}:${options.remoteHost ?? "local"}:${options.claudeConfigDir ?? ""}`;
         if (confirmedIntegrations.has(integrationKey)) {
           deterministic = true; // already confirmed on disk this app session
         } else {
@@ -423,6 +422,7 @@ export function usePtySession(
             await invoke("ensure_status_integration", {
               agentId: options.agentId,
               host: options.remoteHost ?? null,
+              configDir: options.claudeConfigDir ?? null,
             });
             confirmedIntegrations.add(integrationKey);
             deterministic = true;
@@ -473,7 +473,7 @@ export function usePtySession(
       }
 
       if (options.onTitle && options.cwd && !options.remoteHost) {
-        await sessionTitleTransport.start(ptySessionId, options.cwd);
+        await sessionTitleTransport.start(ptySessionId, options.cwd, options.claudeConfigDir);
         if (disposed) return;
         unTitle = sessionTitleTransport.onTitle(ptySessionId, (title) => {
           options.onTitle?.(title);
@@ -532,19 +532,6 @@ export function usePtySession(
       if (attached) {
         onConnected();
         return;
-      }
-
-      if (options.agentSession && options.accountId) {
-        try {
-          await (options.remoteHost
-            ? activateRemoteAccount(options.remoteHost, options.accountId)
-            : activateLocalAccount(options.accountId));
-          if (disposed) return;
-          void useClaudeAccounts.getState().setHostActiveAccount(options.remoteHost ?? "local", options.accountId);
-        } catch (err) {
-          term.writeln(`\r\n[failed to switch Claude account: ${String(err)}]`);
-          return;
-        }
       }
 
       let launchArgs = options.args;

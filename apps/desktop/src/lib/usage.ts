@@ -35,12 +35,14 @@ export const WINDOW_LABELS: Record<Window, string> = {
   month: "this month",
 };
 
-export function readLocalUsage(): Promise<UsageStats> {
-  return invoke<UsageStats>("read_local_usage");
+// configDirs: the machine's Claude account folders, scanned on top of the
+// default ~/.claude/projects (see lib/claudeProfiles.ts).
+export function readLocalUsage(configDirs: string[] = []): Promise<UsageStats> {
+  return invoke<UsageStats>("read_local_usage", { configDirs });
 }
 
-export function readRemoteUsage(host: string): Promise<UsageStats> {
-  return invoke<UsageStats>("read_remote_usage", { host });
+export function readRemoteUsage(host: string, configDirs: string[] = []): Promise<UsageStats> {
+  return invoke<UsageStats>("read_remote_usage", { host, configDirs });
 }
 
 export function emptyTotals(): UsageTotals {

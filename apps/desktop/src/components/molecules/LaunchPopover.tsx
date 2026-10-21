@@ -5,15 +5,18 @@ import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { ToggleRow } from "@/components/molecules/ToggleRow";
 import { LaunchControls } from "@/components/molecules/LaunchControls";
+import { AccountPicker } from "@/components/molecules/AccountPicker";
 import type { AgentId, LaunchOptions } from "@/lib/agents";
 
 export function LaunchPopover({
   agentId,
+  remoteHost,
   defaults,
   onLaunch,
   onSaveDefault,
 }: {
   agentId: AgentId;
+  remoteHost?: string;
   defaults: LaunchOptions;
   onLaunch: (options: LaunchOptions) => void;
   onSaveDefault: (options: LaunchOptions) => void;
@@ -41,6 +44,9 @@ export function LaunchPopover({
         <TooltipContent>New agent session with options</TooltipContent>
       </Tooltip>
       <PopoverContent className="w-72 flex flex-col gap-4" align="end">
+        {agentId === "claude" && (
+          <AccountPicker remoteHost={remoteHost} value={opts.accountId} onChange={(accountId) => setOpts({ ...opts, accountId })} />
+        )}
         <LaunchControls agentId={agentId} value={opts} onChange={setOpts} />
         <ToggleRow id={`${baseId}-save-default`} label="Save as workspace default" checked={saveDefault} onChange={setSaveDefault} />
         <Button

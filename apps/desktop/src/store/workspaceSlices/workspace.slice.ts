@@ -60,7 +60,6 @@ export function createWorkspaceSlice(
   | "updateConfig"
   | "updateLaunchDefaults"
   | "updateAgent"
-  | "updateAccount"
   | "togglePin"
   | "toggleMute"
   | "setProject"
@@ -169,14 +168,6 @@ export function createWorkspaceSlice(
     updateLaunchDefaults: async (workspaceId, launchDefaults) => {
       const next = get().workspaces.map((w) =>
         w.id === workspaceId ? { ...w, launchDefaults } : w,
-      );
-      set({ workspaces: next });
-      await persistCache(next);
-    },
-
-    updateAccount: async (workspaceId, accountId) => {
-      const next = get().workspaces.map((w) =>
-        w.id === workspaceId ? { ...w, accountId } : w,
       );
       set({ workspaces: next });
       await persistCache(next);

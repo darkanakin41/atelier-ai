@@ -5,7 +5,7 @@ import type { WorkspaceLayout } from "@/lib/workspaceTypes";
 
 function layoutWith(claudeSessionId: string | undefined, accountId?: string): WorkspaceLayout {
   return {
-    root: makeLeaf({ sessionId: "s1", kind: "agent", status: "working", claudeSessionId, accountId }),
+    root: makeLeaf({ sessionId: "s1", kind: "agent", status: "working", claudeSessionId, name: accountId }),
     activeSessionId: "s1",
   };
 }
@@ -15,7 +15,7 @@ describe("sessionAttributeMap", () => {
     const map = sessionAttributeMap(
       [{ id: "ws-1" }],
       { "ws-1": layoutWith("cs-1") },
-      (session) => session.accountId,
+      (session) => session.name,
     );
     expect(map).toEqual({});
   });
@@ -24,7 +24,7 @@ describe("sessionAttributeMap", () => {
     const map = sessionAttributeMap(
       [{ id: "ws-1" }],
       { "ws-1": layoutWith("cs-1", "acc-1") },
-      (session) => session.accountId,
+      (session) => session.name,
     );
     expect(map).toEqual({ "cs-1": "acc-1" });
   });

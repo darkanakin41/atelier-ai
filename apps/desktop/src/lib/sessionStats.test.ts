@@ -46,7 +46,7 @@ describe("readSessionStats", () => {
 
   it("reads locally without a host", () => {
     void readSessionStats("cs-1", undefined, "v1");
-    expect(mockInvoke).toHaveBeenCalledWith("read_local_session_stats", { sessionId: "cs-1", knownVersion: "v1" });
+    expect(mockInvoke).toHaveBeenCalledWith("read_local_session_stats", { sessionId: "cs-1", knownVersion: "v1", configDir: null });
   });
 
   it("reads over SSH for a remote host", () => {
@@ -55,6 +55,7 @@ describe("readSessionStats", () => {
       host: "box",
       sessionId: "cs-1",
       knownVersion: undefined,
+      configDir: null,
     });
   });
 });

@@ -1,13 +1,37 @@
 import { describe, it, expect, vi } from "vitest";
-import { screen, fireEvent } from "@testing-library/react";
+import { screen, fireEvent, act } from "@testing-library/react";
 import { renderWithTooltip as render } from "@/test/renderWithProviders";
 import { LaunchPopover } from "./LaunchPopover";
+
+const picker = vi.hoisted(() => ({ props: null as { remoteHost?: string; value?: string; onChange: (id: string) => void } | null }));
+vi.mock("@/components/molecules/AccountPicker", () => ({
+  AccountPicker: (props: NonNullable<typeof picker.props>) => {
+    picker.props = props;
+    return <div data-testid="account-picker" />;
+  },
+}));
 
 function open() {
   fireEvent.click(screen.getByLabelText(/new agent session with options/i));
 }
 
 describe("LaunchPopover", () => {
+  it("offers the Claude account for this session, preselected from the defaults, and launches with the pick", () => {
+    const onLaunch = vi.fn();
+    render(<LaunchPopover agentId="claude" remoteHost="prod" defaults={{ accountId: "p-1" }} onLaunch={onLaunch} onSaveDefault={vi.fn()} />);
+    open();
+    expect(picker.props?.remoteHost).toBe("prod");
+    expect(picker.props?.value).toBe("p-1");
+    act(() => picker.props!.onChange("p-2"));
+    fireEvent.click(screen.getByRole("button", { name: "Launch" }));
+    expect(onLaunch).toHaveBeenCalledWith({ accountId: "p-2" });
+  });
+
+  it("offers no account for another agent", () => {
+    render(<LaunchPopover agentId="opencode" defaults={{}} onLaunch={vi.fn()} onSaveDefault={vi.fn()} />);
+    open();
+    expect(screen.queryByTestId("account-picker")).not.toBeInTheDocument();
+  });
   it("launches with save-default off: onLaunch called once, onSaveDefault not called", () => {
     const onLaunch = vi.fn();
     const onSaveDefault = vi.fn();

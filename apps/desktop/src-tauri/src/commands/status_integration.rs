@@ -116,18 +116,26 @@ fn family_for(agent_id: &str) -> Family {
 }
 
 #[tauri::command]
-pub async fn ensure_status_integration(agent_id: String, host: Option<String>) -> Result<(), AppError> {
+pub async fn ensure_status_integration(
+    agent_id: String,
+    host: Option<String>,
+    config_dir: Option<String>,
+) -> Result<(), AppError> {
     match family_for(&agent_id) {
-        Family::JsonHooks(cfg) => status_hooks::install(cfg, host).await,
+        Family::JsonHooks(cfg) => status_hooks::install(cfg, host, config_dir).await,
         Family::JsPlugin(cfg) => status_plugin_js::install(cfg, host).await,
         Family::Unknown => Ok(()),
     }
 }
 
 #[tauri::command]
-pub async fn remove_status_integration(agent_id: String, host: Option<String>) -> Result<(), AppError> {
+pub async fn remove_status_integration(
+    agent_id: String,
+    host: Option<String>,
+    config_dir: Option<String>,
+) -> Result<(), AppError> {
     match family_for(&agent_id) {
-        Family::JsonHooks(cfg) => status_hooks::uninstall(cfg, host).await,
+        Family::JsonHooks(cfg) => status_hooks::uninstall(cfg, host, config_dir).await,
         Family::JsPlugin(cfg) => status_plugin_js::uninstall(cfg, host).await,
         Family::Unknown => Ok(()),
     }

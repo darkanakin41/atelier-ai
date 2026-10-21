@@ -3,9 +3,8 @@ import { subscribeWithSelector } from "zustand/middleware";
 import { useShallow } from "zustand/react/shallow";
 import { countByStatus, type SessionStatus } from "@/lib/sessionStatus";
 import { sessionLabel } from "@/lib/sessionLabel";
-import { collectLeaves } from "@/lib/paneTree";
+import { collectLeaves, findLeaf } from "@/lib/paneTree";
 import { ptyIdFor } from "@/lib/workspaceTypes";
-import { hasLiveAgentSessionsOnHost } from "@/lib/accountSwitchWarning";
 import type { State, WorkspaceLayout } from "./workspaceSlices/state";
 import { createWorkspaceSlice } from "./workspaceSlices/workspace.slice";
 import { createSessionSlice } from "./workspaceSlices/session.slice";
@@ -37,6 +36,13 @@ export const useActiveWorkspace = () =>
 
 export const useActiveLayout = () =>
   useWorkspaces((s) => (s.activeId ? s.layouts[s.activeId] : undefined));
+
+// The focused pane's Claude account (a ClaudeProfile id) in the active workspace.
+export const useActiveSessionAccountId = () =>
+  useWorkspaces((s) => {
+    const layout = s.activeId ? s.layouts[s.activeId] : undefined;
+    return layout ? findLeaf(layout.root, layout.activeSessionId)?.session.launchOptions?.accountId : undefined;
+  });
 
 // The last-focused terminal-kind pane for a given workspace (see
 // TERMINAL_PANE_KINDS/trackTerminalFocus) — undefined if none has been
@@ -130,11 +136,3 @@ export const useSessionUnreadMap = () => useWorkspaces(useShallow((s) => session
 // opened this session) — #493: CommandPalette's `running` flag only needs
 // this presence check, not the layout content itself.
 export const useOpenWorkspaceIds = () => useWorkspaces(useShallow((s) => Object.keys(s.layouts)));
-
-// Whether any non-exited agent session is live on `hostKey` right now —
-// #493: ManagedAccountsSection only needs this one boolean, not the raw
-// layouts tree. A primitive return is its own equality check — no useShallow
-// needed, Zustand's default Object.is skips the re-render when it hasn't
-// flipped.
-export const useHasLiveAgentSessionsOnHost = (hostKey: string) =>
-  useWorkspaces((s) => hasLiveAgentSessionsOnHost(s.workspaces, s.layouts, hostKey));

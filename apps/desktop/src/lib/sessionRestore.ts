@@ -17,7 +17,6 @@ export type RestorableNode =
       claudeSessionId?: string;
       claudeSessionStarted?: boolean;
       agentSessionStarted?: boolean;
-      accountId?: string;
       scrollbackId?: string;
       // Only present for kind === "log" — see Session.logCommand. Unlike
       // scriptCommand (deliberately dropped before persisting, see
@@ -62,7 +61,6 @@ function nodeToBlueprint(node: PaneNode): RestorableNode {
       claudeSessionId: node.session.claudeSessionId,
       claudeSessionStarted: node.session.claudeSessionStarted,
       agentSessionStarted: node.session.agentSessionStarted,
-      accountId: node.session.accountId,
       scrollbackId: node.session.scrollbackId,
       logCommand: node.session.logCommand,
       logArgs: node.session.logArgs,
@@ -107,7 +105,6 @@ function blueprintToNode(bp: RestorableNode): PaneNode {
       // No id to backfill (unlike claudeSessionId) — just carried through
       // verbatim, same as claudeSessionStarted.
       agentSessionStarted: bp.agentSessionStarted,
-      accountId: bp.accountId,
       // Carried over as-is (not regenerated) so a restored pane keeps reading
       // the same scrollback file it wrote before the restart. Blueprints saved
       // before this field existed get a fresh id — there's no prior file for it.

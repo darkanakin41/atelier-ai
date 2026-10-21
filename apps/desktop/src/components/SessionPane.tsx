@@ -52,7 +52,7 @@ type Props = {
   remoteHost?: string;
   statusPath?: string;
   rootPidPath?: string;
-  accountId?: string;
+  claudeConfigDir?: string;
   fontSize?: number;
   onFocus: () => void;
   onClose: () => void;
@@ -90,7 +90,7 @@ export const SessionPane = memo(function SessionPane({
   remoteHost,
   statusPath,
   rootPidPath,
-  accountId,
+  claudeConfigDir,
   fontSize,
   onFocus,
   onClose,
@@ -244,7 +244,7 @@ export const SessionPane = memo(function SessionPane({
   const isAttachHoverTarget = useWorkspaces((s) => s.attachHoverPtyId === ptyId);
 
   const statsId = statsSessionId(session, agentId);
-  useSessionStatsRefresh(statsId, remoteHost, session.status);
+  useSessionStatsRefresh(statsId, remoteHost, session.status, claudeConfigDir);
   const stats = useSessionStats((s) => (statsId ? s.byId[statsId] : undefined));
 
   const statusRing =
@@ -635,7 +635,7 @@ export const SessionPane = memo(function SessionPane({
               remoteHost={remoteHost}
               statusPath={statusPath}
               rootPidPath={rootPidPath}
-              accountId={accountId}
+              claudeConfigDir={claudeConfigDir}
               agentSessionStarted={session.agentSessionStarted}
               fontSize={fontSize}
               visible={visible}
@@ -669,7 +669,7 @@ export const SessionPane = memo(function SessionPane({
   prev.remoteHost === next.remoteHost &&
   prev.statusPath === next.statusPath &&
   prev.rootPidPath === next.rootPidPath &&
-  prev.accountId === next.accountId &&
+  prev.claudeConfigDir === next.claudeConfigDir &&
   prev.fontSize === next.fontSize,
 );
 

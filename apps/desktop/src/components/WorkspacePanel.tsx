@@ -168,7 +168,8 @@ export function WorkspacePanel({
   const invalidateWorkspaceFiles = useWorkspaceFileIndex((s) => s.invalidate);
 
   const openFile = useWorkspaces((s) => s.openFile);
-  const accountId = useWorkspaces((s) => s.workspaces.find((w) => w.id === workspaceId)?.accountId);
+  const launchDefaults = useWorkspaces((s) => s.workspaces.find((w) => w.id === workspaceId)?.launchDefaults);
+  const updateLaunchDefaults = useWorkspaces((s) => s.updateLaunchDefaults);
   const workspaceEnv = useWorkspaces((s) => s.workspaces.find((w) => w.id === workspaceId)?.env);
   const projectId = useWorkspaces((s) => s.workspaces.find((w) => w.id === workspaceId)?.projectId);
   const projectEnv = useProjects((s) => s.projects.find((p) => p.id === projectId)?.env);
@@ -752,7 +753,11 @@ export function WorkspacePanel({
         className={cn("flex min-h-0 flex-1 flex-col overflow-y-auto", activeTab !== "config" && "hidden")}
       >
         <div className="flex flex-col gap-2 px-2 py-2">
-          <AccountPicker workspaceId={workspaceId} remoteHost={remoteHost} accountId={accountId} />
+          <AccountPicker
+            remoteHost={remoteHost}
+            value={launchDefaults?.accountId}
+            onChange={(id) => void updateLaunchDefaults(workspaceId, { ...launchDefaults, accountId: id || undefined })}
+          />
           <WorkspaceConfigPanel
             workspaceId={workspaceId}
             folder={folder}
