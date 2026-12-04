@@ -18,9 +18,9 @@ describe("SettingsSectionHeader", () => {
     expect(screen.getByText("This machine")).toBeInTheDocument();
   });
 
-  it("renders the 'All workspaces' scope label", () => {
+  it("renders the 'All machines' scope label", () => {
     render(<SettingsSectionHeader title="Workspace Defaults" scope="synced" />);
-    expect(screen.getByText("All workspaces")).toBeInTheDocument();
+    expect(screen.getByText("All machines")).toBeInTheDocument();
   });
 
   it("keeps the machine scope's original text color, overriding the shared muted tone", () => {

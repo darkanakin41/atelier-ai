@@ -1,7 +1,8 @@
 import { useState } from "react";
-import { ChevronRight } from "lucide-react";
+import { ChevronRight, ExternalLink } from "lucide-react";
 import { fmtCost, fmtTokens, totalTokens, byModel, type SessionRow } from "@/lib/usage";
 import { tierChartColor, modelLabel, costFor } from "@/lib/modelPricing";
+import { IconButton } from "@/components/atoms/IconButton";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import type { BillingPlan } from "@/store/settings";
 
@@ -15,9 +16,17 @@ function dayBreakdownRows(row: SessionRow) {
   }));
 }
 
-export function SessionLedgerRow({ row, shareOfCost, plan }: { row: SessionRow; shareOfCost: number; plan: BillingPlan }) {
+type Props = {
+  row: SessionRow;
+  shareOfCost: number;
+  plan: BillingPlan;
+  onOpenWorkspaceLabel?: (label: string) => void;
+};
+
+export function SessionLedgerRow({ row, shareOfCost, plan, onOpenWorkspaceLabel }: Props) {
   const [expanded, setExpanded] = useState(false);
   const isHostDefault = row.accountLabelSource === "machine";
+  const canOpenWorkspace = onOpenWorkspaceLabel !== undefined && row.workspaceLabel !== "Unattributed";
 
   return (
     <>
@@ -29,7 +38,22 @@ export function SessionLedgerRow({ row, shareOfCost, plan }: { row: SessionRow; 
         <td className="px-1 py-1.5">
           <ChevronRight className={`size-3 text-subtle-foreground transition-transform ${expanded ? "rotate-90" : ""}`} aria-hidden="true" />
         </td>
-        <td className="px-2 py-1.5 font-mono text-xs text-foreground">{row.workspaceLabel}</td>
+        <td className="px-2 py-1.5 font-mono text-xs text-foreground">
+          <span className="flex items-center gap-1">
+            {row.workspaceLabel}
+            {canOpenWorkspace && (
+              <IconButton
+                icon={ExternalLink}
+                size="xs"
+                label={`Open workspace ${row.workspaceLabel}`}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  onOpenWorkspaceLabel(row.workspaceLabel);
+                }}
+              />
+            )}
+          </span>
+        </td>
         <td className="px-2 py-1.5 font-mono text-xs text-foreground">
           {row.accountLabel}
           {isHostDefault && <span className="text-subtle-foreground"> (host default)</span>}

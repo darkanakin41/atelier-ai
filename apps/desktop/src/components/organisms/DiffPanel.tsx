@@ -1,12 +1,12 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
-import { ClipboardCopy, ListMinus, ListPlus, MessageSquare, RefreshCw, Send } from "lucide-react";
+import { ClipboardCopy, ListMinus, ListPlus, MessageSquare, RefreshCw, Send, Trash2, X } from "lucide-react";
 import { toast } from "sonner";
 import { computeDiffStat, type DiffScope, type FileDiff } from "@/lib/gitDiff";
 import { copyText } from "@/lib/terminalClipboard";
 import type { SectionState } from "@/components/WorkspacePanel";
 import { CommitBox } from "@/components/molecules/CommitBox";
 import { DiffFileListItem } from "@/components/molecules/DiffFileListItem";
-import { DiffHunkList } from "@/components/molecules/DiffHunkList";
+import { DiffHunkList, type ReviewComment } from "@/components/molecules/DiffHunkList";
 import { SegmentedControl } from "@/components/molecules/SegmentedControl";
 import { ConsoleCard } from "@/components/atoms/ConsoleCard";
 import { EmptyState } from "@/components/atoms/EmptyState";
@@ -19,6 +19,8 @@ import { AsyncStatusIndicator } from "@/components/molecules/AsyncStatusIndicato
 import { formatRelativeTime } from "@/lib/time";
 import { useElementWidth } from "@/lib/useElementWidth";
 import { useConfirm } from "@/lib/useConfirm";
+
+export type { ReviewComment };
 
 // Below this, a split view's two code columns (plus the file list) truncate
 // every line — force unified rendering and disable the toggle rather than
@@ -61,17 +63,25 @@ const SCOPE_LABELS: Record<DiffScope, string> = { all: "All", staged: "Staged", 
 
 type ReviewRow = { path: string; status: string; added: number; removed: number };
 
-function buildReviewBrief(scope: DiffScope, rows: ReviewRow[], reviewed: Set<string>, notes: string): string {
+function buildReviewBrief(
+  scope: DiffScope,
+  rows: ReviewRow[],
+  reviewed: Set<string>,
+  notes: string,
+  comments: ReviewComment[] = [],
+): string {
   const reviewedCount = rows.filter((row) => reviewed.has(row.path)).length;
   const added = rows.reduce((n, row) => n + row.added, 0);
   const removed = rows.reduce((n, row) => n + row.removed, 0);
   const fileWord = rows.length === 1 ? "file" : "files";
   const trimmedNotes = notes.trim();
+  const briefComments = [...comments].sort((a, b) => (a.path === b.path ? a.line - b.line : a.path.localeCompare(b.path)));
   return [
     `Review brief (scope: ${scope})`,
     `${rows.length} ${fileWord}, +${added} -${removed}, ${reviewedCount} of ${rows.length} reviewed`,
     "",
     ...rows.map((row) => `${row.status} ${row.path} +${row.added} -${row.removed}${reviewed.has(row.path) ? " [reviewed]" : ""}`),
+    ...(briefComments.length ? ["", "Comments:", ...briefComments.map((comment) => `L${comment.line} ${comment.path}: ${comment.text}`)] : []),
     ...(trimmedNotes ? ["", "Notes:", trimmedNotes] : []),
   ].join("\n");
 }
@@ -83,6 +93,10 @@ export function DiffPanel({ files, status, error, scope, onScopeChange, updatedA
   const [reviewed, setReviewed] = useState<Set<string>>(() => new Set());
   const [notes, setNotes] = useState("");
   const [notesOpen, setNotesOpen] = useState(false);
+  const [comments, setComments] = useState<ReviewComment[]>([]);
+  const [commentTarget, setCommentTarget] = useState<{ path: string; line: number } | null>(null);
+  const [commentDraft, setCommentDraft] = useState("");
+  const commentId = useRef(0);
   const [layout, setLayout] = useState<"unified" | "split">("unified");
   const [fileListWidth, setFileListWidth] = useState(FILE_LIST_DEFAULT_WIDTH);
   const [contentRef, contentWidth] = useElementWidth<HTMLDivElement>();
@@ -108,6 +122,9 @@ export function DiffPanel({ files, status, error, scope, onScopeChange, updatedA
     setReviewed(new Set());
     setNotes("");
     setNotesOpen(false);
+    setComments([]);
+    setCommentTarget(null);
+    setCommentDraft("");
   }, [reviewKey]);
 
   useEffect(() => {
@@ -117,6 +134,26 @@ export function DiffPanel({ files, status, error, scope, onScopeChange, updatedA
       return new Set([...prev].filter((path) => paths.has(path)));
     });
   }, [list]);
+
+  // A comment anchors to a file path and a line number in the new file. Drop
+  // any whose file left the list or whose line no longer exists in the diff,
+  // so the review brief can never point at code the agent can't find.
+  useEffect(() => {
+    const valid = new Set<string>();
+    for (const file of list) {
+      for (const hunk of file.hunks) {
+        for (const line of hunk.lines) {
+          if (line.newLineno !== null) valid.add(`${file.path}:${line.newLineno}`);
+        }
+      }
+    }
+    setComments((prev) => (prev.every((comment) => valid.has(`${comment.path}:${comment.line}`)) ? prev : prev.filter((comment) => valid.has(`${comment.path}:${comment.line}`))));
+  }, [list]);
+
+  useEffect(() => {
+    setCommentTarget(null);
+    setCommentDraft("");
+  }, [selectedPath]);
 
   // Selecting a file from outside (e.g. the explorer's "Show diff" action) is
   // a request keyed by `token`. It retries across renders rather than firing
@@ -215,6 +252,43 @@ export function DiffPanel({ files, status, error, scope, onScopeChange, updatedA
     });
   };
 
+  const requestComment = (line: number) => {
+    if (!selectedPath) return;
+    setCommentTarget({ path: selectedPath, line });
+    setCommentDraft("");
+  };
+
+  const cancelComment = () => {
+    setCommentTarget(null);
+    setCommentDraft("");
+  };
+
+  const saveComment = () => {
+    if (!commentTarget) return;
+    const text = commentDraft.trim();
+    if (!text) return;
+    commentId.current += 1;
+    setComments((prev) => [
+      ...prev,
+      {
+        id: `${commentTarget.path}:${commentTarget.line}:${commentId.current}`,
+        path: commentTarget.path,
+        line: commentTarget.line,
+        text,
+      },
+    ]);
+    cancelComment();
+  };
+
+  const removeComment = (id: string) => {
+    setComments((prev) => prev.filter((comment) => comment.id !== id));
+  };
+
+  const clearComments = () => {
+    setComments([]);
+    cancelComment();
+  };
+
   const moveSelection = (delta: number) => {
     if (list.length === 0) return;
     const currentIndex = list.findIndex((f) => f.path === selectedPath);
@@ -238,7 +312,7 @@ export function DiffPanel({ files, status, error, scope, onScopeChange, updatedA
 
   const handleCopyBrief = () => {
     try {
-      copyText(buildReviewBrief(scope, reviewRows, reviewed, notes));
+      copyText(buildReviewBrief(scope, reviewRows, reviewed, notes, comments));
       toast.success("Review brief copied");
     } catch {
       toast.error("Couldn't copy review brief");
@@ -247,7 +321,7 @@ export function DiffPanel({ files, status, error, scope, onScopeChange, updatedA
 
   const handleSendReview = () => {
     if (!onSendReview) return;
-    const brief = buildReviewBrief(scope, reviewRows, reviewed, notes);
+    const brief = buildReviewBrief(scope, reviewRows, reviewed, notes, comments);
     const sent = onSendReview(`Please review these changes before continuing:\n\n${brief}`);
     if (sent !== false) toast.success("Review notes inserted into the agent pane");
   };
@@ -286,12 +360,75 @@ export function DiffPanel({ files, status, error, scope, onScopeChange, updatedA
               Notes{notes.trim() ? " · 1" : ""}
             </button>
           )}
+          {comments.length > 0 && (
+            <>
+              <span data-testid="diff-comment-count" className="font-mono text-xs text-subtle-foreground">
+                {comments.length} {comments.length === 1 ? "comment" : "comments"}
+              </span>
+              <IconButton icon={Trash2} label="Clear comments" size="sm" onClick={clearComments} />
+            </>
+          )}
           {updatedAt !== null && (
             <span className="font-mono text-xs text-subtle-foreground">Updated {formatRelativeTime(updatedAt)}</span>
           )}
         </div>
         <SegmentedControl value={scope} options={SCOPE_OPTIONS} onChange={onScopeChange} labels={SCOPE_LABELS} />
       </div>
+      {commentTarget && (
+        <form
+          onSubmit={(event) => {
+            event.preventDefault();
+            saveComment();
+          }}
+          className="flex shrink-0 flex-col gap-1.5 rounded-md border border-border bg-surface-1 p-2"
+        >
+          <label htmlFor="diff-line-comment" className="font-mono text-xs text-subtle-foreground">
+            Line {commentTarget.line} · {commentTarget.path}
+          </label>
+          <div className="flex items-center gap-1.5">
+            <input
+              id="diff-line-comment"
+              aria-label={`Comment on line ${commentTarget.line}`}
+              value={commentDraft}
+              onChange={(event) => setCommentDraft(event.target.value)}
+              placeholder="Leave a review comment for the agent."
+              className="min-w-0 flex-1 rounded-md border border-border bg-background px-2 py-1 font-mono text-xs text-foreground outline-none placeholder:text-subtle-foreground focus-ring"
+            />
+            <button
+              type="submit"
+              disabled={!commentDraft.trim()}
+              className="h-6 rounded-sm border border-border px-1.5 font-mono text-xs text-foreground transition-colors hover:bg-surface-2 focus-ring disabled:opacity-40"
+            >
+              Save
+            </button>
+            <button
+              type="button"
+              onClick={cancelComment}
+              className="h-6 rounded-sm border border-border px-1.5 font-mono text-xs text-subtle-foreground transition-colors hover:bg-surface-2 hover:text-foreground focus-ring"
+            >
+              Cancel
+            </button>
+          </div>
+        </form>
+      )}
+      {comments.length > 0 && (
+        <ul aria-label="Review comments" className="flex max-h-28 shrink-0 flex-col gap-1 overflow-y-auto rounded-md border border-border bg-surface-1 p-2">
+          {comments.map((comment) => (
+            <li key={comment.id} className="flex items-start gap-1.5 font-mono text-xs">
+              <span className="shrink-0 text-subtle-foreground">
+                L{comment.line} {comment.path}:
+              </span>
+              <span className="min-w-0 flex-1 whitespace-pre-wrap break-words text-foreground">{comment.text}</span>
+              <IconButton
+                icon={X}
+                label={`Remove comment on line ${comment.line} in ${comment.path}`}
+                size="sm"
+                onClick={() => removeComment(comment.id)}
+              />
+            </li>
+          ))}
+        </ul>
+      )}
       {isLoading ? (
         <div className="flex min-h-0 flex-1 gap-1" role="status" aria-label="Loading diff">
           <span className="sr-only">Loading diff…</span>
@@ -380,7 +517,13 @@ export function DiffPanel({ files, status, error, scope, onScopeChange, updatedA
                 <p className="px-4 py-3 font-mono text-xs text-subtle-foreground">No hunks (rename only).</p>
               </div>
             ) : (
-              <DiffHunkList hunks={selected.hunks} layout={effectiveLayout} path={selected.path} />
+              <DiffHunkList
+                hunks={selected.hunks}
+                layout={effectiveLayout}
+                path={selected.path}
+                comments={comments.filter((comment) => comment.path === selected.path)}
+                onCommentRequest={requestComment}
+              />
             )}
           </ConsoleCard>
         </div>

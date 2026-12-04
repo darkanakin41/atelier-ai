@@ -708,6 +708,94 @@ describe("DiffPanel", () => {
     });
   });
 
+  describe("line comments", () => {
+    const renderPanel = (overrides: Partial<Parameters<typeof DiffPanel>[0]> = {}) =>
+      renderWithTooltip(
+        <DiffPanel files={files} status="done" error={null} scope="all" onScopeChange={vi.fn()} updatedAt={null} onRefresh={vi.fn()} {...overrides} />,
+      );
+
+    const addComment = (text: string, line = 1) => {
+      fireEvent.click(screen.getByRole("button", { name: `Comment on line ${line}` }));
+      fireEvent.change(screen.getByRole("textbox", { name: `Comment on line ${line}` }), { target: { value: text } });
+      fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    };
+
+    it("opens an inline input anchored to the clicked line", () => {
+      renderPanel();
+      fireEvent.click(screen.getByRole("button", { name: "Comment on line 1" }));
+      expect(screen.getByText("Line 1 · src/a.rs")).toBeInTheDocument();
+      expect(screen.getByRole("textbox", { name: "Comment on line 1" })).toBeInTheDocument();
+    });
+
+    it("saves a comment, shows the count, and includes it in the copied brief", () => {
+      renderPanel();
+      addComment("Check the guard clause.");
+
+      expect(screen.getByTestId("diff-comment-count")).toHaveTextContent("1 comment");
+      expect(screen.queryByRole("textbox", { name: /comment on line/i })).not.toBeInTheDocument();
+      expect(screen.getByText("Check the guard clause.")).toBeInTheDocument();
+
+      fireEvent.click(screen.getByRole("button", { name: "Copy review brief" }));
+      expect(mockCopyText).toHaveBeenLastCalledWith(
+        expect.stringContaining("Comments:\nL1 src/a.rs: Check the guard clause."),
+      );
+    });
+
+    it("does not add a comment when cancelled", () => {
+      renderPanel();
+      fireEvent.click(screen.getByRole("button", { name: "Comment on line 1" }));
+      fireEvent.change(screen.getByRole("textbox", { name: "Comment on line 1" }), { target: { value: "Never mind" } });
+      fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+
+      expect(screen.queryByTestId("diff-comment-count")).not.toBeInTheDocument();
+      expect(screen.queryByText("Never mind")).not.toBeInTheDocument();
+      fireEvent.click(screen.getByRole("button", { name: "Copy review brief" }));
+      expect(mockCopyText).toHaveBeenLastCalledWith(expect.not.stringContaining("Comments:"));
+    });
+
+    it("removes a comment", () => {
+      renderPanel();
+      addComment("Remove me.");
+
+      fireEvent.click(screen.getByRole("button", { name: "Remove comment on line 1 in src/a.rs" }));
+      expect(screen.queryByTestId("diff-comment-count")).not.toBeInTheDocument();
+      expect(screen.queryByText("Remove me.")).not.toBeInTheDocument();
+    });
+
+    it("resets comments when the commit box key changes (e.g. a workspace switch)", () => {
+      const { rerender } = renderPanel({ commitBoxKey: "root-a" });
+      addComment("Belongs to workspace A.");
+      expect(screen.getByTestId("diff-comment-count")).toHaveTextContent("1 comment");
+
+      rerender(
+        <DiffPanel files={files} status="done" error={null} scope="all" onScopeChange={vi.fn()} updatedAt={null} onRefresh={vi.fn()} commitBoxKey="root-b" />,
+      );
+      expect(screen.queryByTestId("diff-comment-count")).not.toBeInTheDocument();
+    });
+
+    it("drops comments for a file that leaves the list", () => {
+      const { rerender } = renderPanel();
+      addComment("Only in a.rs.");
+      expect(screen.getByTestId("diff-comment-count")).toHaveTextContent("1 comment");
+
+      rerender(
+        <DiffPanel files={[files[1]]} status="done" error={null} scope="all" onScopeChange={vi.fn()} updatedAt={null} onRefresh={vi.fn()} />,
+      );
+      expect(screen.queryByTestId("diff-comment-count")).not.toBeInTheDocument();
+    });
+
+    it("includes comments in the sent brief", () => {
+      const onSendReview = vi.fn(() => true);
+      renderPanel({ onSendReview });
+      addComment("Send this to the agent.");
+
+      fireEvent.click(screen.getByRole("button", { name: "Send review notes to agent" }));
+      expect(onSendReview).toHaveBeenLastCalledWith(
+        expect.stringContaining("L1 src/a.rs: Send this to the agent."),
+      );
+    });
+  });
+
   describe("discard", () => {
     it("asks for confirmation before calling onDiscard", async () => {
       const onDiscard = vi.fn();

@@ -77,6 +77,7 @@ function setupSettings(
   lastSeenVersion: string | undefined = undefined,
   screenReaderMode = false,
   billingPlan: "subscription" | "apiCredits" = "apiCredits",
+  overrides: Record<string, unknown> = {},
 ) {
   mockSettingsState.mockReturnValue({
     defaultAgentId: "claude",
@@ -102,6 +103,7 @@ function setupSettings(
     loaded: true,
     load: vi.fn(),
     update: mockUpdate,
+    ...overrides,
   } as ReturnType<typeof useSettings>);
 }
 
@@ -420,9 +422,114 @@ describe("SettingsScreen — general tab scope grouping", () => {
     expect(screen.getAllByText("This machine")).toHaveLength(5);
   });
 
-  it("labels the Workspace Defaults and Usage sections as applying to all workspaces", () => {
+  it("labels the Workspace Defaults and Usage sections as applying to all machines", () => {
     renderSettings();
-    expect(screen.getAllByText("All workspaces")).toHaveLength(2);
+    expect(screen.getAllByText("All machines")).toHaveLength(2);
+  });
+
+  it("explains each machine-local scope in a title attribute", () => {
+    renderSettings();
+    expect(screen.getAllByText("This machine")[0]).toHaveAttribute("title", "Saved on this machine only.");
+  });
+
+  it("explains the all-machines scope in a title attribute", () => {
+    renderSettings();
+    expect(screen.getAllByText("All machines")[0]).toHaveAttribute("title", "Kept for every machine you use.");
+  });
+});
+
+describe("SettingsScreen — modified settings reset", () => {
+  it("marks no setting as modified when everything is at its default", () => {
+    setupSettings(14, "atelier-dark", false, undefined, undefined, true);
+    renderSettings();
+    expect(screen.queryByText("modified")).not.toBeInTheDocument();
+  });
+
+  it("marks a non-default theme as modified and resets it to the default", async () => {
+    setupSettings(14, "tokyo-night", false, undefined, undefined, true);
+    const user = userEvent.setup();
+    renderSettings();
+    expect(screen.getByText("modified")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Reset Theme" }));
+    expect(mockUpdate).toHaveBeenCalledWith({ terminalTheme: "atelier-dark" });
+  });
+
+  it("does not offer a Theme reset while the theme is the default", () => {
+    renderSettings();
+    expect(screen.queryByRole("button", { name: "Reset Theme" })).not.toBeInTheDocument();
+  });
+
+  it("resets the System dark theme to the default", async () => {
+    setupSettings(14, "system");
+    const user = userEvent.setup();
+    renderSettings();
+    await user.click(screen.getByRole("button", { name: "Reset Dark theme" }));
+    expect(mockUpdate).toHaveBeenCalledWith({ systemDarkTheme: "atelier-dark" });
+  });
+
+  it("marks screen-reader output modified when it is off and resets it on", async () => {
+    setupSettings(14, "atelier-dark", false, undefined, undefined, false);
+    const user = userEvent.setup();
+    renderSettings();
+    await user.click(screen.getByRole("button", { name: "Reset Terminal screen-reader output" }));
+    expect(mockUpdate).toHaveBeenCalledWith({ screenReaderMode: true });
+  });
+
+  it("does not offer a screen-reader reset while it is on by default", () => {
+    setupSettings(14, "atelier-dark", false, undefined, undefined, true);
+    renderSettings();
+    expect(screen.queryByRole("button", { name: "Reset Terminal screen-reader output" })).not.toBeInTheDocument();
+  });
+
+  it("marks copy on select modified only when on, and resets it off", async () => {
+    setupSettings(14, "atelier-dark", false, undefined, undefined, true, "apiCredits", { copyOnSelect: true });
+    const user = userEvent.setup();
+    renderSettings();
+
+    expect(screen.getByRole("button", { name: "Reset Copy on select" })).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Reset Copy on select" }));
+    expect(mockUpdate).toHaveBeenCalledWith({ copyOnSelect: false });
+  });
+
+  it("does not offer a copy-on-select reset at its default", () => {
+    setupSettings(14, "atelier-dark", false, undefined, undefined, true);
+    renderSettings();
+    expect(screen.queryByRole("button", { name: "Reset Copy on select" })).not.toBeInTheDocument();
+  });
+
+  it("resets the notifications master toggle when it is off", async () => {
+    mockSettingsState.mockReturnValue({
+      defaultAgentId: "claude",
+      terminalFontSize: 14,
+      terminalTheme: "atelier-dark",
+      notifications: {
+        enabled: false,
+        onBlocked: true,
+        onDone: true,
+        toast: true,
+        system: true,
+        systemOnlyWhenUnfocused: true,
+        sound: false,
+      },
+      loaded: true,
+      load: vi.fn(),
+      update: mockUpdate,
+    } as ReturnType<typeof useSettings>);
+    const user = userEvent.setup();
+    renderSettings();
+    await user.click(screen.getByRole("tab", { name: /notifications/i }));
+    await user.click(screen.getByRole("button", { name: "Reset Enable notifications" }));
+    expect(mockUpdate).toHaveBeenCalledWith({
+      notifications: expect.objectContaining({ enabled: true }),
+    });
+  });
+
+  it("does not offer a notifications reset while notifications are on by default", async () => {
+    const user = userEvent.setup();
+    renderSettings();
+    await user.click(screen.getByRole("tab", { name: /notifications/i }));
+    expect(screen.queryByRole("button", { name: "Reset Enable notifications" })).not.toBeInTheDocument();
   });
 });
 
@@ -844,6 +951,11 @@ describe("SettingsScreen — Keyboard tab (#528)", () => {
     expect(screen.getByRole("tab", { name: "Keyboard" })).toHaveAttribute("aria-selected", "true");
     expect(screen.getByText("Command palette")).toBeInTheDocument();
     expect(screen.getByText("Workspace list (when focused)")).toBeInTheDocument();
+  });
+
+  it("hints that Change remaps a shortcut and Esc cancels", () => {
+    renderSettings(vi.fn(), "keyboard");
+    expect(screen.getByText("Use Change to remap a shortcut; Esc cancels.")).toBeInTheDocument();
   });
 });
 

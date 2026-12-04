@@ -6,7 +6,7 @@ import { BackLink } from "@/components/atoms/BackLink";
 import { PageHeader } from "@/components/molecules/PageHeader";
 import { SessionLedgerRow } from "@/components/molecules/SessionLedgerRow";
 import { SortableHeader } from "@/components/molecules/SortableHeader";
-import { LoadingSpinner } from "@/components/atoms/LoadingSpinner";
+import { Skeleton } from "@/components/ui/skeleton";
 import { UsageStatTiles, type QuotaTileData } from "@/components/molecules/UsageStatTiles";
 import { UsageTrendChart, type TrendMetric } from "@/components/organisms/UsageTrendChart";
 import { UsageWorkspaceRollup } from "@/components/organisms/UsageWorkspaceRollup";
@@ -81,9 +81,10 @@ const MACHINE_TIMEOUT_MS = 90_000;
 
 type Props = {
   onClose: () => void;
+  onOpenWorkspace?: (workspaceId: string) => void;
 };
 
-export function UsageView({ onClose }: Props) {
+export function UsageView({ onClose, onOpenWorkspace }: Props) {
   const [machines, setMachines] = useState<MachineState[]>([]);
   // Set once per `resolveMachines` run (mount + manual refresh) rather than
   // read fresh on every render — otherwise it's a new value on every render,
@@ -97,6 +98,15 @@ export function UsageView({ onClose }: Props) {
   const [sort, setSort] = useState<{ key: SortKey; dir: "asc" | "desc" }>({ key: "cost", dir: "desc" });
   const workspaces = useWorkspaces((s) => s.workspaces);
   const layouts = useWorkspaces((s) => s.layouts);
+
+  const openWorkspaceByLabel = useCallback(
+    (label: string) => {
+      if (!onOpenWorkspace) return;
+      const workspace = workspaces.find((w) => w.name === label);
+      if (workspace) onOpenWorkspace(workspace.id);
+    },
+    [onOpenWorkspace, workspaces],
+  );
 
   const resolveMachines = useCallback((hosts: SshHost[]) => {
     setNow(Date.now());
@@ -268,6 +278,9 @@ export function UsageView({ onClose }: Props) {
   const erroredMachines = machines.filter((m) => m.status === "error");
   const errored = erroredMachines.length;
   const erroredLabels = erroredMachines.map((m) => (m.id === "local" ? "this machine" : m.label));
+  // Mount and refresh both reset every machine to pending — keep the skeleton
+  // until one settles instead of flashing zeroed tiles and an empty ledger.
+  const initialLoading = doneMachines.length === 0 && errored === 0;
 
   return (
     <div className="relative flex h-full w-full flex-col overflow-y-auto px-12 py-10">
@@ -307,16 +320,28 @@ export function UsageView({ onClose }: Props) {
           ))}
         </div>
 
-        <UsageStatTiles
-          plan={plan}
-          spend={spend}
-          tokens={tokens}
-          cacheHitRatePct={cacheHitRate(rangeTotals)}
-          quota={quota}
-          activeSessions={workingSessions + blockedSessions}
-          workingSessions={workingSessions}
-          blockedSessions={blockedSessions}
-        />
+        {initialLoading ? (
+          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4" data-testid="usage-stat-skeletons" aria-hidden="true">
+            {Array.from({ length: 4 }, (_, i) => (
+              <div key={i} className="flex flex-col gap-1.5 rounded-lg border border-border/50 bg-card/40 p-3">
+                <Skeleton className="h-3 w-16" />
+                <Skeleton className="h-6 w-24" />
+                <Skeleton className="h-3 w-32" />
+              </div>
+            ))}
+          </div>
+        ) : (
+          <UsageStatTiles
+            plan={plan}
+            spend={spend}
+            tokens={tokens}
+            cacheHitRatePct={cacheHitRate(rangeTotals)}
+            quota={quota}
+            activeSessions={workingSessions + blockedSessions}
+            workingSessions={workingSessions}
+            blockedSessions={blockedSessions}
+          />
+        )}
 
         <UsageTrendChart days={trendDays} metric={trendMetric} onMetricChange={setTrendMetric} />
 
@@ -338,9 +363,46 @@ export function UsageView({ onClose }: Props) {
           </div>
         </div>
 
-        {machines.length === 0 ? (
-          <div className="flex justify-center py-2">
-            <LoadingSpinner className="size-4" />
+        {initialLoading ? (
+          <div className="flex flex-col gap-2">
+            <p role="status" className="sr-only">
+              Loading usage…
+            </p>
+            <table data-testid="usage-ledger-skeletons" aria-hidden="true" className="w-full border-collapse">
+              <tbody>
+                {Array.from({ length: 6 }, (_, i) => (
+                  <tr key={i} className="border-b border-border/50">
+                    <td className="px-1 py-1.5">
+                      <Skeleton className="size-3 rounded-sm" />
+                    </td>
+                    <td className="px-2 py-1.5">
+                      <Skeleton className="h-3 w-20" />
+                    </td>
+                    <td className="px-2 py-1.5">
+                      <Skeleton className="h-3 w-24" />
+                    </td>
+                    <td className="px-2 py-1.5">
+                      <Skeleton className="h-3 w-16" />
+                    </td>
+                    <td className="px-2 py-1.5">
+                      <Skeleton className="h-3 w-28" />
+                    </td>
+                    <td className="px-2 py-1.5">
+                      <Skeleton className="ml-auto h-3 w-12" />
+                    </td>
+                    <td className="px-2 py-1.5">
+                      <Skeleton className="ml-auto h-3 w-14" />
+                    </td>
+                    <td className="px-2 py-1.5">
+                      <Skeleton className="ml-auto h-3 w-6" />
+                    </td>
+                    <td className="px-2 py-1.5">
+                      <Skeleton className="h-3 w-16" />
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
           </div>
         ) : (
           <div className="flex flex-col gap-2">
@@ -421,6 +483,7 @@ export function UsageView({ onClose }: Props) {
                       row={r}
                       plan={plan}
                       shareOfCost={ledgerTotals.cost > 0 ? r.cost.total / ledgerTotals.cost : 0}
+                      onOpenWorkspaceLabel={onOpenWorkspace ? openWorkspaceByLabel : undefined}
                     />
                   ))}
                 </tbody>
@@ -464,6 +527,12 @@ export function UsageView({ onClose }: Props) {
               </p>
             )}
           </div>
+        )}
+
+        {machineFilter && (
+          <p className="font-mono text-xs text-subtle-foreground">
+            Ledger and totals scoped to {machineFilter}.
+          </p>
         )}
       </div>
     </div>

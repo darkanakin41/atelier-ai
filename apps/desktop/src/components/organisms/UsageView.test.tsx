@@ -101,6 +101,51 @@ describe("UsageView", () => {
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
+  it("shows stat and ledger skeletons while the first fetch is pending", () => {
+    mockInvoke();
+    render(<UsageView onClose={onClose} />);
+
+    expect(screen.getByText("Loading usage…")).toBeInTheDocument();
+    expect(screen.getByTestId("usage-stat-skeletons").children).toHaveLength(4);
+    const ledgerSkeleton = screen.getByTestId("usage-ledger-skeletons");
+    expect(within(ledgerSkeleton).getAllByRole("row", { hidden: true })).toHaveLength(6);
+  });
+
+  it("opens the matching workspace from a ledger row's action", async () => {
+    const onOpenWorkspace = vi.fn();
+    useWorkspaces.setState({
+      workspaces: [
+        { id: "ws-1", type: "workbench", name: "Frontend", folder: "/p", agentId: "claude", projectId: "p1", createdAt: 1, sessionCount: 0 },
+      ],
+      layouts: {
+        "ws-1": {
+          activeSessionId: "p1",
+          root: { id: "r", type: "leaf", session: { sessionId: "p1", kind: "agent", status: "working", claudeSessionId: "s1" } },
+        },
+      },
+    });
+    mockInvoke({ localUsage: { days: [], files: [fileFor("s1", TODAY, "claude-sonnet-4-6", 10)] } });
+
+    render(<UsageView onClose={onClose} onOpenWorkspace={onOpenWorkspace} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Open workspace Frontend" }));
+
+    expect(onOpenWorkspace).toHaveBeenCalledWith("ws-1");
+  });
+
+  it("notes the active machine scope in a footer", async () => {
+    useSshHosts.setState({ hosts: [{ alias: "vps" }] });
+    mockInvoke({
+      localUsage: { days: [], files: [fileFor("s1", TODAY, "claude-sonnet-4-6", 10)] },
+      remoteUsage: { days: [], files: [fileFor("s2", TODAY, "claude-sonnet-4-6", 20)] },
+    });
+
+    render(<UsageView onClose={onClose} />);
+    await screen.findByTestId("usage-ledger");
+    fireEvent.click(screen.getByRole("button", { name: "vps" }));
+
+    expect(await screen.findByText("Ledger and totals scoped to vps.")).toBeInTheDocument();
+  });
+
   it("renders one session row per transcript file, Unattributed when unmapped", async () => {
     mockInvoke({ localUsage: { days: [], files: [fileFor("s1", TODAY, "claude-sonnet-4-6", 10)] } });
     render(<UsageView onClose={onClose} />);

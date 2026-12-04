@@ -25,7 +25,13 @@ import { ChangelogPanel } from "@/components/organisms/ChangelogPanel";
 import { AboutDiagnostics } from "@/components/organisms/AboutDiagnostics";
 import { CHANGELOG_ENTRIES } from "@/lib/changelog";
 import { type AgentId } from "@/lib/agents";
-import { DARK_THEMES, SYSTEM_THEME, TERMINAL_THEMES, DEFAULT_TERMINAL_FONT_SIZE } from "@/lib/terminalThemes";
+import {
+  DARK_THEMES,
+  SYSTEM_THEME,
+  TERMINAL_THEMES,
+  DEFAULT_TERMINAL_FONT_SIZE,
+  DEFAULT_TERMINAL_THEME,
+} from "@/lib/terminalThemes";
 import {
   MIN_TERMINAL_FONT_SIZE,
   MAX_TERMINAL_FONT_SIZE,
@@ -45,6 +51,12 @@ import { ShortcutList } from "@/components/organisms/ShortcutList";
 import { AgentPicker } from "@/components/molecules/AgentPicker";
 
 const THEME_OPTIONS = [{ id: SYSTEM_THEME, name: "System" }, ...TERMINAL_THEMES];
+
+// The store keeps its DEFAULTS private, so the ones this screen resets to are
+// mirrored here — keep them in step with store/settings.ts.
+const DEFAULT_SCREEN_READER_MODE = true;
+const DEFAULT_COPY_ON_SELECT = false;
+const DEFAULT_NOTIFICATIONS_ENABLED = true;
 
 export function SettingsScreen({
   onClose,
@@ -153,7 +165,12 @@ export function SettingsScreen({
         </div>
 
         {/* Theme — drives both the terminal palette and the app chrome */}
-        <FormRow label="Theme" htmlFor="settings-terminal-theme">
+        <FormRow
+          label="Theme"
+          htmlFor="settings-terminal-theme"
+          modified={settings.terminalTheme !== DEFAULT_TERMINAL_THEME}
+          onReset={() => settings.update({ terminalTheme: DEFAULT_TERMINAL_THEME })}
+        >
           <ThemeSelect
             id="settings-terminal-theme"
             value={settings.terminalTheme}
@@ -167,6 +184,8 @@ export function SettingsScreen({
             label="Dark theme"
             htmlFor="settings-system-dark-theme"
             helper="Used while the OS is in dark mode; Atelier Light is used otherwise."
+            modified={settings.systemDarkTheme !== DEFAULT_TERMINAL_THEME}
+            onReset={() => settings.update({ systemDarkTheme: DEFAULT_TERMINAL_THEME })}
           >
             <ThemeSelect
               id="settings-system-dark-theme"
@@ -182,6 +201,8 @@ export function SettingsScreen({
           label="Terminal screen-reader output"
           helper="Optimizes terminal rendering for assistive tech. Doesn't affect the rest of the app."
           checked={settings.screenReaderMode}
+          modified={settings.screenReaderMode !== DEFAULT_SCREEN_READER_MODE}
+          onReset={() => settings.update({ screenReaderMode: DEFAULT_SCREEN_READER_MODE })}
           onChange={(v) => settings.update({ screenReaderMode: v })}
         />
       </>
@@ -217,6 +238,8 @@ export function SettingsScreen({
           label="Copy on select"
           helper="Copies terminal text to the clipboard as soon as you select it with the mouse."
           checked={settings.copyOnSelect}
+          modified={settings.copyOnSelect !== DEFAULT_COPY_ON_SELECT}
+          onReset={() => settings.update({ copyOnSelect: DEFAULT_COPY_ON_SELECT })}
           onChange={(v) => settings.update({ copyOnSelect: v })}
         />
       </>
@@ -307,7 +330,14 @@ export function SettingsScreen({
     ),
     notifications: (
       <>
-        <ToggleRow id="notif-enabled" label="Enable notifications" checked={n.enabled} onChange={(v) => set({ enabled: v })} />
+        <ToggleRow
+          id="notif-enabled"
+          label="Enable notifications"
+          checked={n.enabled}
+          modified={n.enabled !== DEFAULT_NOTIFICATIONS_ENABLED}
+          onReset={() => set({ enabled: DEFAULT_NOTIFICATIONS_ENABLED })}
+          onChange={(v) => set({ enabled: v })}
+        />
         <fieldset className="m-0 flex flex-col gap-4 border-t-0 border-r-0 border-b-0 border-l border-border/40 p-0 pl-4">
           <Eyebrow as="legend" tone="field">Notify me when</Eyebrow>
           <ToggleRow id="notif-blocked" label="Agent is blocked" checked={n.onBlocked} disabled={!n.enabled} onChange={(v) => set({ onBlocked: v })} />
@@ -326,6 +356,9 @@ export function SettingsScreen({
     ),
     keyboard: (
       <>
+        <p className="font-mono text-xs text-subtle-foreground">
+          Use Change to remap a shortcut; Esc cancels.
+        </p>
         <ShortcutList
           groups={shortcutGroups}
           overrides={settings.shortcutOverrides ?? {}}

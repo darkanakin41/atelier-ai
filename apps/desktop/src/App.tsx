@@ -1027,7 +1027,7 @@ function App() {
 
                 {mainView.kind === "usage" && (
                   <div className={MAIN_VIEW_OVERLAY_CLASSNAME}>
-                    <UsageView onClose={leaveToPreviousView} />
+                    <UsageView onClose={leaveToPreviousView} onOpenWorkspace={handleOpenWorkspace} />
                   </div>
                 )}
 
