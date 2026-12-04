@@ -44,7 +44,7 @@ export function WorkspaceContextMenu({ workspace, onRename, onDelete, onOpen, ki
   const requestEnvEdit = useWorkspaces((s) => s.requestEnvEdit);
   // Select the root only — `collectLeaves` then counts inside useMemo, so a
   // sibling workspace's layout change doesn't recompute this menu.
-  const layoutRoot = useWorkspaces((s) => s.layouts[workspace.id]?.root ?? null);
+  const layoutRoot = useWorkspaces((s) => s.layouts?.[workspace.id]?.root ?? null);
   const sessionCount = useMemo(() => collectLeaves(layoutRoot).length, [layoutRoot]);
   const { confirm, confirmDialogJsx } = useConfirm();
   const [launchDefaultsOpen, setLaunchDefaultsOpen] = useState(false);

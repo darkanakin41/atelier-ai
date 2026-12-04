@@ -391,6 +391,7 @@ function App() {
   const handoffAttentionItem = useCallback((item: AttentionQueueItem) => {
     handleOpenWorkspace(item.workspaceId);
     addSession(item.workspaceId, undefined, buildAttentionHandoffPrompt(item));
+    toast("Handed off to a new pane", { description: `${item.sessionName} · the brief is preloaded.` });
   }, [addSession, handleOpenWorkspace]);
   // Jumping to a blocked session focuses it in its workspace, but that
   // workspace stays hidden behind the Dashboard/Settings/Project overlay

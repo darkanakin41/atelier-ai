@@ -155,6 +155,28 @@ describe("AttentionQueue", () => {
     expect(onMute).toHaveBeenCalledWith(ITEMS[0]);
   });
 
+  it("snoozes and hands off with s and h", async () => {
+    const onSnooze = vi.fn();
+    const onHandoff = vi.fn();
+    render(
+      <AttentionQueue
+        items={ITEMS}
+        selectedIndex={0}
+        onSelect={vi.fn()}
+        onOpen={vi.fn()}
+        onClose={vi.fn()}
+        onSnooze={onSnooze}
+        onHandoff={onHandoff}
+      />,
+    );
+
+    await userEvent.keyboard("s");
+    await userEvent.keyboard("h");
+
+    expect(onSnooze).toHaveBeenCalledWith(ITEMS[0]);
+    expect(onHandoff).toHaveBeenCalledWith(ITEMS[0]);
+  });
+
   it("approves and denies only when handlers are supplied", async () => {
     const onApprove = vi.fn();
     const onDeny = vi.fn();
