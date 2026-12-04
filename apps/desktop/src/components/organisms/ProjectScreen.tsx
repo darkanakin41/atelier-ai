@@ -549,7 +549,7 @@ export function ProjectScreen({ projectId, onClose, onBackToDashboard, onOpenWor
           </div>
 
           <div className={cn("flex flex-col gap-2 px-3 py-3", CONSOLE_ROW_DIVIDER)}>
-            <Eyebrow as="h2" tone="section" className="text-destructive/80">Danger zone</Eyebrow>
+            <Eyebrow as="h2" tone="section" className="text-destructive">Danger zone</Eyebrow>
             <ButtonWithReason
               variant="outline"
               size="sm"

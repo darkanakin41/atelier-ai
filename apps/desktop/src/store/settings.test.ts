@@ -51,7 +51,7 @@ beforeEach(() => {
     terminalFontSize: 14,
     terminalScrollback: 10_000,
     copyOnSelect: false,
-    screenReaderMode: false,
+    screenReaderMode: true,
     notifications: DEFAULT_NOTIFICATIONS,
     defaultLaunchOptions: { model: "sonnet", planMode: false },
     telemetryEnabled: false,
@@ -74,7 +74,7 @@ describe("useSettings.load", () => {
     expect(state.defaultAgentId).toBe("claude");
     expect(state.terminalFontSize).toBe(14);
     expect(state.terminalTheme).toBe("atelier-dark");
-    expect(state.screenReaderMode).toBe(false);
+    expect(state.screenReaderMode).toBe(true);
     expect(state.terminalScrollback).toBe(10_000);
     expect(state.copyOnSelect).toBe(false);
     expect(state.loaded).toBe(true);
@@ -87,14 +87,14 @@ describe("useSettings.load", () => {
     expect(useSettings.getState().copyOnSelect).toBe(true);
   });
 
-  it("restores a persisted screenReaderMode, and defaults when absent", async () => {
-    mockGet.mockResolvedValue({ screenReaderMode: true });
+  it("restores a persisted screenReaderMode, and defaults on when absent", async () => {
+    mockGet.mockResolvedValue({ screenReaderMode: false });
     await useSettings.getState().load();
-    expect(useSettings.getState().screenReaderMode).toBe(true);
+    expect(useSettings.getState().screenReaderMode).toBe(false);
 
     mockGet.mockResolvedValue({ terminalFontSize: 18 });
     await useSettings.getState().load();
-    expect(useSettings.getState().screenReaderMode).toBe(false);
+    expect(useSettings.getState().screenReaderMode).toBe(true);
   });
 
   it("restores a persisted terminalTheme, and defaults when absent", async () => {
@@ -161,7 +161,7 @@ describe("useSettings.update", () => {
       terminalScrollback: 10_000,
       copyOnSelect: false,
       systemDarkTheme: "atelier-dark",
-      screenReaderMode: false,
+      screenReaderMode: true,
       notifications: DEFAULT_NOTIFICATIONS,
       defaultLaunchOptions: { model: "sonnet", planMode: false },
       previewBrowserPath: undefined,
@@ -190,16 +190,16 @@ describe("useSettings.update", () => {
   it("persists screenReaderMode locally", async () => {
     mockSet.mockResolvedValue(undefined);
     mockSave.mockResolvedValue(undefined);
-    await useSettings.getState().update({ screenReaderMode: true });
-    expect(useSettings.getState().screenReaderMode).toBe(true);
-  });
-
-  it("persists turning screenReaderMode back off", async () => {
-    mockSet.mockResolvedValue(undefined);
-    mockSave.mockResolvedValue(undefined);
-    await useSettings.getState().update({ screenReaderMode: true });
     await useSettings.getState().update({ screenReaderMode: false });
     expect(useSettings.getState().screenReaderMode).toBe(false);
+  });
+
+  it("persists turning screenReaderMode back on", async () => {
+    mockSet.mockResolvedValue(undefined);
+    mockSave.mockResolvedValue(undefined);
+    await useSettings.getState().update({ screenReaderMode: false });
+    await useSettings.getState().update({ screenReaderMode: true });
+    expect(useSettings.getState().screenReaderMode).toBe(true);
   });
 });
 

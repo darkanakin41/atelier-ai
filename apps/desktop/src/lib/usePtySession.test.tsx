@@ -42,6 +42,7 @@ const b64 = vi.hoisted(() => {
 
 const mockSetDetectedPreviewUrl = vi.hoisted(() => vi.fn());
 const mockSetSessionBackgroundActivity = vi.hoisted(() => vi.fn());
+const mockSetSessionAttention = vi.hoisted(() => vi.fn());
 // Empty by default: no session ever appears "still mounted" in some workspace's
 // layout, so cleanup's isPtySessionStillMounted check falls through to kill —
 // matching every existing "real close" test unchanged. Tests exercising the
@@ -54,6 +55,7 @@ vi.mock("@/store/workspaces", () => ({
     getState: () => ({
       setDetectedPreviewUrl: mockSetDetectedPreviewUrl,
       setSessionBackgroundActivity: mockSetSessionBackgroundActivity,
+      setSessionAttention: mockSetSessionAttention,
       layouts: mockWorkspacesState.layouts,
     }),
   },
@@ -1116,6 +1118,40 @@ describe("usePtySession", () => {
     act(() => { term._setScreen(BLOCKED_FORM); capturedDataHandler?.(BYTES); });
     act(() => { vi.advanceTimersByTime(CLASSIFY_DEBOUNCE_MS); });
     expect(onEvent).toHaveBeenCalledWith("blocked");
+    vi.useRealTimers();
+  });
+
+  it("captures the blocked prompt's attention details and clears them once the screen is no longer blocked", async () => {
+    vi.useFakeTimers();
+    mockInvoke.mockRejectedValue(new Error("no perms"));
+    const term = makeFakeTerm();
+    const ref = { current: term };
+    renderHook(() =>
+      usePtySession("s1", ref as any, {
+        agentId: "claude",
+        agentSession: true,
+        command: "pwsh",
+        args: [],
+        workspaceId: "ws-1",
+        sessionId: "s1",
+      }),
+    );
+    await act(async () => {});
+    act(() => { term._setScreen(BLOCKED_FORM); capturedDataHandler?.(BYTES); });
+    act(() => { vi.advanceTimersByTime(CLASSIFY_DEBOUNCE_MS); });
+    expect(mockSetSessionAttention).toHaveBeenLastCalledWith(
+      "ws-1",
+      "s1",
+      expect.objectContaining({
+        summary: "Claude needs your input",
+        options: ["Yes", "No"],
+        detail: "Apply this change?",
+      }),
+    );
+
+    act(() => { term._setScreen(IDLE_COMPOSER); capturedDataHandler?.(BYTES); });
+    act(() => { vi.advanceTimersByTime(CLASSIFY_DEBOUNCE_MS + DONE_DEBOUNCE_MS); });
+    expect(mockSetSessionAttention).toHaveBeenLastCalledWith("ws-1", "s1", undefined);
     vi.useRealTimers();
   });
 

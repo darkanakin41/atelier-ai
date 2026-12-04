@@ -192,6 +192,7 @@ export function createSessionSlice(
   | "markShellReady"
   | "setSessionBackgroundActivity"
   | "setSessionScheduled"
+  | "setSessionAttention"
   | "renameSession"
   | "applyDerivedTitle"
   | "resetSession"
@@ -420,6 +421,9 @@ export function createSessionSlice(
         // resetSession already gives backgroundActivity below.
         const backgroundActivity = event === "exited" ? undefined : existing.backgroundActivity;
         const scheduled = event === "exited" ? undefined : existing.scheduled;
+        // The blocked prompt is only meaningful while still blocked — a resolved
+        // prompt must not leave its card behind.
+        const attention = nextStatus === "blocked" ? existing.attention : undefined;
         // A status-file "exited" line carries no code — keep one a real PTY
         // exit already recorded rather than erasing it.
         const nextExitCode = nextStatus !== "exited" ? undefined : (exitCode ?? existing.exitCode);
@@ -428,7 +432,8 @@ export function createSessionSlice(
           unread === existing.unread &&
           backgroundActivity === existing.backgroundActivity &&
           scheduled === existing.scheduled &&
-          nextExitCode === existing.exitCode
+          nextExitCode === existing.exitCode &&
+          attention === existing.attention
         ) {
           return s;
         }
@@ -438,6 +443,7 @@ export function createSessionSlice(
           unread,
           backgroundActivity,
           scheduled,
+          attention,
           exitCode: nextExitCode,
         }));
         if (root === layout.root) return s;
@@ -530,6 +536,31 @@ export function createSessionSlice(
       });
     },
 
+    setSessionAttention: (workspaceId, sessionId, attention) => {
+      // Runtime-only, like setSessionScheduled — the prompt is live screen
+      // state, not something a restore blueprint can replay.
+      set((s) => {
+        const layout = s.layouts[workspaceId];
+        if (!layout || !layout.root) return s;
+        const root = replaceSession(layout.root, sessionId, (sess) => {
+          const prev = sess.attention;
+          const unchanged =
+            prev === attention ||
+            (!!prev &&
+              !!attention &&
+              prev.summary === attention.summary &&
+              prev.tool === attention.tool &&
+              prev.command === attention.command &&
+              prev.detail === attention.detail &&
+              prev.options.length === attention.options.length &&
+              prev.options.every((option, index) => option === attention.options[index]));
+          return unchanged ? sess : { ...sess, attention };
+        });
+        if (root === layout.root) return s;
+        return { layouts: { ...s.layouts, [workspaceId]: { ...layout, root } } };
+      });
+    },
+
     renameSession: (workspaceId, sessionId, name) => {
       let nextLayouts: Record<string, WorkspaceLayout> | undefined;
       set((s) => {
@@ -589,6 +620,7 @@ export function createSessionSlice(
           backgroundActivity: undefined,
           scheduled: undefined,
           exitCode: undefined,
+          attention: undefined,
           // The fresh epoch's pty hasn't sent its own OSC 777 ready marker yet —
           // without this, a reset pane would keep the pre-reset shellReady:true
           // and never show the starting indicator for the new process.

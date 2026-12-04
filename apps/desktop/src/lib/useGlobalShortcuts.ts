@@ -19,6 +19,7 @@ type UseGlobalShortcutsOptions = {
   addSession: (workspaceId: string) => void;
   addTerminalSession: (workspaceId: string) => void;
   goToDashboard: () => void;
+  openAttentionQueue: () => void;
   openSettings: () => void;
   openWorkspace: (workspaceId: string) => void;
   splitPane: (workspaceId: string, sessionId: string, direction: SplitDirection, kind: "agent") => void;
@@ -49,6 +50,7 @@ export function useGlobalShortcuts({
   addSession,
   addTerminalSession,
   goToDashboard,
+  openAttentionQueue,
   openSettings,
   openWorkspace,
   splitPane,
@@ -115,6 +117,10 @@ export function useGlobalShortcuts({
       }
       if (is("dashboard")) {
         goToDashboard();
+        return true;
+      }
+      if (is("attention-queue")) {
+        openAttentionQueue();
         return true;
       }
       if (is("focus-sidebar")) {
@@ -195,7 +201,7 @@ export function useGlobalShortcuts({
       }
       return false;
     },
-    [activeId, sidebarRail, addSession, addTerminalSession, goToDashboard, openSettings, openWorkspace, splitPane, focusAdjacentPane, isWorkbenchSpace, canLaunchHere, closeSession, requestClosePane, focusNextBlockedSession, focusPreviousBlockedSession, setShortcutsOpen, setPaletteOpen, setPaletteInitialQuery, setResizeMode, setFullscreenSessionId, togglePanel, openPanelTab],
+    [activeId, sidebarRail, addSession, addTerminalSession, goToDashboard, openAttentionQueue, openSettings, openWorkspace, splitPane, focusAdjacentPane, isWorkbenchSpace, canLaunchHere, closeSession, requestClosePane, focusNextBlockedSession, focusPreviousBlockedSession, setShortcutsOpen, setPaletteOpen, setPaletteInitialQuery, setResizeMode, setFullscreenSessionId, togglePanel, openPanelTab],
   );
 
   // Ctrl+Tab cycles like Alt+Tab: the MRU order is snapshotted on the first

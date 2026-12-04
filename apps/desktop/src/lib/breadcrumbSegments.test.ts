@@ -50,7 +50,7 @@ describe("computeBreadcrumbSegments", () => {
     expect(segments).toEqual([{ label: "Usage" }]);
   });
 
-  it("dashboard view: renders 'Dashboard' rather than the workspace still mounted behind it", () => {
+  it("dashboard view: renders 'Mission Control' rather than the workspace still mounted behind it", () => {
     const mainView: MainView = { kind: "dashboard" };
     const segments = computeBreadcrumbSegments({
       mainView,
@@ -60,7 +60,20 @@ describe("computeBreadcrumbSegments", () => {
       activeLayout: undefined,
       actions: actions(),
     });
-    expect(segments).toEqual([{ label: "Dashboard" }]);
+    expect(segments).toEqual([{ label: "Mission Control" }]);
+  });
+
+  it("attention view: renders 'Attention Queue' as the only, current segment", () => {
+    const mainView: MainView = { kind: "attention" };
+    const segments = computeBreadcrumbSegments({
+      mainView,
+      activeWorkspace: WORKSPACE,
+      activeWorkspaceProject: PROJECT,
+      viewingProject: undefined,
+      activeLayout: undefined,
+      actions: actions(),
+    });
+    expect(segments).toEqual([{ label: "Attention Queue" }]);
   });
 
   it("settings view: prefixes with the active workspace's project when one exists", () => {

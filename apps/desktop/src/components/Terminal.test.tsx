@@ -1032,12 +1032,12 @@ describe("Terminal live font size", () => {
 
 describe("Terminal screen reader mode", () => {
   afterEach(() => {
-    useSettings.setState({ screenReaderMode: false });
+    useSettings.setState({ screenReaderMode: true });
   });
 
-  it("defaults off in the xterm constructor options", () => {
+  it("defaults on in the xterm constructor options", () => {
     render(<Terminal {...baseProps} />);
-    expect(h.xtermInstance!.options.screenReaderMode).toBe(false);
+    expect(h.xtermInstance!.options.screenReaderMode).toBe(true);
   });
 
   it("passes the setting into the xterm constructor when enabled", () => {
@@ -1047,6 +1047,7 @@ describe("Terminal screen reader mode", () => {
   });
 
   it("live-applies a change to the open terminal without remounting", () => {
+    useSettings.setState({ screenReaderMode: false });
     render(<Terminal {...baseProps} />);
     expect(h.xtermInstance!.options.screenReaderMode).toBe(false);
 

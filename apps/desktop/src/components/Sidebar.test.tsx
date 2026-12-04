@@ -97,7 +97,7 @@ const DEFAULT_PROPS = {
   collapsed: true as const,
   onOpenProject: vi.fn(),
   blockedSessionCount: 0,
-  onGoToNextBlocked: vi.fn(),
+  onOpenAttentionQueue: vi.fn(),
   isWorkspaceView: true,
 };
 
@@ -126,7 +126,7 @@ beforeEach(() => {
   DEFAULT_PROPS.onNewWorkspace.mockClear();
   DEFAULT_PROPS.onOpenWorkspace.mockClear();
   DEFAULT_PROPS.onOpenProject.mockClear();
-  DEFAULT_PROPS.onGoToNextBlocked.mockClear();
+  DEFAULT_PROPS.onOpenAttentionQueue.mockClear();
   mockOpen.mockClear();
   mockAggregateStatus.mockReset().mockReturnValue("idle");
   mockCountByStatus.mockClear();
@@ -157,7 +157,7 @@ describe("Sidebar (collapsed)", () => {
 
   it("labels the aside landmark", () => {
     render(<Sidebar {...DEFAULT_PROPS} />);
-    expect(screen.getByRole("complementary", { name: "Projects" })).toBeInTheDocument();
+    expect(screen.getByRole("navigation", { name: "Workspaces" })).toBeInTheDocument();
   });
 
   it("passes an onOpen that calls onOpenWorkspace to the rail's context menu (#334)", () => {
@@ -172,7 +172,7 @@ describe("Sidebar (collapsed) rail overflow and state indicators", () => {
   it("makes the rail scrollable so workspaces past the visible height stay reachable", () => {
     mockWorkspaces = [makeWorkspace({ id: "ws-1" })];
     const { container } = render(<Sidebar {...DEFAULT_PROPS} />);
-    expect(container.querySelector("aside")).toHaveClass("overflow-y-auto");
+    expect(container.querySelector("nav")).toHaveClass("overflow-y-auto");
   });
 
   it("shows a numeric blocked badge on the avatar when the workspace has blocked sessions", () => {
@@ -382,7 +382,7 @@ describe("Sidebar (expanded) empty state", () => {
     mockProjects = [];
     mockWorkspaces = [];
     render(<Sidebar {...EXPANDED_PROPS} />);
-    expect(screen.getByRole("complementary", { name: "Projects" })).toBeInTheDocument();
+    expect(screen.getByRole("navigation", { name: "Workspaces" })).toBeInTheDocument();
   });
 });
 
@@ -464,7 +464,7 @@ describe("Sidebar (expanded) attention rollup", () => {
     render(<Sidebar {...EXPANDED_PROPS} blockedSessionCount={1} />);
 
     fireEvent.click(screen.getByRole("button", { name: "1 blocked" }));
-    expect(DEFAULT_PROPS.onGoToNextBlocked).toHaveBeenCalled();
+    expect(DEFAULT_PROPS.onOpenAttentionQueue).toHaveBeenCalled();
   });
 
   it("renders the rollup as plain, non-interactive text when nothing is blocked", () => {

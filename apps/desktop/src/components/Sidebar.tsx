@@ -41,7 +41,7 @@ type SidebarProps = {
   collapsed: boolean;
   onOpenProject: (projectId: string) => void;
   blockedSessionCount: number;
-  onGoToNextBlocked: () => void;
+  onOpenAttentionQueue: () => void;
   // Mirrors mainView.kind === "workspace" in App — also true for the
   // no-active-workspace Dashboard fallback, but activeId is null there so no
   // row can match it anyway. The active workspace should only be highlighted
@@ -59,7 +59,7 @@ export function Sidebar({
   collapsed,
   onOpenProject,
   blockedSessionCount,
-  onGoToNextBlocked,
+  onOpenAttentionQueue,
   isWorkspaceView,
   activeProjectId,
 }: SidebarProps) {
@@ -293,9 +293,9 @@ export function Sidebar({
     };
 
     return (
-      <aside
+      <nav
         ref={asideRef}
-        aria-label="Projects"
+        aria-label="Workspaces"
         className="flex h-full shrink-0 flex-col items-center gap-1 overflow-y-auto bg-card py-2"
         style={{ width }}
       >
@@ -327,15 +327,15 @@ export function Sidebar({
               {group.workspaces.map(renderAvatar)}
             </div>
           ))}
-      </aside>
+      </nav>
     );
   }
 
   return (
-    <aside ref={asideRef} aria-label="Projects" className="flex h-full shrink-0 flex-col bg-card" style={{ width }}>
+    <nav ref={asideRef} aria-label="Workspaces" className="flex h-full shrink-0 flex-col bg-card" style={{ width }}>
       <div className="flex items-center justify-between px-4 pt-4 pb-1">
         <span className="text-xs font-medium tracking-[0.2em] text-subtle-foreground uppercase">
-          Projects
+          Workspaces
         </span>
         {newWorkspaceButton("bottom")}
       </div>
@@ -343,7 +343,7 @@ export function Sidebar({
       {attention.rollup && (blockedSessionCount > 0 ? (
         <button
           type="button"
-          onClick={onGoToNextBlocked}
+          onClick={onOpenAttentionQueue}
           className={cn(ATTENTION_BUTTON_CLASSES, "w-full px-4 py-1 text-left")}
         >
           {attention.rollup}
@@ -449,6 +449,6 @@ export function Sidebar({
           </div>
         )}
       </div>
-    </aside>
+    </nav>
   );
 }

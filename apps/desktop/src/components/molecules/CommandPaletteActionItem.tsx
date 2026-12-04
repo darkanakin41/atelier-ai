@@ -23,6 +23,7 @@ export function CommandPaletteActionItem({ item, isActive, matchIndices, onHover
   return (
     <button
       type="button"
+      tabIndex={-1}
       onClick={item.onSelect}
       onMouseEnter={onHover}
       className={cn(

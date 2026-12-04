@@ -718,6 +718,16 @@ describe("responsive narrow-window layout", () => {
   });
 });
 
+describe("document landmarks", () => {
+  it("exposes a skip link, banner, workspaces navigation and one main landmark", () => {
+    renderApp();
+    expect(screen.getByRole("link", { name: "Skip to content" })).toHaveAttribute("href", "#main-content");
+    expect(screen.getByRole("banner")).toBeInTheDocument();
+    expect(screen.getByTestId("sidebar")).toBeInTheDocument();
+    expect(screen.getByRole("main")).toHaveAttribute("id", "main-content");
+  });
+});
+
 describe("header — needs-you chip", () => {
   it("does not render the chip when blockedSessionCount is 0", () => {
     mockStore.workspaces = [WORKBENCH];
@@ -774,14 +784,48 @@ describe("header — needs-you chip", () => {
     expect(region).toHaveTextContent("No sessions need you");
   });
 
-  it("calls focusNextBlockedSession when clicked", () => {
+  it("opens the Attention Queue when clicked", () => {
     mockStore.workspaces = [WORKBENCH];
     mockStore.activeId = WORKBENCH.id;
     mockStore.layouts = { [WORKBENCH.id]: LAYOUT };
     mockStore.blockedSessionCount = 1;
     renderApp();
     fireEvent.click(screen.getByRole("button", { name: "1 needs you" }));
-    expect(mockStore.focusNextBlockedSession).toHaveBeenCalledTimes(1);
+    expect(useSettings.getState().layout.mainView).toEqual({ kind: "attention" });
+    expect(screen.getByTestId("attention-queue")).toBeInTheDocument();
+  });
+
+  it("shows the captured prompt context in the Attention Queue", () => {
+    mockStore.workspaces = [WORKBENCH];
+    mockStore.activeId = WORKBENCH.id;
+    mockStore.layouts = {
+      [WORKBENCH.id]: {
+        activeSessionId: "s1",
+        root: {
+          id: "r",
+          type: "leaf" as const,
+          session: {
+            sessionId: "s1",
+            kind: "agent" as const,
+            status: "blocked",
+            name: "Claude",
+            attention: {
+              tool: "Bash",
+              command: "pnpm test:e2e",
+              options: ["Yes", "No"],
+              summary: "Claude wants to run a Bash command",
+              capturedAt: Date.now(),
+            },
+          },
+        },
+      },
+    };
+    mockStore.blockedSessionCount = 1;
+    renderApp();
+    fireEvent.click(screen.getByRole("button", { name: "1 needs you" }));
+    const queue = screen.getByTestId("attention-queue");
+    expect(within(queue).getAllByText("Claude wants to run a Bash command").length).toBeGreaterThan(0);
+    expect(within(queue).getAllByText("pnpm test:e2e").length).toBeGreaterThan(0);
   });
 
   it("returns from the Dashboard overlay to the workspace view when the jump succeeds", () => {
@@ -795,7 +839,7 @@ describe("header — needs-you chip", () => {
     fireEvent.click(within(header).getByRole("button", { name: "Dashboard" }));
     expect(screen.getByTestId("dashboard")).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: "1 needs you" }));
+    fireEvent.keyDown(window, { ctrlKey: true, key: "Enter" });
 
     expect(screen.queryByTestId("dashboard")).not.toBeInTheDocument();
   });
@@ -813,7 +857,7 @@ describe("header — needs-you chip", () => {
     const header = document.querySelector<HTMLElement>("header[data-tauri-drag-region]")!;
     fireEvent.click(within(header).getByRole("button", { name: "Dashboard" }));
 
-    fireEvent.click(screen.getByRole("button", { name: "1 needs you" }));
+    fireEvent.keyDown(window, { ctrlKey: true, key: "Enter" });
 
     expect(screen.queryByTestId("dashboard")).not.toBeInTheDocument();
   });
@@ -875,8 +919,9 @@ describe("header — needs-you pill queue position", () => {
     ];
     renderApp();
     fireEvent.click(screen.getByRole("button", { name: "Needs you · 2/4" }));
-    expect(mockStore.focusNextBlockedSession).toHaveBeenCalled();
-    expect(within(screen.getByTestId("workspace-toolbar")).queryByText(/needs you/i)).not.toBeInTheDocument();
+    expect(useSettings.getState().layout.mainView).toEqual({ kind: "attention" });
+    expect(screen.getByTestId("attention-queue")).toBeInTheDocument();
+    expect(screen.queryByTestId("workspace-toolbar")).not.toBeInTheDocument();
   });
 });
 
@@ -2418,7 +2463,7 @@ describe("toolbar breadcrumb", () => {
     const header = document.querySelector<HTMLElement>("header[data-tauri-drag-region]")!;
     fireEvent.click(within(header).getByRole("button", { name: "Dashboard" }));
     const breadcrumb = screen.getByRole("navigation", { name: "Breadcrumb" });
-    expect(within(breadcrumb).getByText("Dashboard")).toBeInTheDocument();
+    expect(within(breadcrumb).getByText("Mission Control")).toBeInTheDocument();
     expect(within(breadcrumb).queryByText("My WB")).not.toBeInTheDocument();
   });
 
@@ -2427,7 +2472,7 @@ describe("toolbar breadcrumb", () => {
     mockStore.activeId = null;
     renderApp();
     const breadcrumb = screen.getByRole("navigation", { name: "Breadcrumb" });
-    expect(within(breadcrumb).getByText("Dashboard")).toBeInTheDocument();
+    expect(within(breadcrumb).getByText("Mission Control")).toBeInTheDocument();
   });
 
   it("renders the breadcrumb and workspace toolbar inside the single title bar, centred in its own drag region (#528)", () => {
@@ -2448,7 +2493,7 @@ describe("toolbar breadcrumb", () => {
     const header = document.querySelector<HTMLElement>("header[data-tauri-drag-region]")!;
     expect(within(header).queryByTestId("workspace-toolbar")).not.toBeInTheDocument();
     const breadcrumb = within(header).getByRole("navigation", { name: "Breadcrumb" });
-    expect(breadcrumb).toHaveTextContent(/^Dashboard$/);
+    expect(breadcrumb).toHaveTextContent(/^Mission Control$/);
     expect(within(header).getByRole("button", { name: "Settings" })).toBeInTheDocument();
     expect(within(header).getByRole("button", { name: "Close" })).toBeInTheDocument();
   });

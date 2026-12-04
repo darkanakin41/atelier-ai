@@ -1,6 +1,17 @@
 import type { BackgroundSource, SessionStatus } from "@/lib/sessionStatus";
 import type { LaunchOptions } from "@/lib/agents";
 
+// The live blocked prompt Claude Code is waiting on, parsed from the terminal
+// screen so the pane can surface it inline without re-reading the buffer.
+export type SessionAttention = {
+  tool?: string;
+  command?: string;
+  options: string[];
+  summary: string;
+  detail?: string;
+  capturedAt: number;
+};
+
 export type Session = {
   sessionId: string;
   kind: "agent" | "terminal" | "script" | "file" | "log";
@@ -10,6 +21,9 @@ export type Session = {
   // Runtime-only — not persisted to the restore blueprint (a restart has no
   // live processes/subscriptions to report yet).
   backgroundActivity?: BackgroundSource[];
+  // The blocked prompt currently on screen — runtime-only, not persisted: a
+  // restart has no live prompt to surface until a fresh screen read.
+  attention?: SessionAttention;
   // Independent axis from both `status` and `backgroundActivity` — a session
   // parked on an active ScheduleWakeup (Claude's own dynamic-loop tool) is
   // deliberately armed to resume later, not "working" or "at rest" in the

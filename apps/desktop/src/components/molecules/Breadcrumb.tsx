@@ -28,7 +28,7 @@ export function Breadcrumb({ segments, className }: Props) {
                 type="button"
                 onClick={segment.onClick}
                 title={segment.label}
-                className="truncate font-mono text-xs text-subtle-foreground transition-colors hover:text-foreground"
+                className="relative truncate px-1 py-1 font-mono text-xs text-subtle-foreground transition-colors after:absolute after:content-[''] after:-inset-x-0.5 after:-inset-y-1.5 hover:text-foreground"
               >
                 {segment.label}
               </button>

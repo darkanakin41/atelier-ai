@@ -24,6 +24,7 @@ import {
   Activity,
   LayoutGrid,
   FolderPlus,
+  Zap,
 } from "lucide-react";
 import { EmptyState } from "@/components/atoms/EmptyState";
 import { CommandPaletteWorkspaceItem, type WorkspaceItem } from "@/components/molecules/CommandPaletteWorkspaceItem";
@@ -64,6 +65,7 @@ type Props = {
   onClose: () => void;
   onSelectWorkspace: (id: string) => void;
   onOpenDashboard: () => void;
+  onOpenAttentionQueue: () => void;
   onOpenUsage: () => void;
   onOpenSettings: (tab?: string) => void;
   onOpenProject?: (id: string) => void;
@@ -131,6 +133,7 @@ export function CommandPalette({
   onClose,
   onSelectWorkspace,
   onOpenDashboard,
+  onOpenAttentionQueue,
   onOpenUsage,
   onOpenSettings,
   onOpenProject,
@@ -517,6 +520,14 @@ export function CommandPalette({
     onGoToNextBlocked,
   );
 
+  const openAttentionQueueAction = mkAction(
+    "open-attention-queue",
+    "Open Attention Queue",
+    shortcutHint("attention-queue"),
+    Zap,
+    onOpenAttentionQueue,
+  );
+
   // Only reachable while there's an active workspace — pin/mute/export and the
   // preview pane all act on a specific workspace, unlike the other global
   // actions below. Rename is deliberately not offered here: it's the only
@@ -553,7 +564,8 @@ export function CommandPalette({
 
   const allActions: ActionItem[] = [
     mkAction("settings", "Open Settings", shortcutHint("settings"), Settings, onOpenSettings),
-    mkAction("dashboard", "Dashboard", shortcutHint("dashboard"), LayoutDashboard, onOpenDashboard),
+    mkAction("dashboard", "Mission Control", shortcutHint("dashboard"), LayoutDashboard, onOpenDashboard),
+    ...(blockedSessionCount > 0 ? [] : [openAttentionQueueAction]),
     mkAction("usage", "Usage", "", Activity, onOpenUsage),
     mkAction("new-workspace-dialog", NEW_WORKSPACE_LABEL, "", FolderPlus, onNewWorkspace),
     ...(sessionActionsEnabled
@@ -586,7 +598,7 @@ export function CommandPalette({
     : [];
 
   const needsYouItems: Item[] = (showDefault || prefixMode === "actions") && blockedSessionCount > 0
-    ? buildScoredActions([goToNextBlockedAction], (a) => a.label, (a) => a)
+    ? buildScoredActions([openAttentionQueueAction, goToNextBlockedAction], (a) => a.label, (a) => a)
     : [];
 
   // Recreates a deleted workspace from its history entry before opening it —
@@ -755,13 +767,13 @@ export function CommandPalette({
         >
           <DialogTitle className="sr-only">Command Palette</DialogTitle>
           {/* Input */}
-          <div className="flex items-center gap-3 border-b border-border px-4 py-3">
+          <div className="flex items-center gap-3 border-b border-border px-4 py-3 focus-ring">
             <Search className="size-3.5 shrink-0 text-subtle-foreground" />
             <input
               ref={inputRef}
               id="command-palette-input"
               role="combobox"
-              aria-label="Search workspaces"
+              aria-label="Search commands, workspaces, files, and actions"
               aria-expanded={!isEmpty}
               aria-controls="command-palette-list"
               aria-activedescendant={selected >= 0 ? `cp-opt-${selected}` : undefined}

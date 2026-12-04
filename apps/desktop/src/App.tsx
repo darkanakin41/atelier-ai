@@ -35,6 +35,7 @@ import { SettingsScreen } from "@/components/organisms/SettingsScreen";
 import { ProjectScreen } from "@/components/organisms/ProjectScreen";
 import { UsageView } from "@/components/organisms/UsageView";
 import { CommandPalette } from "@/components/organisms/CommandPalette";
+import { AttentionQueue } from "@/components/organisms/AttentionQueue";
 import { ShortcutsModal } from "@/components/organisms/ShortcutsModal";
 import { NewWorkspaceDialog } from "@/components/organisms/NewWorkspaceDialog";
 import { NotificationCenter } from "@/components/organisms/NotificationCenter";
@@ -54,6 +55,9 @@ import { useElementWidth } from "@/lib/useElementWidth";
 import { SIDEBAR_WIDTH_MIN, resolveResponsiveLayout } from "@/lib/responsiveLayout";
 import { useAppBootstrap } from "@/lib/useAppBootstrap";
 import { useGlobalShortcuts } from "@/lib/useGlobalShortcuts";
+import { buildAttentionQueueItems } from "@/lib/attentionQueueData";
+import { jumpAndFocusSession } from "@/lib/jumpAndFocusSession";
+import type { AttentionQueueItem } from "@/lib/attentionQueue";
 import { withShortcut } from "@/lib/shortcuts";
 import { useTrayLifecycle } from "@/lib/useTrayLifecycle";
 import { useTraySync } from "@/lib/useTraySync";
@@ -134,6 +138,8 @@ function App() {
   const focusNextBlockedSessionRaw = useWorkspaces((s) => s.focusNextBlockedSession);
   const focusPreviousBlockedSessionRaw = useWorkspaces((s) => s.focusPreviousBlockedSession);
   const jumpToSession = useWorkspaces((s) => s.jumpToSession);
+  const flagSession = useWorkspaces((s) => s.flagSession);
+  const muteSession = useWorkspaces((s) => s.muteSession);
   const createWorkspace = useWorkspaces((s) => s.create);
   const defaultAgentId = useSettings((s) => s.defaultAgentId);
   const globalLaunchDefaults = useSettings((s) => s.defaultLaunchOptions);
@@ -181,6 +187,7 @@ function App() {
   const { requestClose: requestClosePane, confirmDialogJsx: closePaneConfirmDialogJsx } = useConfirmedPaneClose();
   const activeProfiles = useHostProfiles(activeWorkspace?.remoteHost);
 
+  const allProjects = useProjects((s) => s.projects);
   const activeWorkspaceProject = useProjects((s) =>
     activeWorkspace ? s.projects.find((p) => p.id === activeWorkspace.projectId) : undefined,
   );
@@ -199,8 +206,15 @@ function App() {
   const activeIdentity = activeAccountLabel ? `${activeAccountLabel}@${hostKeyFor(activeWorkspace?.remoteHost)}` : undefined;
   const activeSessionStats = useSessionStats((s) => (activeStatsId ? s.byId[activeStatsId] : undefined));
 
+  const attentionItems = useMemo(
+    () => buildAttentionQueueItems(workspaces, layouts, allProjects),
+    [workspaces, layouts, allProjects],
+  );
+
+
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [paletteInitialQuery, setPaletteInitialQuery] = useState<string | undefined>(undefined);
+  const [attentionIndex, setAttentionIndex] = useState(0);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [newWorkspaceOpen, setNewWorkspaceOpen] = useState(false);
   const layout = useSettings((s) => s.layout);
@@ -251,6 +265,10 @@ function App() {
   }, [activeId, panelRevealRequest, panelFits, setPanelCollapsed]);
   const [fullscreenSessionId, setFullscreenSessionId] = useState<string | undefined>(undefined);
   const mainView = layout.mainView;
+  useEffect(() => {
+    if (mainView.kind !== "attention") return;
+    setAttentionIndex((index) => (index >= attentionItems.length ? Math.max(0, attentionItems.length - 1) : index));
+  }, [attentionItems.length, mainView.kind]);
   // In-memory only, one level deep: lets Project/Usage's Back return to the
   // screen they were opened from. goBack clears it so two screens opened from
   // each other can't bounce Back between themselves forever.
@@ -325,6 +343,10 @@ function App() {
   const openUsage = useCallback(() => {
     setMainView({ kind: "usage" });
   }, [setMainView]);
+  const openAttentionQueue = useCallback(() => {
+    setAttentionIndex(0);
+    setMainView({ kind: "attention" });
+  }, [setMainView]);
   const leaveToPreviousView = useCallback(() => {
     focusActiveTerminalIfWorkspace(goBack().kind === "workspace");
   }, [goBack, focusActiveTerminalIfWorkspace]);
@@ -335,6 +357,14 @@ function App() {
     closeMainView();
     focusActiveTerminalIfWorkspace(true);
   }, [activeId, closeMainView, focusActiveTerminalIfWorkspace]);
+  const openAttentionItem = useCallback((item: AttentionQueueItem) => {
+    setMainView({ kind: "workspace" });
+    jumpAndFocusSession(item.workspaceId, item.sessionId);
+  }, [setMainView]);
+  const reviewAttentionItem = useCallback((item: AttentionQueueItem) => {
+    openAttentionItem(item);
+    revealWorkspacePanelTab(item.workspaceId, "diff");
+  }, [openAttentionItem]);
   // Jumping to a blocked session focuses it in its workspace, but that
   // workspace stays hidden behind the Dashboard/Settings/Project overlay
   // unless the jump also returns to the workspace view.
@@ -513,6 +543,7 @@ function App() {
     addSession: launchAgentSession,
     addTerminalSession,
     goToDashboard,
+    openAttentionQueue,
     openSettings,
     openWorkspace: handleOpenWorkspace,
     splitPane,
@@ -693,7 +724,13 @@ function App() {
 
   return (
     <TooltipProvider>
-    <main className="flex h-screen flex-col bg-background">
+    <div className="flex h-screen flex-col bg-background">
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:fixed focus:left-2 focus:top-2 focus:z-[200] focus:rounded-md focus:border focus:border-border focus:bg-card focus:px-3 focus:py-2 focus:text-sm focus:ring-2 focus:ring-ring"
+      >
+        Skip to content
+      </a>
       <header data-tauri-drag-region className="flex h-10 shrink-0 items-center gap-3 border-b border-border bg-card/60 px-4">
         <div className="flex shrink-0 items-center gap-1.5">
           <Tooltip>
@@ -801,7 +838,7 @@ function App() {
               <TooltipTrigger asChild>
                 <button
                   type="button"
-                  onClick={focusNextBlockedSession}
+                  onClick={openAttentionQueue}
                   className={cn(ATTENTION_BUTTON_CLASSES, "rounded-full px-2 py-0.5")}
                 >
                   {blockedPosition
@@ -809,7 +846,7 @@ function App() {
                     : blockedSessionLabel(blockedSessionCount)}
                 </button>
               </TooltipTrigger>
-              <TooltipContent>{withShortcut("Jump to the next session that needs you", "next-blocked")}</TooltipContent>
+              <TooltipContent>{withShortcut("Open the Attention Queue", "attention-queue")}</TooltipContent>
             </Tooltip>
           )}
           <UsageWarningBadge indicator={usageWarning} onClick={openUsage} />
@@ -852,7 +889,7 @@ function App() {
           collapsed={sidebarCollapsed}
           onOpenProject={openProject}
           blockedSessionCount={blockedSessionCount}
-          onGoToNextBlocked={focusNextBlockedSession}
+          onOpenAttentionQueue={openAttentionQueue}
           isWorkspaceView={isWorkspaceView}
           activeProjectId={mainView.kind === "project" ? mainView.projectId : undefined}
         />
@@ -866,7 +903,7 @@ function App() {
           />
         )}
 
-        <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
+        <main id="main-content" tabIndex={-1} className="flex min-w-0 flex-1 flex-col overflow-hidden outline-none">
         <div className="relative flex flex-1 overflow-hidden">
         <section
           className="relative flex min-w-0 flex-1 flex-col overflow-hidden"
@@ -928,6 +965,28 @@ function App() {
                   </div>
                 )}
 
+                {mainView.kind === "attention" && (
+                  <div className={MAIN_VIEW_OVERLAY_CLASSNAME}>
+                    <AttentionQueue
+                      items={attentionItems}
+                      selectedIndex={Math.min(attentionIndex, Math.max(0, attentionItems.length - 1))}
+                      onSelect={setAttentionIndex}
+                      onOpen={openAttentionItem}
+                      onReview={reviewAttentionItem}
+                      onClose={() => {
+                        closeMainView();
+                        focusActiveTerminalIfWorkspace(true);
+                      }}
+                      onFlag={(item) => flagSession(item.workspaceId, item.sessionId, !item.flagged)}
+                      onMute={(item) => muteSession(item.workspaceId, item.sessionId, !item.muted)}
+                      stats={{
+                        blocked: attentionItems.length,
+                        machines: new Set(attentionItems.map((item) => item.host ?? "local")).size,
+                      }}
+                    />
+                  </div>
+                )}
+
                 {/*
                  * Only the active workspace's pane tree is mounted — switching
                  * to a different workspace fully unmounts SessionPane/Terminal
@@ -984,6 +1043,7 @@ function App() {
                         handleDragEnd={handleDragEnd}
                         launchAgentSession={launchAgentSession}
                         handleShortcut={handleShortcut}
+                        onOpenAttentionQueue={openAttentionQueue}
                       />
                     );
                   })()}
@@ -1046,7 +1106,7 @@ function App() {
           );
         })()}
         </div>
-        </div>
+        </main>
       </div>
 
       <CommandPalette
@@ -1055,6 +1115,7 @@ function App() {
         onClose={() => { setPaletteOpen(false); focusActiveTerminalIfWorkspace(isWorkspaceView); }}
         onSelectWorkspace={(id) => { handleOpenWorkspace(id); setPaletteOpen(false); }}
         onOpenDashboard={() => { goToDashboard(); setPaletteOpen(false); }}
+        onOpenAttentionQueue={() => { openAttentionQueue(); setPaletteOpen(false); }}
         onOpenUsage={() => { openUsage(); setPaletteOpen(false); }}
         onOpenSettings={(tab) => { openSettings(tab); setPaletteOpen(false); }}
         onOpenProject={(id) => { openProject(id); setPaletteOpen(false); }}
@@ -1083,7 +1144,7 @@ function App() {
         <span key={announcementId}>{announcement}</span>
       </div>
       <Toaster position="bottom-right" />
-    </main>
+    </div>
     </TooltipProvider>
   );
 }

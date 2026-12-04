@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { FormRow, formRowLabelId } from "@/components/molecules/FormRow";
 import { AgentPicker } from "@/components/molecules/AgentPicker";
+import { PageHeader } from "@/components/molecules/PageHeader";
 import { ButtonWithReason } from "@/components/molecules/ButtonWithReason";
 import { RecentCard } from "@/components/molecules/RecentCard";
 import { DashboardBand } from "@/components/molecules/DashboardBand";
@@ -190,10 +191,28 @@ export function Dashboard({ onClose, onOpenProject, onOpenFolder, onOpenRemoteFo
   return (
     <div className="relative flex h-full w-full flex-col overflow-y-auto px-6 py-10 md:px-12">
       {confirmDialogJsx}
-      <h1 className="mb-1 font-mono text-xs font-medium tracking-[0.25em] text-muted-foreground uppercase">
-        Dashboard
-      </h1>
-      <h2 className="mb-5 text-xl font-semibold tracking-tight">Your projects</h2>
+      <PageHeader
+        className="mb-5"
+        eyebrow="Home"
+        title="Mission Control"
+        meta="Projects, workspaces and agents across every machine."
+        actions={!creating ? (
+          <>
+            <Button onClick={() => onOpenFolder()} className="gap-1.5">
+              <FolderOpen className="size-3.5" />
+              Open a folder…
+            </Button>
+            <Button variant="outline" onClick={() => void handleImportWorkspace()} className="gap-1.5">
+              <Upload className="size-3.5" />
+              Import workspace
+            </Button>
+            <Button variant="outline" onClick={() => setCreating(true)} className="gap-1.5">
+              <Plus className="size-3.5" />
+              New project
+            </Button>
+          </>
+        ) : undefined}
+      />
 
       <div className="mb-6">
         {creating ? (
@@ -235,22 +254,7 @@ export function Dashboard({ onClose, onOpenProject, onOpenFolder, onOpenRemoteFo
               </Button>
             </div>
           </div>
-        ) : (
-          <div className="flex flex-wrap gap-1.5">
-            <Button onClick={() => onOpenFolder()} className="gap-1.5">
-              <FolderOpen className="size-3.5" />
-              Open a folder…
-            </Button>
-            <Button variant="outline" onClick={() => void handleImportWorkspace()} className="gap-1.5">
-              <Upload className="size-3.5" />
-              Import workspace
-            </Button>
-            <Button variant="outline" onClick={() => setCreating(true)} className="gap-1.5">
-              <Plus className="size-3.5" />
-              New project
-            </Button>
-          </div>
-        )}
+        ) : null}
       </div>
 
       {blockedRows.length > 0 && (

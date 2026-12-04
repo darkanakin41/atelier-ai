@@ -142,7 +142,7 @@ describe("Dashboard with existing projects", () => {
 
   it("renders an h1 heading", () => {
     render(<Dashboard {...DEFAULT_PROPS} />);
-    expect(screen.getByRole("heading", { level: 1, name: "Dashboard" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 1, name: "Mission Control" })).toBeInTheDocument();
   });
 
   it("calls onOpenFolder when the Open a folder button is clicked", async () => {

@@ -62,8 +62,10 @@ export type Settings = {
   // The dark half of the "System" theme; the light half is always LIGHT_THEME.
   systemDarkTheme: string;
   // Forces xterm to maintain a live DOM mirror of the buffer for assistive
-  // tech (#292) — off by default since it costs measurable render
-  // performance on a busy multi-pane workspace.
+  // tech (#292). On by default for accessibility — screen-reader users get a
+  // usable terminal without having to find the setting first — while the
+  // Settings toggle lets anyone who'd rather trade it for render performance
+  // on a busy multi-pane workspace turn it off.
   screenReaderMode: boolean;
   notifications: NotificationSettings;
   defaultLaunchOptions?: LaunchOptions;
@@ -92,7 +94,7 @@ const DEFAULTS: Settings = {
   terminalScrollback: DEFAULT_TERMINAL_SCROLLBACK,
   copyOnSelect: false,
   systemDarkTheme: DEFAULT_TERMINAL_THEME,
-  screenReaderMode: false,
+  screenReaderMode: true,
   notifications: {
     enabled: true,
     onBlocked: true,

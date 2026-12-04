@@ -118,6 +118,13 @@ describe("ProjectScreen", () => {
     expect(screen.getByRole("heading", { level: 2, name: "Recent" })).toBeInTheDocument();
   });
 
+  it("renders the Danger zone heading in the full destructive token for contrast", () => {
+    render(<ProjectScreen {...DEFAULT_PROPS} />);
+    const heading = screen.getByRole("heading", { level: 2, name: "Danger zone" });
+    expect(heading).toHaveClass("text-destructive");
+    expect(heading).not.toHaveClass("text-destructive/80");
+  });
+
   it("shows the remote host instead of 'This machine' when the project has one", () => {
     mockProjectsState.projects = [{ id: "p1", name: "Remote", host: "myhost", folders: [], defaultAgentId: "claude" }];
     render(<ProjectScreen {...DEFAULT_PROPS} />);

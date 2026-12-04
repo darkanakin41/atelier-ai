@@ -53,6 +53,13 @@ describe("SegmentedControl", () => {
     expect(onChange).not.toHaveBeenCalled();
   });
 
+  it("grows every option's pointer target to the WCAG 2.5.8 24px minimum without enlarging the text", () => {
+    renderWithTooltip(<SegmentedControl value="a" options={["a", "b"]} onChange={vi.fn()} />);
+    const button = screen.getByRole("button", { name: "a" });
+    expect(button).toHaveClass("relative", "min-h-6", "text-xs");
+    expect(button).toHaveClass("after:absolute", "after:content-['']", "after:-inset-x-0.5", "after:-inset-y-1");
+  });
+
   it("does not mark an option disabled when disabledOptions omits it", () => {
     renderWithTooltip(<SegmentedControl value="a" options={["a", "b"]} onChange={vi.fn()} disabledOptions={["b"]} />);
     expect(screen.getByRole("button", { name: "a" })).toHaveAttribute("aria-disabled", "false");

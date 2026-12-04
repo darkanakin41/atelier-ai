@@ -16,6 +16,6 @@ export function workspaceSubtitle(
 ): string {
   const base = workspaceBaseLabel(type, baseLabel);
   const time = lastOpenedAt ? ` · ${formatRelativeTime(lastOpenedAt)}` : "";
-  const runs = type !== "board" && sessionCount > 0 ? ` · ${sessionCount} run${sessionCount === 1 ? "" : "s"}` : "";
-  return `${base}${time}${runs}`;
+  const sessions = type !== "board" && sessionCount > 0 ? ` · ${sessionCount} session${sessionCount === 1 ? "" : "s"}` : "";
+  return `${base}${time}${sessions}`;
 }

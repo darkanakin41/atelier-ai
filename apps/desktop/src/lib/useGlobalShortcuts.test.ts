@@ -44,6 +44,7 @@ function makeOptions(overrides: Partial<Parameters<typeof useGlobalShortcuts>[0]
     addSession: vi.fn(),
     addTerminalSession: vi.fn(),
     goToDashboard: vi.fn(),
+    openAttentionQueue: vi.fn(),
     openSettings: vi.fn(),
     openWorkspace: vi.fn(),
     splitPane: vi.fn(),
@@ -116,6 +117,13 @@ describe("useGlobalShortcuts", () => {
     const { result } = render();
     expect(result.current(keydown({ key: ",", ctrlKey: true }))).toBe(true);
     expect(options.openSettings).toHaveBeenCalledOnce();
+  });
+
+  it("opens the attention queue on Ctrl+Shift+A", () => {
+    const { result } = render();
+    const handled = result.current(keydown({ key: "A", ctrlKey: true, shiftKey: true }));
+    expect(handled).toBe(true);
+    expect(options.openAttentionQueue).toHaveBeenCalledOnce();
   });
 
   it("navigates to the dashboard on Ctrl+Shift+N", () => {

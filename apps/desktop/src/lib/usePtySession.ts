@@ -6,6 +6,7 @@ import { AGENTS, type AgentId } from "./agents";
 import tauriTransport from "./SessionManager";
 import { base64ToBytes as fromBase64 } from "./dataUrlBase64";
 import { classifyScreen, type ScreenStatus } from "./classifyScreen";
+import { extractAttention } from "./extractAttention";
 import { statusTransport } from "./statusTransport";
 import { subscribePaneStatusEvents, clearPendingState } from "./statusEventCorrelation";
 import { scheduleDone, cancelPendingDone, flushPendingDone } from "./statusDoneDebounce";
@@ -209,6 +210,20 @@ export function usePtySession(
         }
       };
 
+      // The blocked prompt's own details live only in the rendered buffer, so
+      // capture them at the same moment the screen classifies as blocked and
+      // clear them as soon as it no longer does.
+      const syncAttention = (status: ScreenStatus, screen: string) => {
+        const workspaceId = options.workspaceId;
+        const sessionId = options.sessionId;
+        if (!workspaceId || !sessionId) return;
+        useWorkspaces.getState().setSessionAttention(
+          workspaceId,
+          sessionId,
+          status === "blocked" ? (extractAttention(screen) ?? undefined) : undefined,
+        );
+      };
+
       // Shared by both classify functions: the mount-time seed tick (armed
       // right after scrollback replay, before any real PTY output or even
       // the async ensure_status_integration round-trip resolves) classifies
@@ -222,9 +237,13 @@ export function usePtySession(
       const isUntrustedWorkingReading = (status: ScreenStatus) => status === "working" && !sawOutput;
 
       const reclassify = () => {
-        const status = classifyScreen(readScreen(term));
-        if (status === lastEmitted) return;
+        const screen = readScreen(term);
+        const status = classifyScreen(screen);
         if (isUntrustedWorkingReading(status)) return;
+        // Capture on every trusted reading, not only on a status change: the
+        // prompt's text/options can change while the pane stays blocked.
+        syncAttention(status, screen);
+        if (status === lastEmitted) return;
         lastEmitted = status;
         settleClassification(status === "working" ? "started" : status);
       };
@@ -254,7 +273,8 @@ export function usePtySession(
       let pendingBlockedExitDone = false;
 
       const reclassifyBackstop = () => {
-        const status = classifyScreen(readScreen(term));
+        const screen = readScreen(term);
+        const status = classifyScreen(screen);
         if (status === lastEmitted) return;
         // See isUntrustedWorkingReading above. Unlike "blocked" (self-
         // correcting: a later real screen read can still exit it), a false
@@ -264,6 +284,9 @@ export function usePtySession(
         // tick reading the exact same screen must still be free to
         // corroborate it.
         if (isUntrustedWorkingReading(status)) return;
+        // See reclassify: a blocked pane's prompt can change without leaving
+        // "blocked", so capture on every trusted reading.
+        syncAttention(status, screen);
         const wasBlocked = lastEmitted === "blocked";
         lastEmitted = status;
         if (status === "blocked") {

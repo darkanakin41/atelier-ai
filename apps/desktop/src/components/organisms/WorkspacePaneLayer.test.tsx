@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, fireEvent, waitFor } from "@testing-library/react";
+import { render, fireEvent, waitFor, screen } from "@testing-library/react";
 import type { ComponentProps, ReactElement } from "react";
 
 const mockBuildMultiRootContext = vi.hoisted(() => vi.fn());
@@ -135,6 +135,17 @@ describe("WorkspacePaneLayer", () => {
   it("exposes the workspace name as an h1", () => {
     const { getByRole } = render(<WorkspacePaneLayer {...baseProps} />);
     expect(getByRole("heading", { level: 1, name: "WB" })).toBeInTheDocument();
+  });
+
+  it("renders the session strip and focuses a clicked session", () => {
+    render(<WorkspacePaneLayer {...baseProps} />);
+    expect(screen.getByTestId("session-strip")).toBeInTheDocument();
+    const strip = screen.getByTestId("session-strip");
+    const button = screen.getByRole("button", { name: /Claude/ });
+    fireEvent.click(button);
+    expect(mockWorkspacesStore.focusSession).toHaveBeenCalledWith("ws1", "s1");
+    expect(mockWorkspacesStore.applySessionEvent).toHaveBeenCalledWith("ws1", "s1", "focused");
+    expect(strip).toContainElement(button);
   });
 
   it("does not recompute collectLeaves on a re-render with referentially unchanged props (React.memo hit)", () => {
