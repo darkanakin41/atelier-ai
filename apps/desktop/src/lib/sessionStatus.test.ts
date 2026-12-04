@@ -3,6 +3,7 @@ import {
   reduceStatus,
   aggregateStatus,
   needsCloseConfirm,
+  closeConfirmCopy,
   statusAccentColor,
   statusDescription,
   countByStatus,
@@ -100,16 +101,47 @@ describe("needsCloseConfirm", () => {
   it("does not require confirmation when idle", () => {
     expect(needsCloseConfirm("idle")).toBe(false);
   });
-  it("does not require confirmation when done", () => {
-    expect(needsCloseConfirm("done")).toBe(false);
+  it("requires confirmation when done (output may still be useful)", () => {
+    expect(needsCloseConfirm("done")).toBe(true);
   });
   it("does not require confirmation when exited", () => {
     expect(needsCloseConfirm("exited")).toBe(false);
   });
 });
 
-describe("statusAccentColor", () => {
-  it("returns the signal-amber var for blocked", () => {
+describe("closeConfirmCopy", () => {
+  it("warns that a working agent will be terminated", () => {
+    expect(closeConfirmCopy("working")).toEqual({
+      title: "Close running session?",
+      description: "The agent is still working. Closing will terminate it.",
+    });
+  });
+
+  it("warns that a blocked agent waiting on the user will be terminated", () => {
+    expect(closeConfirmCopy("blocked")).toEqual({
+      title: "Close running session?",
+      description: "The agent is waiting on you. Closing will terminate it.",
+    });
+  });
+
+  it("uses a distinct title and discards-output warning for done", () => {
+    expect(closeConfirmCopy("done")).toEqual({
+      title: "Close finished session?",
+      description: "The agent has finished, but its output may still be useful. Closing the pane discards it.",
+    });
+  });
+
+  it("falls back to the generic copy for statuses that don't confirm", () => {
+    for (const status of ["idle", "exited"] as SessionStatus[]) {
+      expect(closeConfirmCopy(status)).toEqual({
+        title: "Close running session?",
+        description: "The agent process will be terminated.",
+      });
+    }
+  });
+});
+
+describe("statusAccentColor", () => {  it("returns the signal-amber var for blocked", () => {
     expect(statusAccentColor("blocked")).toBe("var(--signal-amber)");
   });
   it("returns the pulse var for working", () => {

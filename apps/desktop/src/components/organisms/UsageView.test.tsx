@@ -74,10 +74,19 @@ beforeEach(() => {
   vi.clearAllMocks();
   useWorkspaces.setState({ workspaces: [], layouts: {} });
   useSshHosts.setState({ hosts: [] });
-  useSettings.setState({ billingPlan: "apiCredits" });
+  useSettings.setState({ billingPlan: "apiCredits", usageBudgetUsd: 0 });
 });
 
 describe("UsageView", () => {
+  it("renders the page header with its eyebrow, shared title class and meta", () => {
+    mockInvoke();
+    render(<UsageView onClose={onClose} />);
+    const heading = screen.getByRole("heading", { level: 1, name: "Usage" });
+    expect(heading).toHaveClass("text-xl", "font-semibold");
+    expect(heading.previousElementSibling).toHaveTextContent("Account");
+    expect(screen.getByText("Tokens, cost and quota across every machine.")).toBeInTheDocument();
+  });
+
   it("calls onClose when Back is clicked", () => {
     mockInvoke();
     render(<UsageView onClose={onClose} />);
@@ -90,6 +99,51 @@ describe("UsageView", () => {
     render(<UsageView onClose={onClose} />);
     fireEvent.keyDown(window, { key: "Escape" });
     expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows stat and ledger skeletons while the first fetch is pending", () => {
+    mockInvoke();
+    render(<UsageView onClose={onClose} />);
+
+    expect(screen.getByText("Loading usage…")).toBeInTheDocument();
+    expect(screen.getByTestId("usage-stat-skeletons").children).toHaveLength(4);
+    const ledgerSkeleton = screen.getByTestId("usage-ledger-skeletons");
+    expect(within(ledgerSkeleton).getAllByRole("row", { hidden: true })).toHaveLength(6);
+  });
+
+  it("opens the matching workspace from a ledger row's action", async () => {
+    const onOpenWorkspace = vi.fn();
+    useWorkspaces.setState({
+      workspaces: [
+        { id: "ws-1", type: "workbench", name: "Frontend", folder: "/p", agentId: "claude", projectId: "p1", createdAt: 1, sessionCount: 0 },
+      ],
+      layouts: {
+        "ws-1": {
+          activeSessionId: "p1",
+          root: { id: "r", type: "leaf", session: { sessionId: "p1", kind: "agent", status: "working", claudeSessionId: "s1" } },
+        },
+      },
+    });
+    mockInvoke({ localUsage: { days: [], files: [fileFor("s1", TODAY, "claude-sonnet-4-6", 10)] } });
+
+    render(<UsageView onClose={onClose} onOpenWorkspace={onOpenWorkspace} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Open workspace Frontend" }));
+
+    expect(onOpenWorkspace).toHaveBeenCalledWith("ws-1");
+  });
+
+  it("notes the active machine scope in a footer", async () => {
+    useSshHosts.setState({ hosts: [{ alias: "vps" }] });
+    mockInvoke({
+      localUsage: { days: [], files: [fileFor("s1", TODAY, "claude-sonnet-4-6", 10)] },
+      remoteUsage: { days: [], files: [fileFor("s2", TODAY, "claude-sonnet-4-6", 20)] },
+    });
+
+    render(<UsageView onClose={onClose} />);
+    await screen.findByTestId("usage-ledger");
+    fireEvent.click(screen.getByRole("button", { name: "vps" }));
+
+    expect(await screen.findByText("Ledger and totals scoped to vps.")).toBeInTheDocument();
   });
 
   it("renders one session row per transcript file, Unattributed when unmapped", async () => {
@@ -123,6 +177,19 @@ describe("UsageView", () => {
     mockInvoke({ localUsage: { days: [], files: [fileFor("s1", TODAY, "claude-sonnet-4-6", 10)] }, localEmail: null });
     render(<UsageView onClose={onClose} />);
     expect(await screen.findByText("Unknown")).toBeInTheDocument();
+  });
+
+  it("filters the ledger by machine scope", async () => {
+    useSshHosts.setState({ hosts: [{ alias: "vps" }] });
+    mockInvoke({
+      localUsage: { days: [], files: [fileFor("s1", TODAY, "claude-sonnet-4-6", 10)] },
+      remoteUsage: { days: [], files: [fileFor("s2", TODAY, "claude-sonnet-4-6", 20)] },
+    });
+    render(<UsageView onClose={onClose} />);
+    const table = await screen.findByTestId("usage-ledger");
+    const before = within(table).getAllByRole("row").length;
+    fireEvent.click(screen.getByRole("button", { name: "vps" }));
+    await waitFor(() => expect(within(table).getAllByRole("row")).toHaveLength(before - 1));
   });
 
   it("shows the machine each session ran on", async () => {
@@ -173,10 +240,10 @@ describe("UsageView", () => {
     expect(screen.getAllByText("Unattributed").length).toBeGreaterThan(0);
 
     fireEvent.click(screen.getAllByText("Frontend")[0]);
-    await waitFor(() => expect(screen.getAllByRole("row")).toHaveLength(3)); // header + 1 data row + totals
+    await waitFor(() => expect(within(screen.getByTestId("usage-ledger")).getAllByRole("row")).toHaveLength(3)); // header + 1 data row + totals
 
     fireEvent.click(screen.getAllByText("Frontend")[0]);
-    await waitFor(() => expect(screen.getAllByRole("row").length).toBeGreaterThan(3));
+    await waitFor(() => expect(within(screen.getByTestId("usage-ledger")).getAllByRole("row").length).toBeGreaterThan(3));
   });
 
   it("sorts rows by column, toggling ascending then descending on repeat click", async () => {
@@ -206,7 +273,7 @@ describe("UsageView", () => {
     render(<UsageView onClose={onClose} />);
     await screen.findAllByText("Zeta");
 
-    const rowOrder = () => screen.getAllByRole("row").slice(1, -1).map((r) => r.textContent ?? "");
+    const rowOrder = () => within(screen.getByTestId("usage-ledger")).getAllByRole("row").slice(1, -1).map((r) => r.textContent ?? "");
 
     fireEvent.click(screen.getByRole("button", { name: /^Workspace/ }));
     await waitFor(() => expect(rowOrder()[0]).toContain("Alpha"));
@@ -224,7 +291,7 @@ describe("UsageView", () => {
     });
     render(<UsageView onClose={onClose} />);
     await screen.findAllByText("2.0M");
-    const table = screen.getByRole("table");
+    const table = screen.getByTestId("usage-ledger");
     expect(within(table).getByText("$6.00")).toBeInTheDocument();
   });
 
@@ -335,5 +402,35 @@ describe("UsageView", () => {
     render(<UsageView onClose={onClose} />);
     await screen.findByText("No sessions ran today.");
     expect(screen.getByText("Equivalent API value")).toBeInTheDocument();
+  });
+
+  it("hides the budget meter when no budget is set", async () => {
+    mockInvoke({ localUsage: { days: [], files: [] } });
+    render(<UsageView onClose={onClose} />);
+    await screen.findByText("No sessions ran today.");
+    expect(screen.queryByText("Monthly budget")).not.toBeInTheDocument();
+  });
+
+  it("shows this month's spend against the budget", async () => {
+    useSettings.setState({ usageBudgetUsd: 10 });
+    mockInvoke({ localUsage: { days: [usageDay(TODAY, "claude-sonnet-4-6", 1_000_000, "s1")], files: [] } });
+    render(<UsageView onClose={onClose} />);
+    expect(await screen.findByText("$3.00 of $10.00")).toBeInTheDocument();
+    expect(screen.getByText("On track")).toBeInTheDocument();
+  });
+
+  it("scopes the budget meter's spend to the selected machine", async () => {
+    useSshHosts.setState({ hosts: [{ alias: "vps" }] });
+    useSettings.setState({ usageBudgetUsd: 12 });
+    mockInvoke({
+      localUsage: { days: [usageDay(TODAY, "claude-sonnet-4-6", 1_000_000, "s1")], files: [] },
+      remoteUsage: { days: [usageDay(TODAY, "claude-sonnet-4-6", 1_000_000, "s2")], files: [] },
+    });
+
+    render(<UsageView onClose={onClose} />);
+    expect(await screen.findByText("$6.00 of $12.00")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "vps" }));
+    expect(await screen.findByText("$3.00 of $12.00")).toBeInTheDocument();
   });
 });

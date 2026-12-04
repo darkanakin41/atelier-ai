@@ -1,4 +1,4 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import { screen, fireEvent } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { renderWithTooltip } from "@/test/renderWithProviders";
@@ -27,11 +27,16 @@ const baseRow: SessionRow = {
   subagentTokens: 0,
 };
 
-function renderRow(row: SessionRow, shareOfCost = 1, plan: "subscription" | "apiCredits" = "apiCredits") {
+function renderRow(
+  row: SessionRow,
+  shareOfCost = 1,
+  plan: "subscription" | "apiCredits" = "apiCredits",
+  onOpenWorkspaceLabel?: (label: string) => void,
+) {
   return renderWithTooltip(
     <table>
       <tbody>
-        <SessionLedgerRow row={row} shareOfCost={shareOfCost} plan={plan} />
+        <SessionLedgerRow row={row} shareOfCost={shareOfCost} plan={plan} onOpenWorkspaceLabel={onOpenWorkspaceLabel} />
       </tbody>
     </table>,
   );
@@ -115,5 +120,30 @@ describe("SessionLedgerRow", () => {
   it("omits the 'API value' caption on the apiCredits plan", () => {
     renderRow(baseRow, 1, "apiCredits");
     expect(screen.queryByText("API value")).not.toBeInTheDocument();
+  });
+
+  it("opens the row's workspace from its icon button without expanding the row", () => {
+    const onOpenWorkspaceLabel = vi.fn();
+    renderRow(
+      { ...baseRow, days: [day("2026-05-29", "claude-opus-4-8", 10), day("2026-05-30", "claude-sonnet-4-6", 20)] },
+      1,
+      "apiCredits",
+      onOpenWorkspaceLabel,
+    );
+    const button = screen.getByRole("button", { name: "Open workspace Frontend" });
+
+    fireEvent.click(button);
+
+    expect(onOpenWorkspaceLabel).toHaveBeenCalledWith("Frontend");
+    expect(screen.queryByText("2026-05-29")).not.toBeInTheDocument();
+  });
+
+  it("hides the open-workspace button without a callback or for an unattributed row", () => {
+    const { unmount } = renderRow(baseRow);
+    expect(screen.queryByRole("button", { name: /Open workspace/ })).not.toBeInTheDocument();
+    unmount();
+
+    renderRow({ ...baseRow, workspaceLabel: "Unattributed" }, 1, "apiCredits", vi.fn());
+    expect(screen.queryByRole("button", { name: /Open workspace/ })).not.toBeInTheDocument();
   });
 });

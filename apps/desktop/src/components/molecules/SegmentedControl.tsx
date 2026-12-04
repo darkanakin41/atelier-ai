@@ -30,7 +30,8 @@ export function SegmentedControl<T extends string>({
             aria-disabled={isDisabled}
             onClick={() => { if (!isDisabled) onChange(option); }}
             className={cn(
-              "rounded-sm px-2 py-0.5 font-mono text-xs uppercase tracking-[0.1em] transition-colors",
+              "relative min-h-6 rounded-sm px-2 py-0.5 font-mono text-xs uppercase tracking-[0.1em] transition-colors",
+              "after:absolute after:content-[''] after:-inset-x-0.5 after:-inset-y-1",
               isDisabled
                 ? "cursor-not-allowed text-subtle-foreground/50"
                 : value === option

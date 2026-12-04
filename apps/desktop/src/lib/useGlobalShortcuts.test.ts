@@ -7,6 +7,7 @@ type MockWorkspace = { id: string; name: string; projectId: string; folder: stri
 const mockStore = vi.hoisted(() => ({
   layouts: {} as Record<string, { activeSessionId?: string; root?: unknown }>,
   workspaces: [] as MockWorkspace[],
+  focusSession: vi.fn(),
 }));
 vi.mock("@/store/workspaces", () => ({
   useWorkspaces: Object.assign(
@@ -44,6 +45,7 @@ function makeOptions(overrides: Partial<Parameters<typeof useGlobalShortcuts>[0]
     addSession: vi.fn(),
     addTerminalSession: vi.fn(),
     goToDashboard: vi.fn(),
+    openAttentionQueue: vi.fn(),
     openSettings: vi.fn(),
     openWorkspace: vi.fn(),
     splitPane: vi.fn(),
@@ -76,6 +78,7 @@ describe("useGlobalShortcuts", () => {
     mockSettings.layout.collapsedSidebarGroups = [];
     mockPaletteStore.isOpen = false;
     paneFocusApi.focusActivePane.mockClear();
+    mockStore.focusSession.mockClear();
     toastMock.mockClear();
   });
 
@@ -116,6 +119,35 @@ describe("useGlobalShortcuts", () => {
     const { result } = render();
     expect(result.current(keydown({ key: ",", ctrlKey: true }))).toBe(true);
     expect(options.openSettings).toHaveBeenCalledOnce();
+  });
+
+  it("opens the attention queue on Ctrl+Shift+A", () => {
+    const { result } = render();
+    const handled = result.current(keydown({ key: "A", ctrlKey: true, shiftKey: true }));
+    expect(handled).toBe(true);
+    expect(options.openAttentionQueue).toHaveBeenCalledOnce();
+  });
+
+  it("jumps to the Nth pane on Ctrl+Alt+digit", () => {
+    mockStore.layouts = {
+      ws1: {
+        activeSessionId: "s1",
+        root: {
+          id: "root",
+          type: "split",
+          direction: "horizontal",
+          sizes: [0.5, 0.5],
+          children: [
+            { id: "l1", type: "leaf", session: { sessionId: "s1", kind: "agent", status: "idle" } },
+            { id: "l2", type: "leaf", session: { sessionId: "s2", kind: "agent", status: "idle" } },
+          ],
+        },
+      },
+    };
+    const { result } = render();
+    const handled = result.current(keydown({ key: "2", code: "Digit2", ctrlKey: true, altKey: true }));
+    expect(handled).toBe(true);
+    expect(mockStore.focusSession).toHaveBeenCalledWith("ws1", "s2");
   });
 
   it("navigates to the dashboard on Ctrl+Shift+N", () => {

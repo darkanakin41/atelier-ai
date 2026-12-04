@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { describe, it, expect, vi, beforeAll, beforeEach } from "vitest";
-import { render, screen, fireEvent, waitFor, act } from "@testing-library/react";
+import { render, screen, fireEvent, waitFor, act, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 beforeAll(() => {
@@ -59,6 +59,7 @@ vi.mock("@/lib/changelog", async () => {
 const { useSettings } = await import("@/store/settings");
 import { SettingsScreen } from "./SettingsScreen";
 import { useAgentAvailability } from "@/store/agentAvailability";
+import { SETTINGS_TABS } from "@/lib/settingsTabs";
 
 function renderSettings(onClose: () => void = vi.fn(), initialTab = "general") {
   function Harness() {
@@ -76,6 +77,7 @@ function setupSettings(
   lastSeenVersion: string | undefined = undefined,
   screenReaderMode = false,
   billingPlan: "subscription" | "apiCredits" = "apiCredits",
+  overrides: Record<string, unknown> = {},
 ) {
   mockSettingsState.mockReturnValue({
     defaultAgentId: "claude",
@@ -98,9 +100,11 @@ function setupSettings(
     previewBrowserPath,
     lastSeenVersion,
     billingPlan,
+    usageBudgetUsd: 0,
     loaded: true,
     load: vi.fn(),
     update: mockUpdate,
+    ...overrides,
   } as ReturnType<typeof useSettings>);
 }
 
@@ -122,6 +126,18 @@ describe("SettingsScreen — existing settings", () => {
   it("renders the settings title", () => {
     renderSettings();
     expect(screen.getByRole("heading", { level: 1, name: "Settings" })).toBeInTheDocument();
+  });
+
+  it("renders the title with the shared page-title class", () => {
+    renderSettings();
+    expect(screen.getByRole("heading", { level: 1, name: "Settings" })).toHaveClass("text-xl", "font-semibold");
+  });
+
+  it("renders the eyebrow above the title and keeps the search action", () => {
+    renderSettings();
+    const heading = screen.getByRole("heading", { level: 1, name: "Settings" });
+    expect(heading.previousElementSibling).toHaveTextContent("Settings");
+    expect(screen.getByRole("searchbox", { name: "Search settings" })).toHaveAttribute("id", "settings-search");
   });
 
   it("shows the current font size", () => {
@@ -146,7 +162,7 @@ describe("SettingsScreen — existing settings", () => {
   it("shows the System choice and its dark-theme picker bound to systemDarkTheme", () => {
     setupSettings(14, "system");
     renderSettings();
-    expect(screen.getByText("System")).toBeInTheDocument();
+    expect(screen.getByLabelText("Theme")).toHaveTextContent("System");
     expect(screen.getByLabelText("Dark theme")).toHaveTextContent("Gruvbox Dark");
   });
 
@@ -407,9 +423,115 @@ describe("SettingsScreen — general tab scope grouping", () => {
     expect(screen.getAllByText("This machine")).toHaveLength(5);
   });
 
-  it("labels the Workspace Defaults and Usage sections as applying to all workspaces", () => {
+  it("labels the Workspace Defaults and Usage sections as applying to all machines", () => {
     renderSettings();
-    expect(screen.getAllByText("All workspaces")).toHaveLength(2);
+    expect(screen.getAllByText("All machines")).toHaveLength(2);
+  });
+
+  it("explains each machine-local scope in a title attribute", () => {
+    renderSettings();
+    expect(screen.getAllByText("This machine")[0]).toHaveAttribute("title", "Saved on this machine only.");
+  });
+
+  it("explains the all-machines scope in a title attribute", () => {
+    renderSettings();
+    expect(screen.getAllByText("All machines")[0]).toHaveAttribute("title", "Kept for every machine you use.");
+  });
+});
+
+describe("SettingsScreen — modified settings reset", () => {
+  it("marks no setting as modified when everything is at its default", () => {
+    setupSettings(14, "atelier-dark", false, undefined, undefined, true);
+    renderSettings();
+    expect(screen.queryByText("modified")).not.toBeInTheDocument();
+  });
+
+  it("marks a non-default theme as modified and resets it to the default", async () => {
+    setupSettings(14, "tokyo-night", false, undefined, undefined, true);
+    const user = userEvent.setup();
+    renderSettings();
+    expect(screen.getByText("modified")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Reset Theme" }));
+    expect(mockUpdate).toHaveBeenCalledWith({ terminalTheme: "atelier-dark" });
+  });
+
+  it("does not offer a Theme reset while the theme is the default", () => {
+    renderSettings();
+    expect(screen.queryByRole("button", { name: "Reset Theme" })).not.toBeInTheDocument();
+  });
+
+  it("resets the System dark theme to the default", async () => {
+    setupSettings(14, "system");
+    const user = userEvent.setup();
+    renderSettings();
+    await user.click(screen.getByRole("button", { name: "Reset Dark theme" }));
+    expect(mockUpdate).toHaveBeenCalledWith({ systemDarkTheme: "atelier-dark" });
+  });
+
+  it("marks screen-reader output modified when it is off and resets it on", async () => {
+    setupSettings(14, "atelier-dark", false, undefined, undefined, false);
+    const user = userEvent.setup();
+    renderSettings();
+    await user.click(screen.getByRole("button", { name: "Reset Terminal screen-reader output" }));
+    expect(mockUpdate).toHaveBeenCalledWith({ screenReaderMode: true });
+  });
+
+  it("does not offer a screen-reader reset while it is on by default", () => {
+    setupSettings(14, "atelier-dark", false, undefined, undefined, true);
+    renderSettings();
+    expect(screen.queryByRole("button", { name: "Reset Terminal screen-reader output" })).not.toBeInTheDocument();
+  });
+
+  it("marks copy on select modified only when on, and resets it off", async () => {
+    setupSettings(14, "atelier-dark", false, undefined, undefined, true, "apiCredits", { copyOnSelect: true });
+    const user = userEvent.setup();
+    renderSettings();
+
+    expect(screen.getByRole("button", { name: "Reset Copy on select" })).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Reset Copy on select" }));
+    expect(mockUpdate).toHaveBeenCalledWith({ copyOnSelect: false });
+  });
+
+  it("does not offer a copy-on-select reset at its default", () => {
+    setupSettings(14, "atelier-dark", false, undefined, undefined, true);
+    renderSettings();
+    expect(screen.queryByRole("button", { name: "Reset Copy on select" })).not.toBeInTheDocument();
+  });
+
+  it("resets the notifications master toggle when it is off", async () => {
+    mockSettingsState.mockReturnValue({
+      defaultAgentId: "claude",
+      terminalFontSize: 14,
+      usageBudgetUsd: 0,
+      terminalTheme: "atelier-dark",
+      notifications: {
+        enabled: false,
+        onBlocked: true,
+        onDone: true,
+        toast: true,
+        system: true,
+        systemOnlyWhenUnfocused: true,
+        sound: false,
+      },
+      loaded: true,
+      load: vi.fn(),
+      update: mockUpdate,
+    } as ReturnType<typeof useSettings>);
+    const user = userEvent.setup();
+    renderSettings();
+    await user.click(screen.getByRole("tab", { name: /notifications/i }));
+    await user.click(screen.getByRole("button", { name: "Reset Enable notifications" }));
+    expect(mockUpdate).toHaveBeenCalledWith({
+      notifications: expect.objectContaining({ enabled: true }),
+    });
+  });
+
+  it("does not offer a notifications reset while notifications are on by default", async () => {
+    const user = userEvent.setup();
+    renderSettings();
+    await user.click(screen.getByRole("tab", { name: /notifications/i }));
+    expect(screen.queryByRole("button", { name: "Reset Enable notifications" })).not.toBeInTheDocument();
   });
 });
 
@@ -439,6 +561,50 @@ describe("SettingsScreen — billing plan toggle", () => {
     renderSettings();
     await user.click(screen.getByRole("button", { name: "API credits" }));
     expect(mockUpdate).toHaveBeenCalledWith({ billingPlan: "apiCredits" });
+  });
+});
+
+describe("SettingsScreen — monthly usage budget", () => {
+  it("shows 0 when no budget is set", () => {
+    renderSettings();
+    expect(screen.getByLabelText("Monthly usage budget")).toHaveValue(0);
+  });
+
+  it("describes the input with the helper text", () => {
+    renderSettings();
+    const input = screen.getByLabelText("Monthly usage budget");
+    expect(input).toHaveAttribute("aria-describedby", "settings-usage-budget-helper");
+    expect(document.getElementById("settings-usage-budget-helper")).toHaveTextContent(
+      "0 disables the budget meter. The meter compares this month’s estimated API cost.",
+    );
+  });
+
+  it("updates usageBudgetUsd as the number changes", () => {
+    renderSettings();
+    fireEvent.change(screen.getByLabelText("Monthly usage budget"), { target: { value: "25" } });
+    expect(mockUpdate).toHaveBeenCalledWith({ usageBudgetUsd: 25 });
+  });
+
+  it("clamps negatives and non-numbers to 0", () => {
+    renderSettings();
+    const input = screen.getByLabelText("Monthly usage budget");
+    fireEvent.change(input, { target: { value: "-10" } });
+    expect(mockUpdate).toHaveBeenLastCalledWith({ usageBudgetUsd: 0 });
+    fireEvent.change(input, { target: { value: "" } });
+    expect(mockUpdate).toHaveBeenLastCalledWith({ usageBudgetUsd: 0 });
+  });
+
+  it("offers a reset when non-zero and clears the budget", async () => {
+    setupSettings(14, "atelier-dark", false, undefined, undefined, false, "apiCredits", { usageBudgetUsd: 50 });
+    const user = userEvent.setup();
+    renderSettings();
+    await user.click(screen.getByRole("button", { name: "Reset Monthly usage budget" }));
+    expect(mockUpdate).toHaveBeenCalledWith({ usageBudgetUsd: 0 });
+  });
+
+  it("does not offer a reset at 0", () => {
+    renderSettings();
+    expect(screen.queryByRole("button", { name: "Reset Monthly usage budget" })).not.toBeInTheDocument();
   });
 });
 
@@ -571,6 +737,7 @@ describe("SettingsScreen notifications tab", () => {
     mockSettingsState.mockReturnValue({
       defaultAgentId: "claude",
       terminalFontSize: 14,
+      usageBudgetUsd: 0,
       notifications: {
         enabled: false,
         onBlocked: true,
@@ -593,6 +760,7 @@ describe("SettingsScreen notifications tab", () => {
     mockSettingsState.mockReturnValue({
       defaultAgentId: "claude",
       terminalFontSize: 14,
+      usageBudgetUsd: 0,
       notifications: {
         enabled: true,
         onBlocked: true,
@@ -682,6 +850,7 @@ describe("SettingsScreen — tabs", () => {
     mockSettingsState.mockReturnValue({
       defaultAgentId: "claude",
       terminalFontSize: 14,
+      usageBudgetUsd: 0,
       terminalTheme: "atelier-dark",
       notifications: {
         enabled: true,
@@ -753,6 +922,39 @@ describe("SettingsScreen — tabs", () => {
   });
 });
 
+describe("SettingsScreen — grouped tab list", () => {
+  it("renders the General, System and About group labels above their tabs", () => {
+    renderSettings();
+    const tablist = screen.getByRole("tablist");
+    const labels = Array.from(tablist.querySelectorAll("[data-settings-group]"));
+    expect(labels.map((label) => label.textContent)).toEqual(["General", "System", "About"]);
+    for (const label of labels) expect(label).toHaveClass("font-mono", "uppercase", "text-micro");
+  });
+
+  it("still renders a trigger for every tab, in the flat tab order", () => {
+    renderSettings();
+    for (const tab of SETTINGS_TABS) {
+      expect(screen.getByRole("tab", { name: tab.label })).toBeInTheDocument();
+    }
+    const triggers = within(screen.getByRole("tablist")).getAllByRole("tab");
+    expect(triggers.map((trigger) => trigger.textContent)).toEqual(SETTINGS_TABS.map((tab) => tab.label));
+  });
+
+  it("treats group labels as labels, not tab stops", () => {
+    renderSettings();
+    expect(within(screen.getByRole("tablist")).getAllByRole("tab")).toHaveLength(SETTINGS_TABS.length);
+  });
+
+  it("keeps the group labels out of the keyboard tab order", () => {
+    renderSettings();
+    const tablist = screen.getByRole("tablist");
+    for (const label of tablist.querySelectorAll("[data-settings-group]")) {
+      expect(label.tagName).not.toBe("BUTTON");
+      expect(label).not.toHaveAttribute("tabindex");
+    }
+  });
+});
+
 describe("SettingsScreen — Machines tab", () => {
   it("Escape closes a nested dialog without closing Settings behind it (gitlab#367)", async () => {
     setupSettings(14);
@@ -798,6 +1000,11 @@ describe("SettingsScreen — Keyboard tab (#528)", () => {
     expect(screen.getByRole("tab", { name: "Keyboard" })).toHaveAttribute("aria-selected", "true");
     expect(screen.getByText("Command palette")).toBeInTheDocument();
     expect(screen.getByText("Workspace list (when focused)")).toBeInTheDocument();
+  });
+
+  it("hints that Change remaps a shortcut and Esc cancels", () => {
+    renderSettings(vi.fn(), "keyboard");
+    expect(screen.getByText("Use Change to remap a shortcut; Esc cancels.")).toBeInTheDocument();
   });
 });
 

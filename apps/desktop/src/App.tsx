@@ -8,7 +8,7 @@ import {
   type DragEndEvent,
 } from "@dnd-kit/core";
 import { sortableKeyboardCoordinates } from "@dnd-kit/sortable";
-import { Plus, SquareTerminal, PanelRightClose, PanelRightOpen, PanelLeftClose, PanelLeftOpen, LayoutDashboard, CircleHelp, Globe, Settings, MoreHorizontal, LayoutGrid, FolderPlus } from "lucide-react";
+import { Plus, SquareTerminal, PanelRightClose, PanelRightOpen, PanelLeftClose, PanelLeftOpen, LayoutDashboard, CircleHelp, Globe, Settings, MoreHorizontal, LayoutGrid, FolderPlus, GitCompare } from "lucide-react";
 import { toast } from "sonner";
 import { IconButton } from "@/components/atoms/IconButton";
 import { Toaster } from "@/components/ui/sonner";
@@ -35,6 +35,9 @@ import { SettingsScreen } from "@/components/organisms/SettingsScreen";
 import { ProjectScreen } from "@/components/organisms/ProjectScreen";
 import { UsageView } from "@/components/organisms/UsageView";
 import { CommandPalette } from "@/components/organisms/CommandPalette";
+import { AttentionQueue } from "@/components/organisms/AttentionQueue";
+import { MachinesScreen } from "@/components/organisms/MachinesScreen";
+import { WorkspaceCompare } from "@/components/organisms/WorkspaceCompare";
 import { ShortcutsModal } from "@/components/organisms/ShortcutsModal";
 import { NewWorkspaceDialog } from "@/components/organisms/NewWorkspaceDialog";
 import { NotificationCenter } from "@/components/organisms/NotificationCenter";
@@ -54,6 +57,14 @@ import { useElementWidth } from "@/lib/useElementWidth";
 import { SIDEBAR_WIDTH_MIN, resolveResponsiveLayout } from "@/lib/responsiveLayout";
 import { useAppBootstrap } from "@/lib/useAppBootstrap";
 import { useGlobalShortcuts } from "@/lib/useGlobalShortcuts";
+import { buildAttentionQueueItems } from "@/lib/attentionQueueData";
+import { buildAttentionHandoffPrompt } from "@/lib/attentionHandoff";
+import { attentionKey, useAttentionSnooze } from "@/store/attentionSnooze";
+import { jumpAndFocusSession } from "@/lib/jumpAndFocusSession";
+import type { AttentionQueueItem } from "@/lib/attentionQueue";
+import { useWorkspaceGitSummary } from "@/store/workspaceGitSummary";
+import { readTerminalTranscript, sendTerminalInput } from "@/lib/terminalBufferRegistry";
+import { attentionApproval } from "@/lib/attentionApproval";
 import { withShortcut } from "@/lib/shortcuts";
 import { useTrayLifecycle } from "@/lib/useTrayLifecycle";
 import { useTraySync } from "@/lib/useTraySync";
@@ -134,6 +145,8 @@ function App() {
   const focusNextBlockedSessionRaw = useWorkspaces((s) => s.focusNextBlockedSession);
   const focusPreviousBlockedSessionRaw = useWorkspaces((s) => s.focusPreviousBlockedSession);
   const jumpToSession = useWorkspaces((s) => s.jumpToSession);
+  const flagSession = useWorkspaces((s) => s.flagSession);
+  const muteSession = useWorkspaces((s) => s.muteSession);
   const createWorkspace = useWorkspaces((s) => s.create);
   const defaultAgentId = useSettings((s) => s.defaultAgentId);
   const globalLaunchDefaults = useSettings((s) => s.defaultLaunchOptions);
@@ -181,6 +194,9 @@ function App() {
   const { requestClose: requestClosePane, confirmDialogJsx: closePaneConfirmDialogJsx } = useConfirmedPaneClose();
   const activeProfiles = useHostProfiles(activeWorkspace?.remoteHost);
 
+  const allProjects = useProjects((s) => s.projects);
+  const gitSummary = useWorkspaceGitSummary((s) => (activeId ? s.byWorkspace[activeId] : undefined));
+  const gitByWorkspace = useWorkspaceGitSummary((s) => s.byWorkspace);
   const activeWorkspaceProject = useProjects((s) =>
     activeWorkspace ? s.projects.find((p) => p.id === activeWorkspace.projectId) : undefined,
   );
@@ -198,9 +214,36 @@ function App() {
   const activeAccountLabel = activeStatsId ? findProfile(activeProfiles, focusedSession?.launchOptions?.accountId)?.label : undefined;
   const activeIdentity = activeAccountLabel ? `${activeAccountLabel}@${hostKeyFor(activeWorkspace?.remoteHost)}` : undefined;
   const activeSessionStats = useSessionStats((s) => (activeStatsId ? s.byId[activeStatsId] : undefined));
+  const allStatsById = useSessionStats((s) => s.byId);
 
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [paletteInitialQuery, setPaletteInitialQuery] = useState<string | undefined>(undefined);
+  const [attentionIndex, setAttentionIndex] = useState(0);
+  const [attentionClock, setAttentionClock] = useState(() => Date.now());
+  const snoozedUntil = useAttentionSnooze((s) => s.snoozedUntil);
+  const snoozeAttention = useAttentionSnooze((s) => s.snooze);
+
+  const allAttentionItems = useMemo(
+    () =>
+      buildAttentionQueueItems(workspaces, layouts, allProjects, attentionClock, {
+        statsById: allStatsById,
+        gitByWorkspace,
+        transcriptFor: readTerminalTranscript,
+      }),
+    [workspaces, layouts, allProjects, allStatsById, gitByWorkspace, attentionClock],
+  );
+  const attentionItems = useMemo(
+    () =>
+      allAttentionItems.filter((item) => {
+        const until = snoozedUntil[attentionKey(item.workspaceId, item.sessionId)];
+        return until === undefined || until <= attentionClock;
+      }),
+    [allAttentionItems, snoozedUntil, attentionClock],
+  );
+  const snoozedAttentionCount = useMemo(
+    () => Object.values(snoozedUntil).filter((until) => until > attentionClock).length,
+    [snoozedUntil, attentionClock],
+  );
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [newWorkspaceOpen, setNewWorkspaceOpen] = useState(false);
   const layout = useSettings((s) => s.layout);
@@ -251,22 +294,34 @@ function App() {
   }, [activeId, panelRevealRequest, panelFits, setPanelCollapsed]);
   const [fullscreenSessionId, setFullscreenSessionId] = useState<string | undefined>(undefined);
   const mainView = layout.mainView;
-  // In-memory only, one level deep: lets Project/Usage's Back return to the
-  // screen they were opened from. goBack clears it so two screens opened from
-  // each other can't bounce Back between themselves forever.
-  const previousMainViewRef = useRef<MainView | undefined>(undefined);
+  useEffect(() => {
+    if (mainView.kind !== "attention") return;
+    setAttentionIndex((index) => (index >= attentionItems.length ? Math.max(0, attentionItems.length - 1) : index));
+  }, [attentionItems.length, mainView.kind]);
+
+  useEffect(() => {
+    if (mainView.kind !== "attention") return;
+    setAttentionClock(Date.now());
+    const id = window.setInterval(() => setAttentionClock(Date.now()), 30_000);
+    return () => window.clearInterval(id);
+  }, [mainView.kind]);
+  // In-memory, bounded back stack: lets Project/Usage's Back walk the screen
+  // history instead of falling straight through to the workspace.
+  const viewHistoryRef = useRef<MainView[]>([]);
+  const VIEW_HISTORY_LIMIT = 20;
   const setMainView = useCallback(
     (updater: MainView | ((prev: MainView) => MainView)) => {
       const current = useSettings.getState().layout.mainView;
       const next = typeof updater === "function" ? updater(current) : updater;
-      if (!isSameMainView(current, next)) previousMainViewRef.current = current;
+      if (!isSameMainView(current, next)) {
+        viewHistoryRef.current = [...viewHistoryRef.current, current].slice(-VIEW_HISTORY_LIMIT);
+      }
       void updateLayout({ mainView: next });
     },
     [updateLayout],
   );
   const goBack = useCallback((): MainView => {
-    const target = previousMainViewRef.current ?? { kind: "workspace" };
-    previousMainViewRef.current = undefined;
+    const target = viewHistoryRef.current.pop() ?? { kind: "workspace" };
     void updateLayout({ mainView: target });
     return target;
   }, [updateLayout]);
@@ -278,10 +333,10 @@ function App() {
   const viewingProject = useProjects((s) =>
     mainView.kind === "project" ? s.projects.find((p) => p.id === mainView.projectId) : undefined,
   );
-  const closeMainView = useCallback(
-    () => setMainView((v) => (v.kind === "workspace" ? v : { kind: "workspace" })),
-    [setMainView],
-  );
+  const closeMainView = useCallback(() => {
+    viewHistoryRef.current = [];
+    setMainView((v) => (v.kind === "workspace" ? v : { kind: "workspace" }));
+  }, [setMainView]);
   // Shared by SettingsScreen/CommandPalette/ShortcutsModal's onClose — only
   // refocus the terminal when the workspace view is what's left showing;
   // `isWorkspaceView` is passed explicitly rather than read from `mainView`
@@ -325,6 +380,22 @@ function App() {
   const openUsage = useCallback(() => {
     setMainView({ kind: "usage" });
   }, [setMainView]);
+  const openAttentionQueue = useCallback(() => {
+    setAttentionIndex(0);
+    setMainView({ kind: "attention" });
+  }, [setMainView]);
+  const openMachines = useCallback(() => {
+    setMainView({ kind: "machines" });
+  }, [setMainView]);
+  const openCompare = useCallback(() => {
+    const left = activeWorkspace ?? workspaces[0];
+    const right = workspaces.find((w) => w.id !== left?.id);
+    if (!left || !right) {
+      toast.error("Need two workspaces to compare");
+      return;
+    }
+    setMainView({ kind: "compare", leftWorkspaceId: left.id, rightWorkspaceId: right.id });
+  }, [activeWorkspace, workspaces, setMainView]);
   const leaveToPreviousView = useCallback(() => {
     focusActiveTerminalIfWorkspace(goBack().kind === "workspace");
   }, [goBack, focusActiveTerminalIfWorkspace]);
@@ -335,6 +406,40 @@ function App() {
     closeMainView();
     focusActiveTerminalIfWorkspace(true);
   }, [activeId, closeMainView, focusActiveTerminalIfWorkspace]);
+  const openAttentionItem = useCallback((item: AttentionQueueItem) => {
+    setMainView({ kind: "workspace" });
+    jumpAndFocusSession(item.workspaceId, item.sessionId);
+  }, [setMainView]);
+  const reviewAttentionItem = useCallback((item: AttentionQueueItem) => {
+    openAttentionItem(item);
+    revealWorkspacePanelTab(item.workspaceId, "diff");
+  }, [openAttentionItem]);
+  const handoffAttentionItem = useCallback((item: AttentionQueueItem) => {
+    handleOpenWorkspace(item.workspaceId);
+    addSession(item.workspaceId, undefined, buildAttentionHandoffPrompt(item));
+    toast("Handed off to a new pane", { description: `${item.sessionName} · the brief is preloaded.` });
+  }, [addSession, handleOpenWorkspace]);
+  const sendAttentionKeystroke = useCallback((item: AttentionQueueItem, keystroke: string) => {
+    handleOpenWorkspace(item.workspaceId);
+    let attempts = 0;
+    const trySend = () => {
+      const layout = useWorkspaces.getState().layouts[item.workspaceId];
+      const session = layout?.root
+        ? collectLeaves(layout.root).find((leaf) => leaf.session.sessionId === item.sessionId)?.session
+        : undefined;
+      if (!session || session.status !== "blocked") {
+        toast("Prompt already resolved", { description: "Nothing was sent to the pane." });
+        return;
+      }
+      if (sendTerminalInput(item.sessionId, keystroke)) {
+        toast("Sent to the pane", { description: `${item.sessionName} · ${keystroke.trim() || "Enter"}` });
+        return;
+      }
+      if (++attempts < 20) window.setTimeout(trySend, 100);
+      else toast.error("Couldn't reach the pane", { description: "Open the workspace and approve there." });
+    };
+    window.setTimeout(trySend, 100);
+  }, [handleOpenWorkspace]);
   // Jumping to a blocked session focuses it in its workspace, but that
   // workspace stays hidden behind the Dashboard/Settings/Project overlay
   // unless the jump also returns to the workspace view.
@@ -513,6 +618,7 @@ function App() {
     addSession: launchAgentSession,
     addTerminalSession,
     goToDashboard,
+    openAttentionQueue,
     openSettings,
     openWorkspace: handleOpenWorkspace,
     splitPane,
@@ -693,7 +799,13 @@ function App() {
 
   return (
     <TooltipProvider>
-    <main className="flex h-screen flex-col bg-background">
+    <div className="flex h-screen flex-col bg-background">
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:fixed focus:left-2 focus:top-2 focus:z-[200] focus:rounded-md focus:border focus:border-border focus:bg-card focus:px-3 focus:py-2 focus:text-sm focus:ring-2 focus:ring-ring"
+      >
+        Skip to content
+      </a>
       <header data-tauri-drag-region className="flex h-10 shrink-0 items-center gap-3 border-b border-border bg-card/60 px-4">
         <div className="flex shrink-0 items-center gap-1.5">
           <Tooltip>
@@ -776,6 +888,23 @@ function App() {
                 {layoutActions.map(renderToolbarAction)}
               </>
             )}
+            {activeId && gitSummary && gitSummary.files > 0 && (
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <button
+                    type="button"
+                    onClick={() => revealWorkspacePanelTab(activeId, "diff")}
+                    className="flex h-7 shrink-0 items-center gap-1.5 rounded-md border border-border px-2 font-mono text-xs text-muted-foreground transition-colors hover:bg-surface-2 hover:text-foreground focus-ring"
+                  >
+                    <GitCompare className="size-3.5" aria-hidden="true" />
+                    <span>{gitSummary.files} change{gitSummary.files === 1 ? "" : "s"}</span>
+                    <span className="text-pulse">+{gitSummary.added}</span>
+                    <span className="text-destructive">−{gitSummary.removed}</span>
+                  </button>
+                </TooltipTrigger>
+                <TooltipContent>{withShortcut("Review changes", "panel-diff")}</TooltipContent>
+              </Tooltip>
+            )}
             <WorkspaceSettingsButton
               workspace={toolbarWorkspace}
               icon={MoreHorizontal}
@@ -801,7 +930,7 @@ function App() {
               <TooltipTrigger asChild>
                 <button
                   type="button"
-                  onClick={focusNextBlockedSession}
+                  onClick={openAttentionQueue}
                   className={cn(ATTENTION_BUTTON_CLASSES, "rounded-full px-2 py-0.5")}
                 >
                   {blockedPosition
@@ -809,7 +938,7 @@ function App() {
                     : blockedSessionLabel(blockedSessionCount)}
                 </button>
               </TooltipTrigger>
-              <TooltipContent>{withShortcut("Jump to the next session that needs you", "next-blocked")}</TooltipContent>
+              <TooltipContent>{withShortcut("Open the Attention Queue", "attention-queue")}</TooltipContent>
             </Tooltip>
           )}
           <UsageWarningBadge indicator={usageWarning} onClick={openUsage} />
@@ -851,8 +980,12 @@ function App() {
           width={effectiveSidebarWidth}
           collapsed={sidebarCollapsed}
           onOpenProject={openProject}
+          onOpenSession={(workspaceId, sessionId) => {
+            setMainView({ kind: "workspace" });
+            jumpToSession(workspaceId, sessionId);
+          }}
           blockedSessionCount={blockedSessionCount}
-          onGoToNextBlocked={focusNextBlockedSession}
+          onOpenAttentionQueue={openAttentionQueue}
           isWorkspaceView={isWorkspaceView}
           activeProjectId={mainView.kind === "project" ? mainView.projectId : undefined}
         />
@@ -866,7 +999,7 @@ function App() {
           />
         )}
 
-        <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
+        <main id="main-content" tabIndex={-1} className="flex min-w-0 flex-1 flex-col overflow-hidden outline-none">
         <div className="relative flex flex-1 overflow-hidden">
         <section
           className="relative flex min-w-0 flex-1 flex-col overflow-hidden"
@@ -918,13 +1051,76 @@ function App() {
                       onOpenFolder={(agentId) => void handleOpenFolder(agentId)}
                       onOpenRemoteFolder={(host, folder, agentId) => void handleOpenRemoteFolder(host, folder, agentId)}
                       onAddSshHost={() => openSettings("machines")}
+                      onNewWorkspace={() => setNewWorkspaceOpen(true)}
+                      onOpenMachines={openMachines}
                     />
                   </div>
                 )}
 
                 {mainView.kind === "usage" && (
                   <div className={MAIN_VIEW_OVERLAY_CLASSNAME}>
-                    <UsageView onClose={leaveToPreviousView} />
+                    <UsageView onClose={leaveToPreviousView} onOpenWorkspace={handleOpenWorkspace} />
+                  </div>
+                )}
+
+                {mainView.kind === "compare" && (
+                  <div className={MAIN_VIEW_OVERLAY_CLASSNAME}>
+                    <WorkspaceCompare
+                      leftWorkspaceId={mainView.leftWorkspaceId}
+                      rightWorkspaceId={mainView.rightWorkspaceId}
+                      onClose={leaveToPreviousView}
+                      onPickLeft={(id) => setMainView((v) => (v.kind === "compare" ? { ...v, leftWorkspaceId: id } : v))}
+                      onPickRight={(id) => setMainView((v) => (v.kind === "compare" ? { ...v, rightWorkspaceId: id } : v))}
+                    />
+                  </div>
+                )}
+
+                {mainView.kind === "machines" && (
+                  <div className={MAIN_VIEW_OVERLAY_CLASSNAME}>
+                    <MachinesScreen
+                      onClose={leaveToPreviousView}
+                      onOpenWorkspace={handleOpenWorkspace}
+                      onAddMachine={() => openSettings("machines")}
+                    />
+                  </div>
+                )}
+
+                {mainView.kind === "attention" && (
+                  <div className={MAIN_VIEW_OVERLAY_CLASSNAME}>
+                    <AttentionQueue
+                      items={attentionItems}
+                      selectedIndex={Math.min(attentionIndex, Math.max(0, attentionItems.length - 1))}
+                      onSelect={setAttentionIndex}
+                      onOpen={openAttentionItem}
+                      onReview={reviewAttentionItem}
+                      onApprove={sendAttentionKeystroke}
+                      onDeny={(item) => {
+                        const verdict = attentionApproval({
+                          tool: item.tool,
+                          command: item.command,
+                          options: item.options ?? [],
+                          summary: item.summary,
+                          detail: item.detail,
+                        });
+                        if (verdict?.kind === "deny") sendAttentionKeystroke(item, verdict.keystroke);
+                      }}
+                      onHandoff={handoffAttentionItem}
+                      onSnooze={(item) => {
+                        snoozeAttention(item.workspaceId, item.sessionId, 30);
+                        toast("Snoozed for 30 minutes", { description: `${item.sessionName} will return to the queue.` });
+                      }}
+                      onClose={() => {
+                        closeMainView();
+                        focusActiveTerminalIfWorkspace(true);
+                      }}
+                      onFlag={(item) => flagSession(item.workspaceId, item.sessionId, !item.flagged)}
+                      onMute={(item) => muteSession(item.workspaceId, item.sessionId, !item.muted)}
+                      stats={{
+                        blocked: attentionItems.length,
+                        machines: new Set(attentionItems.map((item) => item.host ?? "local")).size,
+                        snoozed: snoozedAttentionCount,
+                      }}
+                    />
                   </div>
                 )}
 
@@ -984,6 +1180,7 @@ function App() {
                         handleDragEnd={handleDragEnd}
                         launchAgentSession={launchAgentSession}
                         handleShortcut={handleShortcut}
+                        onOpenAttentionQueue={openAttentionQueue}
                       />
                     );
                   })()}
@@ -1046,7 +1243,7 @@ function App() {
           );
         })()}
         </div>
-        </div>
+        </main>
       </div>
 
       <CommandPalette
@@ -1055,6 +1252,9 @@ function App() {
         onClose={() => { setPaletteOpen(false); focusActiveTerminalIfWorkspace(isWorkspaceView); }}
         onSelectWorkspace={(id) => { handleOpenWorkspace(id); setPaletteOpen(false); }}
         onOpenDashboard={() => { goToDashboard(); setPaletteOpen(false); }}
+        onOpenAttentionQueue={() => { openAttentionQueue(); setPaletteOpen(false); }}
+        onOpenMachines={() => { openMachines(); setPaletteOpen(false); }}
+        onOpenCompare={() => { openCompare(); setPaletteOpen(false); }}
         onOpenUsage={() => { openUsage(); setPaletteOpen(false); }}
         onOpenSettings={(tab) => { openSettings(tab); setPaletteOpen(false); }}
         onOpenProject={(id) => { openProject(id); setPaletteOpen(false); }}
@@ -1074,6 +1274,7 @@ function App() {
         canReorganizeLayout={canReorganizeLayout}
         blockedSessionCount={blockedSessionCount}
         onGoToNextBlocked={focusNextBlockedSession}
+        showPreview
       />
       <NewWorkspaceDialog open={newWorkspaceOpen} onOpenChange={setNewWorkspaceOpen} onLaunch={launchNewWorkspace} />
       <ShortcutsModal open={shortcutsOpen} onClose={() => { setShortcutsOpen(false); focusActiveTerminalIfWorkspace(isWorkspaceView); }} />
@@ -1083,7 +1284,7 @@ function App() {
         <span key={announcementId}>{announcement}</span>
       </div>
       <Toaster position="bottom-right" />
-    </main>
+    </div>
     </TooltipProvider>
   );
 }

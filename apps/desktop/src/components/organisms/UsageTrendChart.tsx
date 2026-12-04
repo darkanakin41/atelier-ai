@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { SegmentedControl } from "@/components/molecules/SegmentedControl";
 import { UsageTrendTooltip } from "@/components/molecules/UsageTrendTooltip";
-import { totalTokens, type DayTrend } from "@/lib/usage";
+import { fmtCost, fmtTokens, totalTokens, type DayTrend } from "@/lib/usage";
 import { costFor, tierChartColor } from "@/lib/modelPricing";
 
 export type TrendMetric = "cost" | "tokens";
@@ -31,6 +31,8 @@ export function UsageTrendChart({ days, metric, onMetricChange }: {
   const [hoverIndex, setHoverIndex] = useState<number | null>(null);
 
   const maxValue = Math.max(1, ...days.map((d) => metricValue(d, metric)));
+  const valueLabel = (day: DayTrend) => (metric === "cost" ? fmtCost(day.totalCost) : fmtTokens(day.totalTokens));
+  const dataDescription = days.map((day) => `${weekdayLabel(day.date)}: ${valueLabel(day)}`).join("; ");
   const mean = days.length > 0 ? days.reduce((sum, d) => sum + metricValue(d, metric), 0) / days.length : 0;
   const meanY = VIEWBOX_UNITS - (mean / maxValue) * VIEWBOX_UNITS;
   const barSlot = VIEWBOX_UNITS / Math.max(1, days.length);
@@ -50,7 +52,7 @@ export function UsageTrendChart({ days, metric, onMetricChange }: {
       <div className="relative" style={{ height: CHART_HEIGHT }}>
         <svg
           role="img"
-          aria-label="Daily usage trend, stacked by model tier"
+          aria-label={`Daily usage trend (${metric}), stacked by model tier. ${dataDescription}`}
           viewBox={`0 0 ${VIEWBOX_UNITS} ${VIEWBOX_UNITS}`}
           preserveAspectRatio="none"
           className="h-full w-full"
@@ -109,6 +111,17 @@ export function UsageTrendChart({ days, metric, onMetricChange }: {
           </div>
         )}
       </div>
+      <table className="sr-only">
+        <caption>Daily {metric} trend by date</caption>
+        <thead>
+          <tr><th scope="col">Date</th><th scope="col">Value</th></tr>
+        </thead>
+        <tbody>
+          {days.map((day) => (
+            <tr key={day.date}><th scope="row">{`${day.date} (${weekdayLabel(day.date)})`}</th><td>{valueLabel(day)}</td></tr>
+          ))}
+        </tbody>
+      </table>
       <div className="relative h-4">
         {days.map((day, i) =>
           i % 7 === 0 ? (

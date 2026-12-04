@@ -157,11 +157,11 @@ describe("WorkspaceRow", () => {
     expect(subtitle.textContent).not.toContain("·");
   });
 
-  it("subtitle contains 'run' text when workspace.sessionCount > 0", () => {
+  it("subtitle contains 'session' text when workspace.sessionCount > 0", () => {
     const ws = makeWorkspace({ sessionCount: 3, lastOpenedAt: undefined });
     render(<WorkspaceRow {...DEFAULT_PROPS} workspace={ws} />);
     const subtitle = screen.getByText(/Claude Code/);
-    expect(subtitle.textContent).toContain("run");
+    expect(subtitle.textContent).toContain("session");
   });
 
   it("shows the numeric blocked badge when blockedCount > 0", () => {

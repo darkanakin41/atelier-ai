@@ -147,4 +147,40 @@ describe("DiffFileListItem", () => {
     fireEvent.click(await screen.findByText("Discard changes"));
     expect(onDiscard).toHaveBeenCalledTimes(1);
   });
+
+  it("shows a 'Mark reviewed' toggle that calls onToggleReviewed without selecting the row", () => {
+    const onSelect = vi.fn();
+    const onToggleReviewed = vi.fn();
+    render(
+      <DiffFileListItem path="src/a.rs" status="M" selected={false} onSelect={onSelect} onToggleReviewed={onToggleReviewed} reviewed={false} />,
+    );
+    const toggle = screen.getByRole("button", { name: "Mark src/a.rs reviewed" });
+    expect(toggle.querySelector("svg")).toHaveClass("lucide-circle");
+    fireEvent.click(toggle);
+    expect(onToggleReviewed).toHaveBeenCalledTimes(1);
+    expect(onSelect).not.toHaveBeenCalled();
+  });
+
+  it("shows a Check icon on the toggle and dims the row when reviewed", () => {
+    render(
+      <DiffFileListItem path="src/a.rs" status="M" selected={false} onSelect={() => {}} onToggleReviewed={() => {}} reviewed />,
+    );
+    const toggle = screen.getByRole("button", { name: "Mark src/a.rs unreviewed" });
+    expect(toggle.querySelector("svg")).toHaveClass("lucide-check");
+    const rowButton = screen.getByText("src/a.rs").closest("button")!;
+    expect(rowButton.className.split(" ")).toContain("opacity-60");
+  });
+
+  it("does not dim the row when not reviewed", () => {
+    render(
+      <DiffFileListItem path="src/a.rs" status="M" selected={false} onSelect={() => {}} onToggleReviewed={() => {}} reviewed={false} />,
+    );
+    const rowButton = screen.getByText("src/a.rs").closest("button")!;
+    expect(rowButton.className.split(" ")).not.toContain("opacity-60");
+  });
+
+  it("renders no reviewed toggle when onToggleReviewed is not provided", () => {
+    render(<DiffFileListItem path="src/a.rs" status="M" selected={false} onSelect={() => {}} />);
+    expect(screen.queryByRole("button", { name: /mark .* reviewed/i })).not.toBeInTheDocument();
+  });
 });

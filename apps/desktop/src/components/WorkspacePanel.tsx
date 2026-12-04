@@ -37,6 +37,7 @@ import { ErrorBoundary } from "@/components/atoms/ErrorBoundary";
 import { EmptyState } from "@/components/atoms/EmptyState";
 import { useRecentFiles } from "@/store/recentFiles";
 import { useWorkspaceFileIndex } from "@/store/workspaceFileIndex";
+import { useWorkspaceGitSummary } from "@/store/workspaceGitSummary";
 import { buildScriptInvocation } from "@/lib/buildScriptInvocation";
 import { fetchNpmScripts, fetchRunConfig, fetchMakeTargets, type NpmScriptsData, type RunConfig } from "@/lib/npmScripts";
 import { SkillList } from "@/components/organisms/SkillList";
@@ -302,6 +303,7 @@ export function WorkspacePanel({
       if (diffRequestIdRef.current === requestId) {
         setDiffSection({ status: "done", data: files, error: null });
         setDiffUpdatedAt(Date.now());
+        useWorkspaceGitSummary.getState().setSummary(workspaceId, files);
         // The "unstaged" scope forces every entry's `staged` flag to false, so
         // it can't tell "nothing staged" apart from "staged files exist but
         // aren't shown here" — only trust "all"/"staged" fetches to update this.
@@ -324,7 +326,7 @@ export function WorkspacePanel({
       ? readRemoteGitDiff(remoteHost, activeRoot, diffScope)
       : readGitDiff(activeRoot, diffScope);
     return fetcher.then(applyIfCurrent).catch(applyErrorIfCurrent);
-  }, [activeRoot, remoteHost, diffScope]);
+  }, [activeRoot, remoteHost, diffScope, workspaceId]);
   // Scope toggling changes fetchGitDiff's identity on every click; keep the
   // git-watch effect below off that churn (it would otherwise tear down and
   // recreate the OS file watcher on each scope switch) by reading the latest
@@ -567,9 +569,10 @@ export function WorkspacePanel({
       (layout?.root ? collectLeaves(layout.root).find((l) => TERMINAL_PANE_KINDS.has(l.session.kind))?.session.sessionId : undefined);
     if (!sessionId) {
       toast.error("No terminal to insert into");
-      return;
+      return false;
     }
     window.dispatchEvent(new CustomEvent(`insert-text:${sessionId}`, { detail: text }));
+    return true;
   };
 
   const handleInsertIntoTerminal = (path: string) => dispatchInsertText(quotePathForShell(path));
@@ -863,6 +866,7 @@ export function WorkspacePanel({
           hasStagedChanges={hasStagedChanges}
           onCommit={handleCommit}
           commitBoxKey={`${activeRoot}:${remoteHost ?? ""}`}
+          onSendReview={(brief) => dispatchInsertText(brief)}
         />
       </div>
       {/* Preview tab — floating-browser controls only; the rendered page itself

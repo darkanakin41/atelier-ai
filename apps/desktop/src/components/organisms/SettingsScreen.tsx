@@ -17,6 +17,7 @@ import { SegmentedControl } from "@/components/molecules/SegmentedControl";
 import type { BillingPlan } from "@/store/settings";
 import { LaunchControls } from "@/components/molecules/LaunchControls";
 import { SettingsSectionHeader } from "@/components/molecules/SettingsSectionHeader";
+import { PageHeader } from "@/components/molecules/PageHeader";
 import { PreviewBrowserPathRow } from "@/components/molecules/PreviewBrowserPathRow";
 import { FormRow } from "@/components/molecules/FormRow";
 import { MachineAccounts } from "@/components/organisms/MachineAccounts";
@@ -24,7 +25,13 @@ import { ChangelogPanel } from "@/components/organisms/ChangelogPanel";
 import { AboutDiagnostics } from "@/components/organisms/AboutDiagnostics";
 import { CHANGELOG_ENTRIES } from "@/lib/changelog";
 import { type AgentId } from "@/lib/agents";
-import { DARK_THEMES, SYSTEM_THEME, TERMINAL_THEMES, DEFAULT_TERMINAL_FONT_SIZE } from "@/lib/terminalThemes";
+import {
+  DARK_THEMES,
+  SYSTEM_THEME,
+  TERMINAL_THEMES,
+  DEFAULT_TERMINAL_FONT_SIZE,
+  DEFAULT_TERMINAL_THEME,
+} from "@/lib/terminalThemes";
 import {
   MIN_TERMINAL_FONT_SIZE,
   MAX_TERMINAL_FONT_SIZE,
@@ -35,7 +42,8 @@ import {
 import { ThemeSelect } from "@/components/molecules/ThemeSelect";
 import { Eyebrow } from "@/components/atoms/Eyebrow";
 import { useSettings } from "@/store/settings";
-import { SETTINGS_TABS } from "@/lib/settingsTabs";
+import { SETTINGS_TABS, SETTINGS_TAB_GROUPS } from "@/lib/settingsTabs";
+import { cn } from "@/lib/utils";
 import { SETTINGS_SECTIONS, searchSettings, type SettingsSection, type SettingsSectionId } from "@/lib/settingsSearch";
 import { useEscapeToClose } from "@/lib/useEscapeToClose";
 import { BackLink } from "@/components/atoms/BackLink";
@@ -43,6 +51,12 @@ import { ShortcutList } from "@/components/organisms/ShortcutList";
 import { AgentPicker } from "@/components/molecules/AgentPicker";
 
 const THEME_OPTIONS = [{ id: SYSTEM_THEME, name: "System" }, ...TERMINAL_THEMES];
+
+// The store keeps its DEFAULTS private, so the ones this screen resets to are
+// mirrored here — keep them in step with store/settings.ts.
+const DEFAULT_SCREEN_READER_MODE = true;
+const DEFAULT_COPY_ON_SELECT = false;
+const DEFAULT_NOTIFICATIONS_ENABLED = true;
 
 export function SettingsScreen({
   onClose,
@@ -55,6 +69,7 @@ export function SettingsScreen({
 }) {
   const settings = useSettings();
   const n = settings.notifications;
+  const usageBudgetUsd = settings.usageBudgetUsd ?? 0;
   const set = (patch: Partial<typeof n>) => settings.update({ notifications: { ...n, ...patch } });
   const [fontSizeDraft, setFontSizeDraft] = useState<string | null>(null);
   const [query, setQuery] = useState("");
@@ -151,7 +166,12 @@ export function SettingsScreen({
         </div>
 
         {/* Theme — drives both the terminal palette and the app chrome */}
-        <FormRow label="Theme" htmlFor="settings-terminal-theme">
+        <FormRow
+          label="Theme"
+          htmlFor="settings-terminal-theme"
+          modified={settings.terminalTheme !== DEFAULT_TERMINAL_THEME}
+          onReset={() => settings.update({ terminalTheme: DEFAULT_TERMINAL_THEME })}
+        >
           <ThemeSelect
             id="settings-terminal-theme"
             value={settings.terminalTheme}
@@ -165,6 +185,8 @@ export function SettingsScreen({
             label="Dark theme"
             htmlFor="settings-system-dark-theme"
             helper="Used while the OS is in dark mode; Atelier Light is used otherwise."
+            modified={settings.systemDarkTheme !== DEFAULT_TERMINAL_THEME}
+            onReset={() => settings.update({ systemDarkTheme: DEFAULT_TERMINAL_THEME })}
           >
             <ThemeSelect
               id="settings-system-dark-theme"
@@ -180,6 +202,8 @@ export function SettingsScreen({
           label="Terminal screen-reader output"
           helper="Optimizes terminal rendering for assistive tech. Doesn't affect the rest of the app."
           checked={settings.screenReaderMode}
+          modified={settings.screenReaderMode !== DEFAULT_SCREEN_READER_MODE}
+          onReset={() => settings.update({ screenReaderMode: DEFAULT_SCREEN_READER_MODE })}
           onChange={(v) => settings.update({ screenReaderMode: v })}
         />
       </>
@@ -215,6 +239,8 @@ export function SettingsScreen({
           label="Copy on select"
           helper="Copies terminal text to the clipboard as soon as you select it with the mouse."
           checked={settings.copyOnSelect}
+          modified={settings.copyOnSelect !== DEFAULT_COPY_ON_SELECT}
+          onReset={() => settings.update({ copyOnSelect: DEFAULT_COPY_ON_SELECT })}
           onChange={(v) => settings.update({ copyOnSelect: v })}
         />
       </>
@@ -284,6 +310,30 @@ export function SettingsScreen({
             Subscription leads with quota, since dollar figures are only an equivalent estimate. API credits leads with cost.
           </p>
         </div>
+
+        <FormRow
+          label="Monthly usage budget"
+          htmlFor="settings-usage-budget"
+          modified={usageBudgetUsd !== 0}
+          onReset={() => settings.update({ usageBudgetUsd: 0 })}
+        >
+          <Input
+            id="settings-usage-budget"
+            type="number"
+            min={0}
+            step={1}
+            value={String(usageBudgetUsd)}
+            aria-describedby="settings-usage-budget-helper"
+            onChange={(e) => {
+              const next = Number(e.target.value);
+              settings.update({ usageBudgetUsd: Number.isFinite(next) && next > 0 ? next : 0 });
+            }}
+            className="w-32"
+          />
+          <p id="settings-usage-budget-helper" className="font-mono text-xs text-subtle-foreground">
+            0 disables the budget meter. The meter compares this month’s estimated API cost.
+          </p>
+        </FormRow>
       </>
     ),
     privacy: (
@@ -305,7 +355,14 @@ export function SettingsScreen({
     ),
     notifications: (
       <>
-        <ToggleRow id="notif-enabled" label="Enable notifications" checked={n.enabled} onChange={(v) => set({ enabled: v })} />
+        <ToggleRow
+          id="notif-enabled"
+          label="Enable notifications"
+          checked={n.enabled}
+          modified={n.enabled !== DEFAULT_NOTIFICATIONS_ENABLED}
+          onReset={() => set({ enabled: DEFAULT_NOTIFICATIONS_ENABLED })}
+          onChange={(v) => set({ enabled: v })}
+        />
         <fieldset className="m-0 flex flex-col gap-4 border-t-0 border-r-0 border-b-0 border-l border-border/40 p-0 pl-4">
           <Eyebrow as="legend" tone="field">Notify me when</Eyebrow>
           <ToggleRow id="notif-blocked" label="Agent is blocked" checked={n.onBlocked} disabled={!n.enabled} onChange={(v) => set({ onBlocked: v })} />
@@ -324,7 +381,19 @@ export function SettingsScreen({
     ),
     keyboard: (
       <>
-        <ShortcutList groups={shortcutGroups} />
+        <p className="font-mono text-xs text-subtle-foreground">
+          Use Change to remap a shortcut; Esc cancels.
+        </p>
+        <ShortcutList
+          groups={shortcutGroups}
+          overrides={settings.shortcutOverrides ?? {}}
+          onChange={(id, chord) => {
+            const next = { ...(settings.shortcutOverrides ?? {}) };
+            if (chord) next[id] = chord;
+            else delete next[id];
+            void settings.update({ shortcutOverrides: next });
+          }}
+        />
       </>
     ),
     about: (
@@ -360,35 +429,36 @@ export function SettingsScreen({
       <div className="mx-auto flex w-full max-w-4xl flex-col gap-6">
         <div>
           <BackLink onClick={onClose} />
-          <div className="flex items-end justify-between gap-4">
-            <div className="flex flex-col gap-1">
-              <h1 ref={headingRef} tabIndex={-1} className="font-mono text-xs font-semibold tracking-[0.2em] uppercase outline-none">
-                Settings
-              </h1>
-              <p className="font-mono text-xs text-subtle-foreground">Changes apply immediately.</p>
-            </div>
-            <div className="relative w-64">
-              <Search
-                className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-subtle-foreground"
-                aria-hidden="true"
-              />
-              <Input
-                ref={searchRef}
-                id="settings-search"
-                type="search"
-                aria-label="Search settings"
-                placeholder="Search settings"
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key !== "Escape" || query === "") return;
-                  e.stopPropagation();
-                  setQuery("");
-                }}
-                className="pl-8"
-              />
-            </div>
-          </div>
+          <PageHeader
+            eyebrow="Settings"
+            title="Settings"
+            titleRef={headingRef}
+            titleTabIndex={-1}
+            meta="Changes apply immediately."
+            actions={
+              <div className="relative w-64">
+                <Search
+                  className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-subtle-foreground"
+                  aria-hidden="true"
+                />
+                <Input
+                  ref={searchRef}
+                  id="settings-search"
+                  type="search"
+                  aria-label="Search settings"
+                  placeholder="Search settings"
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key !== "Escape" || query === "") return;
+                    e.stopPropagation();
+                    setQuery("");
+                  }}
+                  className="pl-8"
+                />
+              </div>
+            }
+          />
         </div>
 
         <Tabs
@@ -401,11 +471,29 @@ export function SettingsScreen({
           className="w-full gap-10"
         >
           <TabsList variant="line" className="w-40 shrink-0">
-            {SETTINGS_TABS.map(({ id, label, icon: Icon }) => (
-              <TabsTrigger key={id} value={id} className="gap-2">
-                <Icon className="size-3.5" />
-                {label}
-              </TabsTrigger>
+            {SETTINGS_TAB_GROUPS.map((group, index) => (
+              <div
+                key={group.id}
+                role="presentation"
+                className={cn(
+                  "flex w-full flex-col gap-1",
+                  index > 0 && "mt-1 border-t border-border/40 pt-2",
+                )}
+              >
+                <Eyebrow
+                  tone="section"
+                  data-settings-group={group.id}
+                  className="px-1.5 text-micro tracking-[0.14em]"
+                >
+                  {group.label}
+                </Eyebrow>
+                {group.tabs.map(({ id, label, icon: Icon }) => (
+                  <TabsTrigger key={id} value={id} className="gap-2">
+                    <Icon className="size-3.5" />
+                    {label}
+                  </TabsTrigger>
+                ))}
+              </div>
             ))}
           </TabsList>
 

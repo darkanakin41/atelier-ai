@@ -25,6 +25,7 @@ export function CommandPaletteGhostItem({ item, isActive, matchIndices, onActiva
   return (
     <button
       type="button"
+      tabIndex={-1}
       onClick={onActivate}
       onMouseEnter={onHover}
       className={cn(

@@ -30,6 +30,13 @@ describe("Breadcrumb", () => {
     expect(screen.queryByRole("button", { name: "Workspace" })).not.toBeInTheDocument();
   });
 
+  it("grows a clickable segment's pointer target to the 24px minimum while keeping the text size", () => {
+    render(<Breadcrumb segments={[{ label: "Acme", onClick: vi.fn() }, { label: "Workspace" }]} />);
+    const button = screen.getByRole("button", { name: "Acme" });
+    expect(button).toHaveClass("px-1", "py-1", "text-xs");
+    expect(button).toHaveClass("relative", "after:absolute", "after:content-['']", "after:-inset-x-0.5");
+  });
+
   it("sets the full label as a title attribute on a clickable (button) segment", () => {
     const onClick = vi.fn();
     render(<Breadcrumb segments={[{ label: "Acme", onClick }, { label: "Workspace" }]} />);

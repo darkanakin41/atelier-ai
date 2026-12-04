@@ -10,6 +10,7 @@ import { CodeViewer } from "@/components/organisms/CodeViewer";
 import { SessionStatsChip } from "@/components/molecules/SessionStatsChip";
 import { quotePathForShell } from "@/lib/terminalInput";
 import type { Session } from "@/store/workspaces";
+import type { SessionAttention } from "@/lib/workspaceTypes";
 import { useSessionStats } from "@/store/sessionStats";
 import type { SessionStats } from "@/lib/sessionStats";
 
@@ -41,6 +42,7 @@ vi.mock("@dnd-kit/utilities", () => ({
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn(() => Promise.resolve()) }));
 vi.mock("@tauri-apps/plugin-dialog", () => ({ save: vi.fn() }));
 const mockInsertText = vi.hoisted(() => vi.fn());
+const mockFocus = vi.hoisted(() => vi.fn());
 const mockExportBuffer = vi.hoisted(() => vi.fn(() => ""));
 // The mock forwards its ref (React 19 ref-as-prop) to a spyable TerminalHandle so
 // drop tests can assert insertText.
@@ -48,12 +50,14 @@ vi.mock("@/components/Terminal", () => ({
   Terminal: vi.fn((props: { ref?: React.Ref<unknown> }) => {
     useImperativeHandle(props.ref, () => ({
       exportBuffer: mockExportBuffer,
-      focus: vi.fn(),
+      focus: mockFocus,
       insertText: mockInsertText,
     }));
     return null;
   }),
 }));
+const mockWriteText = vi.hoisted(() => vi.fn(() => Promise.resolve()));
+vi.mock("@tauri-apps/plugin-clipboard-manager", () => ({ writeText: mockWriteText }));
 vi.mock("@/components/organisms/CodeViewer", () => ({ CodeViewer: vi.fn(() => null) }));
 const { mockStatsRefresh } = vi.hoisted(() => ({ mockStatsRefresh: vi.fn() }));
 vi.mock("@/lib/useSessionStatsRefresh", () => ({ useSessionStatsRefresh: mockStatsRefresh }));
@@ -128,6 +132,84 @@ describe("SessionPane status ring", () => {
   it("no ring when exited", () => {
     const { container } = render(<SessionPane {...baseProps} session={makeSession({ status: "exited" })} />);
     expect(container.querySelector("[data-status-ring]")).toBeNull();
+  });
+});
+
+describe("SessionPane permission card", () => {
+  const attention: SessionAttention = {
+    tool: "Bash",
+    command: "ls -la",
+    options: ["Yes", "No"],
+    summary: "Claude wants to run a Bash command",
+    detail: "ls -la",
+    capturedAt: 1234,
+  };
+
+  beforeEach(() => {
+    mockFocus.mockClear();
+    mockWriteText.mockClear();
+  });
+
+  it("renders the card with tool, summary, and command when blocked", () => {
+    render(<SessionPane {...baseProps} session={makeSession({ status: "blocked", attention })} />);
+    const card = screen.getByRole("region", { name: "Permission required" });
+    expect(card).toHaveTextContent("Bash");
+    expect(card).toHaveTextContent("Claude wants to run a Bash command");
+    expect(card).toHaveTextContent("ls -la");
+    expect(screen.getByRole("button", { name: "Focus terminal" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Copy command" })).toBeInTheDocument();
+  });
+
+  it("does not render the card when the session is not blocked", () => {
+    render(<SessionPane {...baseProps} session={makeSession({ status: "working", attention })} />);
+    expect(screen.queryByRole("region", { name: "Permission required" })).not.toBeInTheDocument();
+  });
+
+  it("does not render the card when blocked without captured attention", () => {
+    render(<SessionPane {...baseProps} session={makeSession({ status: "blocked" })} />);
+    expect(screen.queryByRole("region", { name: "Permission required" })).not.toBeInTheDocument();
+  });
+
+  it("copies the command to the clipboard", async () => {
+    render(<SessionPane {...baseProps} session={makeSession({ status: "blocked", attention })} />);
+    fireEvent.click(screen.getByRole("button", { name: "Copy command" }));
+    await waitFor(() => expect(mockWriteText).toHaveBeenCalledWith("ls -la"));
+  });
+
+  it("focuses the terminal handle", () => {
+    render(<SessionPane {...baseProps} session={makeSession({ status: "blocked", attention })} />);
+    fireEvent.click(screen.getByRole("button", { name: "Focus terminal" }));
+    expect(mockFocus).toHaveBeenCalledOnce();
+  });
+
+  it("hides the card for this session until the attention timestamp changes", () => {
+    const { rerender } = render(
+      <SessionPane {...baseProps} session={makeSession({ status: "blocked", attention })} />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Dismiss permission details" }));
+    expect(screen.queryByRole("region", { name: "Permission required" })).not.toBeInTheDocument();
+
+    rerender(
+      <SessionPane
+        {...baseProps}
+        session={makeSession({ status: "blocked", attention: { ...attention, capturedAt: 5678 } })}
+      />,
+    );
+    expect(screen.getByRole("region", { name: "Permission required" })).toBeInTheDocument();
+  });
+
+  it("hides Copy command when there is no command to copy", () => {
+    render(
+      <SessionPane
+        {...baseProps}
+        session={makeSession({
+          status: "blocked",
+          attention: { ...attention, tool: undefined, command: undefined, summary: "Claude needs your input" },
+        })}
+      />,
+    );
+    expect(screen.queryByRole("button", { name: "Copy command" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Focus terminal" })).toBeInTheDocument();
   });
 });
 
@@ -266,12 +348,13 @@ describe("SessionPane header controls", () => {
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
   });
 
-  it("close button closes immediately without a dialog when done", () => {
+  it("close button opens a confirmation dialog when done", () => {
     const onClose = vi.fn();
     render(<SessionPane {...baseProps} onClose={onClose} session={makeSession({ status: "done" })} />);
     fireEvent.click(screen.getByRole("button", { name: "Close session" }));
-    expect(onClose).toHaveBeenCalledOnce();
-    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    expect(onClose).not.toHaveBeenCalled();
+    expect(screen.getByRole("alertdialog")).toBeInTheDocument();
+    expect(screen.getByText("Close finished session?")).toBeInTheDocument();
   });
 
   it("close button closes immediately without a dialog when exited", () => {

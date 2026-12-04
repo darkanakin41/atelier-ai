@@ -8,6 +8,9 @@ import { useNotifications } from "@/store/notifications";
 import { useAnnouncer } from "@/store/announcer";
 import { CHANGELOG_ENTRIES } from "@/lib/changelog";
 import { useSettings } from "@/store/settings";
+import { useAttentionSnooze } from "@/store/attentionSnooze";
+import { useWorkspaceGitSummary } from "@/store/workspaceGitSummary";
+import { registerTerminalBuffer, registerTerminalInput } from "@/lib/terminalBufferRegistry";
 
 // --- Tauri stubs ---
 const winApi = vi.hoisted(() => ({
@@ -226,7 +229,7 @@ vi.mock("@/lib/highlight", () => ({ getHljs: vi.fn(() => Promise.resolve()) }));
 
 // --- Heavy child component stubs ---
 const sidebarApi = vi.hoisted(() => ({
-  props: undefined as undefined | { onOpenProject: (projectId: string) => void; onNewWorkspace: () => void; isWorkspaceView: boolean; activeProjectId?: string; collapsed: boolean; width: number },
+  props: undefined as undefined | { onOpenProject: (projectId: string) => void; onOpenSession?: (workspaceId: string, sessionId: string) => void; onNewWorkspace: () => void; isWorkspaceView: boolean; activeProjectId?: string; collapsed: boolean; width: number },
 }));
 vi.mock("@/components/Sidebar", () => ({
   Sidebar: (props: typeof sidebarApi.props) => {
@@ -390,6 +393,8 @@ const commandPaletteApi = vi.hoisted(() => ({
     blockedSessionCount: number;
     onGoToNextBlocked: () => void;
     onOpenSettings: (tab?: string) => void;
+    onOpenMachines: () => void;
+    onOpenCompare: () => void;
     onOpenUsage: () => void;
   },
 }));
@@ -428,6 +433,8 @@ const LAYOUT = { activeSessionId: "s1", root: undefined };
 
 beforeEach(() => {
   elementWidthApi.width = null;
+  useAttentionSnooze.setState({ snoozedUntil: {} });
+  useWorkspaceGitSummary.setState({ byWorkspace: {} });
   paneFocusApi.focusActivePane.mockReset();
   mockStore.addSession.mockReset();
   mockStore.create.mockReset();
@@ -718,6 +725,16 @@ describe("responsive narrow-window layout", () => {
   });
 });
 
+describe("document landmarks", () => {
+  it("exposes a skip link, banner, workspaces navigation and one main landmark", () => {
+    renderApp();
+    expect(screen.getByRole("link", { name: "Skip to content" })).toHaveAttribute("href", "#main-content");
+    expect(screen.getByRole("banner")).toBeInTheDocument();
+    expect(screen.getByTestId("sidebar")).toBeInTheDocument();
+    expect(screen.getByRole("main")).toHaveAttribute("id", "main-content");
+  });
+});
+
 describe("header — needs-you chip", () => {
   it("does not render the chip when blockedSessionCount is 0", () => {
     mockStore.workspaces = [WORKBENCH];
@@ -774,14 +791,143 @@ describe("header — needs-you chip", () => {
     expect(region).toHaveTextContent("No sessions need you");
   });
 
-  it("calls focusNextBlockedSession when clicked", () => {
+  it("opens the Attention Queue when clicked", () => {
     mockStore.workspaces = [WORKBENCH];
     mockStore.activeId = WORKBENCH.id;
     mockStore.layouts = { [WORKBENCH.id]: LAYOUT };
     mockStore.blockedSessionCount = 1;
     renderApp();
     fireEvent.click(screen.getByRole("button", { name: "1 needs you" }));
-    expect(mockStore.focusNextBlockedSession).toHaveBeenCalledTimes(1);
+    expect(useSettings.getState().layout.mainView).toEqual({ kind: "attention" });
+    expect(screen.getByTestId("attention-queue")).toBeInTheDocument();
+  });
+
+  it("shows the terminal transcript and changed files in the Attention Queue", () => {
+    mockStore.workspaces = [WORKBENCH];
+    mockStore.activeId = WORKBENCH.id;
+    mockStore.layouts = { [WORKBENCH.id]: { activeSessionId: "s1", root: leafRoot("blocked") } };
+    mockStore.blockedSessionCount = 1;
+    useWorkspaceGitSummary.setState({
+      byWorkspace: {
+        [WORKBENCH.id]: {
+          files: 1,
+          added: 8,
+          removed: 2,
+          entries: [{ path: "src/auth.ts", status: "M", added: 8, removed: 2 }],
+        },
+      },
+    });
+    const unregister = registerTerminalBuffer("s1", () => ["line from transcript"]);
+    renderApp();
+    fireEvent.click(screen.getByRole("button", { name: "1 needs you" }));
+    const queue = screen.getByTestId("attention-queue");
+    expect(within(queue).getByText("line from transcript")).toBeInTheDocument();
+    expect(within(queue).getAllByText("src/auth.ts").length).toBeGreaterThan(0);
+    unregister();
+  });
+
+  it("snoozes a session and shows the all-clear-for-now state", () => {
+    mockStore.workspaces = [WORKBENCH];
+    mockStore.activeId = WORKBENCH.id;
+    mockStore.layouts = {
+      [WORKBENCH.id]: {
+        activeSessionId: "s1",
+        root: {
+          id: "r",
+          type: "leaf" as const,
+          session: {
+            sessionId: "s1",
+            kind: "agent" as const,
+            status: "blocked",
+            name: "Claude",
+            attention: {
+              tool: "Bash",
+              command: "pnpm test:e2e",
+              options: ["Yes", "No"],
+              summary: "Claude wants to run a Bash command",
+              capturedAt: Date.now(),
+            },
+          },
+        },
+      },
+    };
+    mockStore.blockedSessionCount = 1;
+    renderApp();
+    fireEvent.click(screen.getByRole("button", { name: "1 needs you" }));
+    const queue = screen.getByTestId("attention-queue");
+    fireEvent.click(within(queue).getByRole("button", { name: /^Snooze/ }));
+    expect(useAttentionSnooze.getState().snoozedCount()).toBe(1);
+    expect(screen.getByText(/All clear for now — 1 snoozed/)).toBeInTheDocument();
+  });
+
+  it("hands a blocked session off to a new pane with a brief", () => {
+    mockStore.workspaces = [WORKBENCH];
+    mockStore.activeId = WORKBENCH.id;
+    mockStore.layouts = {
+      [WORKBENCH.id]: {
+        activeSessionId: "s1",
+        root: {
+          id: "r",
+          type: "leaf" as const,
+          session: {
+            sessionId: "s1",
+            kind: "agent" as const,
+            status: "blocked",
+            name: "Claude",
+            attention: {
+              tool: "Bash",
+              command: "pnpm test:e2e",
+              options: ["Yes", "No"],
+              summary: "Claude wants to run a Bash command",
+              capturedAt: Date.now(),
+            },
+          },
+        },
+      },
+    };
+    mockStore.blockedSessionCount = 1;
+    renderApp();
+    fireEvent.click(screen.getByRole("button", { name: "1 needs you" }));
+    const queue = screen.getByTestId("attention-queue");
+    fireEvent.click(within(queue).getByRole("button", { name: /^Handoff/ }));
+    expect(mockStore.addSession).toHaveBeenCalledWith(
+      WORKBENCH.id,
+      undefined,
+      expect.stringContaining("taking over a session"),
+    );
+  });
+
+  it("shows the captured prompt context in the Attention Queue", () => {
+    mockStore.workspaces = [WORKBENCH];
+    mockStore.activeId = WORKBENCH.id;
+    mockStore.layouts = {
+      [WORKBENCH.id]: {
+        activeSessionId: "s1",
+        root: {
+          id: "r",
+          type: "leaf" as const,
+          session: {
+            sessionId: "s1",
+            kind: "agent" as const,
+            status: "blocked",
+            name: "Claude",
+            attention: {
+              tool: "Bash",
+              command: "pnpm test:e2e",
+              options: ["Yes", "No"],
+              summary: "Claude wants to run a Bash command",
+              capturedAt: Date.now(),
+            },
+          },
+        },
+      },
+    };
+    mockStore.blockedSessionCount = 1;
+    renderApp();
+    fireEvent.click(screen.getByRole("button", { name: "1 needs you" }));
+    const queue = screen.getByTestId("attention-queue");
+    expect(within(queue).getAllByText("Claude wants to run a Bash command").length).toBeGreaterThan(0);
+    expect(within(queue).getAllByText("pnpm test:e2e").length).toBeGreaterThan(0);
   });
 
   it("returns from the Dashboard overlay to the workspace view when the jump succeeds", () => {
@@ -795,7 +941,7 @@ describe("header — needs-you chip", () => {
     fireEvent.click(within(header).getByRole("button", { name: "Dashboard" }));
     expect(screen.getByTestId("dashboard")).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: "1 needs you" }));
+    fireEvent.keyDown(window, { ctrlKey: true, key: "Enter" });
 
     expect(screen.queryByTestId("dashboard")).not.toBeInTheDocument();
   });
@@ -813,7 +959,7 @@ describe("header — needs-you chip", () => {
     const header = document.querySelector<HTMLElement>("header[data-tauri-drag-region]")!;
     fireEvent.click(within(header).getByRole("button", { name: "Dashboard" }));
 
-    fireEvent.click(screen.getByRole("button", { name: "1 needs you" }));
+    fireEvent.keyDown(window, { ctrlKey: true, key: "Enter" });
 
     expect(screen.queryByTestId("dashboard")).not.toBeInTheDocument();
   });
@@ -875,8 +1021,9 @@ describe("header — needs-you pill queue position", () => {
     ];
     renderApp();
     fireEvent.click(screen.getByRole("button", { name: "Needs you · 2/4" }));
-    expect(mockStore.focusNextBlockedSession).toHaveBeenCalled();
-    expect(within(screen.getByTestId("workspace-toolbar")).queryByText(/needs you/i)).not.toBeInTheDocument();
+    expect(useSettings.getState().layout.mainView).toEqual({ kind: "attention" });
+    expect(screen.getByTestId("attention-queue")).toBeInTheDocument();
+    expect(screen.queryByTestId("workspace-toolbar")).not.toBeInTheDocument();
   });
 });
 
@@ -1662,6 +1809,16 @@ describe("workspace pane actions", () => {
     expect(mockStore.focusPreviousBlockedSession).not.toHaveBeenCalled();
   });
 
+  it("surfaces the changed-file summary and opens the diff panel", () => {
+    mockStore.workspaces = [WORKBENCH];
+    mockStore.activeId = WORKBENCH.id;
+    mockStore.layouts = { [WORKBENCH.id]: LAYOUT };
+    useWorkspaceGitSummary.setState({ byWorkspace: { [WORKBENCH.id]: { files: 2, added: 12, removed: 3, entries: [] } } });
+    renderApp();
+    fireEvent.click(screen.getByRole("button", { name: /2 changes/i }));
+    expect(useSettings.getState().layout.panelActiveTabByWorkspace[WORKBENCH.id]).toBe("diff");
+  });
+
   it("does not invoke CommandPalette split/close actions when there is no focused session", () => {
     mockStore.workspaces = [WORKBENCH];
     mockStore.activeId = WORKBENCH.id;
@@ -2024,7 +2181,7 @@ describe("navbar — Settings and version buttons", () => {
     expect(paneFocusApi.focusActivePane).not.toHaveBeenCalled();
   });
 
-  it("Back only goes one level: a second Back after returning falls through to the workspace", () => {
+  it("Back walks the screen history stack", () => {
     mockStore.workspaces = [WORKBENCH];
     mockStore.activeId = WORKBENCH.id;
     mockStore.layouts = { [WORKBENCH.id]: { activeSessionId: "s1", root: leafRoot("idle") } };
@@ -2038,6 +2195,8 @@ describe("navbar — Settings and version buttons", () => {
 
     act(() => { projectScreenApi.props?.onClose(); });
 
+    expect(screen.getByTestId("dashboard")).toBeInTheDocument();
+    act(() => { dashboardApi.props?.onClose(); });
     expect(useSettings.getState().layout.mainView).toEqual({ kind: "workspace" });
   });
 
@@ -2396,6 +2555,75 @@ describe("navbar — Settings and version buttons", () => {
     expect(sidebarApi.props?.isWorkspaceView).toBe(false);
   });
 
+  it("opens the workspace comparison view from the command palette", () => {
+    mockStore.workspaces = [WORKBENCH, { ...WORKBENCH, id: "ws2", name: "Other" }];
+    mockStore.activeId = WORKBENCH.id;
+    mockStore.layouts = { [WORKBENCH.id]: LAYOUT, ws2: LAYOUT };
+    renderApp();
+    act(() => { commandPaletteApi.props?.onOpenCompare(); });
+    expect(useSettings.getState().layout.mainView.kind).toBe("compare");
+    expect(screen.getByTestId("workspace-compare")).toBeInTheDocument();
+  });
+
+  it("sends a confirmed approval keystroke to the blocked pane", async () => {
+    mockStore.workspaces = [WORKBENCH];
+    mockStore.activeId = WORKBENCH.id;
+    mockStore.layouts = {
+      [WORKBENCH.id]: {
+        activeSessionId: "s1",
+        root: {
+          id: "r",
+          type: "leaf" as const,
+          session: {
+            sessionId: "s1",
+            kind: "agent" as const,
+            status: "blocked",
+            name: "Claude",
+            attention: {
+              tool: "Bash",
+              command: "pnpm test",
+              options: ["Yes", "No"],
+              summary: "Run tests?",
+              capturedAt: Date.now(),
+            },
+          },
+        },
+      },
+    };
+    mockStore.blockedSessionCount = 1;
+    const writer = vi.fn();
+    const unregister = registerTerminalInput("s1", writer);
+    renderApp();
+    fireEvent.click(screen.getByRole("button", { name: "1 needs you" }));
+    const queue = screen.getByTestId("attention-queue");
+    fireEvent.click(within(queue).getByRole("button", { name: /^Approve once/ }));
+    fireEvent.click(within(queue).getByRole("button", { name: "Confirm" }));
+    await waitFor(() => expect(writer).toHaveBeenCalledWith("1\r"));
+    unregister();
+  });
+
+  it("opens the Machines view from the command palette", () => {
+    mockStore.workspaces = [WORKBENCH];
+    mockStore.activeId = WORKBENCH.id;
+    mockStore.layouts = { [WORKBENCH.id]: LAYOUT };
+    renderApp();
+    act(() => { commandPaletteApi.props?.onOpenMachines(); });
+    expect(useSettings.getState().layout.mainView).toEqual({ kind: "machines" });
+    expect(screen.getByTestId("machines-screen")).toBeInTheDocument();
+  });
+
+  it("opens a sidebar session in the workspace view", () => {
+    mockStore.workspaces = [WORKBENCH];
+    mockStore.activeId = WORKBENCH.id;
+    mockStore.layouts = { [WORKBENCH.id]: LAYOUT };
+    renderApp();
+    act(() => {
+      sidebarApi.props?.onOpenSession?.(WORKBENCH.id, "s1");
+    });
+    expect(mockStore.jumpToSession).toHaveBeenCalledWith(WORKBENCH.id, "s1");
+    expect(useSettings.getState().layout.mainView).toEqual({ kind: "workspace" });
+  });
+
   it("passes the open project's id to the Sidebar only while its screen is showing", () => {
     render(<App />);
     expect(sidebarApi.props?.activeProjectId).toBeUndefined();
@@ -2418,7 +2646,7 @@ describe("toolbar breadcrumb", () => {
     const header = document.querySelector<HTMLElement>("header[data-tauri-drag-region]")!;
     fireEvent.click(within(header).getByRole("button", { name: "Dashboard" }));
     const breadcrumb = screen.getByRole("navigation", { name: "Breadcrumb" });
-    expect(within(breadcrumb).getByText("Dashboard")).toBeInTheDocument();
+    expect(within(breadcrumb).getByText("Mission Control")).toBeInTheDocument();
     expect(within(breadcrumb).queryByText("My WB")).not.toBeInTheDocument();
   });
 
@@ -2427,7 +2655,7 @@ describe("toolbar breadcrumb", () => {
     mockStore.activeId = null;
     renderApp();
     const breadcrumb = screen.getByRole("navigation", { name: "Breadcrumb" });
-    expect(within(breadcrumb).getByText("Dashboard")).toBeInTheDocument();
+    expect(within(breadcrumb).getByText("Mission Control")).toBeInTheDocument();
   });
 
   it("renders the breadcrumb and workspace toolbar inside the single title bar, centred in its own drag region (#528)", () => {
@@ -2448,7 +2676,7 @@ describe("toolbar breadcrumb", () => {
     const header = document.querySelector<HTMLElement>("header[data-tauri-drag-region]")!;
     expect(within(header).queryByTestId("workspace-toolbar")).not.toBeInTheDocument();
     const breadcrumb = within(header).getByRole("navigation", { name: "Breadcrumb" });
-    expect(breadcrumb).toHaveTextContent(/^Dashboard$/);
+    expect(breadcrumb).toHaveTextContent(/^Mission Control$/);
     expect(within(header).getByRole("button", { name: "Settings" })).toBeInTheDocument();
     expect(within(header).getByRole("button", { name: "Close" })).toBeInTheDocument();
   });

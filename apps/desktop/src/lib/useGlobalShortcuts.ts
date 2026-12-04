@@ -6,7 +6,7 @@ import { useCommandPaletteStore } from "@/store/commandPalette";
 import { useProjects } from "@/store/projects";
 import { useSettings } from "@/store/settings";
 import { focusActivePane } from "@/lib/paneFocusRegistry";
-import { matchesShortcut, workspaceIndexFromEvent, type ShortcutId } from "@/lib/shortcuts";
+import { matchesShortcut, paneIndexFromEvent, workspaceIndexFromEvent, type ShortcutId } from "@/lib/shortcuts";
 import { mruWorkspaceOrder, sidebarWorkspaceOrder } from "@/lib/workspaceOrder";
 import type { SessionStatus } from "@/lib/sessionStatus";
 
@@ -19,6 +19,7 @@ type UseGlobalShortcutsOptions = {
   addSession: (workspaceId: string) => void;
   addTerminalSession: (workspaceId: string) => void;
   goToDashboard: () => void;
+  openAttentionQueue: () => void;
   openSettings: () => void;
   openWorkspace: (workspaceId: string) => void;
   splitPane: (workspaceId: string, sessionId: string, direction: SplitDirection, kind: "agent") => void;
@@ -49,6 +50,7 @@ export function useGlobalShortcuts({
   addSession,
   addTerminalSession,
   goToDashboard,
+  openAttentionQueue,
   openSettings,
   openWorkspace,
   splitPane,
@@ -86,6 +88,17 @@ export function useGlobalShortcuts({
         : !canLaunchHere ? "Switch back to the workspace view first" : undefined;
       const paneBlocker = workspaceBlocker ?? (sid ? undefined : "No focused pane");
 
+      const paneIndex = paneIndexFromEvent(e);
+      if (paneIndex !== null) {
+        if (workspaceBlocker) return false;
+        const leaves = activeLayout ? collectLeaves(activeLayout.root) : [];
+        const target = leaves[paneIndex - 1];
+        if (!target) return false;
+        useWorkspaces.getState().focusSession(activeId!, target.session.sessionId);
+        focusActivePane(target.session.sessionId);
+        return true;
+      }
+
       if (is("focus-terminal")) {
         if (overlayOwnsKeyboard()) return false;
         if (canLaunchHere && sid) {
@@ -115,6 +128,10 @@ export function useGlobalShortcuts({
       }
       if (is("dashboard")) {
         goToDashboard();
+        return true;
+      }
+      if (is("attention-queue")) {
+        openAttentionQueue();
         return true;
       }
       if (is("focus-sidebar")) {
@@ -195,7 +212,7 @@ export function useGlobalShortcuts({
       }
       return false;
     },
-    [activeId, sidebarRail, addSession, addTerminalSession, goToDashboard, openSettings, openWorkspace, splitPane, focusAdjacentPane, isWorkbenchSpace, canLaunchHere, closeSession, requestClosePane, focusNextBlockedSession, focusPreviousBlockedSession, setShortcutsOpen, setPaletteOpen, setPaletteInitialQuery, setResizeMode, setFullscreenSessionId, togglePanel, openPanelTab],
+    [activeId, sidebarRail, addSession, addTerminalSession, goToDashboard, openAttentionQueue, openSettings, openWorkspace, splitPane, focusAdjacentPane, isWorkbenchSpace, canLaunchHere, closeSession, requestClosePane, focusNextBlockedSession, focusPreviousBlockedSession, setShortcutsOpen, setPaletteOpen, setPaletteInitialQuery, setResizeMode, setFullscreenSessionId, togglePanel, openPanelTab],
   );
 
   // Ctrl+Tab cycles like Alt+Tab: the MRU order is snapshotted on the first

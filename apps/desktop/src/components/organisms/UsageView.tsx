@@ -3,10 +3,12 @@ import { RefreshCw, Info, ChevronUp, ChevronDown } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Eyebrow } from "@/components/atoms/Eyebrow";
 import { BackLink } from "@/components/atoms/BackLink";
+import { PageHeader } from "@/components/molecules/PageHeader";
 import { SessionLedgerRow } from "@/components/molecules/SessionLedgerRow";
 import { SortableHeader } from "@/components/molecules/SortableHeader";
-import { LoadingSpinner } from "@/components/atoms/LoadingSpinner";
+import { Skeleton } from "@/components/ui/skeleton";
 import { UsageStatTiles, type QuotaTileData } from "@/components/molecules/UsageStatTiles";
+import { BudgetMeter } from "@/components/molecules/BudgetMeter";
 import { UsageTrendChart, type TrendMetric } from "@/components/organisms/UsageTrendChart";
 import { UsageWorkspaceRollup } from "@/components/organisms/UsageWorkspaceRollup";
 import { compareRows, type SortKey } from "@/lib/sessionRowSort";
@@ -80,9 +82,10 @@ const MACHINE_TIMEOUT_MS = 90_000;
 
 type Props = {
   onClose: () => void;
+  onOpenWorkspace?: (workspaceId: string) => void;
 };
 
-export function UsageView({ onClose }: Props) {
+export function UsageView({ onClose, onOpenWorkspace }: Props) {
   const [machines, setMachines] = useState<MachineState[]>([]);
   // Set once per `resolveMachines` run (mount + manual refresh) rather than
   // read fresh on every render — otherwise it's a new value on every render,
@@ -91,10 +94,20 @@ export function UsageView({ onClose }: Props) {
   const [now, setNow] = useState(() => Date.now());
   const [range, setRange] = useState<Window>("today");
   const [workspaceFilter, setWorkspaceFilter] = useState<string | null>(null);
+  const [machineFilter, setMachineFilter] = useState<string | null>(null);
   const [trendMetric, setTrendMetric] = useState<TrendMetric>("cost");
   const [sort, setSort] = useState<{ key: SortKey; dir: "asc" | "desc" }>({ key: "cost", dir: "desc" });
   const workspaces = useWorkspaces((s) => s.workspaces);
   const layouts = useWorkspaces((s) => s.layouts);
+
+  const openWorkspaceByLabel = useCallback(
+    (label: string) => {
+      if (!onOpenWorkspace) return;
+      const workspace = workspaces.find((w) => w.name === label);
+      if (workspace) onOpenWorkspace(workspace.id);
+    },
+    [onOpenWorkspace, workspaces],
+  );
 
   const resolveMachines = useCallback((hosts: SshHost[]) => {
     setNow(Date.now());
@@ -160,7 +173,15 @@ export function UsageView({ onClose }: Props) {
   useEffect(() => resolveMachines(hosts), [hosts, resolveMachines]);
 
   const doneMachines = useMemo(() => machines.filter((m) => m.status === "done"), [machines]);
-  const allDays = useMemo(() => doneMachines.flatMap((m) => m.days), [doneMachines]);
+  const scopedDoneMachines = useMemo(
+    () => (machineFilter ? doneMachines.filter((m) => m.label === machineFilter) : doneMachines),
+    [doneMachines, machineFilter],
+  );
+  const scopedMachines = useMemo(
+    () => (machineFilter ? machines.filter((m) => m.label === machineFilter) : machines),
+    [machines, machineFilter],
+  );
+  const allDays = useMemo(() => scopedDoneMachines.flatMap((m) => m.days), [scopedDoneMachines]);
 
   // Which machine ran each session (#355's Machine column) and, when it ran
   // without a managed account, the OS-level Claude email for that machine
@@ -195,7 +216,11 @@ export function UsageView({ onClose }: Props) {
     [doneMachines, range, now, workspaces, layouts, machineEmailBySession, machineLabelBySession],
   );
 
-  const filteredRows = workspaceFilter ? rows.filter((r) => r.workspaceLabel === workspaceFilter) : rows;
+  const filteredRows = rows.filter(
+    (r) =>
+      (!workspaceFilter || r.workspaceLabel === workspaceFilter) &&
+      (!machineFilter || r.machineLabel === machineFilter),
+  );
 
   const sortedRows = [...filteredRows].sort((a, b) => {
     const cmp = compareRows(a, b, sort.key);
@@ -217,7 +242,7 @@ export function UsageView({ onClose }: Props) {
     { tokens: 0, cost: 0, messages: 0 },
   );
 
-  const rollup = useMemo(() => workspaceCostRollup(rows), [rows]);
+  const rollup = useMemo(() => workspaceCostRollup(filteredRows), [filteredRows]);
   const trendDays = useMemo(() => dailyTrend(allDays, now, 30), [allDays, now]);
 
   // #358 — every stat tile leads with the selected range (not always
@@ -232,12 +257,14 @@ export function UsageView({ onClose }: Props) {
   const rangeTotals = useMemo(() => sumTotals(rangeDays), [rangeDays]);
 
   const plan = useSettings((s) => s.billingPlan);
+  const usageBudgetUsd = useSettings((s) => s.usageBudgetUsd);
+  const monthSpend = useMemo(() => costForDays(filterDays(allDays, "month", now)).total, [allDays, now]);
 
   useEscapeToClose(onClose);
 
   const quotaSummary = useMemo(
-    () => tightestQuotaAcross(machines.flatMap((m) => m.rateLimits)),
-    [machines],
+    () => tightestQuotaAcross(scopedMachines.flatMap((m) => m.rateLimits)),
+    [scopedMachines],
   );
   const quota: QuotaTileData | null = quotaSummary
     ? { percent: quotaSummary.percent, windowLabel: quotaSummary.windowLabel, resetsText: formatResetsAt(quotaSummary.resetsAt) }
@@ -254,28 +281,72 @@ export function UsageView({ onClose }: Props) {
   const erroredMachines = machines.filter((m) => m.status === "error");
   const errored = erroredMachines.length;
   const erroredLabels = erroredMachines.map((m) => (m.id === "local" ? "this machine" : m.label));
+  // Mount and refresh both reset every machine to pending — keep the skeleton
+  // until one settles instead of flashing zeroed tiles and an empty ledger.
+  const initialLoading = doneMachines.length === 0 && errored === 0;
 
   return (
     <div className="relative flex h-full w-full flex-col overflow-y-auto px-12 py-10">
       <div className="mx-auto flex w-full max-w-6xl flex-col gap-6">
         <BackLink onClick={onClose} />
-        <div className="flex items-center justify-between">
-          <h1 className="font-mono text-xs font-semibold tracking-[0.2em] uppercase">Usage</h1>
-          <Button variant="outline" size="icon-xs" onClick={() => resolveMachines(hosts)} aria-label="Refresh usage">
-            <RefreshCw className={`size-3 ${pending > 0 ? "animate-spin" : ""}`} />
+        <PageHeader
+          eyebrow="Account"
+          title="Usage"
+          meta="Tokens, cost and quota across every machine."
+          actions={
+            <Button variant="outline" size="icon-xs" onClick={() => resolveMachines(hosts)} aria-label="Refresh usage">
+              <RefreshCw className={`size-3 ${pending > 0 ? "animate-spin" : ""}`} />
+            </Button>
+          }
+        />
+
+        <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Machine scope">
+          <span className="mr-1 font-mono text-micro uppercase tracking-[0.14em] text-subtle-foreground">Machine</span>
+          <Button
+            variant={machineFilter === null ? "secondary" : "ghost"}
+            size="xs"
+            aria-pressed={machineFilter === null}
+            onClick={() => { setMachineFilter(null); setWorkspaceFilter(null); }}
+          >
+            All machines
           </Button>
+          {doneMachines.map((m) => (
+            <Button
+              key={m.id}
+              variant={machineFilter === m.label ? "secondary" : "ghost"}
+              size="xs"
+              aria-pressed={machineFilter === m.label}
+              onClick={() => { setMachineFilter(m.label); setWorkspaceFilter(null); }}
+            >
+              {m.label}
+            </Button>
+          ))}
         </div>
 
-        <UsageStatTiles
-          plan={plan}
-          spend={spend}
-          tokens={tokens}
-          cacheHitRatePct={cacheHitRate(rangeTotals)}
-          quota={quota}
-          activeSessions={workingSessions + blockedSessions}
-          workingSessions={workingSessions}
-          blockedSessions={blockedSessions}
-        />
+        {initialLoading ? (
+          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4" data-testid="usage-stat-skeletons" aria-hidden="true">
+            {Array.from({ length: 4 }, (_, i) => (
+              <div key={i} className="flex flex-col gap-1.5 rounded-lg border border-border/50 bg-card/40 p-3">
+                <Skeleton className="h-3 w-16" />
+                <Skeleton className="h-6 w-24" />
+                <Skeleton className="h-3 w-32" />
+              </div>
+            ))}
+          </div>
+        ) : (
+          <UsageStatTiles
+            plan={plan}
+            spend={spend}
+            tokens={tokens}
+            cacheHitRatePct={cacheHitRate(rangeTotals)}
+            quota={quota}
+            activeSessions={workingSessions + blockedSessions}
+            workingSessions={workingSessions}
+            blockedSessions={blockedSessions}
+          />
+        )}
+
+        {usageBudgetUsd > 0 && <BudgetMeter spent={monthSpend} budget={usageBudgetUsd} />}
 
         <UsageTrendChart days={trendDays} metric={trendMetric} onMetricChange={setTrendMetric} />
 
@@ -297,14 +368,51 @@ export function UsageView({ onClose }: Props) {
           </div>
         </div>
 
-        {machines.length === 0 ? (
-          <div className="flex justify-center py-2">
-            <LoadingSpinner className="size-4" />
+        {initialLoading ? (
+          <div className="flex flex-col gap-2">
+            <p role="status" className="sr-only">
+              Loading usage…
+            </p>
+            <table data-testid="usage-ledger-skeletons" aria-hidden="true" className="w-full border-collapse">
+              <tbody>
+                {Array.from({ length: 6 }, (_, i) => (
+                  <tr key={i} className="border-b border-border/50">
+                    <td className="px-1 py-1.5">
+                      <Skeleton className="size-3 rounded-sm" />
+                    </td>
+                    <td className="px-2 py-1.5">
+                      <Skeleton className="h-3 w-20" />
+                    </td>
+                    <td className="px-2 py-1.5">
+                      <Skeleton className="h-3 w-24" />
+                    </td>
+                    <td className="px-2 py-1.5">
+                      <Skeleton className="h-3 w-16" />
+                    </td>
+                    <td className="px-2 py-1.5">
+                      <Skeleton className="h-3 w-28" />
+                    </td>
+                    <td className="px-2 py-1.5">
+                      <Skeleton className="ml-auto h-3 w-12" />
+                    </td>
+                    <td className="px-2 py-1.5">
+                      <Skeleton className="ml-auto h-3 w-14" />
+                    </td>
+                    <td className="px-2 py-1.5">
+                      <Skeleton className="ml-auto h-3 w-6" />
+                    </td>
+                    <td className="px-2 py-1.5">
+                      <Skeleton className="h-3 w-16" />
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
           </div>
         ) : (
           <div className="flex flex-col gap-2">
             {sortedRows.length > 0 && (
-              <table className="w-full border-collapse">
+              <table data-testid="usage-ledger" className="w-full border-collapse">
                 <thead>
                   <tr className="border-b border-border/50">
                     <th className="px-1 py-1.5" aria-hidden="true" />
@@ -380,6 +488,7 @@ export function UsageView({ onClose }: Props) {
                       row={r}
                       plan={plan}
                       shareOfCost={ledgerTotals.cost > 0 ? r.cost.total / ledgerTotals.cost : 0}
+                      onOpenWorkspaceLabel={onOpenWorkspace ? openWorkspaceByLabel : undefined}
                     />
                   ))}
                 </tbody>
@@ -423,6 +532,12 @@ export function UsageView({ onClose }: Props) {
               </p>
             )}
           </div>
+        )}
+
+        {machineFilter && (
+          <p className="font-mono text-xs text-subtle-foreground">
+            Ledger and totals scoped to {machineFilter}.
+          </p>
         )}
       </div>
     </div>

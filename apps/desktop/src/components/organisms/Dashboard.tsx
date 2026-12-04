@@ -1,19 +1,26 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Plus, FolderOpen, Upload } from "lucide-react";
+import { Activity, Bell, FolderKanban, FolderPlus, LayoutGrid, Plus, Upload } from "lucide-react";
 import { open as openFileDialog } from "@tauri-apps/plugin-dialog";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { StatusDot } from "@/components/atoms/StatusDot";
 import { FormRow, formRowLabelId } from "@/components/molecules/FormRow";
 import { AgentPicker } from "@/components/molecules/AgentPicker";
+import { PageHeader } from "@/components/molecules/PageHeader";
 import { ButtonWithReason } from "@/components/molecules/ButtonWithReason";
 import { RecentCard } from "@/components/molecules/RecentCard";
 import { DashboardBand } from "@/components/molecules/DashboardBand";
+import { DashboardMetric } from "@/components/molecules/DashboardMetric";
 import { DashboardAttentionRow } from "@/components/molecules/DashboardAttentionRow";
 import { DashboardWorkspaceRow } from "@/components/molecules/DashboardWorkspaceRow";
 import { DashboardProjectRow } from "@/components/molecules/DashboardProjectRow";
+import { DashboardActivityRow } from "@/components/molecules/DashboardActivityRow";
+import { DashboardMachineRow } from "@/components/molecules/DashboardMachineRow";
 import { useProjects } from "@/store/projects";
+import { useNotifications } from "@/store/notifications";
 import { useWorkspaces, useWorkspaceStatusSignatures, findOrCreateProjectByFolder } from "@/store/workspaces";
+import { useSshHosts } from "@/store/sshHosts";
 import { useSettings } from "@/store/settings";
 import type { AgentId } from "@/lib/agents";
 import { DashboardFirstRun } from "@/components/organisms/DashboardFirstRun";
@@ -40,18 +47,29 @@ const RECENT_WORKSPACES_LIMIT = 5;
 // covered by "Pick up where you left off" above.
 const RECENTLY_CLOSED_LIMIT = 5;
 
+type MachineSummary = {
+  name: string;
+  host?: string;
+  workspaceCount: number;
+  runningCount: number;
+  blocked: boolean;
+};
+
 type Props = {
   onClose: () => void;
   onOpenProject: (projectId: string) => void;
   onOpenFolder: (agentId?: AgentId) => void;
   onOpenRemoteFolder: (host: string, folder: string, agentId: AgentId) => void;
   onAddSshHost: () => void;
+  onNewWorkspace: () => void;
+  onOpenMachines: () => void;
 };
 
-export function Dashboard({ onClose, onOpenProject, onOpenFolder, onOpenRemoteFolder, onAddSshHost }: Props) {
+export function Dashboard({ onClose, onOpenProject, onOpenFolder, onOpenRemoteFolder, onAddSshHost, onNewWorkspace, onOpenMachines }: Props) {
   const projects = useProjects((s) => s.projects);
   const createProject = useProjects((s) => s.create);
   const allWorkspaces = useWorkspaces((s) => s.workspaces);
+  const hosts = useSshHosts((s) => s.hosts);
   // Re-renders only when a session's status or name actually changes, not on
   // every unrelated layouts tick (liveCwd, shellReady, unread, …) — see
   // useWorkspaceStatusSignatures (#493). The bands below still read the live
@@ -63,6 +81,8 @@ export function Dashboard({ onClose, onOpenProject, onOpenFolder, onOpenRemoteFo
   const openWorkspace = useWorkspaces((s) => s.open);
   const jumpToSession = useWorkspaces((s) => s.jumpToSession);
   const recentHistory = useRecentHistory(openWorkspace);
+  const notificationEvents = useNotifications((s) => s.events);
+  const recentActivity = notificationEvents.slice(0, 5);
   const defaultAgentId = useSettings((s) => s.defaultAgentId);
   const { confirm, confirmDialogJsx } = useConfirm();
 
@@ -103,6 +123,10 @@ export function Dashboard({ onClose, onOpenProject, onOpenFolder, onOpenRemoteFo
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [allWorkspaces, statusSignatures],
   );
+  const liveSessionCount = useMemo(
+    () => runningWorkspaces.reduce((total, row) => total + row.sessionCount, 0),
+    [runningWorkspaces],
+  );
   const recentWorkspaces = useMemo(
     () => collectRecentWorkspaces(allWorkspaces, useWorkspaces.getState().layouts, RECENT_WORKSPACES_LIMIT),
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -112,6 +136,57 @@ export function Dashboard({ onClose, onOpenProject, onOpenFolder, onOpenRemoteFo
     () => sortProjectsByActivity(projects, allWorkspaces),
     [projects, allWorkspaces],
   );
+  // Per-machine rollup for the "Machines" band. Reuses the blocked/running
+  // memos above (already keyed on statusSignatures) instead of walking the
+  // layouts tree again — local is always "This machine", every registered
+  // host gets a row even when it has no workspaces yet.
+  const machines = useMemo(() => {
+    const local = { workspaceCount: 0, runningCount: 0, blocked: false };
+    const byHost = new Map<string, { workspaceCount: number; runningCount: number; blocked: boolean }>();
+    for (const workspace of allWorkspaces) {
+      if (!workspace.remoteHost) {
+        local.workspaceCount += 1;
+        continue;
+      }
+      const entry = byHost.get(workspace.remoteHost) ?? { workspaceCount: 0, runningCount: 0, blocked: false };
+      entry.workspaceCount += 1;
+      byHost.set(workspace.remoteHost, entry);
+    }
+    for (const { workspace } of runningWorkspaces) {
+      const entry = workspace.remoteHost ? byHost.get(workspace.remoteHost) : local;
+      if (entry && entry.workspaceCount > 0) entry.runningCount += 1;
+    }
+    const blockedWorkspaceIds = new Set<string>();
+    for (const row of blockedRows) {
+      if (blockedWorkspaceIds.has(row.workspaceId)) continue;
+      blockedWorkspaceIds.add(row.workspaceId);
+      const entry = row.host ? byHost.get(row.host) : local;
+      if (entry && entry.workspaceCount > 0) {
+        entry.runningCount += 1;
+        entry.blocked = true;
+      }
+    }
+    const summaries: MachineSummary[] = [];
+    if (hosts.length > 0 || local.workspaceCount > 0) {
+      summaries.push({
+        name: "This machine",
+        workspaceCount: local.workspaceCount,
+        runningCount: local.runningCount,
+        blocked: local.blocked,
+      });
+    }
+    for (const host of hosts) {
+      const entry = byHost.get(host.alias);
+      summaries.push({
+        name: host.alias,
+        host: host.alias,
+        workspaceCount: entry?.workspaceCount ?? 0,
+        runningCount: entry?.runningCount ?? 0,
+        blocked: entry?.blocked ?? false,
+      });
+    }
+    return summaries;
+  }, [allWorkspaces, blockedRows, runningWorkspaces, hosts]);
   // Deleted workspaces only — a live workspace (running, blocked, or merely
   // idle) is already surfaced by one of the bands above; this band exists
   // to close the one gap those don't cover: recreating something you closed.
@@ -190,10 +265,46 @@ export function Dashboard({ onClose, onOpenProject, onOpenFolder, onOpenRemoteFo
   return (
     <div className="relative flex h-full w-full flex-col overflow-y-auto px-6 py-10 md:px-12">
       {confirmDialogJsx}
-      <h1 className="mb-1 font-mono text-xs font-medium tracking-[0.25em] text-muted-foreground uppercase">
-        Dashboard
-      </h1>
-      <h2 className="mb-5 text-xl font-semibold tracking-tight">Your projects</h2>
+      <PageHeader
+        className="mb-5"
+        eyebrow="Home"
+        title="Mission Control"
+        meta="Projects, workspaces and agents across every machine."
+        actions={!creating ? (
+          <>
+            <Button onClick={onNewWorkspace} className="gap-1.5">
+              <FolderPlus className="size-3.5" />
+              New workspace
+            </Button>
+            <Button variant="outline" onClick={() => void handleImportWorkspace()} className="gap-1.5">
+              <Upload className="size-3.5" />
+              Import workspace
+            </Button>
+            <Button variant="outline" onClick={() => setCreating(true)} className="gap-1.5">
+              <Plus className="size-3.5" />
+              New project
+            </Button>
+          </>
+        ) : undefined}
+      />
+
+      <div className="mb-6 grid grid-cols-2 gap-3 md:grid-cols-4">
+        <DashboardMetric
+          label="Running"
+          value={runningWorkspaces.length}
+          meta={`${liveSessionCount} session${liveSessionCount === 1 ? "" : "s"}`}
+          icon={Activity}
+        />
+        <DashboardMetric
+          label="Needs you"
+          value={blockedRows.length}
+          meta={blockedRows.length === 0 ? "all clear" : "blocked"}
+          tone="amber"
+          icon={Bell}
+        />
+        <DashboardMetric label="Projects" value={sortedProjects.length} icon={FolderKanban} />
+        <DashboardMetric label="Workspaces" value={allWorkspaces.length} icon={LayoutGrid} />
+      </div>
 
       <div className="mb-6">
         {creating ? (
@@ -235,37 +346,30 @@ export function Dashboard({ onClose, onOpenProject, onOpenFolder, onOpenRemoteFo
               </Button>
             </div>
           </div>
-        ) : (
-          <div className="flex flex-wrap gap-1.5">
-            <Button onClick={() => onOpenFolder()} className="gap-1.5">
-              <FolderOpen className="size-3.5" />
-              Open a folder…
-            </Button>
-            <Button variant="outline" onClick={() => void handleImportWorkspace()} className="gap-1.5">
-              <Upload className="size-3.5" />
-              Import workspace
-            </Button>
-            <Button variant="outline" onClick={() => setCreating(true)} className="gap-1.5">
-              <Plus className="size-3.5" />
-              New project
-            </Button>
-          </div>
-        )}
+        ) : null}
       </div>
 
-      {blockedRows.length > 0 && (
-        <DashboardBand title="Needs you">
-          {blockedRows.map((row) => (
+      <DashboardBand title="Needs you">
+        {blockedRows.length > 0 ? (
+          blockedRows.map((row) => (
             <DashboardAttentionRow
               key={`${row.workspaceId}:${row.sessionId}`}
               sessionName={row.sessionName}
               workspaceName={row.workspaceName}
               projectName={row.projectName}
+              host={row.host}
+              attention={row.attention}
+              waitingMs={row.waitingMs}
               onOpen={() => jumpToSession(row.workspaceId, row.sessionId)}
             />
-          ))}
-        </DashboardBand>
-      )}
+          ))
+        ) : (
+          <div className="flex h-8 items-center gap-2 rounded-md px-3 font-mono text-xs text-subtle-foreground">
+            <StatusDot tone="muted" label="All clear" />
+            All clear — nothing needs you.
+          </div>
+        )}
+      </DashboardBand>
 
       {runningWorkspaces.length > 0 && (
         <DashboardBand title="Running now">
@@ -313,6 +417,41 @@ export function Dashboard({ onClose, onOpenProject, onOpenFolder, onOpenRemoteFo
               />
             ))}
           </ul>
+        </DashboardBand>
+      )}
+
+      <DashboardBand title="Machines">
+        {machines.length === 0 ? (
+          <div className="flex h-8 items-center gap-2 rounded-md px-3 font-mono text-xs text-subtle-foreground">
+            <StatusDot tone="muted" label="No machines" />
+            No machines configured — add one in Settings → Machines.
+          </div>
+        ) : (
+          machines.map((machine) => (
+            <DashboardMachineRow
+              key={machine.host ?? "local"}
+              onOpen={onOpenMachines}
+              name={machine.name}
+              host={machine.host}
+              workspaceCount={machine.workspaceCount}
+              runningCount={machine.runningCount}
+              blocked={machine.blocked}
+            />
+          ))
+        )}
+      </DashboardBand>
+
+      {recentActivity.length > 0 && (
+        <DashboardBand title="Recent activity">
+          {recentActivity.map((event) => (
+            <DashboardActivityRow
+              key={event.id}
+              type={event.type}
+              message={event.message}
+              time={formatRelativeTime(event.timestamp)}
+              onOpen={event.paneId ? () => jumpToSession(event.workspaceId, event.paneId!) : undefined}
+            />
+          ))}
         </DashboardBand>
       )}
 

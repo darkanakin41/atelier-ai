@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Eyebrow } from "@/components/atoms/Eyebrow";
 import { PaneTreeView } from "@/components/organisms/PaneTreeView";
 import { SessionPane } from "@/components/SessionPane";
+import { SessionStrip, type SessionStripItem } from "@/components/organisms/SessionStrip";
 import { basename } from "@/lib/basename";
 import { sessionLabel } from "@/lib/sessionLabel";
 import { collectLeaves } from "@/lib/paneTree";
@@ -24,6 +25,7 @@ import { useWorkspaces, type Workspace, type WorkspaceLayout } from "@/store/wor
 import { useProjects } from "@/store/projects";
 import { useSettings } from "@/store/settings";
 import { useSessionStats } from "@/store/sessionStats";
+import { statsSessionId, summarizeSessionStats } from "@/lib/sessionStats";
 
 type Props = {
   wsId: string;
@@ -36,6 +38,7 @@ type Props = {
   handleDragEnd: (event: DragEndEvent) => void;
   launchAgentSession: (wsId: string, opts?: LaunchOptions) => Promise<void>;
   handleShortcut: (e: KeyboardEvent) => boolean;
+  onOpenAttentionQueue?: () => void;
 };
 
 // Extracted from App's per-workspace render so React.memo can skip the whole
@@ -55,6 +58,7 @@ export const WorkspacePaneLayer = memo(function WorkspacePaneLayer({
   handleDragEnd,
   launchAgentSession,
   handleShortcut,
+  onOpenAttentionQueue,
 }: Props) {
   const addTerminalSession = useWorkspaces((s) => s.addTerminalSession);
   const splitPane = useWorkspaces((s) => s.splitPane);
@@ -73,6 +77,7 @@ export const WorkspacePaneLayer = memo(function WorkspacePaneLayer({
   const markClaudeSessionStarted = useWorkspaces((s) => s.markClaudeSessionStarted);
   const markAgentSessionStarted = useWorkspaces((s) => s.markAgentSessionStarted);
   const terminalFontSize = useSettings((s) => s.terminalFontSize);
+  const statsById = useSessionStats((s) => s.byId);
   const project = useProjects((s) => s.projects.find((p) => p.id === ws.projectId));
   const effectiveEnv = useMemo(() => resolveInheritedEnv(project?.env, ws.env), [project?.env, ws.env]);
   const profiles = useHostProfiles(ws.remoteHost);
@@ -90,6 +95,27 @@ export const WorkspacePaneLayer = memo(function WorkspacePaneLayer({
   const agentLabel = AGENTS[ws.agentId]?.label ?? "Agent";
 
   const leaves = useMemo(() => collectLeaves(layout.root), [layout.root]);
+  const stripItems = useMemo<SessionStripItem[]>(
+    () =>
+      leaves.map((leaf, index) => {
+        const session = leaf.session;
+        const statsId = statsSessionId(session, ws.agentId);
+        const stats = statsId ? statsById[statsId] : null;
+        const summary = stats ? summarizeSessionStats(stats, Date.now(), session.status === "working") : null;
+        return {
+          sessionId: session.sessionId,
+          label: sessionLabel(session, index),
+          kind: session.kind,
+          status: session.status,
+          agentLabel,
+          contextPercent: summary?.context?.pct,
+          flagged: session.flagged,
+          unread: session.unread,
+        };
+      }),
+    [leaves, ws.agentId, agentLabel, statsById],
+  );
+  const blockedCount = stripItems.filter((item) => item.status === "blocked").length;
 
   const fsId = leaves.some((l) => l.session.sessionId === fullscreenSessionId)
     ? fullscreenSessionId
@@ -102,10 +128,24 @@ export const WorkspacePaneLayer = memo(function WorkspacePaneLayer({
       onDragEnd={isActiveWs ? handleDragEnd : () => {}}
     >
       <div
-        className={`absolute inset-0 gap-1 p-1 ${isActiveWs ? "flex" : "invisible pointer-events-none flex"}`}
+        className={`absolute inset-0 gap-1 p-1 ${isActiveWs ? "flex flex-col" : "invisible pointer-events-none flex flex-col"}`}
         aria-hidden={!isActiveWs}
       >
         <Eyebrow as="h1" className="sr-only">{ws.name}</Eyebrow>
+        {layout.root && (
+          <SessionStrip
+            items={stripItems}
+            activeSessionId={layout.activeSessionId}
+            onSelect={(sessionId) => {
+              focusSession(wsId, sessionId);
+              applySessionEvent(wsId, sessionId, "focused");
+            }}
+            onNewAgent={isActiveWs ? () => void launchAgentSession(wsId) : undefined}
+            onNewTerminal={isActiveWs ? () => addTerminalSession(wsId) : undefined}
+            onOpenQueue={onOpenAttentionQueue}
+            attentionCount={blockedCount}
+          />
+        )}
         {!layout.root ? (
           <div className="flex h-full w-full flex-col items-center justify-center gap-4">
             <p className="font-mono text-xs tracking-widest text-subtle-foreground uppercase">
@@ -121,6 +161,7 @@ export const WorkspacePaneLayer = memo(function WorkspacePaneLayer({
             </div>
           </div>
         ) : (
+          <div className="relative flex min-h-0 flex-1">
           <PaneTreeView
             node={layout.root}
             workspaceId={wsId}
@@ -243,6 +284,7 @@ export const WorkspacePaneLayer = memo(function WorkspacePaneLayer({
               );
             }}
           />
+          </div>
         )}
       </div>
     </DndContext>

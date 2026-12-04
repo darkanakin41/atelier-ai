@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
+import { CheckSquare, MessageSquarePlus, Square } from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { DiffHunk, DiffLine } from "@/lib/gitDiff";
 import { getHljs, type Hljs } from "@/lib/highlight";
@@ -8,8 +9,19 @@ import { computeDiffRanges, type CharRange } from "@/lib/diffLineDiff";
 import { buildLineHtml } from "@/lib/diffLineHtml";
 import { buildDiffRows, type DiffRow } from "@/lib/diffRows";
 import { LineNumberGutter } from "@/components/atoms/LineNumberGutter";
+import { IconButton } from "@/components/atoms/IconButton";
 
-type Props = { hunks: DiffHunk[]; layout: "unified" | "split"; path?: string };
+export type ReviewComment = { id: string; path: string; line: number; text: string };
+
+type Props = {
+  hunks: DiffHunk[];
+  layout: "unified" | "split";
+  path?: string;
+  comments?: ReviewComment[];
+  onCommentRequest?: (line: number) => void;
+  selectedHunks?: Set<number>;
+  onToggleHunk?: (index: number) => void;
+};
 
 const LINE_BG: Record<DiffLine["origin"], string> = {
   "+": "bg-pulse/10",
@@ -34,10 +46,16 @@ const MARK_CLASS: Record<"+" | "-", string> = {
 const LINE_ROW_HEIGHT = 14;
 const HUNK_HEADER_ROW_HEIGHT = 24;
 
-export function DiffHunkList({ hunks, layout, path }: Props) {
+export function DiffHunkList({ hunks, layout, path, comments, onCommentRequest, selectedHunks, onToggleHunk }: Props) {
   const [hljs, setHljs] = useState<Hljs | null>(null);
   const language = useMemo(() => (path ? detectLanguage(path) : undefined), [path]);
   const parentRef = useRef<HTMLDivElement>(null);
+
+  const commentCounts = useMemo(() => {
+    const counts = new Map<number, number>();
+    for (const comment of comments ?? []) counts.set(comment.line, (counts.get(comment.line) ?? 0) + 1);
+    return counts;
+  }, [comments]);
 
   useEffect(() => {
     if (!language) return;
@@ -58,6 +76,13 @@ export function DiffHunkList({ hunks, layout, path }: Props) {
 
   const rows = useMemo(() => buildDiffRows(hunks, layout), [hunks, layout]);
 
+  // `buildDiffRows` flattens hunks without carrying their index; walk the rows
+  // once so each hunk-header knows which hunk (in `hunks`) it belongs to.
+  const rowHunkIndexes = useMemo(() => {
+    let hunkIndex = -1;
+    return rows.map((row) => (row.kind === "hunk-header" ? (hunkIndex += 1) : hunkIndex));
+  }, [rows]);
+
   const virtualizer = useVirtualizer({
     count: rows.length,
     getScrollElement: () => parentRef.current,
@@ -71,16 +96,56 @@ export function DiffHunkList({ hunks, layout, path }: Props) {
     return buildLineHtml(hljs, language, line.content, ranges, markClass);
   }
 
-  function renderRow(row: DiffRow) {
+  function renderCommentControl(line: DiffLine) {
+    if (!onCommentRequest || line.newLineno == null) return null;
+    const lineNo = line.newLineno;
+    const count = commentCounts.get(lineNo) ?? 0;
+    return (
+      <button
+        type="button"
+        onClick={() => onCommentRequest(lineNo)}
+        aria-label={`Comment on line ${lineNo}`}
+        className={cn(
+          "flex shrink-0 items-center gap-0.5 rounded-sm px-1 font-mono text-micro transition-colors hover:bg-surface-2 hover:text-foreground focus-ring",
+          count > 0 ? "text-pulse" : "text-subtle-foreground opacity-0 group-hover:opacity-100 focus-visible:opacity-100",
+        )}
+      >
+        <MessageSquarePlus className="size-3" aria-hidden="true" />
+        {count > 0 && <span data-testid={`diff-comment-count-${lineNo}`}>{count}</span>}
+      </button>
+    );
+  }
+
+  function renderHunkToggle(hunkIndex: number) {
+    if (!onToggleHunk) return null;
+    const selected = selectedHunks?.has(hunkIndex) ?? false;
+    const hunkNumber = hunkIndex + 1;
+    return (
+      <IconButton
+        icon={selected ? CheckSquare : Square}
+        label={`${selected ? "Exclude" : "Include"} hunk ${hunkNumber} in review`}
+        pressed={selected}
+        size="xs"
+        onClick={() => onToggleHunk(hunkIndex)}
+      />
+    );
+  }
+
+  function renderRow(row: DiffRow, hunkIndex: number) {
     if (row.kind === "hunk-header") {
-      return <div className="bg-muted/30 px-3 py-1.5 font-mono text-xs text-muted-foreground">{row.header}</div>;
+      return (
+        <div className="flex items-center gap-1.5 bg-muted/30 px-3 py-1.5 font-mono text-xs text-muted-foreground">
+          {renderHunkToggle(hunkIndex)}
+          <span>{row.header}</span>
+        </div>
+      );
     }
     if (row.kind === "unified-line") {
       const { line } = row;
       return (
         <div
           data-testid="diff-line-unified"
-          className={cn("flex gap-2 border-l-2 px-2.5 py-px font-mono text-xs", LINE_BG[line.origin])}
+          className={cn("group flex gap-2 border-l-2 px-2.5 py-px font-mono text-xs", LINE_BG[line.origin])}
           style={{ borderLeftColor: LINE_ACCENT[line.origin] }}
         >
           <LineNumberGutter oldLineno={line.oldLineno} newLineno={line.newLineno} />
@@ -88,6 +153,7 @@ export function DiffHunkList({ hunks, layout, path }: Props) {
             {line.origin}
           </span>
           <span className="min-w-0 flex-1 whitespace-pre-wrap" dangerouslySetInnerHTML={{ __html: lineHtml(line) }} />
+          {renderCommentControl(line)}
         </div>
       );
     }
@@ -95,16 +161,16 @@ export function DiffHunkList({ hunks, layout, path }: Props) {
     return (
       <div data-testid="diff-split-row" className="flex">
         {renderSplitCell(left, "diff-split-left", <LineNumberGutter oldLineno={left?.oldLineno} />)}
-        {renderSplitCell(right, "diff-split-right", <LineNumberGutter newLineno={right?.newLineno} />)}
+        {renderSplitCell(right, "diff-split-right", <LineNumberGutter newLineno={right?.newLineno} />, true)}
       </div>
     );
   }
 
-  function renderSplitCell(line: DiffLine | null, testId: string, gutter: ReactNode) {
+  function renderSplitCell(line: DiffLine | null, testId: string, gutter: ReactNode, withCommentControl = false) {
     return (
       <div
         data-testid={testId}
-        className={cn("flex w-1/2 border-l-2 px-2.5 py-px font-mono text-xs", line && LINE_BG[line.origin])}
+        className={cn("group flex w-1/2 border-l-2 px-2.5 py-px font-mono text-xs", line && LINE_BG[line.origin])}
         style={{ borderLeftColor: line ? LINE_ACCENT[line.origin] : "transparent" }}
       >
         {line && gutter}
@@ -115,6 +181,7 @@ export function DiffHunkList({ hunks, layout, path }: Props) {
           className="min-w-0 flex-1 whitespace-pre-wrap"
           dangerouslySetInnerHTML={{ __html: line ? lineHtml(line) : "" }}
         />
+        {withCommentControl && line && renderCommentControl(line)}
       </div>
     );
   }
@@ -129,7 +196,7 @@ export function DiffHunkList({ hunks, layout, path }: Props) {
             data-index={vItem.index}
             style={{ position: "absolute", top: 0, left: 0, right: 0, transform: `translateY(${vItem.start}px)` }}
           >
-            {renderRow(rows[vItem.index])}
+            {renderRow(rows[vItem.index], rowHunkIndexes[vItem.index])}
           </div>
         ))}
       </div>

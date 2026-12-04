@@ -36,10 +36,10 @@ describe("workspaceSubtitle", () => {
     expect(workspaceSubtitle("board", "Board", null, 0)).toBe("Board");
   });
 
-  it.skipIf(!hasSubtitle)("workbench with no lastOpenedAt and sessionCount 2 includes run count but no time", () => {
+  it.skipIf(!hasSubtitle)("workbench with no lastOpenedAt and sessionCount 2 includes session count but no time", () => {
     const { workspaceSubtitle } = workspaceTypeModule as typeof workspaceTypeModule & {
       workspaceSubtitle: (type: "workbench" | "board", baseLabel: string, lastOpenedAt: number | null | undefined, sessionCount: number) => string;
     };
-    expect(workspaceSubtitle("workbench", "Claude Code", null, 2)).toBe("Claude Code · 2 runs");
+    expect(workspaceSubtitle("workbench", "Claude Code", null, 2)).toBe("Claude Code · 2 sessions");
   });
 });

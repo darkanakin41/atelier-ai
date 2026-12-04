@@ -4,6 +4,8 @@ import { GripVertical, Download, X, RotateCcw, Maximize2, Minimize2, SplitSquare
 import { useEffect, useMemo, useRef, memo } from "react";
 import { save } from "@tauri-apps/plugin-dialog";
 import { cn } from "@/lib/utils";
+import { ATTENTION_BUTTON_CLASSES } from "@/lib/attentionButtonClasses";
+import { copyText } from "@/lib/terminalClipboard";
 import { withShortcut } from "@/lib/shortcuts";
 import { FLAGGED_COLOR } from "@/lib/flagColors";
 import { writeTextFile } from "@/lib/localFile";
@@ -172,6 +174,7 @@ export const SessionPane = memo(function SessionPane({
   const [noteOpen, setNoteOpen] = useState(false);
   const [noteDraft, setNoteDraft] = useState("");
   const [noteDismissed, setNoteDismissed] = useState(false);
+  const [dismissedAttentionAt, setDismissedAttentionAt] = useState<number | null>(null);
   const noteRequestedRef = useRef(false);
   const noteInteractedOutsideRef = useRef(false);
   const menuInteractedOutsideRef = useRef(false);
@@ -253,6 +256,9 @@ export const SessionPane = memo(function SessionPane({
       : session.status === "done"
       ? { color: "var(--sky)", glow: "var(--sky-glow)" }
       : null;
+
+  const attention = session.status === "blocked" ? session.attention : undefined;
+  const attentionCommand = attention?.command;
 
   return (
     // Click-anywhere-to-focus-this-pane convenience wrapper, not itself the
@@ -598,6 +604,79 @@ export const SessionPane = memo(function SessionPane({
       )}
 
       <div className="flex min-h-0 flex-1 flex-col bg-background">
+        {attention && dismissedAttentionAt !== attention.capturedAt && (
+          <div
+            role="region"
+            aria-label="Permission required"
+            className="mx-1 mt-1 flex shrink-0 flex-col gap-1.5 rounded-md border border-signal-amber/40 bg-signal-amber/10 px-2 py-1.5"
+          >
+            <div className="flex items-center gap-1.5">
+              <span
+                className={cn(
+                  ATTENTION_BUTTON_CLASSES,
+                  "shrink-0 rounded-sm px-1.5 py-px text-[10px] uppercase tracking-wider",
+                )}
+              >
+                {attention.tool ?? "Permission"}
+              </span>
+              <span className="min-w-0 flex-1 truncate text-xs text-foreground" title={attention.summary}>
+                {attention.summary}
+              </span>
+              <button
+                type="button"
+                aria-label="Dismiss permission details"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setDismissedAttentionAt(attention.capturedAt);
+                }}
+                className="shrink-0 text-subtle-foreground transition-colors hover:text-foreground"
+              >
+                <X className="size-3" />
+              </button>
+            </div>
+            {attentionCommand && (
+              <code
+                className="min-w-0 select-text truncate rounded-sm bg-background/60 px-1.5 py-0.5 font-mono text-xs text-foreground"
+                title={attentionCommand}
+              >
+                {attentionCommand}
+              </code>
+            )}
+            {attention.options.length > 0 && (
+              <ul className="flex flex-col gap-px">
+                {attention.options.slice(0, 3).map((option, i) => (
+                  <li key={i} className="truncate font-mono text-xs text-muted-foreground" title={option}>
+                    {i + 1}. {option}
+                  </li>
+                ))}
+              </ul>
+            )}
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  termRef.current?.focus();
+                }}
+                className="shrink-0 rounded-md border border-signal-amber/40 px-1.5 py-px font-mono text-xs font-medium text-signal-amber transition-colors hover:bg-signal-amber-glow"
+              >
+                Focus terminal
+              </button>
+              {attentionCommand && (
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    copyText(attentionCommand);
+                  }}
+                  className="shrink-0 rounded-md border border-signal-amber/40 px-1.5 py-px font-mono text-xs font-medium text-signal-amber transition-colors hover:bg-signal-amber-glow"
+                >
+                  Copy command
+                </button>
+              )}
+            </div>
+          </div>
+        )}
         <div className="relative min-h-0 flex-1 p-0.5">
           {session.kind === "file" ? (
             <CodeViewer

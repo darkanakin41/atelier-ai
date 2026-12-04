@@ -6,7 +6,7 @@ import { ContextMenu, ContextMenuTrigger } from "@/components/ui/context-menu";
 import { DropdownMenu, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import userEvent from "@testing-library/user-event";
 
-const { mockUpdateAgent, mockTogglePin, mockToggleMute, mockUpdateConfig, mockUpdateLaunchDefaults, mockSetGroupOverride, mockRevealPanel, mockRequestEnvEdit } = vi.hoisted(() => ({
+const { mockUpdateAgent, mockTogglePin, mockToggleMute, mockUpdateConfig, mockUpdateLaunchDefaults, mockSetGroupOverride, mockRevealPanel, mockRequestEnvEdit, mockLayouts } = vi.hoisted(() => ({
   mockUpdateAgent: vi.fn(),
   mockTogglePin: vi.fn(),
   mockToggleMute: vi.fn(),
@@ -15,6 +15,7 @@ const { mockUpdateAgent, mockTogglePin, mockToggleMute, mockUpdateConfig, mockUp
   mockSetGroupOverride: vi.fn(),
   mockRevealPanel: vi.fn(),
   mockRequestEnvEdit: vi.fn(),
+  mockLayouts: { value: {} as Record<string, { root: unknown }> },
 }));
 
 vi.mock("@/store/workspaces", () => ({
@@ -29,6 +30,7 @@ vi.mock("@/store/workspaces", () => ({
       revealPanel: typeof mockRevealPanel;
       requestEnvEdit: typeof mockRequestEnvEdit;
       workspaces: Workspace[];
+      layouts: Record<string, { root: unknown }>;
     }) => unknown,
   ) =>
     sel({
@@ -41,6 +43,7 @@ vi.mock("@/store/workspaces", () => ({
       revealPanel: mockRevealPanel,
       requestEnvEdit: mockRequestEnvEdit,
       workspaces: [],
+      layouts: mockLayouts.value,
     }),
 }));
 
@@ -54,7 +57,9 @@ vi.mock("@tauri-apps/plugin-store", () => ({
   },
 }));
 
-import { WorkspaceContextMenu, type WorkspaceMenuAction } from "./WorkspaceContextMenu";
+import { WorkspaceContextMenu, workspaceDeleteDescription, type WorkspaceMenuAction } from "./WorkspaceContextMenu";
+import { makeLeaf } from "@/lib/paneTree";
+import type { Session } from "@/lib/workspaceTypes";
 import { useAgentAvailability } from "@/store/agentAvailability";
 
 function makeWorkspace(overrides: Partial<Workspace> = {}): Workspace {
@@ -94,7 +99,20 @@ function renderMenu(
   fireEvent.contextMenu(screen.getByTestId("trigger"));
 }
 
+function makeSession(sessionId: string): Session {
+  return { sessionId, kind: "terminal", status: "idle" };
+}
+
+function layoutWithSessions(count: number): { root: unknown } {
+  const leaves = Array.from({ length: count }, (_, i) => makeLeaf(makeSession(`s-${i}`)));
+  if (leaves.length <= 1) return { root: leaves[0] ?? null };
+  return {
+    root: { id: "split-1", type: "split", direction: "horizontal", sizes: leaves.map(() => 1), children: leaves },
+  };
+}
+
 beforeEach(() => {
+  mockLayouts.value = {};
   mockUpdateAgent.mockClear();
   mockTogglePin.mockClear();
   mockToggleMute.mockClear();
@@ -159,6 +177,34 @@ describe("WorkspaceContextMenu", () => {
     fireEvent.click(await screen.findByText("Delete"));
     fireEvent.click(await screen.findByRole("button", { name: "Cancel" }));
     expect(onDelete).not.toHaveBeenCalled();
+  });
+
+  describe("delete confirmation names the consequence", () => {
+    it("counts the workspace's live sessions", async () => {
+      mockLayouts.value = { "ws-1": layoutWithSessions(2) };
+      renderMenu(vi.fn());
+      fireEvent.click(await screen.findByText("Delete"));
+      expect(await screen.findByText("This will close 2 sessions and cannot be undone.")).toBeInTheDocument();
+    });
+
+    it("uses singular wording for one session", async () => {
+      mockLayouts.value = { "ws-1": layoutWithSessions(1) };
+      renderMenu(vi.fn());
+      fireEvent.click(await screen.findByText("Delete"));
+      expect(await screen.findByText("This will close 1 session and cannot be undone.")).toBeInTheDocument();
+    });
+
+    it("says the workspace has no live sessions when there are none", async () => {
+      renderMenu(vi.fn());
+      fireEvent.click(await screen.findByText("Delete"));
+      expect(await screen.findByText("This workspace has no live sessions. The workspace will be removed.")).toBeInTheDocument();
+    });
+
+    it("workspaceDeleteDescription matches the dialog copy", () => {
+      expect(workspaceDeleteDescription(3)).toBe("This will close 3 sessions and cannot be undone.");
+      expect(workspaceDeleteDescription(1)).toBe("This will close 1 session and cannot be undone.");
+      expect(workspaceDeleteDescription(0)).toBe("This workspace has no live sessions. The workspace will be removed.");
+    });
   });
 
   it("lists every AGENTS entry as a selectable option, including opencode", async () => {

@@ -62,8 +62,10 @@ export type Settings = {
   // The dark half of the "System" theme; the light half is always LIGHT_THEME.
   systemDarkTheme: string;
   // Forces xterm to maintain a live DOM mirror of the buffer for assistive
-  // tech (#292) — off by default since it costs measurable render
-  // performance on a busy multi-pane workspace.
+  // tech (#292). On by default for accessibility — screen-reader users get a
+  // usable terminal without having to find the setting first — while the
+  // Settings toggle lets anyone who'd rather trade it for render performance
+  // on a busy multi-pane workspace turn it off.
   screenReaderMode: boolean;
   notifications: NotificationSettings;
   defaultLaunchOptions?: LaunchOptions;
@@ -79,7 +81,11 @@ export type Settings = {
   // Whether the Usage view should lead with quota (Subscription — dollar
   // figures are fictional) or with USD (API credits, pay-as-you-go). See #357.
   billingPlan: BillingPlan;
+  // Monthly USD budget shown as a meter on the Usage view. 0 disables it.
+  usageBudgetUsd: number;
   onboardingTipsDismissed: boolean;
+  // Shortcut id -> chord override (e.g. command-palette -> "Ctrl+Shift+K").
+  shortcutOverrides: Record<string, string>;
   layout: LayoutSettings;
 };
 
@@ -92,7 +98,7 @@ const DEFAULTS: Settings = {
   terminalScrollback: DEFAULT_TERMINAL_SCROLLBACK,
   copyOnSelect: false,
   systemDarkTheme: DEFAULT_TERMINAL_THEME,
-  screenReaderMode: false,
+  screenReaderMode: true,
   notifications: {
     enabled: true,
     onBlocked: true,
@@ -107,7 +113,9 @@ const DEFAULTS: Settings = {
   telemetryEnabled: false,
   lastSeenVersion: undefined,
   billingPlan: "apiCredits",
+  usageBudgetUsd: 0,
   onboardingTipsDismissed: false,
+  shortcutOverrides: {},
   layout: DEFAULT_LAYOUT,
 };
 
@@ -135,7 +143,9 @@ function serialize(s: Settings): Settings {
     telemetryEnabled: s.telemetryEnabled,
     lastSeenVersion: s.lastSeenVersion,
     billingPlan: s.billingPlan,
+    usageBudgetUsd: s.usageBudgetUsd,
     onboardingTipsDismissed: s.onboardingTipsDismissed,
+    shortcutOverrides: s.shortcutOverrides,
     layout: s.layout,
   };
 }

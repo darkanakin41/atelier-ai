@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, beforeAll } from "vitest";
-import { render, screen, waitFor, fireEvent, act } from "@testing-library/react";
+import { render, screen, waitFor, fireEvent, act, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { collectLeaves } from "@/lib/paneTree";
 import type { PaneNode } from "@/lib/workspaceTypes";
@@ -30,11 +30,12 @@ vi.mock("@/store/projects", () => ({
   useProjects: (sel: (s: typeof mockProjectsState) => unknown) => sel(mockProjectsState),
 }));
 
-type MockSession = { sessionId: string; kind: string; status: string; name?: string };
+type MockAttention = { tool?: string; command?: string; options: string[]; summary: string; capturedAt: number };
+type MockSession = { sessionId: string; kind: string; status: string; name?: string; attention?: MockAttention };
 type MockLeaf = { id: string; type: "leaf"; session: MockSession };
 type MockSplit = { id: string; type: "split"; direction: string; children: (MockLeaf | MockSplit)[] };
 type MockLayout = { root: MockLeaf | MockSplit | null; activeSessionId: string };
-type MockWorkspace = { id: string; name?: string; projectId: string; agentId: string; lastOpenedAt?: number; pinned?: boolean };
+type MockWorkspace = { id: string; name?: string; projectId: string; agentId: string; lastOpenedAt?: number; pinned?: boolean; remoteHost?: string };
 type MockSnapshot = { id: string; name: string; folder: string; agentId: string; remoteHost?: string; projectId?: string; lastOpenedAt: number };
 const mockWorkspacesState = vi.hoisted(() => ({
   workspaces: [] as MockWorkspace[],
@@ -71,7 +72,20 @@ function sessionLeaf(session: MockSession): MockLeaf {
   return { id: session.sessionId, type: "leaf", session };
 }
 
+function metricFor(label: string): HTMLElement {
+  const metric = screen
+    .getAllByTestId("dashboard-metric")
+    .find((el) => el.textContent?.startsWith(label));
+  if (!metric) throw new Error(`No dashboard metric for "${label}"`);
+  return metric;
+}
+
+function machinesBand(): HTMLElement {
+  return screen.getByRole("heading", { level: 3, name: "Machines" }).parentElement as HTMLElement;
+}
+
 import { Dashboard } from "./Dashboard";
+import { useNotifications } from "@/store/notifications";
 import { useSshHosts } from "@/store/sshHosts";
 import { useSettings } from "@/store/settings";
 import { useAgentAvailability } from "@/store/agentAvailability";
@@ -99,6 +113,8 @@ const DEFAULT_PROPS = {
   onOpenFolder: vi.fn(),
   onOpenRemoteFolder: vi.fn(),
   onAddSshHost: vi.fn(),
+  onNewWorkspace: vi.fn(),
+  onOpenMachines: vi.fn(),
 };
 
 describe("Dashboard Escape", () => {
@@ -142,14 +158,14 @@ describe("Dashboard with existing projects", () => {
 
   it("renders an h1 heading", () => {
     render(<Dashboard {...DEFAULT_PROPS} />);
-    expect(screen.getByRole("heading", { level: 1, name: "Dashboard" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 1, name: "Mission Control" })).toBeInTheDocument();
   });
 
-  it("calls onOpenFolder when the Open a folder button is clicked", async () => {
+  it("calls onNewWorkspace when the New workspace button is clicked", async () => {
     const user = userEvent.setup();
     render(<Dashboard {...DEFAULT_PROPS} />);
-    await user.click(screen.getByRole("button", { name: "Open a folder…" }));
-    expect(DEFAULT_PROPS.onOpenFolder).toHaveBeenCalledTimes(1);
+    await user.click(screen.getByRole("button", { name: "New workspace" }));
+    expect(DEFAULT_PROPS.onNewWorkspace).toHaveBeenCalledTimes(1);
   });
 
   it("renders a card for each project with its workspace count and agents", () => {
@@ -158,16 +174,19 @@ describe("Dashboard with existing projects", () => {
       { id: "w2", name: "w2", projectId: "p1", agentId: "opencode" },
     ];
     render(<Dashboard {...DEFAULT_PROPS} />);
-    // "Atelier" also labels the idle w1/w2 rows in "Pick up where you left
-    // off" here, so the project row itself is found via its unique stats text.
-    expect(screen.getByText("2 workspaces").closest("button")).toHaveTextContent("Atelier");
+    // Both the project row and the Machines band show "2 workspaces"; only
+    // the project row's button also carries the project name.
+    const projectRow = screen
+      .getAllByText("2 workspaces")
+      .find((el) => el.closest("button")?.textContent?.includes("Atelier"));
+    expect(projectRow?.closest("button")).toHaveTextContent("Atelier");
     expect(screen.getByText("Claude Code, OpenCode")).toBeInTheDocument();
   });
 
   it("shows singular 'workspace' for a count of 1", () => {
     mockWorkspacesState.workspaces = [{ id: "w1", name: "w1", projectId: "p1", agentId: "claude" }];
     render(<Dashboard {...DEFAULT_PROPS} />);
-    expect(screen.getByText("1 workspace")).toBeInTheDocument();
+    expect(screen.getAllByText("1 workspace").some((el) => el.closest("button"))).toBe(true);
   });
 
   it("shows 0 workspaces for a project with none", () => {
@@ -289,7 +308,7 @@ describe("Dashboard import workspace (#351)", () => {
     mockProjectsState.projects = [{ id: "p1", name: "Atelier" }];
   });
 
-  it("renders a labelled Import workspace action beside Open a folder", () => {
+  it("renders a labelled Import workspace action beside New workspace", () => {
     render(<Dashboard {...DEFAULT_PROPS} />);
     expect(screen.getByRole("button", { name: "Import workspace" })).toBeInTheDocument();
   });
@@ -423,6 +442,20 @@ describe("Dashboard bands", () => {
     mockProjectsState.projects = [{ id: "p1", name: "Atelier" }];
   });
 
+  it("shows recent activity and deep-links the event's session", async () => {
+    useNotifications.setState({
+      events: [
+        { id: "e1", type: "blocked", workspaceId: "w1", paneId: "s1", message: "Atelier — Claude — Needs your input", timestamp: Date.now(), read: false },
+      ],
+    });
+    render(<Dashboard {...DEFAULT_PROPS} />);
+    const row = screen.getByText("Atelier — Claude — Needs your input").closest("button");
+    expect(row).not.toBeNull();
+    await userEvent.click(row!);
+    expect(mockWorkspacesState.jumpToSession).toHaveBeenCalledWith("w1", "s1");
+    useNotifications.setState({ events: [] });
+  });
+
   it("shows a 'Needs you' row for a blocked session and deep-links via jumpToSession", async () => {
     mockWorkspacesState.workspaces = [{ id: "w1", name: "Alpha", projectId: "p1", agentId: "claude" }];
     mockWorkspacesState.layouts = {
@@ -431,7 +464,7 @@ describe("Dashboard bands", () => {
     const user = userEvent.setup();
     render(<Dashboard {...DEFAULT_PROPS} />);
 
-    expect(screen.getByText("Needs you")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 3, name: "Needs you" })).toBeInTheDocument();
     expect(screen.getByText("Fix bug")).toBeInTheDocument();
 
     await user.click(screen.getByText("Fix bug"));
@@ -464,7 +497,8 @@ describe("Dashboard bands", () => {
     render(<Dashboard {...DEFAULT_PROPS} />);
 
     expect(screen.getByText("Running now")).toBeInTheDocument();
-    expect(screen.getByText("1 session")).toBeInTheDocument();
+    const runningBand = screen.getByText("Running now").parentElement as HTMLElement;
+    expect(within(runningBand).getByText("1 session")).toBeInTheDocument();
 
     await user.click(screen.getByText("Alpha"));
     expect(mockWorkspacesState.open).toHaveBeenCalledWith("w1");
@@ -488,7 +522,8 @@ describe("Dashboard bands", () => {
     };
     render(<Dashboard {...DEFAULT_PROPS} />);
 
-    expect(screen.getByText("2 sessions")).toBeInTheDocument();
+    const runningBand = screen.getByText("Running now").parentElement as HTMLElement;
+    expect(within(runningBand).getByText("2 sessions")).toBeInTheDocument();
   });
 
   it("shows a 'Pick up where you left off' row for an idle workspace, sorted most-recent first", async () => {
@@ -515,12 +550,140 @@ describe("Dashboard bands", () => {
     expect(screen.getByText("never opened")).toBeInTheDocument();
   });
 
-  it("omits every band when there is no blocked, running, or idle workspace", () => {
+  it("shows a persistent all-clear row in place of blocked rows when nothing is blocked", () => {
     render(<Dashboard {...DEFAULT_PROPS} />);
-    expect(screen.queryByText("Needs you")).not.toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 3, name: "Needs you" })).toBeInTheDocument();
+    expect(screen.getByText("All clear — nothing needs you.")).toBeInTheDocument();
+  });
+
+  it("omits the running and recent bands when there is no running, blocked, or idle workspace", () => {
+    render(<Dashboard {...DEFAULT_PROPS} />);
     expect(screen.queryByText("Running now")).not.toBeInTheDocument();
     expect(screen.queryByText("Pick up where you left off")).not.toBeInTheDocument();
     expect(screen.queryByText("Recently closed")).not.toBeInTheDocument();
+  });
+
+  it("renders the top system strip with running, needs-you, project, and workspace counts", () => {
+    mockProjectsState.projects = [
+      { id: "p1", name: "Atelier" },
+      { id: "p2", name: "Other" },
+    ];
+    mockWorkspacesState.workspaces = [
+      { id: "w1", name: "Alpha", projectId: "p1", agentId: "claude" },
+      { id: "w2", name: "Beta", projectId: "p2", agentId: "claude" },
+      { id: "w3", name: "Gamma", projectId: "p1", agentId: "claude" },
+    ];
+    mockWorkspacesState.layouts = {
+      w1: { root: sessionLeaf({ sessionId: "s1", kind: "agent", status: "working" }), activeSessionId: "s1" },
+      w2: { root: sessionLeaf({ sessionId: "s2", kind: "agent", status: "blocked", name: "Fix bug" }), activeSessionId: "s2" },
+    };
+
+    render(<Dashboard {...DEFAULT_PROPS} />);
+
+    expect(within(metricFor("Running")).getByText("1")).toBeInTheDocument();
+    expect(within(metricFor("Needs you")).getByText("1")).toBeInTheDocument();
+    expect(within(metricFor("Projects")).getByText("2")).toBeInTheDocument();
+    expect(within(metricFor("Workspaces")).getByText("3")).toBeInTheDocument();
+  });
+
+  it("shows the tool, summary, and waiting time on a blocked row", () => {
+    mockWorkspacesState.workspaces = [{ id: "w1", name: "Alpha", projectId: "p1", agentId: "claude" }];
+    mockWorkspacesState.layouts = {
+      w1: {
+        root: sessionLeaf({
+          sessionId: "s1",
+          kind: "agent",
+          status: "blocked",
+          name: "Fix bug",
+          attention: {
+            tool: "Bash",
+            command: "pnpm test",
+            options: ["Yes"],
+            summary: "Run the test suite?",
+            capturedAt: Date.now(),
+          },
+        }),
+        activeSessionId: "s1",
+      },
+    };
+
+    render(<Dashboard {...DEFAULT_PROPS} />);
+
+    expect(screen.getByText("Bash")).toBeInTheDocument();
+    expect(screen.getByText("Run the test suite?")).toBeInTheDocument();
+    expect(screen.getByText("<1m")).toBeInTheDocument();
+  });
+});
+
+describe("Dashboard bands: Machines", () => {
+  beforeEach(() => {
+    mockProjectsState.projects = [{ id: "p1", name: "Atelier" }];
+  });
+
+  it("renders the Machines band with the local machine and its workspace/running counts", () => {
+    mockWorkspacesState.workspaces = [
+      { id: "w1", name: "Alpha", projectId: "p1", agentId: "claude" },
+      { id: "w2", name: "Beta", projectId: "p1", agentId: "claude" },
+    ];
+    mockWorkspacesState.layouts = {
+      w1: { root: sessionLeaf({ sessionId: "s1", kind: "agent", status: "working" }), activeSessionId: "s1" },
+    };
+    render(<Dashboard {...DEFAULT_PROPS} />);
+
+    const band = machinesBand();
+    expect(within(band).getByText("This machine")).toBeInTheDocument();
+    expect(within(band).getByText("2 workspaces · 1 running")).toBeInTheDocument();
+  });
+
+  it("counts workspaces per registered SSH host alongside local ones", () => {
+    useSshHosts.setState({ hosts: [{ alias: "prod", hostname: "10.0.0.1" }] });
+    mockWorkspacesState.workspaces = [
+      { id: "w1", name: "Alpha", projectId: "p1", agentId: "claude" },
+      { id: "w2", name: "Beta", projectId: "p1", agentId: "claude", remoteHost: "prod" },
+      { id: "w3", name: "Gamma", projectId: "p1", agentId: "claude", remoteHost: "prod" },
+    ];
+    mockWorkspacesState.layouts = {
+      w2: { root: sessionLeaf({ sessionId: "s1", kind: "agent", status: "working" }), activeSessionId: "s1" },
+    };
+    render(<Dashboard {...DEFAULT_PROPS} />);
+
+    const band = machinesBand();
+    expect(within(band).getByText("This machine")).toBeInTheDocument();
+    expect(within(band).getByText("prod")).toBeInTheDocument();
+    expect(within(band).getByText("1 workspace")).toBeInTheDocument();
+    expect(within(band).getByText("2 workspaces · 1 running")).toBeInTheDocument();
+  });
+
+  it("still renders a registered host with no workspaces, marked 'No workspaces'", () => {
+    useSshHosts.setState({ hosts: [{ alias: "lab", hostname: "10.0.0.2" }] });
+    render(<Dashboard {...DEFAULT_PROPS} />);
+
+    const band = machinesBand();
+    expect(within(band).getByText("lab")).toBeInTheDocument();
+    expect(within(band).getAllByText("No workspaces")).toHaveLength(2);
+  });
+
+  it("shows the amber tone on a machine with a blocked workspace", () => {
+    mockWorkspacesState.workspaces = [{ id: "w1", name: "Alpha", projectId: "p1", agentId: "claude" }];
+    mockWorkspacesState.layouts = {
+      w1: { root: sessionLeaf({ sessionId: "s1", kind: "agent", status: "blocked", name: "Fix bug" }), activeSessionId: "s1" },
+    };
+    render(<Dashboard {...DEFAULT_PROPS} />);
+
+    const band = machinesBand();
+    expect(within(band).getByRole("img", { name: "Blocked" })).toBeInTheDocument();
+    expect(within(band).getByText("1 workspace · 1 running")).toBeInTheDocument();
+  });
+
+  it("shows the empty line, with no action, when there are no hosts and no local workspaces", () => {
+    render(<Dashboard {...DEFAULT_PROPS} />);
+
+    const band = machinesBand();
+    expect(
+      within(band).getByText("No machines configured — add one in Settings → Machines."),
+    ).toBeInTheDocument();
+    expect(within(band).queryByText("This machine")).not.toBeInTheDocument();
+    expect(within(band).queryByRole("button")).not.toBeInTheDocument();
   });
 });
 

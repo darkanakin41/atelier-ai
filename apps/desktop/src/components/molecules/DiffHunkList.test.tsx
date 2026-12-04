@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
 vi.mock("@tanstack/react-virtual", async () => {
@@ -12,7 +12,7 @@ vi.mock("@/lib/highlight", async () => {
   return { ...actual, getHljs: mockGetHljs };
 });
 
-import { DiffHunkList } from "./DiffHunkList";
+import { DiffHunkList, type ReviewComment } from "./DiffHunkList";
 import { measureElementMock } from "@/test/mockReactVirtual";
 import type { DiffHunk } from "@/lib/gitDiff";
 
@@ -268,5 +268,73 @@ describe("DiffHunkList", () => {
     const lines = screen.getAllByTestId("diff-line-unified");
     expect(lines[0].querySelector(".hljs-mock")).not.toBeInTheDocument();
     expect(lines[0]).toHaveTextContent("fn main() {");
+  });
+
+  describe("line comments", () => {
+    it("calls onCommentRequest with the line's new line number", () => {
+      const onCommentRequest = vi.fn();
+      render(<DiffHunkList hunks={[hunk]} layout="unified" onCommentRequest={onCommentRequest} />);
+      fireEvent.click(screen.getByRole("button", { name: "Comment on line 3" }));
+      expect(onCommentRequest).toHaveBeenCalledWith(3);
+    });
+
+    it("renders no comment controls when no request handler is provided", () => {
+      render(<DiffHunkList hunks={[hunk]} layout="unified" />);
+      expect(screen.queryByRole("button", { name: /comment on line/i })).not.toBeInTheDocument();
+    });
+
+    it("renders no comment control on a removed line, which has no line in the new file", () => {
+      render(<DiffHunkList hunks={[hunk]} layout="unified" onCommentRequest={vi.fn()} />);
+      const removedRow = screen.getAllByTestId("diff-line-unified")[1];
+      expect(removedRow).toHaveTextContent("old_line();");
+      expect(within(removedRow).queryByRole("button", { name: /comment on line/i })).not.toBeInTheDocument();
+    });
+
+    it("shows how many comments a line already has", () => {
+      const comments: ReviewComment[] = [
+        { id: "1", path: "main.rs", line: 2, text: "first" },
+        { id: "2", path: "main.rs", line: 2, text: "second" },
+      ];
+      render(<DiffHunkList hunks={[hunk]} layout="unified" comments={comments} onCommentRequest={vi.fn()} />);
+      expect(screen.getByTestId("diff-comment-count-2")).toHaveTextContent("2");
+    });
+
+    it("uses the right-hand column in split view, where the new line number lives", () => {
+      const onCommentRequest = vi.fn();
+      render(<DiffHunkList hunks={[hunk]} layout="split" onCommentRequest={onCommentRequest} />);
+      const rows = screen.getAllByTestId("diff-split-row");
+      const left = within(rows[1].querySelector('[data-testid="diff-split-left"]') as HTMLElement);
+      const right = within(rows[1].querySelector('[data-testid="diff-split-right"]') as HTMLElement);
+      expect(left.queryByRole("button", { name: /comment on line/i })).not.toBeInTheDocument();
+      fireEvent.click(right.getByRole("button", { name: "Comment on line 2" }));
+      expect(onCommentRequest).toHaveBeenCalledWith(2);
+    });
+  });
+
+  describe("hunk selection", () => {
+    const secondHunk: DiffHunk = {
+      header: "@@ -10,1 +11,1 @@",
+      lines: [{ origin: " ", content: "second hunk line", oldLineno: 10, newLineno: 11 }],
+    };
+
+    it("renders one include/exclude toggle per hunk header", () => {
+      render(<DiffHunkList hunks={[hunk, secondHunk]} layout="unified" selectedHunks={new Set([1])} onToggleHunk={vi.fn()} />);
+      expect(screen.getByRole("button", { name: "Include hunk 1 in review" })).toHaveAttribute("aria-pressed", "false");
+      expect(screen.getByRole("button", { name: "Exclude hunk 2 in review" })).toHaveAttribute("aria-pressed", "true");
+      expect(screen.getByText("@@ -1,3 +1,4 @@")).toBeInTheDocument();
+      expect(screen.getByText("@@ -10,1 +11,1 @@")).toBeInTheDocument();
+    });
+
+    it("calls onToggleHunk with the hunk's index", () => {
+      const onToggleHunk = vi.fn();
+      render(<DiffHunkList hunks={[hunk, secondHunk]} layout="unified" onToggleHunk={onToggleHunk} />);
+      fireEvent.click(screen.getByRole("button", { name: "Include hunk 2 in review" }));
+      expect(onToggleHunk).toHaveBeenCalledWith(1);
+    });
+
+    it("renders no hunk toggles when no handler is provided", () => {
+      render(<DiffHunkList hunks={[hunk, secondHunk]} layout="unified" />);
+      expect(screen.queryByRole("button", { name: /hunk \d+ in review/i })).not.toBeInTheDocument();
+    });
   });
 });

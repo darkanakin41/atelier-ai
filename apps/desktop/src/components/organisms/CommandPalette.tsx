@@ -24,6 +24,9 @@ import {
   Activity,
   LayoutGrid,
   FolderPlus,
+  GitCompare,
+  Server,
+  Zap,
 } from "lucide-react";
 import { EmptyState } from "@/components/atoms/EmptyState";
 import { CommandPaletteWorkspaceItem, type WorkspaceItem } from "@/components/molecules/CommandPaletteWorkspaceItem";
@@ -34,6 +37,7 @@ import { CommandPaletteOptionRow } from "@/components/molecules/CommandPaletteOp
 import { CommandPaletteDivider } from "@/components/molecules/CommandPaletteDivider";
 import { CommandPaletteMruItem, type MruItem } from "@/components/molecules/CommandPaletteMruItem";
 import { CommandPaletteModeLegend } from "@/components/molecules/CommandPaletteModeLegend";
+import { CommandPalettePreview, type CommandPreviewItem } from "@/components/molecules/CommandPalettePreview";
 import { Dialog, DialogOverlay, DialogPortal, DialogTitle } from "@/components/ui/dialog";
 import { useWorkspaces, useSessionStatusMap, useOpenWorkspaceIds, type Workspace } from "@/store/workspaces";
 import { useSessionMru } from "@/store/sessionMru";
@@ -64,6 +68,9 @@ type Props = {
   onClose: () => void;
   onSelectWorkspace: (id: string) => void;
   onOpenDashboard: () => void;
+  onOpenAttentionQueue: () => void;
+  onOpenMachines: () => void;
+  onOpenCompare: () => void;
   onOpenUsage: () => void;
   onOpenSettings: (tab?: string) => void;
   onOpenProject?: (id: string) => void;
@@ -83,6 +90,7 @@ type Props = {
   canReorganizeLayout: boolean;
   blockedSessionCount: number;
   onGoToNextBlocked: () => void;
+  showPreview?: boolean;
 };
 
 type GhostItem = { kind: "ghost"; id: string; name: string; folder: string; remoteHost?: string; agentId: string; projectId?: string };
@@ -131,6 +139,9 @@ export function CommandPalette({
   onClose,
   onSelectWorkspace,
   onOpenDashboard,
+  onOpenAttentionQueue,
+  onOpenMachines,
+  onOpenCompare,
   onOpenUsage,
   onOpenSettings,
   onOpenProject,
@@ -150,6 +161,7 @@ export function CommandPalette({
   canReorganizeLayout,
   blockedSessionCount,
   onGoToNextBlocked,
+  showPreview = false,
 }: Props) {
   const workspaces = useWorkspaces((s) => s.workspaces);
   // Scoped, primitive-valued derived slices instead of the raw layouts tree
@@ -517,6 +529,14 @@ export function CommandPalette({
     onGoToNextBlocked,
   );
 
+  const openAttentionQueueAction = mkAction(
+    "open-attention-queue",
+    "Open Attention Queue",
+    shortcutHint("attention-queue"),
+    Zap,
+    onOpenAttentionQueue,
+  );
+
   // Only reachable while there's an active workspace — pin/mute/export and the
   // preview pane all act on a specific workspace, unlike the other global
   // actions below. Rename is deliberately not offered here: it's the only
@@ -553,7 +573,10 @@ export function CommandPalette({
 
   const allActions: ActionItem[] = [
     mkAction("settings", "Open Settings", shortcutHint("settings"), Settings, onOpenSettings),
-    mkAction("dashboard", "Dashboard", shortcutHint("dashboard"), LayoutDashboard, onOpenDashboard),
+    mkAction("dashboard", "Mission Control", shortcutHint("dashboard"), LayoutDashboard, onOpenDashboard),
+    ...(blockedSessionCount > 0 ? [] : [openAttentionQueueAction]),
+    mkAction("machines", "Machines", "", Server, onOpenMachines),
+    mkAction("compare", "Compare workspaces", "", GitCompare, onOpenCompare),
     mkAction("usage", "Usage", "", Activity, onOpenUsage),
     mkAction("new-workspace-dialog", NEW_WORKSPACE_LABEL, "", FolderPlus, onNewWorkspace),
     ...(sessionActionsEnabled
@@ -586,7 +609,7 @@ export function CommandPalette({
     : [];
 
   const needsYouItems: Item[] = (showDefault || prefixMode === "actions") && blockedSessionCount > 0
-    ? buildScoredActions([goToNextBlockedAction], (a) => a.label, (a) => a)
+    ? buildScoredActions([openAttentionQueueAction, goToNextBlockedAction], (a) => a.label, (a) => a)
     : [];
 
   // Recreates a deleted workspace from its history entry before opening it —
@@ -680,6 +703,16 @@ export function CommandPalette({
   const items: Item[] = sections.flatMap((s) => s.items);
   const selected = items.length > 0 ? Math.min(activeIndex, items.length - 1) : -1;
   const offsets = groupOffsets(sections.map((s) => s.items.length));
+  const selectedItem = selected >= 0 ? items[selected] : undefined;
+  const previewItem: CommandPreviewItem | undefined = selectedItem
+    ? selectedItem.kind === "workspace"
+      ? { kind: "workspace", name: selectedItem.name, folder: selectedItem.folder, remoteHost: selectedItem.remoteHost, running: selectedItem.running }
+      : selectedItem.kind === "mru"
+        ? { kind: "mru", workspaceName: selectedItem.workspaceName, sessionName: selectedItem.sessionName, sessionKind: selectedItem.sessionKind, sessionId: selectedItem.sessionId, workspaceId: selectedItem.workspaceId }
+        : selectedItem.kind === "ghost"
+          ? { kind: "ghost", name: selectedItem.name, folder: selectedItem.folder, remoteHost: selectedItem.remoteHost }
+          : { kind: "action", label: selectedItem.label, hint: selectedItem.hint }
+    : undefined;
 
   function activate(i: number) {
     const item = items[i];
@@ -733,6 +766,15 @@ export function CommandPalette({
     } else if (e.key === "Enter") activate(selected);
   }
 
+  function handleSelectPrefix(prefix: string) {
+    // Swaps out an existing prefix (keeping whatever the user typed after it)
+    // and refocuses the input so they can carry on narrowing the new mode.
+    const current = query.trimStart();
+    const rest = current && PREFIX_MODES[current[0]] ? current.slice(1) : current;
+    setQuery(`${prefix}${rest}`);
+    inputRef.current?.focus();
+  }
+
   const isEmpty = items.length === 0;
   const emptyStateDescription =
     (prefixMode === "files" || prefixMode === "scripts") && !activeWorkspace
@@ -751,17 +793,17 @@ export function CommandPalette({
         />
         <DialogPrimitive.Content
           data-slot="dialog-content"
-          className="fixed left-1/2 top-[18vh] z-50 w-full max-w-lg -translate-x-1/2 overflow-hidden rounded-lg bg-card shadow-[var(--elevation-3)] outline-none data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95"
+          className="fixed left-1/2 top-[18vh] z-50 w-full max-w-[52rem] -translate-x-1/2 overflow-hidden rounded-xl bg-popover shadow-[var(--elevation-3)] outline-none data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95"
         >
           <DialogTitle className="sr-only">Command Palette</DialogTitle>
           {/* Input */}
-          <div className="flex items-center gap-3 border-b border-border px-4 py-3">
+          <div className="flex items-center gap-3 border-b border-border px-4 py-3 focus-ring">
             <Search className="size-3.5 shrink-0 text-subtle-foreground" />
             <input
               ref={inputRef}
               id="command-palette-input"
               role="combobox"
-              aria-label="Search workspaces"
+              aria-label="Search commands, workspaces, files, and actions"
               aria-expanded={!isEmpty}
               aria-controls="command-palette-list"
               aria-activedescendant={selected >= 0 ? `cp-opt-${selected}` : undefined}
@@ -786,7 +828,8 @@ export function CommandPalette({
               className="px-4 py-6 text-center"
             />
           ) : (
-            <ul ref={listRef} id="command-palette-list" className="max-h-[min(24rem,60vh)] overflow-y-auto overscroll-contain scroll-py-2 py-2" role="listbox" aria-label="Results">
+            <div className="flex min-h-0 max-h-[min(30rem,62vh)]">
+            <ul ref={listRef} id="command-palette-list" className="w-[60%] min-w-0 overflow-y-auto overscroll-contain scroll-py-2 py-2" role="listbox" aria-label="Results">
               {(() => {
                 let seenAny = false;
                 return sections.map((section, sIdx) => {
@@ -813,9 +856,24 @@ export function CommandPalette({
                 });
               })()}
             </ul>
+            {showPreview && (
+              <CommandPalettePreview item={previewItem} className="hidden w-[40%] shrink-0 sm:flex" />
+            )}
+            </div>
           )}
 
-          <CommandPaletteModeLegend activeMode={prefixMode} workspaceAvailable={!!activeWorkspace} />
+          <div className="flex items-center justify-between px-4 pb-1 pt-2 font-mono text-micro text-subtle-foreground">
+            <span>↑↓ navigate · ↵ open · esc close</span>
+            <span aria-live="polite">
+              {items.length} {items.length === 1 ? "result" : "results"}
+            </span>
+          </div>
+
+          <CommandPaletteModeLegend
+            activeMode={prefixMode}
+            workspaceAvailable={!!activeWorkspace}
+            onSelect={handleSelectPrefix}
+          />
         </DialogPrimitive.Content>
       </DialogPortal>
     </Dialog>

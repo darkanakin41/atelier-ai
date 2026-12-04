@@ -28,6 +28,7 @@ export function CommandPaletteWorkspaceItem({ item, isActive, matchIndices, onAc
   return (
     <button
       type="button"
+      tabIndex={-1}
       onClick={onActivate}
       onMouseEnter={onHover}
       className={cn(

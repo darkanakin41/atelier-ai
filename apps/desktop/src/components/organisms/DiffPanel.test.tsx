@@ -15,6 +15,14 @@ vi.mock("@/lib/highlight", async () => {
   return { ...actual, getHljs: mockGetHljs };
 });
 
+const { mockCopyText, mockToastSuccess, mockToastError } = vi.hoisted(() => ({
+  mockCopyText: vi.fn(),
+  mockToastSuccess: vi.fn(),
+  mockToastError: vi.fn(),
+}));
+vi.mock("@/lib/terminalClipboard", () => ({ copyText: mockCopyText }));
+vi.mock("sonner", () => ({ toast: { success: mockToastSuccess, error: mockToastError } }));
+
 type ResizeCallback = (entries: { contentRect: { width: number } }[]) => void;
 const { resizeCallbacks } = vi.hoisted(() => ({ resizeCallbacks: [] as ResizeCallback[] }));
 class FakeResizeObserver {
@@ -35,6 +43,9 @@ function reportContentWidth(width: number) {
 
 beforeEach(() => {
   mockGetHljs.mockClear();
+  mockCopyText.mockClear();
+  mockToastSuccess.mockClear();
+  mockToastError.mockClear();
   resizeCallbacks.length = 0;
 });
 
@@ -569,6 +580,334 @@ describe("DiffPanel", () => {
       );
       expect(screen.queryByRole("button", { name: "Stage all" })).not.toBeInTheDocument();
       expect(screen.getByRole("button", { name: "Unstage all" })).toBeInTheDocument();
+    });
+  });
+
+  describe("review ergonomics", () => {
+    const renderPanel = (overrides: Partial<Parameters<typeof DiffPanel>[0]> = {}) =>
+      renderWithTooltip(
+        <DiffPanel files={files} status="done" error={null} scope="all" onScopeChange={vi.fn()} updatedAt={null} onRefresh={vi.fn()} {...overrides} />,
+      );
+
+    it("marks a file as reviewed, updates the count, and can unmark it", () => {
+      renderPanel();
+      expect(screen.getByTestId("diff-reviewed-count")).toHaveTextContent("0 of 2 reviewed");
+      expect(screen.queryByRole("button", { name: "Mark src/a.rs unreviewed" })).not.toBeInTheDocument();
+
+      fireEvent.click(screen.getByRole("button", { name: "Mark src/a.rs reviewed" }));
+      expect(screen.getByTestId("diff-reviewed-count")).toHaveTextContent("1 of 2 reviewed");
+      expect(screen.getByRole("button", { name: "Mark src/a.rs unreviewed" })).toBeInTheDocument();
+
+      fireEvent.click(screen.getByRole("button", { name: "Mark src/a.rs unreviewed" }));
+      expect(screen.getByTestId("diff-reviewed-count")).toHaveTextContent("0 of 2 reviewed");
+    });
+
+    it("marking a file reviewed does not change the selected file", () => {
+      renderPanel();
+      fireEvent.click(screen.getByRole("button", { name: "Mark src/b.rs reviewed" }));
+      expect(screen.getByText("old")).toBeInTheDocument();
+      expect(screen.queryByText("hi")).not.toBeInTheDocument();
+    });
+
+    it("resets reviewed marks when the commit box key changes (e.g. a workspace switch)", () => {
+      const { rerender } = renderPanel({ commitBoxKey: "root-a" });
+      fireEvent.click(screen.getByRole("button", { name: "Mark src/a.rs reviewed" }));
+      expect(screen.getByTestId("diff-reviewed-count")).toHaveTextContent("1 of 2 reviewed");
+
+      rerender(
+        <DiffPanel files={files} status="done" error={null} scope="all" onScopeChange={vi.fn()} updatedAt={null} onRefresh={vi.fn()} commitBoxKey="root-b" />,
+      );
+      expect(screen.getByTestId("diff-reviewed-count")).toHaveTextContent("0 of 2 reviewed");
+    });
+
+    it("drops the reviewed mark for a file that leaves the list", () => {
+      const { rerender } = renderPanel();
+      fireEvent.click(screen.getByRole("button", { name: "Mark src/a.rs reviewed" }));
+      expect(screen.getByTestId("diff-reviewed-count")).toHaveTextContent("1 of 2 reviewed");
+
+      rerender(
+        <DiffPanel files={[files[1]]} status="done" error={null} scope="all" onScopeChange={vi.fn()} updatedAt={null} onRefresh={vi.fn()} />,
+      );
+      expect(screen.getByTestId("diff-reviewed-count")).toHaveTextContent("0 of 1 reviewed");
+    });
+
+    it("moves the selection with j / ArrowDown and wraps past the end", () => {
+      renderPanel();
+      const listEl = screen.getByTestId("diff-file-items");
+      expect(screen.getByText("old")).toBeInTheDocument();
+
+      fireEvent.keyDown(listEl, { key: "j" });
+      expect(screen.getByText("hi")).toBeInTheDocument();
+
+      fireEvent.keyDown(listEl, { key: "ArrowDown" });
+      expect(screen.getByText("old")).toBeInTheDocument();
+    });
+
+    it("moves the selection with k / ArrowUp and wraps past the start", () => {
+      renderPanel();
+      const listEl = screen.getByTestId("diff-file-items");
+
+      fireEvent.keyDown(listEl, { key: "k" });
+      expect(screen.getByText("hi")).toBeInTheDocument();
+
+      fireEvent.keyDown(listEl, { key: "ArrowUp" });
+      expect(screen.getByText("old")).toBeInTheDocument();
+    });
+
+    it("ignores keyboard events modified by ctrl/meta/alt", () => {
+      renderPanel();
+      const listEl = screen.getByTestId("diff-file-items");
+      fireEvent.keyDown(listEl, { key: "j", ctrlKey: true });
+      fireEvent.keyDown(listEl, { key: "j", metaKey: true });
+      fireEvent.keyDown(listEl, { key: "j", altKey: true });
+      expect(screen.getByText("old")).toBeInTheDocument();
+      expect(screen.queryByText("hi")).not.toBeInTheDocument();
+    });
+
+    it("copies a plain-text review brief with scope, files, and totals", () => {
+      renderPanel();
+      fireEvent.click(screen.getByRole("button", { name: "Mark src/b.rs reviewed" }));
+      fireEvent.click(screen.getByRole("button", { name: "Copy review brief" }));
+
+      expect(mockCopyText).toHaveBeenCalledWith(
+        [
+          "Review brief (scope: all)",
+          "2 files, +2 -1, 1 of 2 reviewed",
+          "",
+          "M src/a.rs +1 -1",
+          "A src/b.rs +1 -0 [reviewed]",
+        ].join("\n"),
+      );
+      expect(mockToastSuccess).toHaveBeenCalledWith("Review brief copied");
+      expect(mockToastError).not.toHaveBeenCalled();
+    });
+
+    it("sends the review brief to the agent pane when a sender is provided", () => {
+      const onSendReview = vi.fn(() => true);
+      renderPanel({ onSendReview });
+      fireEvent.click(screen.getByRole("button", { name: "Send review notes to agent" }));
+      expect(onSendReview).toHaveBeenCalledWith(expect.stringContaining("Please review these changes before continuing"));
+      expect(onSendReview).toHaveBeenCalledWith(expect.stringContaining("Review brief (scope: all)"));
+      expect(mockToastSuccess).toHaveBeenCalledWith("Review notes inserted into the agent pane");
+    });
+
+    it("includes review notes in the copied and sent brief", () => {
+      const onSendReview = vi.fn(() => true);
+      renderPanel({ onSendReview });
+      fireEvent.click(screen.getByRole("button", { name: /Notes/ }));
+      fireEvent.change(screen.getByLabelText("Review notes"), { target: { value: "Guard inflight before resolving." } });
+      fireEvent.click(screen.getByRole("button", { name: "Copy review brief" }));
+      expect(mockCopyText).toHaveBeenLastCalledWith(expect.stringContaining("Notes:\nGuard inflight before resolving."));
+      fireEvent.click(screen.getByRole("button", { name: "Send review notes to agent" }));
+      expect(onSendReview).toHaveBeenLastCalledWith(expect.stringContaining("Guard inflight before resolving."));
+    });
+
+    it("hides the copy brief control when there are no files", () => {
+      renderPanel({ files: [] });
+      expect(screen.queryByRole("button", { name: "Copy review brief" })).not.toBeInTheDocument();
+    });
+  });
+
+  describe("line comments", () => {
+    const renderPanel = (overrides: Partial<Parameters<typeof DiffPanel>[0]> = {}) =>
+      renderWithTooltip(
+        <DiffPanel files={files} status="done" error={null} scope="all" onScopeChange={vi.fn()} updatedAt={null} onRefresh={vi.fn()} {...overrides} />,
+      );
+
+    const addComment = (text: string, line = 1) => {
+      fireEvent.click(screen.getByRole("button", { name: `Comment on line ${line}` }));
+      fireEvent.change(screen.getByRole("textbox", { name: `Comment on line ${line}` }), { target: { value: text } });
+      fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    };
+
+    it("opens an inline input anchored to the clicked line", () => {
+      renderPanel();
+      fireEvent.click(screen.getByRole("button", { name: "Comment on line 1" }));
+      expect(screen.getByText("Line 1 · src/a.rs")).toBeInTheDocument();
+      expect(screen.getByRole("textbox", { name: "Comment on line 1" })).toBeInTheDocument();
+    });
+
+    it("saves a comment, shows the count, and includes it in the copied brief", () => {
+      renderPanel();
+      addComment("Check the guard clause.");
+
+      expect(screen.getByTestId("diff-comment-count")).toHaveTextContent("1 comment");
+      expect(screen.queryByRole("textbox", { name: /comment on line/i })).not.toBeInTheDocument();
+      expect(screen.getByText("Check the guard clause.")).toBeInTheDocument();
+
+      fireEvent.click(screen.getByRole("button", { name: "Copy review brief" }));
+      expect(mockCopyText).toHaveBeenLastCalledWith(
+        expect.stringContaining("Comments:\nL1 src/a.rs: Check the guard clause."),
+      );
+    });
+
+    it("does not add a comment when cancelled", () => {
+      renderPanel();
+      fireEvent.click(screen.getByRole("button", { name: "Comment on line 1" }));
+      fireEvent.change(screen.getByRole("textbox", { name: "Comment on line 1" }), { target: { value: "Never mind" } });
+      fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+
+      expect(screen.queryByTestId("diff-comment-count")).not.toBeInTheDocument();
+      expect(screen.queryByText("Never mind")).not.toBeInTheDocument();
+      fireEvent.click(screen.getByRole("button", { name: "Copy review brief" }));
+      expect(mockCopyText).toHaveBeenLastCalledWith(expect.not.stringContaining("Comments:"));
+    });
+
+    it("removes a comment", () => {
+      renderPanel();
+      addComment("Remove me.");
+
+      fireEvent.click(screen.getByRole("button", { name: "Remove comment on line 1 in src/a.rs" }));
+      expect(screen.queryByTestId("diff-comment-count")).not.toBeInTheDocument();
+      expect(screen.queryByText("Remove me.")).not.toBeInTheDocument();
+    });
+
+    it("resets comments when the commit box key changes (e.g. a workspace switch)", () => {
+      const { rerender } = renderPanel({ commitBoxKey: "root-a" });
+      addComment("Belongs to workspace A.");
+      expect(screen.getByTestId("diff-comment-count")).toHaveTextContent("1 comment");
+
+      rerender(
+        <DiffPanel files={files} status="done" error={null} scope="all" onScopeChange={vi.fn()} updatedAt={null} onRefresh={vi.fn()} commitBoxKey="root-b" />,
+      );
+      expect(screen.queryByTestId("diff-comment-count")).not.toBeInTheDocument();
+    });
+
+    it("drops comments for a file that leaves the list", () => {
+      const { rerender } = renderPanel();
+      addComment("Only in a.rs.");
+      expect(screen.getByTestId("diff-comment-count")).toHaveTextContent("1 comment");
+
+      rerender(
+        <DiffPanel files={[files[1]]} status="done" error={null} scope="all" onScopeChange={vi.fn()} updatedAt={null} onRefresh={vi.fn()} />,
+      );
+      expect(screen.queryByTestId("diff-comment-count")).not.toBeInTheDocument();
+    });
+
+    it("includes comments in the sent brief", () => {
+      const onSendReview = vi.fn(() => true);
+      renderPanel({ onSendReview });
+      addComment("Send this to the agent.");
+
+      fireEvent.click(screen.getByRole("button", { name: "Send review notes to agent" }));
+      expect(onSendReview).toHaveBeenLastCalledWith(
+        expect.stringContaining("L1 src/a.rs: Send this to the agent."),
+      );
+    });
+  });
+
+  describe("hunk selection", () => {
+    const multiHunkFiles: FileDiff[] = [
+      {
+        path: "src/multi.rs",
+        status: "M",
+        staged: false,
+        hunks: [
+          {
+            header: "@@ -1,1 +1,1 @@",
+            lines: [
+              { origin: "-", content: "one", oldLineno: 1, newLineno: null },
+              { origin: "+", content: "uno", oldLineno: null, newLineno: 1 },
+            ],
+          },
+          {
+            header: "@@ -10,1 +10,1 @@",
+            lines: [
+              { origin: "-", content: "two", oldLineno: 10, newLineno: null },
+              { origin: "+", content: "dos", oldLineno: null, newLineno: 10 },
+            ],
+          },
+        ],
+      },
+    ];
+
+    const renderPanel = (overrides: Partial<Parameters<typeof DiffPanel>[0]> = {}) =>
+      renderWithTooltip(
+        <DiffPanel files={multiHunkFiles} status="done" error={null} scope="all" onScopeChange={vi.fn()} updatedAt={null} onRefresh={vi.fn()} {...overrides} />,
+      );
+
+    it("toggling a hunk updates the selection count", () => {
+      renderPanel();
+      expect(screen.getByTestId("diff-hunk-selection-count")).toHaveTextContent("0 of 2 hunks selected");
+      expect(screen.getByRole("button", { name: "Include hunk 2 in review" })).toHaveAttribute("aria-pressed", "false");
+
+      fireEvent.click(screen.getByRole("button", { name: "Include hunk 2 in review" }));
+      expect(screen.getByTestId("diff-hunk-selection-count")).toHaveTextContent("1 of 2 hunks selected");
+      expect(screen.getByRole("button", { name: "Exclude hunk 2 in review" })).toHaveAttribute("aria-pressed", "true");
+
+      fireEvent.click(screen.getByRole("button", { name: "Exclude hunk 2 in review" }));
+      expect(screen.getByTestId("diff-hunk-selection-count")).toHaveTextContent("0 of 2 hunks selected");
+    });
+
+    it("copies a patch-like block for only the selected hunks", () => {
+      renderPanel();
+      fireEvent.click(screen.getByRole("button", { name: "Include hunk 2 in review" }));
+      fireEvent.click(screen.getByRole("button", { name: "Copy selected hunks" }));
+
+      expect(mockCopyText).toHaveBeenCalledWith(
+        [
+          "--- a/src/multi.rs",
+          "+++ b/src/multi.rs",
+          "@@ -10,1 +10,1 @@",
+          "-two",
+          "+dos",
+        ].join("\n"),
+      );
+      expect(mockToastSuccess).toHaveBeenCalledWith("Selected hunks copied");
+      expect(mockToastError).not.toHaveBeenCalled();
+    });
+
+    it("hides the copy selected hunks control until a hunk is selected", () => {
+      renderPanel();
+      expect(screen.queryByRole("button", { name: "Copy selected hunks" })).not.toBeInTheDocument();
+      fireEvent.click(screen.getByRole("button", { name: "Include hunk 1 in review" }));
+      expect(screen.getByRole("button", { name: "Copy selected hunks" })).toBeInTheDocument();
+    });
+
+    it("selects every hunk across files and clears the selection", () => {
+      renderWithTooltip(
+        <DiffPanel files={files} status="done" error={null} scope="all" onScopeChange={vi.fn()} updatedAt={null} onRefresh={vi.fn()} />,
+      );
+      fireEvent.click(screen.getByRole("button", { name: "Select all hunks" }));
+      expect(screen.getByTestId("diff-hunk-selection-count")).toHaveTextContent("2 of 2 hunks selected");
+
+      fireEvent.click(screen.getByRole("button", { name: "Clear hunk selection" }));
+      expect(screen.getByTestId("diff-hunk-selection-count")).toHaveTextContent("0 of 2 hunks selected");
+      expect(screen.queryByRole("button", { name: "Copy selected hunks" })).not.toBeInTheDocument();
+    });
+
+    it("resets the hunk selection when the commit box key changes (e.g. a workspace switch)", () => {
+      const { rerender } = renderPanel({ commitBoxKey: "root-a" });
+      fireEvent.click(screen.getByRole("button", { name: "Include hunk 1 in review" }));
+      expect(screen.getByTestId("diff-hunk-selection-count")).toHaveTextContent("1 of 2 hunks selected");
+
+      rerender(
+        <DiffPanel files={multiHunkFiles} status="done" error={null} scope="all" onScopeChange={vi.fn()} updatedAt={null} onRefresh={vi.fn()} commitBoxKey="root-b" />,
+      );
+      expect(screen.getByTestId("diff-hunk-selection-count")).toHaveTextContent("0 of 2 hunks selected");
+    });
+
+    it("prunes selected hunks when a file leaves the list", () => {
+      const { rerender } = renderPanel();
+      fireEvent.click(screen.getByRole("button", { name: "Include hunk 1 in review" }));
+      expect(screen.getByTestId("diff-hunk-selection-count")).toHaveTextContent("1 of 2 hunks selected");
+
+      rerender(
+        <DiffPanel files={[files[1]]} status="done" error={null} scope="all" onScopeChange={vi.fn()} updatedAt={null} onRefresh={vi.fn()} />,
+      );
+      expect(screen.getByTestId("diff-hunk-selection-count")).toHaveTextContent("0 of 1 hunks selected");
+      expect(screen.queryByRole("button", { name: "Copy selected hunks" })).not.toBeInTheDocument();
+    });
+
+    it("prunes selected hunks when the same file's hunks shrink", () => {
+      const { rerender } = renderPanel();
+      fireEvent.click(screen.getByRole("button", { name: "Include hunk 2 in review" }));
+      expect(screen.getByTestId("diff-hunk-selection-count")).toHaveTextContent("1 of 2 hunks selected");
+
+      rerender(
+        <DiffPanel files={[{ ...multiHunkFiles[0], hunks: [multiHunkFiles[0].hunks[0]] }]} status="done" error={null} scope="all" onScopeChange={vi.fn()} updatedAt={null} onRefresh={vi.fn()} />,
+      );
+      expect(screen.getByTestId("diff-hunk-selection-count")).toHaveTextContent("0 of 1 hunks selected");
     });
   });
 

@@ -1,6 +1,6 @@
 import { useCallback } from "react";
 import { useConfirm } from "@/lib/useConfirm";
-import { needsCloseConfirm, type SessionStatus } from "@/lib/sessionStatus";
+import { closeConfirmCopy, needsCloseConfirm, type SessionStatus } from "@/lib/sessionStatus";
 import { useAnnouncer } from "@/store/announcer";
 
 type UseConfirmedPaneCloseReturn = {
@@ -15,8 +15,7 @@ export function useConfirmedPaneClose(): UseConfirmedPaneCloseReturn {
     (status: SessionStatus, onConfirmedClose: () => void) => {
       if (needsCloseConfirm(status)) {
         void confirm({
-          title: "Close running session?",
-          description: "The agent process will be terminated.",
+          ...closeConfirmCopy(status),
           confirmLabel: "Close",
           destructive: true,
         }).then((ok) => {

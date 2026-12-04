@@ -23,11 +23,15 @@ vi.mock("@/store/projects", () => ({
   useProjects: (sel: (s: { projects: MockProject[] }) => unknown) => sel({ projects: mockProjects }),
 }));
 
-vi.mock("@/lib/sessionStatus", () => ({
-  aggregateStatus: mockAggregateStatus,
-  countByStatus: mockCountByStatus,
-  statusAccentColor: vi.fn(() => "hsl(0 0% 0%)"),
-}));
+vi.mock("@/lib/sessionStatus", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/sessionStatus")>();
+  return {
+    ...actual,
+    aggregateStatus: mockAggregateStatus,
+    countByStatus: mockCountByStatus,
+    statusAccentColor: vi.fn(() => "hsl(0 0% 0%)"),
+  };
+});
 
 vi.mock("@/lib/paneTree", () => ({
   collectLeaves: vi.fn(() => leavesRef.value),
@@ -93,11 +97,12 @@ function makeWorkspace(overrides: Partial<Workspace> = {}): Workspace {
 const DEFAULT_PROPS = {
   onNewWorkspace: vi.fn(),
   onOpenWorkspace: vi.fn(),
+  onOpenSession: vi.fn(),
   width: 48,
   collapsed: true as const,
   onOpenProject: vi.fn(),
   blockedSessionCount: 0,
-  onGoToNextBlocked: vi.fn(),
+  onOpenAttentionQueue: vi.fn(),
   isWorkspaceView: true,
 };
 
@@ -125,8 +130,9 @@ beforeEach(() => {
   contextMenuProps.length = 0;
   DEFAULT_PROPS.onNewWorkspace.mockClear();
   DEFAULT_PROPS.onOpenWorkspace.mockClear();
+  DEFAULT_PROPS.onOpenSession.mockClear();
   DEFAULT_PROPS.onOpenProject.mockClear();
-  DEFAULT_PROPS.onGoToNextBlocked.mockClear();
+  DEFAULT_PROPS.onOpenAttentionQueue.mockClear();
   mockOpen.mockClear();
   mockAggregateStatus.mockReset().mockReturnValue("idle");
   mockCountByStatus.mockClear();
@@ -157,7 +163,7 @@ describe("Sidebar (collapsed)", () => {
 
   it("labels the aside landmark", () => {
     render(<Sidebar {...DEFAULT_PROPS} />);
-    expect(screen.getByRole("complementary", { name: "Projects" })).toBeInTheDocument();
+    expect(screen.getByRole("navigation", { name: "Workspaces" })).toBeInTheDocument();
   });
 
   it("passes an onOpen that calls onOpenWorkspace to the rail's context menu (#334)", () => {
@@ -172,7 +178,7 @@ describe("Sidebar (collapsed) rail overflow and state indicators", () => {
   it("makes the rail scrollable so workspaces past the visible height stay reachable", () => {
     mockWorkspaces = [makeWorkspace({ id: "ws-1" })];
     const { container } = render(<Sidebar {...DEFAULT_PROPS} />);
-    expect(container.querySelector("aside")).toHaveClass("overflow-y-auto");
+    expect(container.querySelector("nav")).toHaveClass("overflow-y-auto");
   });
 
   it("shows a numeric blocked badge on the avatar when the workspace has blocked sessions", () => {
@@ -382,7 +388,7 @@ describe("Sidebar (expanded) empty state", () => {
     mockProjects = [];
     mockWorkspaces = [];
     render(<Sidebar {...EXPANDED_PROPS} />);
-    expect(screen.getByRole("complementary", { name: "Projects" })).toBeInTheDocument();
+    expect(screen.getByRole("navigation", { name: "Workspaces" })).toBeInTheDocument();
   });
 });
 
@@ -464,7 +470,7 @@ describe("Sidebar (expanded) attention rollup", () => {
     render(<Sidebar {...EXPANDED_PROPS} blockedSessionCount={1} />);
 
     fireEvent.click(screen.getByRole("button", { name: "1 blocked" }));
-    expect(DEFAULT_PROPS.onGoToNextBlocked).toHaveBeenCalled();
+    expect(DEFAULT_PROPS.onOpenAttentionQueue).toHaveBeenCalled();
   });
 
   it("renders the rollup as plain, non-interactive text when nothing is blocked", () => {
@@ -808,5 +814,164 @@ describe("Sidebar active highlight vs. isWorkspaceView (gitlab#276)", () => {
     const current = screen.getAllByRole("button", { current: "page" });
     expect(current).toHaveLength(1);
     expect(current[0]).toHaveTextContent("Group Two");
+  });
+});
+
+describe("Sidebar (expanded) scope filter", () => {
+  function localWorkspace(overrides: Partial<Workspace> = {}): Workspace {
+    return makeWorkspace({ id: "ws-local", name: "Local One", folder: "/home/me/local", remoteHost: undefined, ...overrides });
+  }
+
+  function remoteWorkspace(overrides: Partial<Workspace> = {}): Workspace {
+    return makeWorkspace({ id: "ws-remote", name: "Remote One", folder: "/home/me/remote", remoteHost: "prod", ...overrides });
+  }
+
+  it("shows both local and remote workspaces on All", () => {
+    mockWorkspaces = [localWorkspace(), remoteWorkspace()];
+    render(<Sidebar {...EXPANDED_PROPS} />);
+
+    expect(propsForWorkspace("ws-local")).toBeTruthy();
+    expect(propsForWorkspace("ws-remote")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "All" })).toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("filters to workspaces with no remote host when Local is selected", () => {
+    mockWorkspaces = [localWorkspace(), remoteWorkspace()];
+    render(<Sidebar {...EXPANDED_PROPS} />);
+    rowProps.length = 0;
+
+    fireEvent.click(screen.getByRole("button", { name: "Local" }));
+
+    expect(propsForWorkspace("ws-local")).toBeTruthy();
+    expect(propsForWorkspace("ws-remote")).toBeFalsy();
+    expect(screen.getByRole("button", { name: "Local" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("button", { name: "All" })).toHaveAttribute("aria-pressed", "false");
+  });
+
+  it("filters to workspaces with a remote host when Remote is selected", () => {
+    mockWorkspaces = [localWorkspace(), remoteWorkspace()];
+    render(<Sidebar {...EXPANDED_PROPS} />);
+    rowProps.length = 0;
+
+    fireEvent.click(screen.getByRole("button", { name: "Remote" }));
+
+    expect(propsForWorkspace("ws-local")).toBeFalsy();
+    expect(propsForWorkspace("ws-remote")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Remote" })).toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("combines the scope with the text filter", () => {
+    mockWorkspaces = [
+      localWorkspace({ id: "ws-local-beta", name: "Beta", folder: "/home/me/beta-local" }),
+      remoteWorkspace({ id: "ws-remote-beta", name: "Beta", folder: "/home/me/beta-remote" }),
+      remoteWorkspace({ id: "ws-remote-alpha", name: "Alpha", folder: "/home/me/alpha-remote" }),
+    ];
+    render(<Sidebar {...EXPANDED_PROPS} />);
+    rowProps.length = 0;
+
+    fireEvent.change(screen.getByLabelText("Filter workspaces"), { target: { value: "beta" } });
+    rowProps.length = 0;
+    fireEvent.click(screen.getByRole("button", { name: "Remote" }));
+
+    expect(propsForWorkspace("ws-local-beta")).toBeFalsy();
+    expect(propsForWorkspace("ws-remote-alpha")).toBeFalsy();
+    expect(propsForWorkspace("ws-remote-beta")).toBeTruthy();
+  });
+
+  it("shows the no-matches state when the scope excludes every workspace", () => {
+    mockWorkspaces = [localWorkspace({ name: "Alpha", folder: "/home/me/alpha" })];
+    render(<Sidebar {...EXPANDED_PROPS} />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Remote" }));
+
+    expect(screen.getByText("No matches.")).toBeInTheDocument();
+    expect(screen.queryByText("No workspaces yet.")).not.toBeInTheDocument();
+  });
+});
+
+describe("Sidebar (expanded) session layer", () => {
+  it("renders session rows for the active workspace only", () => {
+    mockWorkspaces = [makeWorkspace({ id: "ws-1" }), makeWorkspace({ id: "ws-2" })];
+    mockActiveId = "ws-1";
+    leavesRef.value = [
+      leaf(makeSession({ sessionId: "s1", name: "Build" })),
+      leaf(makeSession({ sessionId: "s2", name: "Test" })),
+    ];
+
+    const { container } = render(<Sidebar {...EXPANDED_PROPS} />);
+
+    // Two leaves shared by both workspaces, but only the active one gets a layer.
+    expect(container.querySelectorAll("[data-session-row]")).toHaveLength(2);
+    expect(screen.getByRole("button", { name: /^Build, / })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^Test, / })).toBeInTheDocument();
+  });
+
+  it("does not render the session layer when the workspace view is covered by another screen", () => {
+    mockWorkspaces = [makeWorkspace({ id: "ws-1" })];
+    mockActiveId = "ws-1";
+    leavesRef.value = [leaf(makeSession({ sessionId: "s1", name: "Build" }))];
+
+    const { container } = render(<Sidebar {...EXPANDED_PROPS} isWorkspaceView={false} />);
+
+    expect(container.querySelectorAll("[data-session-row]")).toHaveLength(0);
+  });
+
+  it("does not render session rows in the collapsed rail", () => {
+    mockWorkspaces = [makeWorkspace({ id: "ws-1" })];
+    mockActiveId = "ws-1";
+    leavesRef.value = [leaf(makeSession({ sessionId: "s1", name: "Build" }))];
+
+    const { container } = render(<Sidebar {...DEFAULT_PROPS} collapsed />);
+
+    expect(container.querySelectorAll("[data-session-row]")).toHaveLength(0);
+  });
+
+  it("calls onOpenSession with the workspace and session ids when a session is clicked", () => {
+    mockWorkspaces = [makeWorkspace({ id: "ws-1" })];
+    mockActiveId = "ws-1";
+    leavesRef.value = [leaf(makeSession({ sessionId: "s1", name: "Build" }))];
+    render(<Sidebar {...EXPANDED_PROPS} />);
+
+    fireEvent.click(screen.getByRole("button", { name: /^Build, / }));
+
+    expect(DEFAULT_PROPS.onOpenSession).toHaveBeenCalledWith("ws-1", "s1");
+  });
+
+  it("exposes status in a session's accessible name and marks blocked sessions as needing you", () => {
+    mockWorkspaces = [makeWorkspace({ id: "ws-1" })];
+    mockActiveId = "ws-1";
+    leavesRef.value = [leaf(makeSession({ sessionId: "s1", name: "Build", status: "blocked" }))];
+    render(<Sidebar {...EXPANDED_PROPS} />);
+
+    expect(screen.getByRole("button", { name: "Build, Needs your input" })).toBeInTheDocument();
+    expect(screen.getByText("needs you")).toBeInTheDocument();
+  });
+
+  it("gives the active session a subtle background", () => {
+    mockWorkspaces = [makeWorkspace({ id: "ws-1" })];
+    mockActiveId = "ws-1";
+    mockLayouts = { "ws-1": { activeSessionId: "s1" } };
+    leavesRef.value = [
+      leaf(makeSession({ sessionId: "s1", name: "Build" })),
+      leaf(makeSession({ sessionId: "s2", name: "Test" })),
+    ];
+    render(<Sidebar {...EXPANDED_PROPS} />);
+
+    expect(screen.getByRole("button", { name: /^Build, / })).toHaveClass("bg-muted");
+    expect(screen.getByRole("button", { name: /^Test, / })).not.toHaveClass("bg-muted");
+    expect(screen.getByRole("button", { name: /^Build, / })).toHaveAttribute("aria-current", "true");
+  });
+
+  it("keeps session buttons tabbable but out of the workspace rows' arrow-key loop", () => {
+    mockWorkspaces = [makeWorkspace({ id: "ws-1" })];
+    mockActiveId = "ws-1";
+    leavesRef.value = [leaf(makeSession({ sessionId: "s1", name: "Build" }))];
+    render(<Sidebar {...EXPANDED_PROPS} />);
+
+    const sessionButton = screen.getByRole("button", { name: /^Build, / });
+    expect(sessionButton).not.toHaveAttribute("data-ws-btn");
+    expect(sessionButton).toHaveProperty("tagName", "BUTTON");
+    // ArrowDown on a non-row button is left to the browser (not swallowed).
+    expect(fireEvent.keyDown(sessionButton, { key: "ArrowDown" })).toBe(true);
   });
 });

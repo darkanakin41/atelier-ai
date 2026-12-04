@@ -65,12 +65,13 @@ function makeWorkspace(overrides: Partial<Workspace> = {}): Workspace {
 const PROPS = {
   onNewWorkspace: vi.fn(),
   onOpenWorkspace: vi.fn(),
+  onOpenSession: vi.fn(),
   width: 240,
   collapsed: false as const,
   isWorkspaceView: true,
   onOpenProject: vi.fn(),
   blockedSessionCount: 0,
-  onGoToNextBlocked: vi.fn(),
+  onOpenAttentionQueue: vi.fn(),
 };
 
 beforeEach(() => {

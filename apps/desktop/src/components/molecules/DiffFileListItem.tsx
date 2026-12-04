@@ -1,4 +1,4 @@
-import { FileText, Minus, Plus, Undo2 } from "lucide-react";
+import { Check, Circle, FileText, Minus, Plus, Undo2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { GitStatusChip } from "@/components/atoms/GitStatusChip";
 import { DiffStatCounts } from "@/components/atoms/DiffStatCounts";
@@ -18,9 +18,11 @@ type Props = {
   staged?: boolean;
   onToggleStage?: () => void;
   onDiscard?: () => void;
+  reviewed?: boolean;
+  onToggleReviewed?: () => void;
 };
 
-export function DiffFileListItem({ path, status, selected, onSelect, onOpenFile, added, removed, staged, onToggleStage, onDiscard }: Props) {
+export function DiffFileListItem({ path, status, selected, onSelect, onOpenFile, added, removed, staged, onToggleStage, onDiscard, reviewed = false, onToggleReviewed }: Props) {
   // The stage/unstage toggle is its own `<button>`, so it can't live inside
   // the row's select `<button>` (nesting interactive elements is invalid
   // HTML) — the divider lives on the wrapping div, while the select
@@ -41,12 +43,23 @@ export function DiffFileListItem({ path, status, selected, onSelect, onOpenFile,
           "flex h-full min-w-0 flex-1 items-center gap-2.5 px-3 py-2 text-left transition-colors hover:bg-surface-2 hover:text-foreground",
           CONSOLE_ROW_TEXT,
           selected ? "bg-surface-2 text-foreground" : "text-muted-foreground",
+          reviewed && "opacity-60",
         )}
       >
         <GitStatusChip status={status} />
         <TruncatedText value={path} className="min-w-0 flex-1 font-mono" />
         <DiffStatCounts added={added ?? 0} removed={removed ?? 0} className="shrink-0" />
       </button>
+      {onToggleReviewed && (
+        <IconButton
+          icon={reviewed ? Check : Circle}
+          label={reviewed ? `Mark ${path} unreviewed` : `Mark ${path} reviewed`}
+          pressed={reviewed}
+          size="sm"
+          className="mr-1.5 shrink-0"
+          onClick={onToggleReviewed}
+        />
+      )}
       {onToggleStage && (
         <IconButton
           icon={staged ? Minus : Plus}

@@ -7,7 +7,7 @@ import { useProjects } from "../projects";
 import { projectLabel } from "@/lib/workspaceGroups";
 import type { BackgroundSource, SessionEvent } from "@/lib/sessionStatus";
 import { toBlueprint, type RestorableLayout } from "@/lib/sessionRestore";
-import { ptyIdFor, type Session, type SplitDirection, type WorkspaceLayout, type PaneNode, type DropZone, type PaneCommandSpec } from "@/lib/workspaceTypes";
+import { ptyIdFor, type Session, type SessionAttention, type SplitDirection, type WorkspaceLayout, type PaneNode, type DropZone, type PaneCommandSpec } from "@/lib/workspaceTypes";
 import { collectLeaves, pruneKind, findLeaf } from "@/lib/paneTree";
 
 export type StepResizeFn = (workspaceId: string, sessionId: string, axis: SplitDirection, direction: 1 | -1) => void;
@@ -274,7 +274,7 @@ export type State = {
   clearHistory: () => Promise<void>;
 
   open: (id: string) => void;
-  addSession: (workspaceId: string, override?: LaunchOptions) => void;
+  addSession: (workspaceId: string, override?: LaunchOptions, initialPrompt?: string) => void;
   addTerminalSession: (workspaceId: string) => void;
   runScript: (workspaceId: string, spec: PaneCommandSpec) => void;
   addLogSession: (workspaceId: string, spec: PaneCommandSpec) => void;
@@ -305,6 +305,7 @@ export type State = {
     present: boolean,
   ) => void;
   setSessionScheduled: (workspaceId: string, sessionId: string, scheduled: boolean) => void;
+  setSessionAttention: (workspaceId: string, sessionId: string, attention: SessionAttention | undefined) => void;
   renameSession: (workspaceId: string, sessionId: string, name: string) => void;
   applyDerivedTitle: (workspaceId: string, sessionId: string, title: string) => void;
   resetSession: (workspaceId: string, sessionId: string) => void;

@@ -36,6 +36,7 @@ export function CommandPaletteMruItem({ item, isActive, matchIndices, onActivate
   return (
     <button
       type="button"
+      tabIndex={-1}
       onClick={onActivate}
       onMouseEnter={onHover}
       className={cn(
