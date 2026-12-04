@@ -92,6 +92,7 @@ export function UsageView({ onClose }: Props) {
   const [now, setNow] = useState(() => Date.now());
   const [range, setRange] = useState<Window>("today");
   const [workspaceFilter, setWorkspaceFilter] = useState<string | null>(null);
+  const [machineFilter, setMachineFilter] = useState<string | null>(null);
   const [trendMetric, setTrendMetric] = useState<TrendMetric>("cost");
   const [sort, setSort] = useState<{ key: SortKey; dir: "asc" | "desc" }>({ key: "cost", dir: "desc" });
   const workspaces = useWorkspaces((s) => s.workspaces);
@@ -196,7 +197,11 @@ export function UsageView({ onClose }: Props) {
     [doneMachines, range, now, workspaces, layouts, machineEmailBySession, machineLabelBySession],
   );
 
-  const filteredRows = workspaceFilter ? rows.filter((r) => r.workspaceLabel === workspaceFilter) : rows;
+  const filteredRows = rows.filter(
+    (r) =>
+      (!workspaceFilter || r.workspaceLabel === workspaceFilter) &&
+      (!machineFilter || r.machineLabel === machineFilter),
+  );
 
   const sortedRows = [...filteredRows].sort((a, b) => {
     const cmp = compareRows(a, b, sort.key);
@@ -270,6 +275,29 @@ export function UsageView({ onClose }: Props) {
             </Button>
           }
         />
+
+        <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Machine scope">
+          <span className="mr-1 font-mono text-micro uppercase tracking-[0.14em] text-subtle-foreground">Machine</span>
+          <Button
+            variant={machineFilter === null ? "secondary" : "ghost"}
+            size="xs"
+            aria-pressed={machineFilter === null}
+            onClick={() => { setMachineFilter(null); setWorkspaceFilter(null); }}
+          >
+            All machines
+          </Button>
+          {doneMachines.map((m) => (
+            <Button
+              key={m.id}
+              variant={machineFilter === m.label ? "secondary" : "ghost"}
+              size="xs"
+              aria-pressed={machineFilter === m.label}
+              onClick={() => { setMachineFilter(m.label); setWorkspaceFilter(null); }}
+            >
+              {m.label}
+            </Button>
+          ))}
+        </div>
 
         <UsageStatTiles
           plan={plan}

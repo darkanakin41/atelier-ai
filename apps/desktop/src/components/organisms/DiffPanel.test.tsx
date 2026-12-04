@@ -15,6 +15,14 @@ vi.mock("@/lib/highlight", async () => {
   return { ...actual, getHljs: mockGetHljs };
 });
 
+const { mockCopyText, mockToastSuccess, mockToastError } = vi.hoisted(() => ({
+  mockCopyText: vi.fn(),
+  mockToastSuccess: vi.fn(),
+  mockToastError: vi.fn(),
+}));
+vi.mock("@/lib/terminalClipboard", () => ({ copyText: mockCopyText }));
+vi.mock("sonner", () => ({ toast: { success: mockToastSuccess, error: mockToastError } }));
+
 type ResizeCallback = (entries: { contentRect: { width: number } }[]) => void;
 const { resizeCallbacks } = vi.hoisted(() => ({ resizeCallbacks: [] as ResizeCallback[] }));
 class FakeResizeObserver {
@@ -35,6 +43,9 @@ function reportContentWidth(width: number) {
 
 beforeEach(() => {
   mockGetHljs.mockClear();
+  mockCopyText.mockClear();
+  mockToastSuccess.mockClear();
+  mockToastError.mockClear();
   resizeCallbacks.length = 0;
 });
 
@@ -569,6 +580,111 @@ describe("DiffPanel", () => {
       );
       expect(screen.queryByRole("button", { name: "Stage all" })).not.toBeInTheDocument();
       expect(screen.getByRole("button", { name: "Unstage all" })).toBeInTheDocument();
+    });
+  });
+
+  describe("review ergonomics", () => {
+    const renderPanel = (overrides: Partial<Parameters<typeof DiffPanel>[0]> = {}) =>
+      renderWithTooltip(
+        <DiffPanel files={files} status="done" error={null} scope="all" onScopeChange={vi.fn()} updatedAt={null} onRefresh={vi.fn()} {...overrides} />,
+      );
+
+    it("marks a file as reviewed, updates the count, and can unmark it", () => {
+      renderPanel();
+      expect(screen.getByTestId("diff-reviewed-count")).toHaveTextContent("0 of 2 reviewed");
+      expect(screen.queryByRole("button", { name: "Mark src/a.rs unreviewed" })).not.toBeInTheDocument();
+
+      fireEvent.click(screen.getByRole("button", { name: "Mark src/a.rs reviewed" }));
+      expect(screen.getByTestId("diff-reviewed-count")).toHaveTextContent("1 of 2 reviewed");
+      expect(screen.getByRole("button", { name: "Mark src/a.rs unreviewed" })).toBeInTheDocument();
+
+      fireEvent.click(screen.getByRole("button", { name: "Mark src/a.rs unreviewed" }));
+      expect(screen.getByTestId("diff-reviewed-count")).toHaveTextContent("0 of 2 reviewed");
+    });
+
+    it("marking a file reviewed does not change the selected file", () => {
+      renderPanel();
+      fireEvent.click(screen.getByRole("button", { name: "Mark src/b.rs reviewed" }));
+      expect(screen.getByText("old")).toBeInTheDocument();
+      expect(screen.queryByText("hi")).not.toBeInTheDocument();
+    });
+
+    it("resets reviewed marks when the commit box key changes (e.g. a workspace switch)", () => {
+      const { rerender } = renderPanel({ commitBoxKey: "root-a" });
+      fireEvent.click(screen.getByRole("button", { name: "Mark src/a.rs reviewed" }));
+      expect(screen.getByTestId("diff-reviewed-count")).toHaveTextContent("1 of 2 reviewed");
+
+      rerender(
+        <DiffPanel files={files} status="done" error={null} scope="all" onScopeChange={vi.fn()} updatedAt={null} onRefresh={vi.fn()} commitBoxKey="root-b" />,
+      );
+      expect(screen.getByTestId("diff-reviewed-count")).toHaveTextContent("0 of 2 reviewed");
+    });
+
+    it("drops the reviewed mark for a file that leaves the list", () => {
+      const { rerender } = renderPanel();
+      fireEvent.click(screen.getByRole("button", { name: "Mark src/a.rs reviewed" }));
+      expect(screen.getByTestId("diff-reviewed-count")).toHaveTextContent("1 of 2 reviewed");
+
+      rerender(
+        <DiffPanel files={[files[1]]} status="done" error={null} scope="all" onScopeChange={vi.fn()} updatedAt={null} onRefresh={vi.fn()} />,
+      );
+      expect(screen.getByTestId("diff-reviewed-count")).toHaveTextContent("0 of 1 reviewed");
+    });
+
+    it("moves the selection with j / ArrowDown and wraps past the end", () => {
+      renderPanel();
+      const listEl = screen.getByTestId("diff-file-items");
+      expect(screen.getByText("old")).toBeInTheDocument();
+
+      fireEvent.keyDown(listEl, { key: "j" });
+      expect(screen.getByText("hi")).toBeInTheDocument();
+
+      fireEvent.keyDown(listEl, { key: "ArrowDown" });
+      expect(screen.getByText("old")).toBeInTheDocument();
+    });
+
+    it("moves the selection with k / ArrowUp and wraps past the start", () => {
+      renderPanel();
+      const listEl = screen.getByTestId("diff-file-items");
+
+      fireEvent.keyDown(listEl, { key: "k" });
+      expect(screen.getByText("hi")).toBeInTheDocument();
+
+      fireEvent.keyDown(listEl, { key: "ArrowUp" });
+      expect(screen.getByText("old")).toBeInTheDocument();
+    });
+
+    it("ignores keyboard events modified by ctrl/meta/alt", () => {
+      renderPanel();
+      const listEl = screen.getByTestId("diff-file-items");
+      fireEvent.keyDown(listEl, { key: "j", ctrlKey: true });
+      fireEvent.keyDown(listEl, { key: "j", metaKey: true });
+      fireEvent.keyDown(listEl, { key: "j", altKey: true });
+      expect(screen.getByText("old")).toBeInTheDocument();
+      expect(screen.queryByText("hi")).not.toBeInTheDocument();
+    });
+
+    it("copies a plain-text review brief with scope, files, and totals", () => {
+      renderPanel();
+      fireEvent.click(screen.getByRole("button", { name: "Mark src/b.rs reviewed" }));
+      fireEvent.click(screen.getByRole("button", { name: "Copy review brief" }));
+
+      expect(mockCopyText).toHaveBeenCalledWith(
+        [
+          "Review brief (scope: all)",
+          "2 files, +2 -1, 1 of 2 reviewed",
+          "",
+          "M src/a.rs +1 -1",
+          "A src/b.rs +1 -0 [reviewed]",
+        ].join("\n"),
+      );
+      expect(mockToastSuccess).toHaveBeenCalledWith("Review brief copied");
+      expect(mockToastError).not.toHaveBeenCalled();
+    });
+
+    it("hides the copy brief control when there are no files", () => {
+      renderPanel({ files: [] });
+      expect(screen.queryByRole("button", { name: "Copy review brief" })).not.toBeInTheDocument();
     });
   });
 

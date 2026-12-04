@@ -315,6 +315,49 @@ describe("CommandPalette", () => {
     expect(legend.getByText("Scripts")).toBeInTheDocument();
   });
 
+  it("renders as a wide desktop command surface", () => {
+    render(<CommandPalette {...DEFAULT_PROPS} />);
+    const content = screen.getByRole("dialog");
+    expect(content).toHaveClass("w-full", "max-w-[52rem]", "rounded-xl", "bg-popover");
+    expect(content).not.toHaveClass("max-w-lg");
+  });
+
+  it("shows the keyboard-hint footer with the live result count", () => {
+    mockState.workspaces = [makeWorkspace({ id: "ws-1", name: "Alpha" })];
+    render(<CommandPalette {...DEFAULT_PROPS} />);
+    expect(screen.getByText("↑↓ navigate · ↵ open · esc close").parentElement).toHaveClass("text-micro", "font-mono");
+    const input = screen.getByRole("combobox", { name: "Search commands, workspaces, files, and actions" });
+    fireEvent.change(input, { target: { value: "alpha" } });
+    expect(screen.getByText("1 result")).toBeInTheDocument();
+  });
+
+  it("seeds the query with a prefix when a legend entry is clicked and refocuses the input", () => {
+    render(<CommandPalette {...DEFAULT_PROPS} />);
+    const input = screen.getByRole("combobox", { name: "Search commands, workspaces, files, and actions" });
+    const legend = within(screen.getByRole("group", { name: "Search prefixes" }));
+    fireEvent.click(legend.getByRole("button", { name: /Projects/ }));
+    expect(input).toHaveValue("#");
+    expect(input).toHaveFocus();
+  });
+
+  it("replaces an existing prefix while preserving the rest of the query", () => {
+    render(<CommandPalette {...DEFAULT_PROPS} />);
+    const input = screen.getByRole("combobox", { name: "Search commands, workspaces, files, and actions" });
+    fireEvent.change(input, { target: { value: "/src" } });
+    const legend = within(screen.getByRole("group", { name: "Search prefixes" }));
+    fireEvent.click(legend.getByRole("button", { name: /Actions/ }));
+    expect(input).toHaveValue(">src");
+  });
+
+  it("leaves the query alone when clicking a disabled workspace-scoped legend entry", () => {
+    render(<CommandPalette {...DEFAULT_PROPS} />);
+    const input = screen.getByRole("combobox", { name: "Search commands, workspaces, files, and actions" });
+    fireEvent.change(input, { target: { value: "app" } });
+    const legend = within(screen.getByRole("group", { name: "Search prefixes" }));
+    fireEvent.click(legend.getByRole("button", { name: /Files/ }));
+    expect(input).toHaveValue("app");
+  });
+
   it("collapses the combobox and clears aria-activedescendant when there are no results", () => {
     render(<CommandPalette {...DEFAULT_PROPS} />);
     const input = screen.getByRole("combobox", { name: "Search commands, workspaces, files, and actions" });

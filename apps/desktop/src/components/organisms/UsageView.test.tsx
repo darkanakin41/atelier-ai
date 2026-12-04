@@ -134,6 +134,19 @@ describe("UsageView", () => {
     expect(await screen.findByText("Unknown")).toBeInTheDocument();
   });
 
+  it("filters the ledger by machine scope", async () => {
+    useSshHosts.setState({ hosts: [{ alias: "vps" }] });
+    mockInvoke({
+      localUsage: { days: [], files: [fileFor("s1", TODAY, "claude-sonnet-4-6", 10)] },
+      remoteUsage: { days: [], files: [fileFor("s2", TODAY, "claude-sonnet-4-6", 20)] },
+    });
+    render(<UsageView onClose={onClose} />);
+    const table = await screen.findByRole("table");
+    const before = within(table).getAllByRole("row").length;
+    fireEvent.click(screen.getByRole("button", { name: "vps" }));
+    await waitFor(() => expect(within(table).getAllByRole("row")).toHaveLength(before - 1));
+  });
+
   it("shows the machine each session ran on", async () => {
     mockInvoke({ localUsage: { days: [], files: [fileFor("s1", TODAY, "claude-sonnet-4-6", 10)] } });
     render(<UsageView onClose={onClose} />);

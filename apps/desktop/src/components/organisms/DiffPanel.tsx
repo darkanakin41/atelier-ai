@@ -1,6 +1,8 @@
-import { useEffect, useMemo, useRef, useState } from "react";
-import { ListMinus, ListPlus, RefreshCw } from "lucide-react";
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
+import { ClipboardCopy, ListMinus, ListPlus, RefreshCw } from "lucide-react";
+import { toast } from "sonner";
 import { computeDiffStat, type DiffScope, type FileDiff } from "@/lib/gitDiff";
+import { copyText } from "@/lib/terminalClipboard";
 import type { SectionState } from "@/components/WorkspacePanel";
 import { CommitBox } from "@/components/molecules/CommitBox";
 import { DiffFileListItem } from "@/components/molecules/DiffFileListItem";
@@ -56,10 +58,26 @@ type Props = {
 const SCOPE_OPTIONS = ["all", "staged", "unstaged"] as const;
 const SCOPE_LABELS: Record<DiffScope, string> = { all: "All", staged: "Staged", unstaged: "Unstaged" };
 
+type ReviewRow = { path: string; status: string; added: number; removed: number };
+
+function buildReviewBrief(scope: DiffScope, rows: ReviewRow[], reviewed: Set<string>): string {
+  const reviewedCount = rows.filter((row) => reviewed.has(row.path)).length;
+  const added = rows.reduce((n, row) => n + row.added, 0);
+  const removed = rows.reduce((n, row) => n + row.removed, 0);
+  const fileWord = rows.length === 1 ? "file" : "files";
+  return [
+    `Review brief (scope: ${scope})`,
+    `${rows.length} ${fileWord}, +${added} -${removed}, ${reviewedCount} of ${rows.length} reviewed`,
+    "",
+    ...rows.map((row) => `${row.status} ${row.path} +${row.added} -${row.removed}${reviewed.has(row.path) ? " [reviewed]" : ""}`),
+  ].join("\n");
+}
+
 export function DiffPanel({ files, status, error, scope, onScopeChange, updatedAt, onRefresh, refreshing = false, onOpenFile, selectRequest, onToggleStage, onStageAll, onUnstageAll, onDiscard, hasStagedChanges = false, onCommit, commitBoxKey }: Props) {
   const { confirm, confirmDialogJsx } = useConfirm();
   const list = useMemo(() => files ?? [], [files]);
   const [selectedPath, setSelectedPath] = useState<string | null>(list[0]?.path ?? null);
+  const [reviewed, setReviewed] = useState<Set<string>>(() => new Set());
   const [layout, setLayout] = useState<"unified" | "split">("unified");
   const [fileListWidth, setFileListWidth] = useState(FILE_LIST_DEFAULT_WIDTH);
   const [contentRef, contentWidth] = useElementWidth<HTMLDivElement>();
@@ -74,6 +92,24 @@ export function DiffPanel({ files, status, error, scope, onScopeChange, updatedA
       setSelectedPath(list[0]?.path ?? null);
     }
   }, [list, selectedPath]);
+
+  // Reviewed marks are per working tree (reset when the workspace/commit box
+  // key changes) and only meaningful for files currently listed.
+  const reviewKey = commitBoxKey ?? "";
+  const previousReviewKey = useRef(reviewKey);
+  useEffect(() => {
+    if (previousReviewKey.current === reviewKey) return;
+    previousReviewKey.current = reviewKey;
+    setReviewed(new Set());
+  }, [reviewKey]);
+
+  useEffect(() => {
+    setReviewed((prev) => {
+      const paths = new Set(list.map((f) => f.path));
+      if ([...prev].every((path) => paths.has(path))) return prev;
+      return new Set([...prev].filter((path) => paths.has(path)));
+    });
+  }, [list]);
 
   // Selecting a file from outside (e.g. the explorer's "Show diff" action) is
   // a request keyed by `token`. It retries across renders rather than firing
@@ -129,6 +165,11 @@ export function DiffPanel({ files, status, error, scope, onScopeChange, updatedA
 
   const selected = list.find((f) => f.path === selectedPath) ?? list[0];
   const stats = useMemo(() => list.map((file) => ({ file, stat: computeDiffStat(file) })), [list]);
+  const reviewRows = useMemo(
+    () => stats.map(({ file, stat }) => ({ path: file.path, status: file.status, added: stat.added, removed: stat.removed })),
+    [stats],
+  );
+  const reviewedCount = reviewRows.filter((row) => reviewed.has(row.path)).length;
   const totals = useMemo(
     () =>
       stats.reduce(
@@ -157,6 +198,46 @@ export function DiffPanel({ files, status, error, scope, onScopeChange, updatedA
     });
     if (ok) onDiscard?.(file);
   };
+
+  const toggleReviewed = (path: string) => {
+    setReviewed((prev) => {
+      const next = new Set(prev);
+      if (next.has(path)) next.delete(path);
+      else next.add(path);
+      return next;
+    });
+  };
+
+  const moveSelection = (delta: number) => {
+    if (list.length === 0) return;
+    const currentIndex = list.findIndex((f) => f.path === selectedPath);
+    const from = currentIndex === -1 ? 0 : currentIndex;
+    setSelectedPath(list[(from + delta + list.length) % list.length].path);
+  };
+
+  const handleListKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
+    if (event.ctrlKey || event.metaKey || event.altKey) return;
+    if (event.target instanceof HTMLElement) {
+      const tag = event.target.tagName;
+      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || event.target.isContentEditable) return;
+    }
+    if (event.key === "j" || event.key === "ArrowDown") moveSelection(1);
+    else if (event.key === "k" || event.key === "ArrowUp") moveSelection(-1);
+    else if (event.key === "Home" && list.length > 0) setSelectedPath(list[0].path);
+    else if (event.key === "End" && list.length > 0) setSelectedPath(list[list.length - 1].path);
+    else return;
+    event.preventDefault();
+  };
+
+  const handleCopyBrief = () => {
+    try {
+      copyText(buildReviewBrief(scope, reviewRows, reviewed));
+      toast.success("Review brief copied");
+    } catch {
+      toast.error("Couldn't copy review brief");
+    }
+  };
+
   const isLoading = files === null && !hasError;
 
   // formatRelativeTime is only recomputed on render, and local workspaces don't
@@ -174,6 +255,9 @@ export function DiffPanel({ files, status, error, scope, onScopeChange, updatedA
       <div className="flex shrink-0 items-center justify-between gap-2">
         <div className="flex items-center gap-1.5">
           <IconButton icon={RefreshCw} label="Refresh diff" size="sm" onClick={onRefresh} disabled={refreshing} />
+          {list.length > 0 && (
+            <IconButton icon={ClipboardCopy} label="Copy review brief" size="sm" onClick={handleCopyBrief} />
+          )}
           {updatedAt !== null && (
             <span className="font-mono text-xs text-subtle-foreground">Updated {formatRelativeTime(updatedAt)}</span>
           )}
@@ -190,13 +274,29 @@ export function DiffPanel({ files, status, error, scope, onScopeChange, updatedA
         <div ref={contentRef} className="flex min-h-0 flex-1 gap-1">
           <ConsoleCard data-testid="diff-file-list" className="flex shrink-0 flex-col" style={{ width: fileListWidth }}>
             <ConsoleCardHeader className="flex shrink-0 items-center justify-between" label="Files">
-              <div className="flex items-center gap-1">
+              <div className="flex items-center gap-1.5">
+                <span className="font-mono text-xs text-subtle-foreground" data-testid="diff-reviewed-count">
+                  {reviewedCount} of {list.length} reviewed
+                </span>
                 <DiffStatCounts added={totals.added} removed={totals.removed} data-testid="diff-total-stat" />
                 {canStageAll && <IconButton icon={ListPlus} label="Stage all" size="sm" onClick={onStageAll} />}
                 {canUnstageAll && <IconButton icon={ListMinus} label="Unstage all" size="sm" onClick={onUnstageAll} />}
               </div>
             </ConsoleCardHeader>
-            <div className="flex flex-col overflow-y-auto">
+            {/* Arrow-key/j-k navigation lives on this scroll container so it
+                also works when focus sits on a row's own buttons; the container
+                itself is a single tab stop rather than the right ARIA widget
+                (a listbox would need per-row option roles). */}
+            {/* eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions */}
+            <div
+              data-testid="diff-file-items"
+              role="group"
+              aria-label="Diff files"
+              // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex
+              tabIndex={0}
+              onKeyDown={handleListKeyDown}
+              className="focus-ring flex flex-col overflow-y-auto"
+            >
               {stats.map(({ file, stat }) => (
                 <DiffFileListItem
                   key={file.path}
@@ -212,6 +312,8 @@ export function DiffPanel({ files, status, error, scope, onScopeChange, updatedA
                   // A rename's old path isn't in the list, so discarding only the new
                   // path would delete it while leaving the old one deleted too.
                   onDiscard={onDiscard && file.status !== "R" ? () => void handleDiscard(file) : undefined}
+                  reviewed={reviewed.has(file.path)}
+                  onToggleReviewed={() => toggleReviewed(file.path)}
                 />
               ))}
             </div>

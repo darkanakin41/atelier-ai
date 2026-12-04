@@ -745,6 +745,15 @@ export function CommandPalette({
     } else if (e.key === "Enter") activate(selected);
   }
 
+  function handleSelectPrefix(prefix: string) {
+    // Swaps out an existing prefix (keeping whatever the user typed after it)
+    // and refocuses the input so they can carry on narrowing the new mode.
+    const current = query.trimStart();
+    const rest = current && PREFIX_MODES[current[0]] ? current.slice(1) : current;
+    setQuery(`${prefix}${rest}`);
+    inputRef.current?.focus();
+  }
+
   const isEmpty = items.length === 0;
   const emptyStateDescription =
     (prefixMode === "files" || prefixMode === "scripts") && !activeWorkspace
@@ -763,7 +772,7 @@ export function CommandPalette({
         />
         <DialogPrimitive.Content
           data-slot="dialog-content"
-          className="fixed left-1/2 top-[18vh] z-50 w-full max-w-lg -translate-x-1/2 overflow-hidden rounded-lg bg-card shadow-[var(--elevation-3)] outline-none data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95"
+          className="fixed left-1/2 top-[18vh] z-50 w-full max-w-[52rem] -translate-x-1/2 overflow-hidden rounded-xl bg-popover shadow-[var(--elevation-3)] outline-none data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95"
         >
           <DialogTitle className="sr-only">Command Palette</DialogTitle>
           {/* Input */}
@@ -798,7 +807,7 @@ export function CommandPalette({
               className="px-4 py-6 text-center"
             />
           ) : (
-            <ul ref={listRef} id="command-palette-list" className="max-h-[min(24rem,60vh)] overflow-y-auto overscroll-contain scroll-py-2 py-2" role="listbox" aria-label="Results">
+            <ul ref={listRef} id="command-palette-list" className="max-h-[min(30rem,62vh)] overflow-y-auto overscroll-contain scroll-py-2 py-2" role="listbox" aria-label="Results">
               {(() => {
                 let seenAny = false;
                 return sections.map((section, sIdx) => {
@@ -827,7 +836,18 @@ export function CommandPalette({
             </ul>
           )}
 
-          <CommandPaletteModeLegend activeMode={prefixMode} workspaceAvailable={!!activeWorkspace} />
+          <div className="flex items-center justify-between px-4 pb-1 pt-2 font-mono text-micro text-subtle-foreground">
+            <span>↑↓ navigate · ↵ open · esc close</span>
+            <span aria-live="polite">
+              {items.length} {items.length === 1 ? "result" : "results"}
+            </span>
+          </div>
+
+          <CommandPaletteModeLegend
+            activeMode={prefixMode}
+            workspaceAvailable={!!activeWorkspace}
+            onSelect={handleSelectPrefix}
+          />
         </DialogPrimitive.Content>
       </DialogPortal>
     </Dialog>

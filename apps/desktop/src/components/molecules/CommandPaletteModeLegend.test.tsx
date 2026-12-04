@@ -1,5 +1,5 @@
-import { describe, it, expect } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { describe, it, expect, vi } from "vitest";
+import { render, screen, fireEvent } from "@testing-library/react";
 import { CommandPaletteModeLegend } from "./CommandPaletteModeLegend";
 
 describe("CommandPaletteModeLegend", () => {
@@ -46,5 +46,36 @@ describe("CommandPaletteModeLegend", () => {
     expect(screen.getByText("Actions")).toHaveAttribute("aria-disabled", "false");
     expect(screen.getByText("Projects").className).toContain("text-subtle-foreground");
     expect(screen.getByText("Projects")).toHaveAttribute("aria-disabled", "false");
+  });
+
+  it("renders each entry as a button when onSelect is provided", () => {
+    render(<CommandPaletteModeLegend activeMode={null} workspaceAvailable onSelect={vi.fn()} />);
+    expect(screen.getAllByRole("button")).toHaveLength(4);
+    expect(screen.queryByText("Actions")?.closest("button")).toHaveAttribute("type", "button");
+  });
+
+  it("calls onSelect with the entry's prefix when clicked", () => {
+    const onSelect = vi.fn();
+    render(<CommandPaletteModeLegend activeMode={null} workspaceAvailable onSelect={onSelect} />);
+    fireEvent.click(screen.getByRole("button", { name: /Actions/ }));
+    expect(onSelect).toHaveBeenCalledWith(">");
+    fireEvent.click(screen.getByRole("button", { name: /Projects/ }));
+    expect(onSelect).toHaveBeenCalledWith("#");
+  });
+
+  it("marks the active mode's button as pressed", () => {
+    render(<CommandPaletteModeLegend activeMode="projects" workspaceAvailable onSelect={vi.fn()} />);
+    expect(screen.getByRole("button", { name: /Projects/ })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("button", { name: /Actions/ })).toHaveAttribute("aria-pressed", "false");
+  });
+
+  it("does not call onSelect for workspace-scoped modes when no workspace is available", () => {
+    const onSelect = vi.fn();
+    render(<CommandPaletteModeLegend activeMode={null} workspaceAvailable={false} onSelect={onSelect} />);
+    const files = screen.getByRole("button", { name: /Files/ });
+    expect(files).toBeDisabled();
+    fireEvent.click(files);
+    fireEvent.click(screen.getByRole("button", { name: /Scripts/ }));
+    expect(onSelect).not.toHaveBeenCalled();
   });
 });
