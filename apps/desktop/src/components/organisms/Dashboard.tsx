@@ -1,15 +1,17 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Plus, FolderOpen, Upload } from "lucide-react";
+import { Activity, Bell, FolderKanban, LayoutGrid, Plus, FolderOpen, Upload } from "lucide-react";
 import { open as openFileDialog } from "@tauri-apps/plugin-dialog";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { StatusDot } from "@/components/atoms/StatusDot";
 import { FormRow, formRowLabelId } from "@/components/molecules/FormRow";
 import { AgentPicker } from "@/components/molecules/AgentPicker";
 import { PageHeader } from "@/components/molecules/PageHeader";
 import { ButtonWithReason } from "@/components/molecules/ButtonWithReason";
 import { RecentCard } from "@/components/molecules/RecentCard";
 import { DashboardBand } from "@/components/molecules/DashboardBand";
+import { DashboardMetric } from "@/components/molecules/DashboardMetric";
 import { DashboardAttentionRow } from "@/components/molecules/DashboardAttentionRow";
 import { DashboardWorkspaceRow } from "@/components/molecules/DashboardWorkspaceRow";
 import { DashboardProjectRow } from "@/components/molecules/DashboardProjectRow";
@@ -103,6 +105,10 @@ export function Dashboard({ onClose, onOpenProject, onOpenFolder, onOpenRemoteFo
     () => collectRunningWorkspaces(allWorkspaces, useWorkspaces.getState().layouts),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [allWorkspaces, statusSignatures],
+  );
+  const liveSessionCount = useMemo(
+    () => runningWorkspaces.reduce((total, row) => total + row.sessionCount, 0),
+    [runningWorkspaces],
   );
   const recentWorkspaces = useMemo(
     () => collectRecentWorkspaces(allWorkspaces, useWorkspaces.getState().layouts, RECENT_WORKSPACES_LIMIT),
@@ -214,6 +220,24 @@ export function Dashboard({ onClose, onOpenProject, onOpenFolder, onOpenRemoteFo
         ) : undefined}
       />
 
+      <div className="mb-6 grid grid-cols-2 gap-3 md:grid-cols-4">
+        <DashboardMetric
+          label="Running"
+          value={runningWorkspaces.length}
+          meta={`${liveSessionCount} session${liveSessionCount === 1 ? "" : "s"}`}
+          icon={Activity}
+        />
+        <DashboardMetric
+          label="Needs you"
+          value={blockedRows.length}
+          meta={blockedRows.length === 0 ? "all clear" : "blocked"}
+          tone="amber"
+          icon={Bell}
+        />
+        <DashboardMetric label="Projects" value={sortedProjects.length} icon={FolderKanban} />
+        <DashboardMetric label="Workspaces" value={allWorkspaces.length} icon={LayoutGrid} />
+      </div>
+
       <div className="mb-6">
         {creating ? (
           // Not itself interactive — an Escape-to-close listener bubbled up
@@ -257,19 +281,27 @@ export function Dashboard({ onClose, onOpenProject, onOpenFolder, onOpenRemoteFo
         ) : null}
       </div>
 
-      {blockedRows.length > 0 && (
-        <DashboardBand title="Needs you">
-          {blockedRows.map((row) => (
+      <DashboardBand title="Needs you">
+        {blockedRows.length > 0 ? (
+          blockedRows.map((row) => (
             <DashboardAttentionRow
               key={`${row.workspaceId}:${row.sessionId}`}
               sessionName={row.sessionName}
               workspaceName={row.workspaceName}
               projectName={row.projectName}
+              host={row.host}
+              attention={row.attention}
+              waitingMs={row.waitingMs}
               onOpen={() => jumpToSession(row.workspaceId, row.sessionId)}
             />
-          ))}
-        </DashboardBand>
-      )}
+          ))
+        ) : (
+          <div className="flex h-8 items-center gap-2 rounded-md px-3 font-mono text-xs text-subtle-foreground">
+            <StatusDot tone="muted" label="All clear" />
+            All clear — nothing needs you.
+          </div>
+        )}
+      </DashboardBand>
 
       {runningWorkspaces.length > 0 && (
         <DashboardBand title="Running now">

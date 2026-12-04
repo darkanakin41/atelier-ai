@@ -3,6 +3,7 @@ import {
   collectBlockedRows,
   collectRunningWorkspaces,
   collectRecentWorkspaces,
+  formatWaitingMs,
   sortProjectsByActivity,
 } from "./dashboardSections";
 import type { Workspace, WorkspaceLayout } from "@/store/workspaces";
@@ -71,6 +72,9 @@ describe("collectBlockedRows", () => {
         workspaceName: "Alpha",
         projectName: "Project One",
         sessionName: "Fix bug",
+        host: undefined,
+        attention: undefined,
+        waitingMs: 0,
       },
     ]);
   });
@@ -83,8 +87,57 @@ describe("collectBlockedRows", () => {
     const rows = collectBlockedRows([ws], layouts, new Map());
 
     expect(rows).toEqual([
-      { workspaceId: "ws1", sessionId: "s1", workspaceName: "Alpha", projectName: "Unknown project", sessionName: "Session" },
+      {
+        workspaceId: "ws1",
+        sessionId: "s1",
+        workspaceName: "Alpha",
+        projectName: "Unknown project",
+        sessionName: "Session",
+        host: undefined,
+        attention: undefined,
+        waitingMs: 0,
+      },
     ]);
+  });
+
+  it("carries the host, live attention, and the waiting time since it was captured", () => {
+    const ws = makeWorkspace({ id: "ws1", name: "Alpha", remoteHost: "prod" });
+    const attention = {
+      tool: "Bash",
+      command: "pnpm test",
+      options: ["Yes", "No"],
+      summary: "Run the test suite?",
+      capturedAt: 10_000,
+    };
+    const blocked = makeSession({ sessionId: "s1", status: "blocked", name: "Fix bug", attention });
+    const layouts: Record<string, WorkspaceLayout> = { ws1: { root: leaf(blocked), activeSessionId: "s1" } };
+
+    const rows = collectBlockedRows([ws], layouts, new Map([["p1", "Project One"]]), 70_000);
+
+    expect(rows).toEqual([
+      {
+        workspaceId: "ws1",
+        sessionId: "s1",
+        workspaceName: "Alpha",
+        projectName: "Project One",
+        sessionName: "Fix bug",
+        host: "prod",
+        attention,
+        waitingMs: 60_000,
+      },
+    ]);
+  });
+
+  it("never reports a negative waiting time if capturedAt is in the future", () => {
+    const ws = makeWorkspace({ id: "ws1" });
+    const blocked = makeSession({
+      sessionId: "s1",
+      status: "blocked",
+      attention: { options: [], summary: "", capturedAt: 200_000 },
+    });
+    const layouts: Record<string, WorkspaceLayout> = { ws1: { root: leaf(blocked), activeSessionId: "s1" } };
+
+    expect(collectBlockedRows([ws], layouts, new Map(), 100_000)[0].waitingMs).toBe(0);
   });
 
   it("returns no rows when nothing is blocked or a workspace has no layout", () => {
@@ -236,5 +289,14 @@ describe("sortProjectsByActivity", () => {
     const openedRecently = makeWorkspace({ id: "ws1", projectId: "p1", lastOpenedAt: 5000 });
 
     expect(sortProjectsByActivity([p1, p2], [openedRecently]).map((p) => p.id)).toEqual(["p1", "p2"]);
+  });
+});
+
+describe("formatWaitingMs", () => {
+  it("uses a compact 'm'/'h'/'d' label", () => {
+    expect(formatWaitingMs(30_000)).toBe("<1m");
+    expect(formatWaitingMs(6 * 60_000)).toBe("6m");
+    expect(formatWaitingMs(2 * 60 * 60_000)).toBe("2h");
+    expect(formatWaitingMs(3 * 24 * 60 * 60_000)).toBe("3d");
   });
 });

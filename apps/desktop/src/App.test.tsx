@@ -227,7 +227,7 @@ vi.mock("@/lib/highlight", () => ({ getHljs: vi.fn(() => Promise.resolve()) }));
 
 // --- Heavy child component stubs ---
 const sidebarApi = vi.hoisted(() => ({
-  props: undefined as undefined | { onOpenProject: (projectId: string) => void; onNewWorkspace: () => void; isWorkspaceView: boolean; activeProjectId?: string; collapsed: boolean; width: number },
+  props: undefined as undefined | { onOpenProject: (projectId: string) => void; onOpenSession?: (workspaceId: string, sessionId: string) => void; onNewWorkspace: () => void; isWorkspaceView: boolean; activeProjectId?: string; collapsed: boolean; width: number },
 }));
 vi.mock("@/components/Sidebar", () => ({
   Sidebar: (props: typeof sidebarApi.props) => {
@@ -2512,6 +2512,18 @@ describe("navbar — Settings and version buttons", () => {
 
     fireEvent.click(within(header).getByRole("button", { name: "Dashboard" }));
     expect(sidebarApi.props?.isWorkspaceView).toBe(false);
+  });
+
+  it("opens a sidebar session in the workspace view", () => {
+    mockStore.workspaces = [WORKBENCH];
+    mockStore.activeId = WORKBENCH.id;
+    mockStore.layouts = { [WORKBENCH.id]: LAYOUT };
+    renderApp();
+    act(() => {
+      sidebarApi.props?.onOpenSession?.(WORKBENCH.id, "s1");
+    });
+    expect(mockStore.jumpToSession).toHaveBeenCalledWith(WORKBENCH.id, "s1");
+    expect(useSettings.getState().layout.mainView).toEqual({ kind: "workspace" });
   });
 
   it("passes the open project's id to the Sidebar only while its screen is showing", () => {

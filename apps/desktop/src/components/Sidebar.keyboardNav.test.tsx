@@ -65,6 +65,7 @@ function makeWorkspace(overrides: Partial<Workspace> = {}): Workspace {
 const PROPS = {
   onNewWorkspace: vi.fn(),
   onOpenWorkspace: vi.fn(),
+  onOpenSession: vi.fn(),
   width: 240,
   collapsed: false as const,
   isWorkspaceView: true,

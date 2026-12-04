@@ -1,4 +1,4 @@
-import { useMemo, useState, useCallback, useEffect, useRef } from "react";
+import { Fragment, useMemo, useState, useCallback, useEffect, useRef } from "react";
 import { Plus, Search, X } from "lucide-react";
 import {
   ContextMenu,
@@ -14,7 +14,7 @@ import { cn } from "@/lib/utils";
 import { useWorkspaces, type Workspace } from "@/store/workspaces";
 import { useProjects } from "@/store/projects";
 import { useSettings } from "@/store/settings";
-import { aggregateStatus, countByStatus, type SessionStatus } from "@/lib/sessionStatus";
+import { aggregateStatus, countByStatus, statusDescription, type SessionStatus } from "@/lib/sessionStatus";
 import { collectLeaves } from "@/lib/paneTree";
 import { attentionSummary, attentionTotal } from "@/lib/workspaceSort";
 import { BLOCKED_BADGE_CLASSES } from "@/lib/blockedBadgeClasses";
@@ -22,6 +22,9 @@ import { ATTENTION_BUTTON_CLASSES } from "@/lib/attentionButtonClasses";
 import { groupWorkspaces } from "@/lib/workspaceGroups";
 import { WorkspaceGroupHeader } from "@/components/molecules/WorkspaceGroupHeader";
 import { EmptyProjectGroup } from "@/components/molecules/EmptyProjectGroup";
+import { SegmentedControl } from "@/components/molecules/SegmentedControl";
+import { StatusDot } from "@/components/atoms/StatusDot";
+import { sessionLabel } from "@/lib/sessionLabel";
 import { useReducedMotion } from "@/lib/useReducedMotion";
 import { staggerDelayStyle } from "@/lib/staggerDelayStyle";
 import { findTypeAheadIndex } from "@/lib/sidebarTypeAhead";
@@ -34,9 +37,17 @@ function groupToggleId(key: string): string {
   return `group-toggle-${key}`;
 }
 
+type WorkspaceScope = "all" | "local" | "remote";
+
+const SCOPE_OPTIONS = ["all", "local", "remote"] as const;
+const SCOPE_LABELS: Record<WorkspaceScope, string> = { all: "All", local: "Local", remote: "Remote" };
+
 type SidebarProps = {
   onNewWorkspace: () => void;
   onOpenWorkspace: (id: string) => void;
+  // Opens a specific session inside a workspace (the session layer under the
+  // active workspace's row). Optional so the sidebar still renders without it.
+  onOpenSession?: (workspaceId: string, sessionId: string) => void;
   width: number;
   collapsed: boolean;
   onOpenProject: (projectId: string) => void;
@@ -55,6 +66,7 @@ type SidebarProps = {
 export function Sidebar({
   onNewWorkspace,
   onOpenWorkspace,
+  onOpenSession,
   width,
   collapsed,
   onOpenProject,
@@ -68,6 +80,8 @@ export function Sidebar({
   const layouts = useWorkspaces((s) => s.layouts);
   const projects = useProjects((s) => s.projects);
   const [filter, setFilter] = useState("");
+  const [scope, setScope] = useState<WorkspaceScope>("all");
+  const activeSessionId = activeId ? layouts[activeId]?.activeSessionId : undefined;
   const collapsedSidebarGroups = useSettings((s) => s.layout.collapsedSidebarGroups);
   const updateLayout = useSettings((s) => s.updateLayout);
   const collapsedGroups = useMemo(() => new Set(collapsedSidebarGroups), [collapsedSidebarGroups]);
@@ -173,19 +187,64 @@ export function Sidebar({
     const sessions = sessionsById.get(ws.id) ?? [];
     const status = statusOf(ws);
     return (
-      <WorkspaceRow
-        key={ws.id}
-        workspace={ws}
-        active={ws.id === activeId && isWorkspaceView}
-        sessionCount={sessions.length}
-        status={status}
-        blockedCount={countByStatus(sessions, "blocked")}
-        hasFlagged={sessions.some((s) => s.flagged)}
-        hasExited={sessions.length > 0 && sessions.every((s) => s.status === "exited")}
-        hasUnread={sessions.some((s) => s.unread)}
-        style={staggerDelayStyle(i, 30, reducedMotion)}
-        onOpen={() => onOpenWorkspace(ws.id)}
-      />
+      <Fragment key={ws.id}>
+        <WorkspaceRow
+          workspace={ws}
+          active={ws.id === activeId && isWorkspaceView}
+          sessionCount={sessions.length}
+          status={status}
+          blockedCount={countByStatus(sessions, "blocked")}
+          hasFlagged={sessions.some((s) => s.flagged)}
+          hasExited={sessions.length > 0 && sessions.every((s) => s.status === "exited")}
+          hasUnread={sessions.some((s) => s.unread)}
+          style={staggerDelayStyle(i, 30, reducedMotion)}
+          onOpen={() => onOpenWorkspace(ws.id)}
+        />
+        {ws.id === activeId && isWorkspaceView ? renderSessions(ws) : null}
+      </Fragment>
+    );
+  }
+
+  function renderSessions(ws: Workspace) {
+    const sessions = sessionsById.get(ws.id) ?? [];
+    if (sessions.length === 0) return null;
+    return (
+      <li>
+        <ul
+          aria-label={`Sessions in ${ws.name}`}
+          className="mt-0.5 mb-1 ml-6 flex flex-col gap-0.5 border-l border-border/60 pl-2"
+        >
+          {sessions.map((session, index) => {
+            const label = sessionLabel(session, index);
+            const isActive = session.sessionId === activeSessionId;
+            const blocked = session.status === "blocked";
+            return (
+              <li key={session.sessionId}>
+                <button
+                  type="button"
+                  data-session-row
+                  aria-current={isActive ? "true" : undefined}
+                  aria-label={`${label}, ${statusDescription(session.status)}`}
+                  onClick={() => onOpenSession?.(ws.id, session.sessionId)}
+                  className={cn(
+                    "flex w-full items-center gap-2 rounded-md px-2 py-1 text-left text-xs transition-colors focus-ring",
+                    isActive
+                      ? "bg-muted text-foreground"
+                      : "text-muted-foreground hover:bg-surface-2 hover:text-foreground",
+                    blocked && !isActive && "text-signal-amber",
+                  )}
+                >
+                  <StatusDot status={session.status} size="sm" />
+                  <span className="min-w-0 flex-1 truncate font-mono">{label}</span>
+                  {blocked && (
+                    <span className="shrink-0 font-mono text-xs text-signal-amber">needs you</span>
+                  )}
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      </li>
     );
   }
 
@@ -228,7 +287,13 @@ export function Sidebar({
   // Non-matching rows are hidden outright rather than dimmed (#484) — the
   // group/pinned structure still stays intact, since group headers keep
   // rendering even when their filtered row list is empty.
+  function matchesScope(ws: Workspace): boolean {
+    if (scope === "local") return !ws.remoteHost;
+    if (scope === "remote") return !!ws.remoteHost;
+    return true;
+  }
   function matchesFilter(ws: Workspace): boolean {
+    if (!matchesScope(ws)) return false;
     if (!q) return true;
     const project = projects.find((p) => p.id === ws.projectId);
     return (
@@ -237,9 +302,10 @@ export function Sidebar({
       (project?.name.toLowerCase().includes(q) ?? false)
     );
   }
-  const visiblePinned = q ? pinned.filter(matchesFilter) : pinned;
-  const matchCount = q ? [...pinned, ...groups.flatMap((g) => g.workspaces)].filter(matchesFilter).length : 0;
-  const hasAnyMatch = q ? matchCount > 0 : true;
+  const visiblePinned = pinned.filter(matchesFilter);
+  const isFiltering = q !== "" || scope !== "all";
+  const matchCount = [...pinned, ...groups.flatMap((g) => g.workspaces)].filter(matchesFilter).length;
+  const hasAnyMatch = !isFiltering || matchCount > 0;
 
   const newWorkspaceButton = (side: "bottom" | "right") => (
     <Tooltip>
@@ -391,6 +457,15 @@ export function Sidebar({
         </div>
       </div>
 
+      <div className="px-3 pb-1">
+        <SegmentedControl
+          value={scope}
+          options={SCOPE_OPTIONS}
+          labels={SCOPE_LABELS}
+          onChange={setScope}
+        />
+      </div>
+
       {/* Not itself interactive — captures bubbled keydown for typeahead/arrow-key
           navigation that focuses the real, natively-focusable <button>s inside
           (see handleListKeyDown), so it carries neither a role nor a tabIndex. */}
@@ -402,19 +477,19 @@ export function Sidebar({
             description="Pick a folder to get started."
             action={{ label: NEW_WORKSPACE_LABEL, onClick: onNewWorkspace }}
           />
-        ) : q && !hasAnyMatch ? (
+        ) : isFiltering && !hasAnyMatch ? (
           <EmptyState title="No matches." />
         ) : (
           <div className="flex flex-col gap-1">
             {visiblePinned.length > 0 && <ul className="flex flex-col">{visiblePinned.map((ws, i) => renderRow(ws, i))}</ul>}
             {groups.map((group) => {
               const panelId = `workspace-group-${group.key}`;
-              const visibleGroupWorkspaces = q ? group.workspaces.filter(matchesFilter) : group.workspaces;
+              const visibleGroupWorkspaces = group.workspaces.filter(matchesFilter);
               // A collapsed group must still surface its own match while
               // filtering — otherwise a hit hidden inside a collapsed group
               // renders as an empty tree with no visible match and no
               // "No matches." state either.
-              const forcedOpen = q !== "" && visibleGroupWorkspaces.length > 0;
+              const forcedOpen = isFiltering && visibleGroupWorkspaces.length > 0;
               const collapsed = collapsedGroups.has(group.key) && !forcedOpen;
               return (
                 <div key={group.key} data-group-key={group.key}>

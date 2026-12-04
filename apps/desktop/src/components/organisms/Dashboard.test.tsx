@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, beforeAll } from "vitest";
-import { render, screen, waitFor, fireEvent, act } from "@testing-library/react";
+import { render, screen, waitFor, fireEvent, act, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { collectLeaves } from "@/lib/paneTree";
 import type { PaneNode } from "@/lib/workspaceTypes";
@@ -30,7 +30,8 @@ vi.mock("@/store/projects", () => ({
   useProjects: (sel: (s: typeof mockProjectsState) => unknown) => sel(mockProjectsState),
 }));
 
-type MockSession = { sessionId: string; kind: string; status: string; name?: string };
+type MockAttention = { tool?: string; command?: string; options: string[]; summary: string; capturedAt: number };
+type MockSession = { sessionId: string; kind: string; status: string; name?: string; attention?: MockAttention };
 type MockLeaf = { id: string; type: "leaf"; session: MockSession };
 type MockSplit = { id: string; type: "split"; direction: string; children: (MockLeaf | MockSplit)[] };
 type MockLayout = { root: MockLeaf | MockSplit | null; activeSessionId: string };
@@ -69,6 +70,14 @@ vi.mock("@/store/workspaces", () => ({
 
 function sessionLeaf(session: MockSession): MockLeaf {
   return { id: session.sessionId, type: "leaf", session };
+}
+
+function metricFor(label: string): HTMLElement {
+  const metric = screen
+    .getAllByTestId("dashboard-metric")
+    .find((el) => el.textContent?.startsWith(label));
+  if (!metric) throw new Error(`No dashboard metric for "${label}"`);
+  return metric;
 }
 
 import { Dashboard } from "./Dashboard";
@@ -431,7 +440,7 @@ describe("Dashboard bands", () => {
     const user = userEvent.setup();
     render(<Dashboard {...DEFAULT_PROPS} />);
 
-    expect(screen.getByText("Needs you")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 3, name: "Needs you" })).toBeInTheDocument();
     expect(screen.getByText("Fix bug")).toBeInTheDocument();
 
     await user.click(screen.getByText("Fix bug"));
@@ -464,7 +473,8 @@ describe("Dashboard bands", () => {
     render(<Dashboard {...DEFAULT_PROPS} />);
 
     expect(screen.getByText("Running now")).toBeInTheDocument();
-    expect(screen.getByText("1 session")).toBeInTheDocument();
+    const runningBand = screen.getByText("Running now").parentElement as HTMLElement;
+    expect(within(runningBand).getByText("1 session")).toBeInTheDocument();
 
     await user.click(screen.getByText("Alpha"));
     expect(mockWorkspacesState.open).toHaveBeenCalledWith("w1");
@@ -488,7 +498,8 @@ describe("Dashboard bands", () => {
     };
     render(<Dashboard {...DEFAULT_PROPS} />);
 
-    expect(screen.getByText("2 sessions")).toBeInTheDocument();
+    const runningBand = screen.getByText("Running now").parentElement as HTMLElement;
+    expect(within(runningBand).getByText("2 sessions")).toBeInTheDocument();
   });
 
   it("shows a 'Pick up where you left off' row for an idle workspace, sorted most-recent first", async () => {
@@ -515,12 +526,68 @@ describe("Dashboard bands", () => {
     expect(screen.getByText("never opened")).toBeInTheDocument();
   });
 
-  it("omits every band when there is no blocked, running, or idle workspace", () => {
+  it("shows a persistent all-clear row in place of blocked rows when nothing is blocked", () => {
     render(<Dashboard {...DEFAULT_PROPS} />);
-    expect(screen.queryByText("Needs you")).not.toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 3, name: "Needs you" })).toBeInTheDocument();
+    expect(screen.getByText("All clear — nothing needs you.")).toBeInTheDocument();
+  });
+
+  it("omits the running and recent bands when there is no running, blocked, or idle workspace", () => {
+    render(<Dashboard {...DEFAULT_PROPS} />);
     expect(screen.queryByText("Running now")).not.toBeInTheDocument();
     expect(screen.queryByText("Pick up where you left off")).not.toBeInTheDocument();
     expect(screen.queryByText("Recently closed")).not.toBeInTheDocument();
+  });
+
+  it("renders the top system strip with running, needs-you, project, and workspace counts", () => {
+    mockProjectsState.projects = [
+      { id: "p1", name: "Atelier" },
+      { id: "p2", name: "Other" },
+    ];
+    mockWorkspacesState.workspaces = [
+      { id: "w1", name: "Alpha", projectId: "p1", agentId: "claude" },
+      { id: "w2", name: "Beta", projectId: "p2", agentId: "claude" },
+      { id: "w3", name: "Gamma", projectId: "p1", agentId: "claude" },
+    ];
+    mockWorkspacesState.layouts = {
+      w1: { root: sessionLeaf({ sessionId: "s1", kind: "agent", status: "working" }), activeSessionId: "s1" },
+      w2: { root: sessionLeaf({ sessionId: "s2", kind: "agent", status: "blocked", name: "Fix bug" }), activeSessionId: "s2" },
+    };
+
+    render(<Dashboard {...DEFAULT_PROPS} />);
+
+    expect(within(metricFor("Running")).getByText("1")).toBeInTheDocument();
+    expect(within(metricFor("Needs you")).getByText("1")).toBeInTheDocument();
+    expect(within(metricFor("Projects")).getByText("2")).toBeInTheDocument();
+    expect(within(metricFor("Workspaces")).getByText("3")).toBeInTheDocument();
+  });
+
+  it("shows the tool, summary, and waiting time on a blocked row", () => {
+    mockWorkspacesState.workspaces = [{ id: "w1", name: "Alpha", projectId: "p1", agentId: "claude" }];
+    mockWorkspacesState.layouts = {
+      w1: {
+        root: sessionLeaf({
+          sessionId: "s1",
+          kind: "agent",
+          status: "blocked",
+          name: "Fix bug",
+          attention: {
+            tool: "Bash",
+            command: "pnpm test",
+            options: ["Yes"],
+            summary: "Run the test suite?",
+            capturedAt: Date.now(),
+          },
+        }),
+        activeSessionId: "s1",
+      },
+    };
+
+    render(<Dashboard {...DEFAULT_PROPS} />);
+
+    expect(screen.getByText("Bash")).toBeInTheDocument();
+    expect(screen.getByText("Run the test suite?")).toBeInTheDocument();
+    expect(screen.getByText("<1m")).toBeInTheDocument();
   });
 });
 

@@ -1,5 +1,6 @@
 import type { Workspace, WorkspaceLayout } from "@/store/workspaces";
 import type { Project } from "@/store/projects";
+import type { SessionAttention } from "@/lib/workspaceTypes";
 import { collectLeaves } from "@/lib/paneTree";
 import { aggregateStatus, type SessionStatus } from "@/lib/sessionStatus";
 
@@ -13,6 +14,9 @@ export type BlockedSessionRow = {
   workspaceName: string;
   projectName: string;
   sessionName: string;
+  host?: string;
+  attention?: SessionAttention;
+  waitingMs: number;
 };
 
 // Every blocked session across every workspace, in workspace/leaf order — the
@@ -23,22 +27,39 @@ export function collectBlockedRows(
   workspaces: Workspace[],
   layouts: Record<string, WorkspaceLayout>,
   projectNameById: Map<string, string>,
+  now = Date.now(),
 ): BlockedSessionRow[] {
   const rows: BlockedSessionRow[] = [];
   for (const ws of workspaces) {
     const leaves = leavesOf(ws.id, layouts);
     for (const leaf of leaves) {
       if (leaf.session.status !== "blocked") continue;
+      const attention = leaf.session.attention;
       rows.push({
         workspaceId: ws.id,
         sessionId: leaf.session.sessionId,
         workspaceName: ws.name,
         projectName: projectNameById.get(ws.projectId) ?? "Unknown project",
         sessionName: leaf.session.name ?? "Session",
+        host: ws.remoteHost,
+        attention,
+        waitingMs: attention ? Math.max(0, now - attention.capturedAt) : 0,
       });
     }
   }
   return rows;
+}
+
+// Compact "how long has this been waiting" label for the "Needs you" band —
+// deliberately terse ("6m", "2h") so it fits one row, unlike formatRelativeTime's
+// "6m ago".
+export function formatWaitingMs(ms: number): string {
+  const mins = Math.floor(ms / 60000);
+  if (mins < 1) return "<1m";
+  if (mins < 60) return `${mins}m`;
+  const hours = Math.floor(mins / 60);
+  if (hours < 24) return `${hours}h`;
+  return `${Math.floor(hours / 24)}d`;
 }
 
 export type RunningWorkspaceRow = { workspace: Workspace; sessionCount: number; status: SessionStatus };

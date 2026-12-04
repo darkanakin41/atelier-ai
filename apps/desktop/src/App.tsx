@@ -916,6 +916,10 @@ function App() {
           width={effectiveSidebarWidth}
           collapsed={sidebarCollapsed}
           onOpenProject={openProject}
+          onOpenSession={(workspaceId, sessionId) => {
+            setMainView({ kind: "workspace" });
+            jumpToSession(workspaceId, sessionId);
+          }}
           blockedSessionCount={blockedSessionCount}
           onOpenAttentionQueue={openAttentionQueue}
           isWorkspaceView={isWorkspaceView}
