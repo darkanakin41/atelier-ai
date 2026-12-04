@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
-import { ClipboardCopy, ListMinus, ListPlus, RefreshCw, Send } from "lucide-react";
+import { ClipboardCopy, ListMinus, ListPlus, MessageSquare, RefreshCw, Send } from "lucide-react";
 import { toast } from "sonner";
 import { computeDiffStat, type DiffScope, type FileDiff } from "@/lib/gitDiff";
 import { copyText } from "@/lib/terminalClipboard";
@@ -61,16 +61,18 @@ const SCOPE_LABELS: Record<DiffScope, string> = { all: "All", staged: "Staged", 
 
 type ReviewRow = { path: string; status: string; added: number; removed: number };
 
-function buildReviewBrief(scope: DiffScope, rows: ReviewRow[], reviewed: Set<string>): string {
+function buildReviewBrief(scope: DiffScope, rows: ReviewRow[], reviewed: Set<string>, notes: string): string {
   const reviewedCount = rows.filter((row) => reviewed.has(row.path)).length;
   const added = rows.reduce((n, row) => n + row.added, 0);
   const removed = rows.reduce((n, row) => n + row.removed, 0);
   const fileWord = rows.length === 1 ? "file" : "files";
+  const trimmedNotes = notes.trim();
   return [
     `Review brief (scope: ${scope})`,
     `${rows.length} ${fileWord}, +${added} -${removed}, ${reviewedCount} of ${rows.length} reviewed`,
     "",
     ...rows.map((row) => `${row.status} ${row.path} +${row.added} -${row.removed}${reviewed.has(row.path) ? " [reviewed]" : ""}`),
+    ...(trimmedNotes ? ["", "Notes:", trimmedNotes] : []),
   ].join("\n");
 }
 
@@ -79,6 +81,8 @@ export function DiffPanel({ files, status, error, scope, onScopeChange, updatedA
   const list = useMemo(() => files ?? [], [files]);
   const [selectedPath, setSelectedPath] = useState<string | null>(list[0]?.path ?? null);
   const [reviewed, setReviewed] = useState<Set<string>>(() => new Set());
+  const [notes, setNotes] = useState("");
+  const [notesOpen, setNotesOpen] = useState(false);
   const [layout, setLayout] = useState<"unified" | "split">("unified");
   const [fileListWidth, setFileListWidth] = useState(FILE_LIST_DEFAULT_WIDTH);
   const [contentRef, contentWidth] = useElementWidth<HTMLDivElement>();
@@ -232,7 +236,7 @@ export function DiffPanel({ files, status, error, scope, onScopeChange, updatedA
 
   const handleCopyBrief = () => {
     try {
-      copyText(buildReviewBrief(scope, reviewRows, reviewed));
+      copyText(buildReviewBrief(scope, reviewRows, reviewed, notes));
       toast.success("Review brief copied");
     } catch {
       toast.error("Couldn't copy review brief");
@@ -241,7 +245,7 @@ export function DiffPanel({ files, status, error, scope, onScopeChange, updatedA
 
   const handleSendReview = () => {
     if (!onSendReview) return;
-    const brief = buildReviewBrief(scope, reviewRows, reviewed);
+    const brief = buildReviewBrief(scope, reviewRows, reviewed, notes);
     const sent = onSendReview(`Please review these changes before continuing:\n\n${brief}`);
     if (sent !== false) toast.success("Review notes inserted into the agent pane");
   };
@@ -268,6 +272,17 @@ export function DiffPanel({ files, status, error, scope, onScopeChange, updatedA
           )}
           {list.length > 0 && onSendReview && (
             <IconButton icon={Send} label="Send review notes to agent" size="sm" onClick={handleSendReview} />
+          )}
+          {list.length > 0 && (
+            <button
+              type="button"
+              onClick={() => setNotesOpen((open) => !open)}
+              aria-expanded={notesOpen}
+              className="flex h-6 items-center gap-1 rounded-sm border border-border px-1.5 font-mono text-xs text-subtle-foreground transition-colors hover:bg-surface-2 hover:text-foreground focus-ring"
+            >
+              <MessageSquare className="size-3" aria-hidden="true" />
+              Notes{notes.trim() ? " · 1" : ""}
+            </button>
           )}
           {updatedAt !== null && (
             <span className="font-mono text-xs text-subtle-foreground">Updated {formatRelativeTime(updatedAt)}</span>
@@ -356,6 +371,22 @@ export function DiffPanel({ files, status, error, scope, onScopeChange, updatedA
               <DiffHunkList hunks={selected.hunks} layout={effectiveLayout} path={selected.path} />
             )}
           </ConsoleCard>
+        </div>
+      )}
+      {notesOpen && list.length > 0 && (
+        <div className="flex shrink-0 flex-col gap-1 border-t border-border pt-2">
+          <label htmlFor="diff-review-notes" className="font-mono text-micro uppercase tracking-[0.14em] text-subtle-foreground">
+            Review notes
+          </label>
+          <textarea
+            id="diff-review-notes"
+            aria-label="Review notes"
+            value={notes}
+            onChange={(e) => setNotes(e.target.value)}
+            rows={2}
+            placeholder="Add context for the agent — what to fix, what to keep."
+            className="w-full resize-none rounded-md border border-border bg-background px-2 py-1.5 font-mono text-xs text-foreground outline-none placeholder:text-subtle-foreground focus-ring"
+          />
         </div>
       )}
       {onCommit && (list.length > 0 || hasStagedChanges) && (

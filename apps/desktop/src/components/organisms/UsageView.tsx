@@ -162,7 +162,15 @@ export function UsageView({ onClose }: Props) {
   useEffect(() => resolveMachines(hosts), [hosts, resolveMachines]);
 
   const doneMachines = useMemo(() => machines.filter((m) => m.status === "done"), [machines]);
-  const allDays = useMemo(() => doneMachines.flatMap((m) => m.days), [doneMachines]);
+  const scopedDoneMachines = useMemo(
+    () => (machineFilter ? doneMachines.filter((m) => m.label === machineFilter) : doneMachines),
+    [doneMachines, machineFilter],
+  );
+  const scopedMachines = useMemo(
+    () => (machineFilter ? machines.filter((m) => m.label === machineFilter) : machines),
+    [machines, machineFilter],
+  );
+  const allDays = useMemo(() => scopedDoneMachines.flatMap((m) => m.days), [scopedDoneMachines]);
 
   // Which machine ran each session (#355's Machine column) and, when it ran
   // without a managed account, the OS-level Claude email for that machine
@@ -223,7 +231,7 @@ export function UsageView({ onClose }: Props) {
     { tokens: 0, cost: 0, messages: 0 },
   );
 
-  const rollup = useMemo(() => workspaceCostRollup(rows), [rows]);
+  const rollup = useMemo(() => workspaceCostRollup(filteredRows), [filteredRows]);
   const trendDays = useMemo(() => dailyTrend(allDays, now, 30), [allDays, now]);
 
   // #358 — every stat tile leads with the selected range (not always
@@ -242,8 +250,8 @@ export function UsageView({ onClose }: Props) {
   useEscapeToClose(onClose);
 
   const quotaSummary = useMemo(
-    () => tightestQuotaAcross(machines.flatMap((m) => m.rateLimits)),
-    [machines],
+    () => tightestQuotaAcross(scopedMachines.flatMap((m) => m.rateLimits)),
+    [scopedMachines],
   );
   const quota: QuotaTileData | null = quotaSummary
     ? { percent: quotaSummary.percent, windowLabel: quotaSummary.windowLabel, resetsText: formatResetsAt(quotaSummary.resetsAt) }

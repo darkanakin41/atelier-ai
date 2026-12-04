@@ -691,6 +691,17 @@ describe("DiffPanel", () => {
       expect(mockToastSuccess).toHaveBeenCalledWith("Review notes inserted into the agent pane");
     });
 
+    it("includes review notes in the copied and sent brief", () => {
+      const onSendReview = vi.fn(() => true);
+      renderPanel({ onSendReview });
+      fireEvent.click(screen.getByRole("button", { name: /Notes/ }));
+      fireEvent.change(screen.getByLabelText("Review notes"), { target: { value: "Guard inflight before resolving." } });
+      fireEvent.click(screen.getByRole("button", { name: "Copy review brief" }));
+      expect(mockCopyText).toHaveBeenLastCalledWith(expect.stringContaining("Notes:\nGuard inflight before resolving."));
+      fireEvent.click(screen.getByRole("button", { name: "Send review notes to agent" }));
+      expect(onSendReview).toHaveBeenLastCalledWith(expect.stringContaining("Guard inflight before resolving."));
+    });
+
     it("hides the copy brief control when there are no files", () => {
       renderPanel({ files: [] });
       expect(screen.queryByRole("button", { name: "Copy review brief" })).not.toBeInTheDocument();
