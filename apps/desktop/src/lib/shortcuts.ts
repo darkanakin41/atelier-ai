@@ -108,7 +108,7 @@ const BY_ID = new Map<string, Shortcut>(SHORTCUTS.map((s) => [s.id, s]));
 
 export function getShortcut(id: ShortcutId): Shortcut {
   const shortcut = BY_ID.get(id)!;
-  const override = useSettings.getState()?.shortcutOverrides?.[id];
+  const override = useSettings.getState?.()?.shortcutOverrides?.[id];
   return override ? { ...shortcut, keys: [override] } : shortcut;
 }
 

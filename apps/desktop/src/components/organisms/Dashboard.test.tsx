@@ -174,10 +174,11 @@ describe("Dashboard with existing projects", () => {
       { id: "w2", name: "w2", projectId: "p1", agentId: "opencode" },
     ];
     render(<Dashboard {...DEFAULT_PROPS} />);
-    // "Atelier" also labels the idle w1/w2 rows in "Pick up where you left
-    // off" here, so the project row itself is found via its unique stats text —
-    // the Machines band repeats that text, but only the project row is a button.
-    const projectRow = screen.getAllByText("2 workspaces").find((el) => el.closest("button"));
+    // Both the project row and the Machines band show "2 workspaces"; only
+    // the project row's button also carries the project name.
+    const projectRow = screen
+      .getAllByText("2 workspaces")
+      .find((el) => el.closest("button")?.textContent?.includes("Atelier"));
     expect(projectRow?.closest("button")).toHaveTextContent("Atelier");
     expect(screen.getByText("Claude Code, OpenCode")).toBeInTheDocument();
   });
