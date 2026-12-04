@@ -1,0 +1,54 @@
+import { beforeEach, describe, expect, it } from "vitest";
+import { summarizeFileDiff, useWorkspaceGitSummary } from "./workspaceGitSummary";
+import type { FileDiff } from "@/lib/gitDiff";
+
+function file(path: string, added: number, removed: number): FileDiff {
+  return {
+    path,
+    status: "M",
+    staged: false,
+    hunks: [
+      {
+        header: "@@ -1 +1 @@",
+        lines: [
+          ...Array.from({ length: added }, () => ({ origin: "+", content: "x" })),
+          ...Array.from({ length: removed }, () => ({ origin: "-", content: "x" })),
+        ],
+      },
+    ],
+  } as FileDiff;
+}
+
+beforeEach(() => {
+  useWorkspaceGitSummary.setState({ byWorkspace: {} });
+});
+
+describe("summarizeFileDiff", () => {
+  it("counts files and line totals", () => {
+    expect(summarizeFileDiff([file("a", 3, 1), file("b", 2, 4)])).toEqual({
+      files: 2,
+      added: 5,
+      removed: 5,
+    });
+  });
+
+  it("returns zeroes for an empty list", () => {
+    expect(summarizeFileDiff([])).toEqual({ files: 0, added: 0, removed: 0 });
+  });
+});
+
+describe("useWorkspaceGitSummary", () => {
+  it("stores and clears a summary per workspace", () => {
+    useWorkspaceGitSummary.getState().setSummary("ws1", [file("a", 2, 1)]);
+    expect(useWorkspaceGitSummary.getState().byWorkspace.ws1).toEqual({ files: 1, added: 2, removed: 1 });
+    useWorkspaceGitSummary.getState().clear("ws1");
+    expect(useWorkspaceGitSummary.getState().byWorkspace.ws1).toBeUndefined();
+  });
+
+  it("keeps the same state object when the summary is unchanged", () => {
+    useWorkspaceGitSummary.getState().setSummary("ws1", [file("a", 2, 1)]);
+    const before = useWorkspaceGitSummary.getState().byWorkspace;
+    useWorkspaceGitSummary.getState().setSummary("ws1", [file("a", 2, 1)]);
+    expect(useWorkspaceGitSummary.getState().byWorkspace).toBe(before);
+  });
+});

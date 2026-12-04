@@ -224,6 +224,12 @@ describe("CommandPalette", () => {
     expect(screen.getByRole("listbox")).toHaveAttribute("id", "command-palette-list");
   });
 
+  it("previews the selected row when showPreview is enabled", () => {
+    mockState.workspaces = [makeWorkspace({ id: "ws-1", name: "Alpha" })];
+    render(<CommandPalette {...DEFAULT_PROPS} showPreview />);
+    expect(screen.getByRole("complementary", { name: "Selection details" })).toBeInTheDocument();
+  });
+
   it("draws the focus ring on the input wrapper, not the borderless input itself", () => {
     render(<CommandPalette {...DEFAULT_PROPS} />);
     const input = screen.getByRole("combobox", { name: "Search commands, workspaces, files, and actions" });

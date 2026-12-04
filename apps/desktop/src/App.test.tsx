@@ -9,6 +9,7 @@ import { useAnnouncer } from "@/store/announcer";
 import { CHANGELOG_ENTRIES } from "@/lib/changelog";
 import { useSettings } from "@/store/settings";
 import { useAttentionSnooze } from "@/store/attentionSnooze";
+import { useWorkspaceGitSummary } from "@/store/workspaceGitSummary";
 
 // --- Tauri stubs ---
 const winApi = vi.hoisted(() => ({
@@ -430,6 +431,7 @@ const LAYOUT = { activeSessionId: "s1", root: undefined };
 beforeEach(() => {
   elementWidthApi.width = null;
   useAttentionSnooze.setState({ snoozedUntil: {} });
+  useWorkspaceGitSummary.setState({ byWorkspace: {} });
   paneFocusApi.focusActivePane.mockReset();
   mockStore.addSession.mockReset();
   mockStore.create.mockReset();
@@ -1778,6 +1780,16 @@ describe("workspace pane actions", () => {
     commandPaletteApi.props?.onGoToNextBlocked();
     expect(mockStore.focusNextBlockedSession).toHaveBeenCalledTimes(1);
     expect(mockStore.focusPreviousBlockedSession).not.toHaveBeenCalled();
+  });
+
+  it("surfaces the changed-file summary and opens the diff panel", () => {
+    mockStore.workspaces = [WORKBENCH];
+    mockStore.activeId = WORKBENCH.id;
+    mockStore.layouts = { [WORKBENCH.id]: LAYOUT };
+    useWorkspaceGitSummary.setState({ byWorkspace: { [WORKBENCH.id]: { files: 2, added: 12, removed: 3 } } });
+    renderApp();
+    fireEvent.click(screen.getByRole("button", { name: /2 changes/i }));
+    expect(useSettings.getState().layout.panelActiveTabByWorkspace[WORKBENCH.id]).toBe("diff");
   });
 
   it("does not invoke CommandPalette split/close actions when there is no focused session", () => {

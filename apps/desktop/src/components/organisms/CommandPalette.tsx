@@ -35,6 +35,7 @@ import { CommandPaletteOptionRow } from "@/components/molecules/CommandPaletteOp
 import { CommandPaletteDivider } from "@/components/molecules/CommandPaletteDivider";
 import { CommandPaletteMruItem, type MruItem } from "@/components/molecules/CommandPaletteMruItem";
 import { CommandPaletteModeLegend } from "@/components/molecules/CommandPaletteModeLegend";
+import { CommandPalettePreview, type CommandPreviewItem } from "@/components/molecules/CommandPalettePreview";
 import { Dialog, DialogOverlay, DialogPortal, DialogTitle } from "@/components/ui/dialog";
 import { useWorkspaces, useSessionStatusMap, useOpenWorkspaceIds, type Workspace } from "@/store/workspaces";
 import { useSessionMru } from "@/store/sessionMru";
@@ -85,6 +86,7 @@ type Props = {
   canReorganizeLayout: boolean;
   blockedSessionCount: number;
   onGoToNextBlocked: () => void;
+  showPreview?: boolean;
 };
 
 type GhostItem = { kind: "ghost"; id: string; name: string; folder: string; remoteHost?: string; agentId: string; projectId?: string };
@@ -153,6 +155,7 @@ export function CommandPalette({
   canReorganizeLayout,
   blockedSessionCount,
   onGoToNextBlocked,
+  showPreview = false,
 }: Props) {
   const workspaces = useWorkspaces((s) => s.workspaces);
   // Scoped, primitive-valued derived slices instead of the raw layouts tree
@@ -692,6 +695,16 @@ export function CommandPalette({
   const items: Item[] = sections.flatMap((s) => s.items);
   const selected = items.length > 0 ? Math.min(activeIndex, items.length - 1) : -1;
   const offsets = groupOffsets(sections.map((s) => s.items.length));
+  const selectedItem = selected >= 0 ? items[selected] : undefined;
+  const previewItem: CommandPreviewItem | undefined = selectedItem
+    ? selectedItem.kind === "workspace"
+      ? { kind: "workspace", name: selectedItem.name, folder: selectedItem.folder, remoteHost: selectedItem.remoteHost, running: selectedItem.running }
+      : selectedItem.kind === "mru"
+        ? { kind: "mru", workspaceName: selectedItem.workspaceName, sessionName: selectedItem.sessionName, sessionKind: selectedItem.sessionKind, sessionId: selectedItem.sessionId, workspaceId: selectedItem.workspaceId }
+        : selectedItem.kind === "ghost"
+          ? { kind: "ghost", name: selectedItem.name, folder: selectedItem.folder, remoteHost: selectedItem.remoteHost }
+          : { kind: "action", label: selectedItem.label, hint: selectedItem.hint }
+    : undefined;
 
   function activate(i: number) {
     const item = items[i];
@@ -807,7 +820,8 @@ export function CommandPalette({
               className="px-4 py-6 text-center"
             />
           ) : (
-            <ul ref={listRef} id="command-palette-list" className="max-h-[min(30rem,62vh)] overflow-y-auto overscroll-contain scroll-py-2 py-2" role="listbox" aria-label="Results">
+            <div className="flex min-h-0 max-h-[min(30rem,62vh)]">
+            <ul ref={listRef} id="command-palette-list" className="w-[60%] min-w-0 overflow-y-auto overscroll-contain scroll-py-2 py-2" role="listbox" aria-label="Results">
               {(() => {
                 let seenAny = false;
                 return sections.map((section, sIdx) => {
@@ -834,6 +848,10 @@ export function CommandPalette({
                 });
               })()}
             </ul>
+            {showPreview && (
+              <CommandPalettePreview item={previewItem} className="hidden w-[40%] shrink-0 sm:flex" />
+            )}
+            </div>
           )}
 
           <div className="flex items-center justify-between px-4 pb-1 pt-2 font-mono text-micro text-subtle-foreground">

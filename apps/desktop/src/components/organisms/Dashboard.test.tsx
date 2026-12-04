@@ -112,6 +112,7 @@ const DEFAULT_PROPS = {
   onOpenFolder: vi.fn(),
   onOpenRemoteFolder: vi.fn(),
   onAddSshHost: vi.fn(),
+  onNewWorkspace: vi.fn(),
 };
 
 describe("Dashboard Escape", () => {
@@ -158,11 +159,11 @@ describe("Dashboard with existing projects", () => {
     expect(screen.getByRole("heading", { level: 1, name: "Mission Control" })).toBeInTheDocument();
   });
 
-  it("calls onOpenFolder when the Open a folder button is clicked", async () => {
+  it("calls onNewWorkspace when the New workspace button is clicked", async () => {
     const user = userEvent.setup();
     render(<Dashboard {...DEFAULT_PROPS} />);
-    await user.click(screen.getByRole("button", { name: "Open a folder…" }));
-    expect(DEFAULT_PROPS.onOpenFolder).toHaveBeenCalledTimes(1);
+    await user.click(screen.getByRole("button", { name: "New workspace" }));
+    expect(DEFAULT_PROPS.onNewWorkspace).toHaveBeenCalledTimes(1);
   });
 
   it("renders a card for each project with its workspace count and agents", () => {
@@ -304,7 +305,7 @@ describe("Dashboard import workspace (#351)", () => {
     mockProjectsState.projects = [{ id: "p1", name: "Atelier" }];
   });
 
-  it("renders a labelled Import workspace action beside Open a folder", () => {
+  it("renders a labelled Import workspace action beside New workspace", () => {
     render(<Dashboard {...DEFAULT_PROPS} />);
     expect(screen.getByRole("button", { name: "Import workspace" })).toBeInTheDocument();
   });

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Activity, Bell, FolderKanban, LayoutGrid, Plus, FolderOpen, Upload } from "lucide-react";
+import { Activity, Bell, FolderKanban, FolderPlus, LayoutGrid, Plus, Upload } from "lucide-react";
 import { open as openFileDialog } from "@tauri-apps/plugin-dialog";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -59,9 +59,10 @@ type Props = {
   onOpenFolder: (agentId?: AgentId) => void;
   onOpenRemoteFolder: (host: string, folder: string, agentId: AgentId) => void;
   onAddSshHost: () => void;
+  onNewWorkspace: () => void;
 };
 
-export function Dashboard({ onClose, onOpenProject, onOpenFolder, onOpenRemoteFolder, onAddSshHost }: Props) {
+export function Dashboard({ onClose, onOpenProject, onOpenFolder, onOpenRemoteFolder, onAddSshHost, onNewWorkspace }: Props) {
   const projects = useProjects((s) => s.projects);
   const createProject = useProjects((s) => s.create);
   const allWorkspaces = useWorkspaces((s) => s.workspaces);
@@ -266,9 +267,9 @@ export function Dashboard({ onClose, onOpenProject, onOpenFolder, onOpenRemoteFo
         meta="Projects, workspaces and agents across every machine."
         actions={!creating ? (
           <>
-            <Button onClick={() => onOpenFolder()} className="gap-1.5">
-              <FolderOpen className="size-3.5" />
-              Open a folder…
+            <Button onClick={onNewWorkspace} className="gap-1.5">
+              <FolderPlus className="size-3.5" />
+              New workspace
             </Button>
             <Button variant="outline" onClick={() => void handleImportWorkspace()} className="gap-1.5">
               <Upload className="size-3.5" />

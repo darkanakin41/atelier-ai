@@ -8,7 +8,7 @@ import {
   type DragEndEvent,
 } from "@dnd-kit/core";
 import { sortableKeyboardCoordinates } from "@dnd-kit/sortable";
-import { Plus, SquareTerminal, PanelRightClose, PanelRightOpen, PanelLeftClose, PanelLeftOpen, LayoutDashboard, CircleHelp, Globe, Settings, MoreHorizontal, LayoutGrid, FolderPlus } from "lucide-react";
+import { Plus, SquareTerminal, PanelRightClose, PanelRightOpen, PanelLeftClose, PanelLeftOpen, LayoutDashboard, CircleHelp, Globe, Settings, MoreHorizontal, LayoutGrid, FolderPlus, GitCompare } from "lucide-react";
 import { toast } from "sonner";
 import { IconButton } from "@/components/atoms/IconButton";
 import { Toaster } from "@/components/ui/sonner";
@@ -60,6 +60,7 @@ import { buildAttentionHandoffPrompt } from "@/lib/attentionHandoff";
 import { attentionKey, useAttentionSnooze } from "@/store/attentionSnooze";
 import { jumpAndFocusSession } from "@/lib/jumpAndFocusSession";
 import type { AttentionQueueItem } from "@/lib/attentionQueue";
+import { useWorkspaceGitSummary } from "@/store/workspaceGitSummary";
 import { withShortcut } from "@/lib/shortcuts";
 import { useTrayLifecycle } from "@/lib/useTrayLifecycle";
 import { useTraySync } from "@/lib/useTraySync";
@@ -190,6 +191,7 @@ function App() {
   const activeProfiles = useHostProfiles(activeWorkspace?.remoteHost);
 
   const allProjects = useProjects((s) => s.projects);
+  const gitSummary = useWorkspaceGitSummary((s) => (activeId ? s.byWorkspace[activeId] : undefined));
   const activeWorkspaceProject = useProjects((s) =>
     activeWorkspace ? s.projects.find((p) => p.id === activeWorkspace.projectId) : undefined,
   );
@@ -841,6 +843,23 @@ function App() {
                 {layoutActions.map(renderToolbarAction)}
               </>
             )}
+            {activeId && gitSummary && gitSummary.files > 0 && (
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <button
+                    type="button"
+                    onClick={() => revealWorkspacePanelTab(activeId, "diff")}
+                    className="flex h-7 shrink-0 items-center gap-1.5 rounded-md border border-border px-2 font-mono text-xs text-muted-foreground transition-colors hover:bg-surface-2 hover:text-foreground focus-ring"
+                  >
+                    <GitCompare className="size-3.5" aria-hidden="true" />
+                    <span>{gitSummary.files} change{gitSummary.files === 1 ? "" : "s"}</span>
+                    <span className="text-pulse">+{gitSummary.added}</span>
+                    <span className="text-destructive">−{gitSummary.removed}</span>
+                  </button>
+                </TooltipTrigger>
+                <TooltipContent>{withShortcut("Review changes", "panel-diff")}</TooltipContent>
+              </Tooltip>
+            )}
             <WorkspaceSettingsButton
               workspace={toolbarWorkspace}
               icon={MoreHorizontal}
@@ -987,6 +1006,7 @@ function App() {
                       onOpenFolder={(agentId) => void handleOpenFolder(agentId)}
                       onOpenRemoteFolder={(host, folder, agentId) => void handleOpenRemoteFolder(host, folder, agentId)}
                       onAddSshHost={() => openSettings("machines")}
+                      onNewWorkspace={() => setNewWorkspaceOpen(true)}
                     />
                   </div>
                 )}
@@ -1173,6 +1193,7 @@ function App() {
         canReorganizeLayout={canReorganizeLayout}
         blockedSessionCount={blockedSessionCount}
         onGoToNextBlocked={focusNextBlockedSession}
+        showPreview
       />
       <NewWorkspaceDialog open={newWorkspaceOpen} onOpenChange={setNewWorkspaceOpen} onLaunch={launchNewWorkspace} />
       <ShortcutsModal open={shortcutsOpen} onClose={() => { setShortcutsOpen(false); focusActiveTerminalIfWorkspace(isWorkspaceView); }} />
