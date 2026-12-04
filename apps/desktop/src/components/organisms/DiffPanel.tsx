@@ -10,7 +10,7 @@ import { DiffHunkList } from "@/components/molecules/DiffHunkList";
 import { SegmentedControl } from "@/components/molecules/SegmentedControl";
 import { ConsoleCard } from "@/components/atoms/ConsoleCard";
 import { EmptyState } from "@/components/atoms/EmptyState";
-import { LoadingState } from "@/components/atoms/LoadingState";
+import { Skeleton } from "@/components/ui/skeleton";
 import { ConsoleCardHeader } from "@/components/atoms/ConsoleCardHeader";
 import { DiffStatCounts } from "@/components/atoms/DiffStatCounts";
 import { IconButton } from "@/components/atoms/IconButton";
@@ -293,7 +293,17 @@ export function DiffPanel({ files, status, error, scope, onScopeChange, updatedA
         <SegmentedControl value={scope} options={SCOPE_OPTIONS} onChange={onScopeChange} labels={SCOPE_LABELS} />
       </div>
       {isLoading ? (
-        <LoadingState label="Loading diff…" />
+        <div className="flex min-h-0 flex-1 gap-1" role="status" aria-label="Loading diff">
+          <span className="sr-only">Loading diff…</span>
+          <div className="flex w-52 shrink-0 flex-col gap-2 border-r border-border p-3">
+            {Array.from({ length: 6 }, (_, i) => <Skeleton key={i} className="h-3 w-full" />)}
+          </div>
+          <div className="flex min-w-0 flex-1 flex-col gap-2 p-4">
+            {Array.from({ length: 9 }, (_, i) => (
+              <Skeleton key={i} className={i % 3 === 0 ? "h-3 w-2/3" : "h-3 w-full"} />
+            ))}
+          </div>
+        </div>
       ) : hasError ? (
         <AsyncStatusIndicator status="error" error={error} onRetry={onRefresh} retryDisabled={refreshing} subject="diff" />
       ) : list.length === 0 ? (

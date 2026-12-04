@@ -40,6 +40,14 @@ describe("UsageTrendChart", () => {
     expect(screen.queryByText(days[4].date)).not.toBeInTheDocument();
   });
 
+  it("exposes the chart data as a table and in the image label", () => {
+    const days = makeDays(5);
+    render(<UsageTrendChart days={days} metric="cost" onMetricChange={vi.fn()} />);
+    expect(screen.getByRole("table")).toBeInTheDocument();
+    expect(screen.getByRole("table")).toHaveTextContent("Daily cost trend by date");
+    expect(screen.getByRole("img").getAttribute("aria-label")).toContain("5 May");
+  });
+
   it("switches metric via the segmented control", () => {
     const onMetricChange = vi.fn();
     render(<UsageTrendChart days={makeDays(5)} metric="cost" onMetricChange={onMetricChange} />);
