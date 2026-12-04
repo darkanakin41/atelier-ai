@@ -27,6 +27,7 @@ const meta = {
     onOpenDashboard: fn(),
     onOpenAttentionQueue: fn(),
     onOpenMachines: fn(),
+    onOpenCompare: fn(),
     onOpenUsage: fn(),
     onOpenSettings: fn(),
     onShowShortcuts: fn(),

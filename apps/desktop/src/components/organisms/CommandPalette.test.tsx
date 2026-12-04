@@ -100,6 +100,7 @@ const DEFAULT_PROPS = {
   onOpenDashboard: vi.fn(),
   onOpenAttentionQueue: vi.fn(),
   onOpenMachines: vi.fn(),
+  onOpenCompare: vi.fn(),
   onOpenUsage: vi.fn(),
   onOpenSettings: vi.fn(),
   onShowShortcuts: vi.fn(),
@@ -171,6 +172,7 @@ beforeEach(() => {
   DEFAULT_PROPS.onOpenDashboard.mockClear();
   DEFAULT_PROPS.onOpenAttentionQueue.mockClear();
   DEFAULT_PROPS.onOpenMachines.mockClear();
+  DEFAULT_PROPS.onOpenCompare.mockClear();
   DEFAULT_PROPS.onOpenUsage.mockClear();
   DEFAULT_PROPS.onOpenSettings.mockClear();
   DEFAULT_PROPS.onShowShortcuts.mockClear();
@@ -496,6 +498,12 @@ describe("CommandPalette", () => {
     render(<CommandPalette {...DEFAULT_PROPS} />);
     fireEvent.click(screen.getByText("Machines"));
     expect(DEFAULT_PROPS.onOpenMachines).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows the Compare workspaces action and calls onOpenCompare", () => {
+    render(<CommandPalette {...DEFAULT_PROPS} />);
+    fireEvent.click(screen.getByText("Compare workspaces"));
+    expect(DEFAULT_PROPS.onOpenCompare).toHaveBeenCalledTimes(1);
   });
 
   it("shows the Usage action and calls onOpenUsage when selected", () => {

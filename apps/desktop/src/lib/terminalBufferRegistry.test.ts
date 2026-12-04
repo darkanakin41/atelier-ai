@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { readTerminalTranscript, registerTerminalBuffer } from "./terminalBufferRegistry";
+import { readTerminalTranscript, registerTerminalBuffer, registerTerminalInput, sendTerminalInput } from "./terminalBufferRegistry";
 
 describe("terminalBufferRegistry", () => {
   it("reads from a registered buffer and caches it", () => {
@@ -26,5 +26,26 @@ describe("terminalBufferRegistry", () => {
     registerTerminalBuffer("s1", reader);
     readTerminalTranscript("s1", 12);
     expect(reader).toHaveBeenCalledWith(12);
+  });
+});
+
+describe("terminal input registry", () => {
+  it("sends to a registered writer and reports delivery", () => {
+    const writer = vi.fn();
+    const dispose = registerTerminalInput("s1", writer);
+    expect(sendTerminalInput("s1", "1\r")).toBe(true);
+    expect(writer).toHaveBeenCalledWith("1\r");
+    dispose();
+    expect(sendTerminalInput("s1", "1\r")).toBe(false);
+  });
+
+  it("does not delete a newer writer when an older one unregisters", () => {
+    const first = registerTerminalInput("s1", vi.fn());
+    const second = vi.fn();
+    const disposeSecond = registerTerminalInput("s1", second);
+    first();
+    expect(sendTerminalInput("s1", "x")).toBe(true);
+    expect(second).toHaveBeenCalledWith("x");
+    disposeSecond();
   });
 });

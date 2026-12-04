@@ -12,11 +12,15 @@ export type MainView =
   | { kind: "settings"; tab: string }
   | { kind: "usage" }
   | { kind: "attention" }
-  | { kind: "machines" };
+  | { kind: "machines" }
+  | { kind: "compare"; leftWorkspaceId: string; rightWorkspaceId: string };
 
 export function isSameMainView(a: MainView, b: MainView): boolean {
   if (a.kind === "project" && b.kind === "project") return a.projectId === b.projectId;
   if (a.kind === "settings" && b.kind === "settings") return a.tab === b.tab;
+  if (a.kind === "compare" && b.kind === "compare") {
+    return a.leftWorkspaceId === b.leftWorkspaceId && a.rightWorkspaceId === b.rightWorkspaceId;
+  }
   return a.kind === b.kind;
 }
 
@@ -61,6 +65,10 @@ export function computeBreadcrumbSegments(params: {
 
   if (mainView.kind === "machines") {
     return [{ label: "Machines" }];
+  }
+
+  if (mainView.kind === "compare") {
+    return [{ label: "Compare workspaces" }];
   }
 
   if (mainView.kind === "dashboard") {

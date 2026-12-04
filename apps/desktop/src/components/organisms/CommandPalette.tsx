@@ -24,6 +24,7 @@ import {
   Activity,
   LayoutGrid,
   FolderPlus,
+  GitCompare,
   Server,
   Zap,
 } from "lucide-react";
@@ -69,6 +70,7 @@ type Props = {
   onOpenDashboard: () => void;
   onOpenAttentionQueue: () => void;
   onOpenMachines: () => void;
+  onOpenCompare: () => void;
   onOpenUsage: () => void;
   onOpenSettings: (tab?: string) => void;
   onOpenProject?: (id: string) => void;
@@ -139,6 +141,7 @@ export function CommandPalette({
   onOpenDashboard,
   onOpenAttentionQueue,
   onOpenMachines,
+  onOpenCompare,
   onOpenUsage,
   onOpenSettings,
   onOpenProject,
@@ -573,6 +576,7 @@ export function CommandPalette({
     mkAction("dashboard", "Mission Control", shortcutHint("dashboard"), LayoutDashboard, onOpenDashboard),
     ...(blockedSessionCount > 0 ? [] : [openAttentionQueueAction]),
     mkAction("machines", "Machines", "", Server, onOpenMachines),
+    mkAction("compare", "Compare workspaces", "", GitCompare, onOpenCompare),
     mkAction("usage", "Usage", "", Activity, onOpenUsage),
     mkAction("new-workspace-dialog", NEW_WORKSPACE_LABEL, "", FolderPlus, onNewWorkspace),
     ...(sessionActionsEnabled

@@ -177,12 +177,122 @@ describe("AttentionQueue", () => {
     expect(onHandoff).toHaveBeenCalledWith(ITEMS[0]);
   });
 
-  it("approves and denies only when handlers are supplied", async () => {
+  it("confirms a safe approval before sending the keystroke", async () => {
     const onApprove = vi.fn();
-    const onDeny = vi.fn();
-    const { rerender } = render(
+    render(
       <AttentionQueue
         items={ITEMS}
+        selectedIndex={0}
+        onSelect={vi.fn()}
+        onOpen={vi.fn()}
+        onClose={vi.fn()}
+        onApprove={onApprove}
+      />,
+    );
+
+    expect(screen.getByText("Sends 1↵ to the pane")).toBeInTheDocument();
+    const approve = screen.getByRole("button", { name: /Approve once/ });
+    expect(approve).toHaveTextContent("1↵");
+
+    await userEvent.click(approve);
+    expect(onApprove).not.toHaveBeenCalled();
+    expect(screen.getByRole("group", { name: "Confirm approval" })).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: "Confirm" }));
+
+    expect(onApprove).toHaveBeenCalledWith(ITEMS[0], "1\r");
+    expect(screen.queryByRole("group", { name: "Confirm approval" })).not.toBeInTheDocument();
+  });
+
+  it("opens the confirmation with A without sending anything", async () => {
+    const onApprove = vi.fn();
+    render(
+      <AttentionQueue
+        items={ITEMS}
+        selectedIndex={0}
+        onSelect={vi.fn()}
+        onOpen={vi.fn()}
+        onClose={vi.fn()}
+        onApprove={onApprove}
+      />,
+    );
+
+    await userEvent.keyboard("a");
+    expect(onApprove).not.toHaveBeenCalled();
+    expect(screen.getByRole("group", { name: "Confirm approval" })).toBeInTheDocument();
+
+    await userEvent.keyboard("a");
+    expect(onApprove).not.toHaveBeenCalled();
+  });
+
+  it("cancels the confirmation with Cancel and Escape without closing the queue", async () => {
+    const onClose = vi.fn();
+    const onApprove = vi.fn();
+    render(
+      <AttentionQueue
+        items={ITEMS}
+        selectedIndex={0}
+        onSelect={vi.fn()}
+        onOpen={vi.fn()}
+        onClose={onClose}
+        onApprove={onApprove}
+      />,
+    );
+
+    await userEvent.keyboard("a");
+    await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("group", { name: "Confirm approval" })).not.toBeInTheDocument();
+    expect(onClose).not.toHaveBeenCalled();
+
+    await userEvent.keyboard("a");
+    await userEvent.keyboard("{Escape}");
+    expect(screen.queryByRole("group", { name: "Confirm approval" })).not.toBeInTheDocument();
+    expect(onClose).not.toHaveBeenCalled();
+
+    await userEvent.keyboard("{Escape}");
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps Open pane primary and hides approval when the prompt isn't safe", () => {
+    render(
+      <AttentionQueue
+        items={ITEMS}
+        selectedIndex={1}
+        onSelect={vi.fn()}
+        onOpen={vi.fn()}
+        onClose={vi.fn()}
+        onApprove={vi.fn()}
+      />,
+    );
+
+    expect(screen.queryByRole("button", { name: /Approve once/ })).not.toBeInTheDocument();
+    expect(screen.queryByText(/Sends .* to the pane/)).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Open pane/ })).toHaveClass("bg-signal-amber/15");
+  });
+
+  it("does not offer an approval action without an onApprove handler", () => {
+    render(<AttentionQueue items={ITEMS} selectedIndex={0} onSelect={vi.fn()} onOpen={vi.fn()} onClose={vi.fn()} />);
+
+    expect(screen.queryByRole("button", { name: /Approve once/ })).not.toBeInTheDocument();
+    expect(screen.queryByText(/Sends .* to the pane/)).not.toBeInTheDocument();
+  });
+
+  it("shows Deny only for an unambiguous deny-first prompt", async () => {
+    const denyFirst = item({
+      workspaceId: "w4",
+      sessionId: "s4",
+      workspaceName: "api",
+      sessionName: "api-deny",
+      tool: "Bash",
+      command: "rm -rf dist",
+      summary: "Allow the command?",
+      options: ["Deny", "Allow once"],
+    });
+    const onDeny = vi.fn();
+    const onApprove = vi.fn();
+    render(
+      <AttentionQueue
+        items={[denyFirst]}
         selectedIndex={0}
         onSelect={vi.fn()}
         onOpen={vi.fn()}
@@ -192,17 +302,30 @@ describe("AttentionQueue", () => {
       />,
     );
 
-    await userEvent.keyboard("a");
+    expect(screen.queryByRole("button", { name: /Approve once/ })).not.toBeInTheDocument();
+    expect(screen.getByText("Sends 1↵ to the pane")).toBeInTheDocument();
+
     await userEvent.keyboard("d");
+    expect(onDeny).toHaveBeenCalledWith(denyFirst);
+    expect(onApprove).not.toHaveBeenCalled();
+  });
 
-    expect(onApprove).toHaveBeenCalledWith(ITEMS[0]);
-    expect(onDeny).toHaveBeenCalledWith(ITEMS[0]);
+  it("hides Deny when the safe action is approval", async () => {
+    const onDeny = vi.fn();
+    render(
+      <AttentionQueue
+        items={ITEMS}
+        selectedIndex={0}
+        onSelect={vi.fn()}
+        onOpen={vi.fn()}
+        onClose={vi.fn()}
+        onDeny={onDeny}
+      />,
+    );
 
-    rerender(<AttentionQueue items={ITEMS} selectedIndex={0} onSelect={vi.fn()} onOpen={vi.fn()} onClose={vi.fn()} />);
-    await userEvent.keyboard("ad");
-
-    expect(onApprove).toHaveBeenCalledTimes(1);
-    expect(onDeny).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole("button", { name: "Deny" })).not.toBeInTheDocument();
+    await userEvent.keyboard("d");
+    expect(onDeny).not.toHaveBeenCalled();
   });
 
   it("closes on Escape and on the close button", async () => {

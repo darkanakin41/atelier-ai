@@ -6,7 +6,7 @@ import { UnicodeGraphemesAddon } from "@xterm/addon-unicode-graphemes";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { useWorkspaces } from "@/store/workspaces";
 import { basename } from "@/lib/basename";
-import { registerTerminalBuffer } from "@/lib/terminalBufferRegistry";
+import { registerTerminalBuffer, registerTerminalInput } from "@/lib/terminalBufferRegistry";
 import { toast } from "sonner";
 import { ClipboardPaste, Copy, Eraser, Search, TextSelect } from "lucide-react";
 import type { WebglAddon } from "@xterm/addon-webgl";
@@ -332,6 +332,11 @@ export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
       },
     });
 
+    const unregisterTerminalInput = registerTerminalInput(sessionId, (text) => {
+      term.focus();
+      term.input(text);
+    });
+
     const unregisterTerminalBuffer = registerTerminalBuffer(sessionId, (maxLines) => {
       const buffer = term.buffer.active;
       const start = Math.max(0, buffer.length - maxLines);
@@ -574,6 +579,7 @@ export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
       if (fitTimer !== null) clearTimeout(fitTimer);
       unregisterPaneFocus();
       unregisterTerminalBuffer();
+      unregisterTerminalInput();
       window.removeEventListener(`insert-text:${sessionId}`, insertTextHandler);
       rendererPool.unregister(ptyId);
       osc52Handler.dispose();

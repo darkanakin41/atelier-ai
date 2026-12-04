@@ -63,6 +63,19 @@ describe("computeBreadcrumbSegments", () => {
     expect(segments).toEqual([{ label: "Mission Control" }]);
   });
 
+  it("compare view: renders 'Compare workspaces' as the only, current segment", () => {
+    const mainView: MainView = { kind: "compare", leftWorkspaceId: "w1", rightWorkspaceId: "w2" };
+    const segments = computeBreadcrumbSegments({
+      mainView,
+      activeWorkspace: WORKSPACE,
+      activeWorkspaceProject: PROJECT,
+      viewingProject: undefined,
+      activeLayout: undefined,
+      actions: actions(),
+    });
+    expect(segments).toEqual([{ label: "Compare workspaces" }]);
+  });
+
   it("machines view: renders 'Machines' as the only, current segment", () => {
     const mainView: MainView = { kind: "machines" };
     const segments = computeBreadcrumbSegments({

@@ -310,4 +310,31 @@ describe("DiffHunkList", () => {
       expect(onCommentRequest).toHaveBeenCalledWith(2);
     });
   });
+
+  describe("hunk selection", () => {
+    const secondHunk: DiffHunk = {
+      header: "@@ -10,1 +11,1 @@",
+      lines: [{ origin: " ", content: "second hunk line", oldLineno: 10, newLineno: 11 }],
+    };
+
+    it("renders one include/exclude toggle per hunk header", () => {
+      render(<DiffHunkList hunks={[hunk, secondHunk]} layout="unified" selectedHunks={new Set([1])} onToggleHunk={vi.fn()} />);
+      expect(screen.getByRole("button", { name: "Include hunk 1 in review" })).toHaveAttribute("aria-pressed", "false");
+      expect(screen.getByRole("button", { name: "Exclude hunk 2 in review" })).toHaveAttribute("aria-pressed", "true");
+      expect(screen.getByText("@@ -1,3 +1,4 @@")).toBeInTheDocument();
+      expect(screen.getByText("@@ -10,1 +11,1 @@")).toBeInTheDocument();
+    });
+
+    it("calls onToggleHunk with the hunk's index", () => {
+      const onToggleHunk = vi.fn();
+      render(<DiffHunkList hunks={[hunk, secondHunk]} layout="unified" onToggleHunk={onToggleHunk} />);
+      fireEvent.click(screen.getByRole("button", { name: "Include hunk 2 in review" }));
+      expect(onToggleHunk).toHaveBeenCalledWith(1);
+    });
+
+    it("renders no hunk toggles when no handler is provided", () => {
+      render(<DiffHunkList hunks={[hunk, secondHunk]} layout="unified" />);
+      expect(screen.queryByRole("button", { name: /hunk \d+ in review/i })).not.toBeInTheDocument();
+    });
+  });
 });

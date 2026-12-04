@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
-import { ClipboardCopy, ListMinus, ListPlus, MessageSquare, RefreshCw, Send, Trash2, X } from "lucide-react";
+import { CheckCheck, ClipboardCheck, ClipboardCopy, ListMinus, ListPlus, ListX, MessageSquare, RefreshCw, Send, Trash2, X } from "lucide-react";
 import { toast } from "sonner";
 import { computeDiffStat, type DiffScope, type FileDiff } from "@/lib/gitDiff";
 import { copyText } from "@/lib/terminalClipboard";
@@ -63,6 +63,24 @@ const SCOPE_LABELS: Record<DiffScope, string> = { all: "All", staged: "Staged", 
 
 type ReviewRow = { path: string; status: string; added: number; removed: number };
 
+const hunkKey = (path: string, index: number) => `${path}:${index}`;
+
+function buildSelectedHunksPatch(files: FileDiff[], selected: Set<string>): string {
+  const blocks: string[] = [];
+  for (const file of files) {
+    const hunks = file.hunks.filter((_, index) => selected.has(hunkKey(file.path, index)));
+    if (hunks.length === 0) continue;
+    blocks.push(
+      [
+        `--- a/${file.path}`,
+        `+++ b/${file.path}`,
+        ...hunks.flatMap((hunk) => [hunk.header, ...hunk.lines.map((line) => `${line.origin}${line.content}`)]),
+      ].join("\n"),
+    );
+  }
+  return blocks.join("\n");
+}
+
 function buildReviewBrief(
   scope: DiffScope,
   rows: ReviewRow[],
@@ -94,6 +112,7 @@ export function DiffPanel({ files, status, error, scope, onScopeChange, updatedA
   const [notes, setNotes] = useState("");
   const [notesOpen, setNotesOpen] = useState(false);
   const [comments, setComments] = useState<ReviewComment[]>([]);
+  const [selectedHunks, setSelectedHunks] = useState<Set<string>>(() => new Set());
   const [commentTarget, setCommentTarget] = useState<{ path: string; line: number } | null>(null);
   const [commentDraft, setCommentDraft] = useState("");
   const commentId = useRef(0);
@@ -123,6 +142,7 @@ export function DiffPanel({ files, status, error, scope, onScopeChange, updatedA
     setNotes("");
     setNotesOpen(false);
     setComments([]);
+    setSelectedHunks(new Set());
     setCommentTarget(null);
     setCommentDraft("");
   }, [reviewKey]);
@@ -132,6 +152,19 @@ export function DiffPanel({ files, status, error, scope, onScopeChange, updatedA
       const paths = new Set(list.map((f) => f.path));
       if ([...prev].every((path) => paths.has(path))) return prev;
       return new Set([...prev].filter((path) => paths.has(path)));
+    });
+  }, [list]);
+
+  // Selected hunks are keyed by path + hunk index, so drop any whose file or
+  // hunk disappeared (or moved) before they can reach the copied patch.
+  useEffect(() => {
+    setSelectedHunks((prev) => {
+      const valid = new Set<string>();
+      for (const file of list) {
+        file.hunks.forEach((_, index) => valid.add(hunkKey(file.path, index)));
+      }
+      if ([...prev].every((key) => valid.has(key))) return prev;
+      return new Set([...prev].filter((key) => valid.has(key)));
     });
   }, [list]);
 
@@ -208,6 +241,24 @@ export function DiffPanel({ files, status, error, scope, onScopeChange, updatedA
   }, [files, status, selectRequest, list]);
 
   const selected = list.find((f) => f.path === selectedPath) ?? list[0];
+  const totalHunks = useMemo(() => list.reduce((n, file) => n + file.hunks.length, 0), [list]);
+  const selectedHunkCount = useMemo(() => {
+    let count = 0;
+    for (const file of list) {
+      file.hunks.forEach((_, index) => {
+        if (selectedHunks.has(hunkKey(file.path, index))) count += 1;
+      });
+    }
+    return count;
+  }, [list, selectedHunks]);
+  const selectedHunkIndexes = useMemo(() => {
+    const indexes = new Set<number>();
+    if (!selected) return indexes;
+    selected.hunks.forEach((_, index) => {
+      if (selectedHunks.has(hunkKey(selected.path, index))) indexes.add(index);
+    });
+    return indexes;
+  }, [selected, selectedHunks]);
   const stats = useMemo(() => list.map((file) => ({ file, stat: computeDiffStat(file) })), [list]);
   const reviewRows = useMemo(
     () => stats.map(({ file, stat }) => ({ path: file.path, status: file.status, added: stat.added, removed: stat.removed })),
@@ -250,6 +301,35 @@ export function DiffPanel({ files, status, error, scope, onScopeChange, updatedA
       else next.add(path);
       return next;
     });
+  };
+
+  const toggleHunk = (path: string, index: number) => {
+    setSelectedHunks((prev) => {
+      const next = new Set(prev);
+      const key = hunkKey(path, index);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+  };
+
+  const selectAllHunks = () => {
+    const next = new Set<string>();
+    for (const file of list) {
+      file.hunks.forEach((_, index) => next.add(hunkKey(file.path, index)));
+    }
+    setSelectedHunks(next);
+  };
+
+  const clearHunkSelection = () => setSelectedHunks(new Set());
+
+  const handleCopySelectedHunks = () => {
+    try {
+      copyText(buildSelectedHunksPatch(list, selectedHunks));
+      toast.success("Selected hunks copied");
+    } catch {
+      toast.error("Couldn't copy selected hunks");
+    }
   };
 
   const requestComment = (line: number) => {
@@ -345,6 +425,15 @@ export function DiffPanel({ files, status, error, scope, onScopeChange, updatedA
           <IconButton icon={RefreshCw} label="Refresh diff" size="sm" onClick={onRefresh} disabled={refreshing} />
           {list.length > 0 && (
             <IconButton icon={ClipboardCopy} label="Copy review brief" size="sm" onClick={handleCopyBrief} />
+          )}
+          {list.length > 0 && totalHunks > 0 && selectedHunkCount < totalHunks && (
+            <IconButton icon={CheckCheck} label="Select all hunks" size="sm" onClick={selectAllHunks} />
+          )}
+          {selectedHunkCount > 0 && (
+            <>
+              <IconButton icon={ClipboardCheck} label="Copy selected hunks" size="sm" onClick={handleCopySelectedHunks} />
+              <IconButton icon={ListX} label="Clear hunk selection" size="sm" onClick={clearHunkSelection} />
+            </>
           )}
           {list.length > 0 && onSendReview && (
             <IconButton icon={Send} label="Send review notes to agent" size="sm" onClick={handleSendReview} />
@@ -453,6 +542,9 @@ export function DiffPanel({ files, status, error, scope, onScopeChange, updatedA
                 <span className="font-mono text-xs text-subtle-foreground" data-testid="diff-reviewed-count">
                   {reviewedCount} of {list.length} reviewed
                 </span>
+                <span className="font-mono text-xs text-subtle-foreground" data-testid="diff-hunk-selection-count">
+                  {selectedHunkCount} of {totalHunks} hunks selected
+                </span>
                 <DiffStatCounts added={totals.added} removed={totals.removed} data-testid="diff-total-stat" />
                 {canStageAll && <IconButton icon={ListPlus} label="Stage all" size="sm" onClick={onStageAll} />}
                 {canUnstageAll && <IconButton icon={ListMinus} label="Unstage all" size="sm" onClick={onUnstageAll} />}
@@ -523,6 +615,8 @@ export function DiffPanel({ files, status, error, scope, onScopeChange, updatedA
                 path={selected.path}
                 comments={comments.filter((comment) => comment.path === selected.path)}
                 onCommentRequest={requestComment}
+                selectedHunks={selectedHunkIndexes}
+                onToggleHunk={(index) => toggleHunk(selected.path, index)}
               />
             )}
           </ConsoleCard>

@@ -19,3 +19,21 @@ export function readTerminalTranscript(sessionId: string, maxLines = 40): string
   }
   return lastTranscript.get(sessionId);
 }
+
+type TerminalWriter = (text: string) => void;
+
+const writers = new Map<string, TerminalWriter>();
+
+export function registerTerminalInput(sessionId: string, writer: TerminalWriter): () => void {
+  writers.set(sessionId, writer);
+  return () => {
+    if (writers.get(sessionId) === writer) writers.delete(sessionId);
+  };
+}
+
+export function sendTerminalInput(sessionId: string, text: string): boolean {
+  const writer = writers.get(sessionId);
+  if (!writer) return false;
+  writer(text);
+  return true;
+}

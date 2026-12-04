@@ -37,6 +37,7 @@ import { UsageView } from "@/components/organisms/UsageView";
 import { CommandPalette } from "@/components/organisms/CommandPalette";
 import { AttentionQueue } from "@/components/organisms/AttentionQueue";
 import { MachinesScreen } from "@/components/organisms/MachinesScreen";
+import { WorkspaceCompare } from "@/components/organisms/WorkspaceCompare";
 import { ShortcutsModal } from "@/components/organisms/ShortcutsModal";
 import { NewWorkspaceDialog } from "@/components/organisms/NewWorkspaceDialog";
 import { NotificationCenter } from "@/components/organisms/NotificationCenter";
@@ -62,7 +63,8 @@ import { attentionKey, useAttentionSnooze } from "@/store/attentionSnooze";
 import { jumpAndFocusSession } from "@/lib/jumpAndFocusSession";
 import type { AttentionQueueItem } from "@/lib/attentionQueue";
 import { useWorkspaceGitSummary } from "@/store/workspaceGitSummary";
-import { readTerminalTranscript } from "@/lib/terminalBufferRegistry";
+import { readTerminalTranscript, sendTerminalInput } from "@/lib/terminalBufferRegistry";
+import { attentionApproval } from "@/lib/attentionApproval";
 import { withShortcut } from "@/lib/shortcuts";
 import { useTrayLifecycle } from "@/lib/useTrayLifecycle";
 import { useTraySync } from "@/lib/useTraySync";
@@ -385,6 +387,15 @@ function App() {
   const openMachines = useCallback(() => {
     setMainView({ kind: "machines" });
   }, [setMainView]);
+  const openCompare = useCallback(() => {
+    const left = activeWorkspace ?? workspaces[0];
+    const right = workspaces.find((w) => w.id !== left?.id);
+    if (!left || !right) {
+      toast.error("Need two workspaces to compare");
+      return;
+    }
+    setMainView({ kind: "compare", leftWorkspaceId: left.id, rightWorkspaceId: right.id });
+  }, [activeWorkspace, workspaces, setMainView]);
   const leaveToPreviousView = useCallback(() => {
     focusActiveTerminalIfWorkspace(goBack().kind === "workspace");
   }, [goBack, focusActiveTerminalIfWorkspace]);
@@ -408,6 +419,27 @@ function App() {
     addSession(item.workspaceId, undefined, buildAttentionHandoffPrompt(item));
     toast("Handed off to a new pane", { description: `${item.sessionName} · the brief is preloaded.` });
   }, [addSession, handleOpenWorkspace]);
+  const sendAttentionKeystroke = useCallback((item: AttentionQueueItem, keystroke: string) => {
+    handleOpenWorkspace(item.workspaceId);
+    let attempts = 0;
+    const trySend = () => {
+      const layout = useWorkspaces.getState().layouts[item.workspaceId];
+      const session = layout?.root
+        ? collectLeaves(layout.root).find((leaf) => leaf.session.sessionId === item.sessionId)?.session
+        : undefined;
+      if (!session || session.status !== "blocked") {
+        toast("Prompt already resolved", { description: "Nothing was sent to the pane." });
+        return;
+      }
+      if (sendTerminalInput(item.sessionId, keystroke)) {
+        toast("Sent to the pane", { description: `${item.sessionName} · ${keystroke.trim() || "Enter"}` });
+        return;
+      }
+      if (++attempts < 20) window.setTimeout(trySend, 100);
+      else toast.error("Couldn't reach the pane", { description: "Open the workspace and approve there." });
+    };
+    window.setTimeout(trySend, 100);
+  }, [handleOpenWorkspace]);
   // Jumping to a blocked session focuses it in its workspace, but that
   // workspace stays hidden behind the Dashboard/Settings/Project overlay
   // unless the jump also returns to the workspace view.
@@ -1031,6 +1063,18 @@ function App() {
                   </div>
                 )}
 
+                {mainView.kind === "compare" && (
+                  <div className={MAIN_VIEW_OVERLAY_CLASSNAME}>
+                    <WorkspaceCompare
+                      leftWorkspaceId={mainView.leftWorkspaceId}
+                      rightWorkspaceId={mainView.rightWorkspaceId}
+                      onClose={leaveToPreviousView}
+                      onPickLeft={(id) => setMainView((v) => (v.kind === "compare" ? { ...v, leftWorkspaceId: id } : v))}
+                      onPickRight={(id) => setMainView((v) => (v.kind === "compare" ? { ...v, rightWorkspaceId: id } : v))}
+                    />
+                  </div>
+                )}
+
                 {mainView.kind === "machines" && (
                   <div className={MAIN_VIEW_OVERLAY_CLASSNAME}>
                     <MachinesScreen
@@ -1049,6 +1093,17 @@ function App() {
                       onSelect={setAttentionIndex}
                       onOpen={openAttentionItem}
                       onReview={reviewAttentionItem}
+                      onApprove={sendAttentionKeystroke}
+                      onDeny={(item) => {
+                        const verdict = attentionApproval({
+                          tool: item.tool,
+                          command: item.command,
+                          options: item.options ?? [],
+                          summary: item.summary,
+                          detail: item.detail,
+                        });
+                        if (verdict?.kind === "deny") sendAttentionKeystroke(item, verdict.keystroke);
+                      }}
                       onHandoff={handoffAttentionItem}
                       onSnooze={(item) => {
                         snoozeAttention(item.workspaceId, item.sessionId, 30);
@@ -1199,6 +1254,7 @@ function App() {
         onOpenDashboard={() => { goToDashboard(); setPaletteOpen(false); }}
         onOpenAttentionQueue={() => { openAttentionQueue(); setPaletteOpen(false); }}
         onOpenMachines={() => { openMachines(); setPaletteOpen(false); }}
+        onOpenCompare={() => { openCompare(); setPaletteOpen(false); }}
         onOpenUsage={() => { openUsage(); setPaletteOpen(false); }}
         onOpenSettings={(tab) => { openSettings(tab); setPaletteOpen(false); }}
         onOpenProject={(id) => { openProject(id); setPaletteOpen(false); }}

@@ -10,7 +10,7 @@ import { CHANGELOG_ENTRIES } from "@/lib/changelog";
 import { useSettings } from "@/store/settings";
 import { useAttentionSnooze } from "@/store/attentionSnooze";
 import { useWorkspaceGitSummary } from "@/store/workspaceGitSummary";
-import { registerTerminalBuffer } from "@/lib/terminalBufferRegistry";
+import { registerTerminalBuffer, registerTerminalInput } from "@/lib/terminalBufferRegistry";
 
 // --- Tauri stubs ---
 const winApi = vi.hoisted(() => ({
@@ -394,6 +394,7 @@ const commandPaletteApi = vi.hoisted(() => ({
     onGoToNextBlocked: () => void;
     onOpenSettings: (tab?: string) => void;
     onOpenMachines: () => void;
+    onOpenCompare: () => void;
     onOpenUsage: () => void;
   },
 }));
@@ -2552,6 +2553,53 @@ describe("navbar — Settings and version buttons", () => {
 
     fireEvent.click(within(header).getByRole("button", { name: "Dashboard" }));
     expect(sidebarApi.props?.isWorkspaceView).toBe(false);
+  });
+
+  it("opens the workspace comparison view from the command palette", () => {
+    mockStore.workspaces = [WORKBENCH, { ...WORKBENCH, id: "ws2", name: "Other" }];
+    mockStore.activeId = WORKBENCH.id;
+    mockStore.layouts = { [WORKBENCH.id]: LAYOUT, ws2: LAYOUT };
+    renderApp();
+    act(() => { commandPaletteApi.props?.onOpenCompare(); });
+    expect(useSettings.getState().layout.mainView.kind).toBe("compare");
+    expect(screen.getByTestId("workspace-compare")).toBeInTheDocument();
+  });
+
+  it("sends a confirmed approval keystroke to the blocked pane", async () => {
+    mockStore.workspaces = [WORKBENCH];
+    mockStore.activeId = WORKBENCH.id;
+    mockStore.layouts = {
+      [WORKBENCH.id]: {
+        activeSessionId: "s1",
+        root: {
+          id: "r",
+          type: "leaf" as const,
+          session: {
+            sessionId: "s1",
+            kind: "agent" as const,
+            status: "blocked",
+            name: "Claude",
+            attention: {
+              tool: "Bash",
+              command: "pnpm test",
+              options: ["Yes", "No"],
+              summary: "Run tests?",
+              capturedAt: Date.now(),
+            },
+          },
+        },
+      },
+    };
+    mockStore.blockedSessionCount = 1;
+    const writer = vi.fn();
+    const unregister = registerTerminalInput("s1", writer);
+    renderApp();
+    fireEvent.click(screen.getByRole("button", { name: "1 needs you" }));
+    const queue = screen.getByTestId("attention-queue");
+    fireEvent.click(within(queue).getByRole("button", { name: /^Approve once/ }));
+    fireEvent.click(within(queue).getByRole("button", { name: "Confirm" }));
+    await waitFor(() => expect(writer).toHaveBeenCalledWith("1\r"));
+    unregister();
   });
 
   it("opens the Machines view from the command palette", () => {

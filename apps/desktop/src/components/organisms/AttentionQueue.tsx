@@ -10,7 +10,6 @@ import {
   Flag,
   GitBranch,
   MessageSquare,
-  ShieldCheck,
   Terminal,
   X,
   Zap,
@@ -31,6 +30,7 @@ import {
   type AttentionQueueItem,
   type AttentionQueueStats,
 } from "@/lib/attentionQueue";
+import { attentionApproval } from "@/lib/attentionApproval";
 
 type Props = {
   items: AttentionQueueItem[];
@@ -40,7 +40,7 @@ type Props = {
   onClose: () => void;
   onFlag?: (item: AttentionQueueItem) => void;
   onMute?: (item: AttentionQueueItem) => void;
-  onApprove?: (item: AttentionQueueItem) => void;
+  onApprove?: (item: AttentionQueueItem, keystroke: string) => void;
   onDeny?: (item: AttentionQueueItem) => void;
   onSnooze?: (item: AttentionQueueItem) => void;
   onHandoff?: (item: AttentionQueueItem) => void;
@@ -64,6 +64,7 @@ type ActionDescriptor = {
   key: string;
   label: string;
   hint: string;
+  meta?: string;
   icon: LucideIcon;
   onClick?: () => void;
   disabled?: boolean;
@@ -77,6 +78,10 @@ function actionClass(primary?: boolean): string {
       ? "border-signal-amber/40 bg-signal-amber/15 text-signal-amber hover:bg-signal-amber/25"
       : "border-border text-muted-foreground hover:bg-surface-1 hover:text-foreground",
   );
+}
+
+function formatKeystroke(keystroke: string): string {
+  return keystroke.replace(/\r/g, "↵");
 }
 
 export function AttentionQueue({
@@ -95,6 +100,7 @@ export function AttentionQueue({
   stats,
 }: Props) {
   const [filter, setFilter] = useState<AttentionQueueFilter>("all");
+  const [pendingApproval, setPendingApproval] = useState<{ sessionId: string; keystroke: string } | null>(null);
 
   const visibleRows = useMemo(
     () =>
@@ -107,6 +113,39 @@ export function AttentionQueue({
   const visibleSelectedIndex = visibleRows.findIndex((row) => row.index === selectedIndex);
   const activeVisibleIndex = visibleSelectedIndex >= 0 ? visibleSelectedIndex : 0;
   const active = visibleRows[activeVisibleIndex]?.item;
+
+  const approval = active
+    ? attentionApproval({
+        tool: active.tool,
+        command: active.command,
+        options: active.options ?? [],
+        summary: active.summary,
+        detail: active.detail,
+        capturedAt: 0,
+      })
+    : null;
+  const approveKeystroke = approval?.kind === "approve" && onApprove ? approval.keystroke : null;
+  const denyKeystroke = approval?.kind === "deny" && onDeny ? approval.keystroke : null;
+  const safeKeystroke = approveKeystroke ?? denyKeystroke;
+  const awaitingConfirm =
+    approveKeystroke !== null &&
+    pendingApproval?.sessionId === active?.sessionId &&
+    pendingApproval.keystroke === approveKeystroke;
+
+  useEffect(() => {
+    setPendingApproval(null);
+  }, [active?.sessionId]);
+
+  const requestApproval = () => {
+    if (!active || !approveKeystroke) return;
+    setPendingApproval({ sessionId: active.sessionId, keystroke: approveKeystroke });
+  };
+
+  const confirmApproval = () => {
+    if (!active || !approveKeystroke) return;
+    onApprove?.(active, approveKeystroke);
+    setPendingApproval(null);
+  };
 
   const blockedCount = stats?.blocked ?? items.length;
   const machineCount = stats?.machines ?? new Set(items.map((item) => item.host ?? "local")).size;
@@ -153,7 +192,11 @@ export function AttentionQueue({
           break;
         case "Escape":
           event.preventDefault();
-          onClose();
+          if (awaitingConfirm) {
+            setPendingApproval(null);
+          } else {
+            onClose();
+          }
           break;
         case "f":
           if (active && onFlag) {
@@ -186,13 +229,13 @@ export function AttentionQueue({
           }
           break;
         case "a":
-          if (active && onApprove) {
+          if (active && approveKeystroke) {
             event.preventDefault();
-            onApprove(active);
+            setPendingApproval({ sessionId: active.sessionId, keystroke: approveKeystroke });
           }
           break;
         case "d":
-          if (active && onDeny) {
+          if (active && denyKeystroke && onDeny) {
             event.preventDefault();
             onDeny(active);
           }
@@ -204,18 +247,27 @@ export function AttentionQueue({
 
     window.addEventListener("keydown", handler);
     return () => window.removeEventListener("keydown", handler);
-  }, [active, activeVisibleIndex, visibleRows, onSelect, onOpen, onClose, onFlag, onMute, onApprove, onDeny, onReview, onSnooze, onHandoff]);
+  }, [active, activeVisibleIndex, visibleRows, onSelect, onOpen, onClose, onFlag, onMute, onDeny, onReview, onSnooze, onHandoff, approveKeystroke, denyKeystroke, awaitingConfirm]);
 
   const decideActions: ActionDescriptor[] = active
     ? [
-        ...(onApprove
+        ...(approveKeystroke
           ? [
-              { key: "approve", label: "Approve once", hint: "A", icon: Check, onClick: () => onApprove(active), primary: true },
-              { key: "always", label: "Always allow", hint: "⇧A", icon: ShieldCheck, disabled: true },
-              { key: "deny", label: "Deny", hint: "D", icon: Ban, onClick: onDeny ? () => onDeny(active) : undefined, disabled: !onDeny },
+              {
+                key: "approve",
+                label: awaitingConfirm ? "Confirm approve" : "Approve once",
+                hint: "A",
+                meta: formatKeystroke(approveKeystroke),
+                icon: Check,
+                onClick: awaitingConfirm ? confirmApproval : requestApproval,
+                primary: true,
+              },
             ]
           : []),
-        { key: "open", label: "Open pane", hint: "⏎", icon: ExternalLink, onClick: () => onOpen(active), primary: !onApprove },
+        ...(denyKeystroke && onDeny
+          ? [{ key: "deny", label: "Deny", hint: "D", icon: Ban, onClick: () => onDeny(active) }]
+          : []),
+        { key: "open", label: "Open pane", hint: "⏎", icon: ExternalLink, onClick: () => onOpen(active), primary: !approveKeystroke },
         ...(onReview
           ? [{ key: "review", label: "Review changes", hint: "V", icon: FileDiff, onClick: () => onReview(active) }]
           : []),
@@ -489,6 +541,11 @@ export function AttentionQueue({
           <aside className="flex w-[286px] shrink-0 flex-col gap-4 overflow-y-auto border-l border-border p-4">
             <section>
               <Eyebrow tone="section">Decide</Eyebrow>
+              {safeKeystroke && (
+                <p className="mt-2 font-mono text-micro text-subtle-foreground">
+                  Sends {formatKeystroke(safeKeystroke)} to the pane
+                </p>
+              )}
               <div className="mt-2 space-y-1">
                 {decideActions.map((action) => {
                   const Icon = action.icon;
@@ -502,11 +559,42 @@ export function AttentionQueue({
                     >
                       <Icon className="size-3.5 shrink-0" aria-hidden="true" />
                       <span className="min-w-0 flex-1 truncate text-left">{action.label}</span>
+                      {action.meta && (
+                        <span className="shrink-0 font-mono text-micro text-subtle-foreground">{action.meta}</span>
+                      )}
                       <Kbd>{action.hint}</Kbd>
                     </button>
                   );
                 })}
               </div>
+
+              {awaitingConfirm && approveKeystroke && (
+                <div
+                  role="group"
+                  aria-label="Confirm approval"
+                  className="mt-2 rounded-md border border-signal-amber/40 bg-signal-amber/10 p-2.5"
+                >
+                  <p className="font-mono text-micro text-signal-amber">
+                    Send {formatKeystroke(approveKeystroke)} to the pane?
+                  </p>
+                  <div className="mt-2 flex gap-1.5">
+                    <button
+                      type="button"
+                      onClick={confirmApproval}
+                      className="h-7 flex-1 rounded-md border border-signal-amber/40 bg-signal-amber/20 font-mono text-micro text-signal-amber hover:bg-signal-amber/30"
+                    >
+                      Confirm
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setPendingApproval(null)}
+                      className="h-7 flex-1 rounded-md border border-border font-mono text-micro text-muted-foreground hover:bg-surface-1 hover:text-foreground"
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                </div>
+              )}
             </section>
 
             <section>
@@ -540,7 +628,9 @@ export function AttentionQueue({
         </span>
         {stats?.approvedToday !== undefined && <span>{stats.approvedToday} approved today</span>}
         {stats?.snoozed !== undefined && <span>{stats.snoozed} snoozed</span>}
-        <span className="ml-auto hidden sm:inline">J/K move · ⏎ open · S snooze · F flag · M mute · Esc close</span>
+        <span className="ml-auto hidden sm:inline">
+          J/K move · ⏎ open{approveKeystroke ? " · A approve" : ""} · S snooze · F flag · M mute · Esc close
+        </span>
       </footer>
     </div>
   );

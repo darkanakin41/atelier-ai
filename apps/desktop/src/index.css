@@ -397,6 +397,33 @@
     --elevation-2: 0 4px 12px oklch(0 0 0 / 10%), 0 0 0 1px var(--border);
     --elevation-3: 0 16px 48px oklch(0 0 0 / 16%), 0 0 0 1px var(--border);
 }
+/* ── Light themes: clamp the accent's text role ───────────────────────────
+   `:root.themed` maps --primary straight to --theme-accent, which is fine as a
+   button fill (--primary-fill keeps that raw accent) but can fall short of the
+   4.5:1 text floor on a light ground. On a light theme, darken only the text
+   role by mixing the accent toward black; (0,3,0) specificity beats the
+   (0,2,0) `:root.themed` rule above. Dark themes are untouched. */
+:root.light.themed {
+    --primary: color-mix(in srgb, var(--theme-accent) 78%, #000);
+}
+
+/* ── High contrast (prefers-contrast: more) ───────────────────────────────
+   Strengthen the surfaces users actually need to see: bump --border/--input
+   to a higher foreground alpha (derived from --foreground, so no new colour is
+   introduced) and thicken the focus outline. --ring keeps its colour; only
+   the stroke weight changes. Placed last so it wins over :root, .dark and
+   :root.themed at equal-or-lower specificity. */
+@media (prefers-contrast: more) {
+    :root,
+    :root.themed {
+        --border: color-mix(in srgb, var(--foreground) 30%, transparent);
+        --input:  color-mix(in srgb, var(--foreground) 30%, transparent);
+    }
+    :focus-visible {
+        outline-width: 3px;
+    }
+}
+
 :root.light .md-preview pre { background: color-mix(in srgb, var(--foreground) 4%, transparent); }
 
 /* ── Markdown preview prose ────────────────────────────────────────────── */
