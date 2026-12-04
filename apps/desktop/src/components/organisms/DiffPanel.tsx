@@ -106,6 +106,8 @@ export function DiffPanel({ files, status, error, scope, onScopeChange, updatedA
     if (previousReviewKey.current === reviewKey) return;
     previousReviewKey.current = reviewKey;
     setReviewed(new Set());
+    setNotes("");
+    setNotesOpen(false);
   }, [reviewKey]);
 
   useEffect(() => {
