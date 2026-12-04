@@ -326,7 +326,16 @@ export function SettingsScreen({
     ),
     keyboard: (
       <>
-        <ShortcutList groups={shortcutGroups} />
+        <ShortcutList
+          groups={shortcutGroups}
+          overrides={settings.shortcutOverrides ?? {}}
+          onChange={(id, chord) => {
+            const next = { ...(settings.shortcutOverrides ?? {}) };
+            if (chord) next[id] = chord;
+            else delete next[id];
+            void settings.update({ shortcutOverrides: next });
+          }}
+        />
       </>
     ),
     about: (

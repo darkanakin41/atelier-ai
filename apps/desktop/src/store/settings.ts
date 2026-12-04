@@ -82,6 +82,8 @@ export type Settings = {
   // figures are fictional) or with USD (API credits, pay-as-you-go). See #357.
   billingPlan: BillingPlan;
   onboardingTipsDismissed: boolean;
+  // Shortcut id -> chord override (e.g. command-palette -> "Ctrl+Shift+K").
+  shortcutOverrides: Record<string, string>;
   layout: LayoutSettings;
 };
 
@@ -110,6 +112,7 @@ const DEFAULTS: Settings = {
   lastSeenVersion: undefined,
   billingPlan: "apiCredits",
   onboardingTipsDismissed: false,
+  shortcutOverrides: {},
   layout: DEFAULT_LAYOUT,
 };
 
@@ -138,6 +141,7 @@ function serialize(s: Settings): Settings {
     lastSeenVersion: s.lastSeenVersion,
     billingPlan: s.billingPlan,
     onboardingTipsDismissed: s.onboardingTipsDismissed,
+    shortcutOverrides: s.shortcutOverrides,
     layout: s.layout,
   };
 }

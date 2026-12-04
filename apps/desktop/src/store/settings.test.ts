@@ -169,6 +169,7 @@ describe("useSettings.update", () => {
       lastSeenVersion: undefined,
       billingPlan: "apiCredits",
       onboardingTipsDismissed: false,
+      shortcutOverrides: {},
       layout: DEFAULT_LAYOUT,
     });
   });

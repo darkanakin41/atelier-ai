@@ -6,7 +6,7 @@ import { useCommandPaletteStore } from "@/store/commandPalette";
 import { useProjects } from "@/store/projects";
 import { useSettings } from "@/store/settings";
 import { focusActivePane } from "@/lib/paneFocusRegistry";
-import { matchesShortcut, workspaceIndexFromEvent, type ShortcutId } from "@/lib/shortcuts";
+import { matchesShortcut, paneIndexFromEvent, workspaceIndexFromEvent, type ShortcutId } from "@/lib/shortcuts";
 import { mruWorkspaceOrder, sidebarWorkspaceOrder } from "@/lib/workspaceOrder";
 import type { SessionStatus } from "@/lib/sessionStatus";
 
@@ -87,6 +87,17 @@ export function useGlobalShortcuts({
         ? "Open a workspace first"
         : !canLaunchHere ? "Switch back to the workspace view first" : undefined;
       const paneBlocker = workspaceBlocker ?? (sid ? undefined : "No focused pane");
+
+      const paneIndex = paneIndexFromEvent(e);
+      if (paneIndex !== null) {
+        if (workspaceBlocker) return false;
+        const leaves = activeLayout ? collectLeaves(activeLayout.root) : [];
+        const target = leaves[paneIndex - 1];
+        if (!target) return false;
+        useWorkspaces.getState().focusSession(activeId!, target.session.sessionId);
+        focusActivePane(target.session.sessionId);
+        return true;
+      }
 
       if (is("focus-terminal")) {
         if (overlayOwnsKeyboard()) return false;

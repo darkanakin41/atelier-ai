@@ -1,3 +1,5 @@
+import { useSettings } from "@/store/settings";
+
 export type ShortcutScope =
   | "global"
   | "workspaces"
@@ -59,6 +61,7 @@ export const SHORTCUTS = [
   { id: "focus-pane-up", label: "Focus pane above", scope: "panes", keys: ["Ctrl+Alt+ArrowUp"] },
   { id: "focus-pane-down", label: "Focus pane below", scope: "panes", keys: ["Ctrl+Alt+ArrowDown"] },
   { id: "fullscreen-pane", label: "Toggle fullscreen pane", scope: "panes", keys: ["Ctrl+Shift+M"] },
+  { id: "pane-by-index", label: "Jump to the Nth pane in the active workspace", scope: "panes", keys: ["Ctrl+Alt+1…9"], displayOnly: true },
   { id: "close-pane", label: "Close pane", scope: "panes", keys: ["Ctrl+Shift+W"] },
   { id: "resize-mode", label: "Toggle pane resize mode", scope: "panes", keys: ["Ctrl+Shift+R"] },
 
@@ -104,7 +107,9 @@ export type Shortcut = ShortcutDef & { id: ShortcutId };
 const BY_ID = new Map<string, Shortcut>(SHORTCUTS.map((s) => [s.id, s]));
 
 export function getShortcut(id: ShortcutId): Shortcut {
-  return BY_ID.get(id)!;
+  const shortcut = BY_ID.get(id)!;
+  const override = useSettings.getState()?.shortcutOverrides?.[id];
+  return override ? { ...shortcut, keys: [override] } : shortcut;
 }
 
 type Chord = { ctrl: boolean; shift: boolean; alt: boolean; meta: boolean; key: string };
@@ -133,6 +138,42 @@ export function isAltGr(e: Pick<KeyboardEvent, "ctrlKey" | "altKey" | "key">): b
 }
 
 type KeyEventLike = Pick<KeyboardEvent, "key" | "ctrlKey" | "shiftKey" | "altKey" | "metaKey"> & { code?: string };
+
+const MODIFIER_KEYS = new Set(["Control", "Shift", "Alt", "Meta"]);
+
+export function chordFromEvent(e: KeyboardEvent): string | null {
+  if (MODIFIER_KEYS.has(e.key)) return null;
+  const mods: string[] = [];
+  if (e.ctrlKey) mods.push("Ctrl");
+  if (e.shiftKey) mods.push("Shift");
+  if (e.altKey) mods.push("Alt");
+  if (e.metaKey) mods.push("Meta");
+  const raw = e.key === " " ? "Space" : e.key;
+  if (raw.includes("+") || raw.length === 0) return null;
+  const key = raw.length === 1 ? raw.toUpperCase() : raw;
+  if (mods.length === 0 && !/^F\d{1,2}$/.test(key)) return null;
+  return [...mods, key].join("+");
+}
+
+function sameChord(a: string, b: string): boolean {
+  const ca = parseChord(a);
+  const cb = parseChord(b);
+  return (
+    ca.ctrl === cb.ctrl &&
+    ca.alt === cb.alt &&
+    ca.shift === cb.shift &&
+    ca.meta === cb.meta &&
+    ca.key.toLowerCase() === cb.key.toLowerCase()
+  );
+}
+
+export function shortcutConflict(id: ShortcutId, chord: string): Shortcut | undefined {
+  return SHORTCUTS.find((s) => {
+    if (s.id === id) return false;
+    const def = getShortcut(s.id);
+    return !def.displayOnly && def.keys.some((key) => sameChord(key, chord));
+  });
+}
 
 export function matchesChord(chord: string, e: KeyEventLike): boolean {
   if (isAltGr(e)) return false;
@@ -167,6 +208,14 @@ export function isWorkspaceDigitKey(e: { code?: string }): boolean {
 
 // Ctrl+1…9 by physical key (e.code), so layouts whose digit row needs Shift
 // (AZERTY) still work. Returns the 1-based index, or null.
+const PANE_DIGIT_CODE = /^Digit([1-9])$/;
+
+export function paneIndexFromEvent(e: KeyEventLike): number | null {
+  if (!e.ctrlKey || !e.altKey || e.shiftKey || e.metaKey) return null;
+  const m = PANE_DIGIT_CODE.exec(e.code ?? "") ?? /^([1-9])$/.exec(e.key);
+  return m ? Number(m[1]) : null;
+}
+
 export function workspaceIndexFromEvent(e: KeyEventLike): number | null {
   if (!e.ctrlKey || e.shiftKey || e.altKey || e.metaKey) return null;
   const m = WORKSPACE_DIGIT_CODE.exec(e.code ?? "") ?? /^([1-9])$/.exec(e.key);
@@ -209,6 +258,6 @@ export function shortcutsByScope(): ShortcutGroup[] {
   return SHORTCUT_SCOPES.map(({ scope, title }) => ({
     scope,
     title,
-    shortcuts: SHORTCUTS.filter((s) => s.scope === scope),
+    shortcuts: SHORTCUTS.filter((s) => s.scope === scope).map((s) => getShortcut(s.id)),
   }));
 }

@@ -1,7 +1,8 @@
-import { describe, it, expect } from "vitest";
+import { beforeEach, describe, it, expect } from "vitest";
 import {
   SHORTCUTS,
   SHORTCUT_SCOPES,
+  chordFromEvent,
   chordTokens,
   formatChord,
   getShortcut,
@@ -11,15 +12,22 @@ import {
   isWorkspaceDigitKey,
   matchesChord,
   matchesShortcut,
+  paneIndexFromEvent,
   parseChord,
+  shortcutConflict,
   shortcutHint,
   shortcutsByScope,
   withShortcut,
   workspaceIndexFromEvent,
 } from "@/lib/shortcuts";
+import { useSettings } from "@/store/settings";
 
 const key = (init: Partial<KeyboardEvent>) =>
   ({ key: "", code: "", ctrlKey: false, shiftKey: false, altKey: false, metaKey: false, ...init }) as KeyboardEvent;
+
+beforeEach(() => {
+  useSettings.setState({ shortcutOverrides: {} });
+});
 
 describe("parseChord", () => {
   it("splits modifiers from the key", () => {
@@ -192,5 +200,51 @@ describe("registry", () => {
     expect(groups.map((g) => g.scope)).toEqual(SHORTCUT_SCOPES.map((s) => s.scope));
     expect(groups.flatMap((g) => g.shortcuts)).toHaveLength(SHORTCUTS.length);
     expect(groups.find((g) => g.scope === "sidebar")!.shortcuts.map((s) => s.id)).toContain("sidebar-navigate");
+  });
+});
+
+describe("shortcut overrides", () => {
+  it("matches the override and stops matching the old chord", () => {
+    useSettings.setState({ shortcutOverrides: { "command-palette": "Ctrl+Shift+K" } });
+    expect(matchesShortcut("command-palette", key({ key: "K", ctrlKey: true, shiftKey: true }))).toBe(true);
+    expect(matchesShortcut("command-palette", key({ key: "k", ctrlKey: true }))).toBe(false);
+    expect(shortcutHint("command-palette")).toBe("Ctrl+Shift+K");
+  });
+
+  it("reflects the override in grouped shortcuts", () => {
+    useSettings.setState({ shortcutOverrides: { dashboard: "Ctrl+Alt+H" } });
+    const dashboard = shortcutsByScope().flatMap((g) => g.shortcuts).find((s) => s.id === "dashboard");
+    expect(dashboard?.keys).toEqual(["Ctrl+Alt+H"]);
+  });
+
+  it("reports a conflict with another shortcut", () => {
+    expect(shortcutConflict("command-palette", "Ctrl+Shift+N")?.id).toBe("dashboard");
+    expect(shortcutConflict("command-palette", "Ctrl+Shift+K")).toBeUndefined();
+  });
+});
+
+describe("chordFromEvent", () => {
+  it("builds a modifier chord", () => {
+    expect(chordFromEvent(key({ key: "k", ctrlKey: true, shiftKey: true }))).toBe("Ctrl+Shift+K");
+    expect(chordFromEvent(key({ key: " ", ctrlKey: true }))).toBe("Ctrl+Space");
+    expect(chordFromEvent(key({ key: "F5" }))).toBe("F5");
+  });
+
+  it("rejects bare characters, modifier-only presses and plus", () => {
+    expect(chordFromEvent(key({ key: "a" }))).toBeNull();
+    expect(chordFromEvent(key({ key: "Shift", shiftKey: true }))).toBeNull();
+    expect(chordFromEvent(key({ key: "+", ctrlKey: true }))).toBeNull();
+  });
+});
+
+describe("paneIndexFromEvent", () => {
+  it("returns the physical digit for Ctrl+Alt+digit", () => {
+    expect(paneIndexFromEvent(key({ key: "2", code: "Digit2", ctrlKey: true, altKey: true }))).toBe(2);
+  });
+
+  it("rejects missing modifiers, Shift and out-of-range digits", () => {
+    expect(paneIndexFromEvent(key({ key: "2", code: "Digit2", ctrlKey: true }))).toBeNull();
+    expect(paneIndexFromEvent(key({ key: "2", code: "Digit2", ctrlKey: true, altKey: true, shiftKey: true }))).toBeNull();
+    expect(paneIndexFromEvent(key({ key: "0", code: "Digit0", ctrlKey: true, altKey: true }))).toBeNull();
   });
 });
