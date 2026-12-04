@@ -1,3 +1,5 @@
+import { isWindowsHost } from "@/lib/platform";
+
 export type AgentId = "claude" | "opencode" | "codex" | "pi";
 
 export type AgentCapabilities = {
@@ -150,6 +152,13 @@ export const PWSH_OSC_PROLOGUE =
 export const REMOTE_OSC_PROLOGUE =
   `printf '\\033]777;ready\\007' && export PROMPT_COMMAND='printf "\\033]7;file://%s%s\\007" "$(hostname)" "$(pwd)"'`;
 
+// Local (POSIX shell on Linux/macOS): the remote markers, plus the initial cwd
+// emitted once for agent panes, whose shell renders no prompt. OSC 7 carries
+// an empty host: osc.rs reads a local session's non-empty host as a UNC server.
+export const POSIX_OSC_PROLOGUE =
+  `printf '\\033]777;ready\\007'; printf '\\033]7;file://%s\\007' "$PWD"; ` +
+  `export PROMPT_COMMAND='printf "\\033]7;file://%s\\007" "$PWD"'`;
+
 // The env exports/mkdir/cd preamble is fed to the remote pty as literal
 // stdin (see remoteBashScript below), so the pty's own local echo prints it
 // to the pane exactly as if the user had typed it. Clearing the screen (ED
@@ -261,7 +270,36 @@ export function buildSshWrapArgs(
   ];
 }
 
-// The local-launch shape for an agent pane: pwsh hosts the agent so PATH / .cmd resolution work, and the whole
+// The agent line for a POSIX shell (remote bash, or the local login shell off
+// Windows): flags and the positional prompt are single-quoted, since the shell
+// parses free text.
+function posixAgentLine(
+  agentId: AgentId,
+  cliInvocation: string,
+  launch?: LaunchOptions,
+  prompt?: string,
+  claudeSession?: ClaudeSessionArg,
+): string {
+  const flags = [...buildSessionArgs(agentId, claudeSession, true), ...buildLaunchArgs(agentId, launch, true)];
+  const promptSuffix = prompt ? ` '${escapeSingleQuotes(flatten(prompt))}'` : "";
+  return `${cliInvocation}${flags.length ? ` ${flags.join(" ")}` : ""}${promptSuffix}`;
+}
+
+// Off Windows, a local pane runs the user's own login shell, so its rc files set
+// PATH (nvm, ~/.local/bin) as in a normal terminal. /bin/sh prints the markers,
+// then execs it; an agent line is passed as $1, so it needs no second quoting.
+function localPosixCommand(folder: string, agentLine?: string): CommandSpec {
+  const shell = `exec "\${SHELL:-/bin/sh}" -l`;
+  return {
+    command: "/bin/sh",
+    args: agentLine
+      ? ["-c", `${POSIX_OSC_PROLOGUE}; ${shell} -i -c "$1"`, "sh", agentLine]
+      : ["-c", `${POSIX_OSC_PROLOGUE}; ${shell}`],
+    cwd: folder,
+  };
+}
+
+// The local-launch shape for an agent pane on Windows: pwsh hosts the agent so PATH / .cmd resolution work, and the whole
 // `-Command` string is re-parsed by pwsh — so flags stay unquoted and the
 // positional prompt is double-quoted/backtick-escaped rather than passed as a
 // separate argv token. The composed line replaces the agent's own final arg.
@@ -324,12 +362,7 @@ export function buildCommand(
       remoteEnvExports(env) +
       (statusPath ? `export ATELIER_STATUS_FILE=${statusPath}; mkdir -p "$(dirname "$ATELIER_STATUS_FILE")"; ` : "") +
       (rootPidPath ? `mkdir -p "$(dirname "${rootPidPath}")"; echo $$ > "${rootPidPath}"; ` : "");
-    // The remote model value is single-quoted (free text reaches a bash shell);
-    // local stays unquoted above since pwsh re-parses the -Command string.
-    const remoteArgs = [...buildSessionArgs(agentId, claudeSession, true), ...buildLaunchArgs(agentId, launch, true)];
-    // The prompt is a positional arg; single-quote it for the remote bash shell.
-    const promptSuffix = prompt ? ` '${escapeSingleQuotes(flatten(prompt))}'` : "";
-    const remoteLine = `${agentCmd}${remoteArgs.length ? ` ${remoteArgs.join(" ")}` : ""}${promptSuffix}`;
+    const remoteLine = posixAgentLine(agentId, agentCmd, launch, prompt, claudeSession);
     const { remoteCommand, stdin } = remoteBashScript(
       `${prefix}cd ${remotePathArg(folder)} && ${REMOTE_CLEAR_SCREEN} && ${REMOTE_OSC_PROLOGUE}`,
       true,
@@ -342,6 +375,7 @@ export function buildCommand(
       stdin,
     };
   }
+  if (!isWindowsHost()) return localPosixCommand(folder, posixAgentLine(agentId, agentCmd, launch, prompt, claudeSession));
   return localPwshCommand(
     agentId,
     folder,
@@ -388,6 +422,7 @@ export function buildTerminalCommand(
       stdin,
     };
   }
+  if (!isWindowsHost()) return localPosixCommand(folder);
   // -NoExit runs the prologue (installs the OSC-emitting prompt, prints the
   // ready marker) then drops into the same session's interactive prompt loop,
   // instead of exiting once the -Command script finishes.
