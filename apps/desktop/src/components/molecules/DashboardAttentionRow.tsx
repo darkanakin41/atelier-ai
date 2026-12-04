@@ -1,5 +1,6 @@
 import { StatusDot } from "@/components/atoms/StatusDot";
 import { TruncatedText } from "@/components/atoms/TruncatedText";
+import { ListRow } from "@/components/molecules/ListRow";
 
 type Props = {
   sessionName: string;
@@ -11,14 +12,12 @@ type Props = {
 export function DashboardAttentionRow({ sessionName, workspaceName, projectName, onOpen }: Props) {
   const location = `${workspaceName} · ${projectName}`;
   return (
-    <button
-      type="button"
+    <ListRow
+      leading={<StatusDot status="blocked" />}
+      trailing={<TruncatedText value={location} className="font-mono text-xs text-subtle-foreground" />}
       onClick={onOpen}
-      className="flex w-full items-center gap-2 rounded-md px-3 py-1.5 text-left transition-colors hover:bg-surface-1"
     >
-      <StatusDot status="blocked" />
-      <TruncatedText value={sessionName} className="font-mono text-xs font-medium" />
-      <TruncatedText value={location} className="ml-auto font-mono text-xs text-subtle-foreground" />
-    </button>
+      <TruncatedText value={sessionName} className="font-mono text-xs font-medium text-foreground" />
+    </ListRow>
   );
 }

@@ -78,6 +78,15 @@ beforeEach(() => {
 });
 
 describe("UsageView", () => {
+  it("renders the page header with its eyebrow, shared title class and meta", () => {
+    mockInvoke();
+    render(<UsageView onClose={onClose} />);
+    const heading = screen.getByRole("heading", { level: 1, name: "Usage" });
+    expect(heading).toHaveClass("text-xl", "font-semibold");
+    expect(heading.previousElementSibling).toHaveTextContent("Account");
+    expect(screen.getByText("Tokens, cost and quota across every machine.")).toBeInTheDocument();
+  });
+
   it("calls onClose when Back is clicked", () => {
     mockInvoke();
     render(<UsageView onClose={onClose} />);

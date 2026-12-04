@@ -3,6 +3,7 @@ import { RefreshCw, Info, ChevronUp, ChevronDown } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Eyebrow } from "@/components/atoms/Eyebrow";
 import { BackLink } from "@/components/atoms/BackLink";
+import { PageHeader } from "@/components/molecules/PageHeader";
 import { SessionLedgerRow } from "@/components/molecules/SessionLedgerRow";
 import { SortableHeader } from "@/components/molecules/SortableHeader";
 import { LoadingSpinner } from "@/components/atoms/LoadingSpinner";
@@ -259,12 +260,16 @@ export function UsageView({ onClose }: Props) {
     <div className="relative flex h-full w-full flex-col overflow-y-auto px-12 py-10">
       <div className="mx-auto flex w-full max-w-6xl flex-col gap-6">
         <BackLink onClick={onClose} />
-        <div className="flex items-center justify-between">
-          <h1 className="font-mono text-xs font-semibold tracking-[0.2em] uppercase">Usage</h1>
-          <Button variant="outline" size="icon-xs" onClick={() => resolveMachines(hosts)} aria-label="Refresh usage">
-            <RefreshCw className={`size-3 ${pending > 0 ? "animate-spin" : ""}`} />
-          </Button>
-        </div>
+        <PageHeader
+          eyebrow="Account"
+          title="Usage"
+          meta="Tokens, cost and quota across every machine."
+          actions={
+            <Button variant="outline" size="icon-xs" onClick={() => resolveMachines(hosts)} aria-label="Refresh usage">
+              <RefreshCw className={`size-3 ${pending > 0 ? "animate-spin" : ""}`} />
+            </Button>
+          }
+        />
 
         <UsageStatTiles
           plan={plan}

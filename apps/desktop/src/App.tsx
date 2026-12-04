@@ -56,6 +56,8 @@ import { SIDEBAR_WIDTH_MIN, resolveResponsiveLayout } from "@/lib/responsiveLayo
 import { useAppBootstrap } from "@/lib/useAppBootstrap";
 import { useGlobalShortcuts } from "@/lib/useGlobalShortcuts";
 import { buildAttentionQueueItems } from "@/lib/attentionQueueData";
+import { buildAttentionHandoffPrompt } from "@/lib/attentionHandoff";
+import { attentionKey, useAttentionSnooze } from "@/store/attentionSnooze";
 import { jumpAndFocusSession } from "@/lib/jumpAndFocusSession";
 import type { AttentionQueueItem } from "@/lib/attentionQueue";
 import { withShortcut } from "@/lib/shortcuts";
@@ -206,15 +208,29 @@ function App() {
   const activeIdentity = activeAccountLabel ? `${activeAccountLabel}@${hostKeyFor(activeWorkspace?.remoteHost)}` : undefined;
   const activeSessionStats = useSessionStats((s) => (activeStatsId ? s.byId[activeStatsId] : undefined));
 
-  const attentionItems = useMemo(
-    () => buildAttentionQueueItems(workspaces, layouts, allProjects),
-    [workspaces, layouts, allProjects],
-  );
-
-
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [paletteInitialQuery, setPaletteInitialQuery] = useState<string | undefined>(undefined);
   const [attentionIndex, setAttentionIndex] = useState(0);
+  const [attentionClock, setAttentionClock] = useState(() => Date.now());
+  const snoozedUntil = useAttentionSnooze((s) => s.snoozedUntil);
+  const snoozeAttention = useAttentionSnooze((s) => s.snooze);
+
+  const allAttentionItems = useMemo(
+    () => buildAttentionQueueItems(workspaces, layouts, allProjects),
+    [workspaces, layouts, allProjects],
+  );
+  const attentionItems = useMemo(
+    () =>
+      allAttentionItems.filter((item) => {
+        const until = snoozedUntil[attentionKey(item.workspaceId, item.sessionId)];
+        return until === undefined || until <= attentionClock;
+      }),
+    [allAttentionItems, snoozedUntil, attentionClock],
+  );
+  const snoozedAttentionCount = useMemo(
+    () => Object.values(snoozedUntil).filter((until) => until > attentionClock).length,
+    [snoozedUntil, attentionClock],
+  );
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [newWorkspaceOpen, setNewWorkspaceOpen] = useState(false);
   const layout = useSettings((s) => s.layout);
@@ -269,6 +285,13 @@ function App() {
     if (mainView.kind !== "attention") return;
     setAttentionIndex((index) => (index >= attentionItems.length ? Math.max(0, attentionItems.length - 1) : index));
   }, [attentionItems.length, mainView.kind]);
+
+  useEffect(() => {
+    if (mainView.kind !== "attention") return;
+    setAttentionClock(Date.now());
+    const id = window.setInterval(() => setAttentionClock(Date.now()), 30_000);
+    return () => window.clearInterval(id);
+  }, [mainView.kind]);
   // In-memory only, one level deep: lets Project/Usage's Back return to the
   // screen they were opened from. goBack clears it so two screens opened from
   // each other can't bounce Back between themselves forever.
@@ -365,6 +388,10 @@ function App() {
     openAttentionItem(item);
     revealWorkspacePanelTab(item.workspaceId, "diff");
   }, [openAttentionItem]);
+  const handoffAttentionItem = useCallback((item: AttentionQueueItem) => {
+    handleOpenWorkspace(item.workspaceId);
+    addSession(item.workspaceId, undefined, buildAttentionHandoffPrompt(item));
+  }, [addSession, handleOpenWorkspace]);
   // Jumping to a blocked session focuses it in its workspace, but that
   // workspace stays hidden behind the Dashboard/Settings/Project overlay
   // unless the jump also returns to the workspace view.
@@ -973,6 +1000,11 @@ function App() {
                       onSelect={setAttentionIndex}
                       onOpen={openAttentionItem}
                       onReview={reviewAttentionItem}
+                      onHandoff={handoffAttentionItem}
+                      onSnooze={(item) => {
+                        snoozeAttention(item.workspaceId, item.sessionId, 30);
+                        toast("Snoozed for 30 minutes", { description: `${item.sessionName} will return to the queue.` });
+                      }}
                       onClose={() => {
                         closeMainView();
                         focusActiveTerminalIfWorkspace(true);
@@ -982,6 +1014,7 @@ function App() {
                       stats={{
                         blocked: attentionItems.length,
                         machines: new Set(attentionItems.map((item) => item.host ?? "local")).size,
+                        snoozed: snoozedAttentionCount,
                       }}
                     />
                   </div>

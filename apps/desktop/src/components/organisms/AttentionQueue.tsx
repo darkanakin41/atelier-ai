@@ -173,6 +173,18 @@ export function AttentionQueue({
             onMute(active);
           }
           break;
+        case "s":
+          if (active && onSnooze) {
+            event.preventDefault();
+            onSnooze(active);
+          }
+          break;
+        case "h":
+          if (active && onHandoff) {
+            event.preventDefault();
+            onHandoff(active);
+          }
+          break;
         case "a":
           if (active && onApprove) {
             event.preventDefault();
@@ -192,7 +204,7 @@ export function AttentionQueue({
 
     window.addEventListener("keydown", handler);
     return () => window.removeEventListener("keydown", handler);
-  }, [active, activeVisibleIndex, visibleRows, onSelect, onOpen, onClose, onFlag, onMute, onApprove, onDeny, onReview]);
+  }, [active, activeVisibleIndex, visibleRows, onSelect, onOpen, onClose, onFlag, onMute, onApprove, onDeny, onReview, onSnooze, onHandoff]);
 
   const decideActions: ActionDescriptor[] = active
     ? [
@@ -265,7 +277,9 @@ export function AttentionQueue({
           <span className="flex size-10 items-center justify-center rounded-full border border-pulse/30 bg-pulse/10">
             <StatusDot tone="pulse" size="md" label="All clear" />
           </span>
-          <p className="text-sm text-muted-foreground">All clear — nothing needs you.</p>
+          <p className="text-sm text-muted-foreground">
+            {stats?.snoozed ? `All clear for now — ${stats.snoozed} snoozed.` : "All clear — nothing needs you."}
+          </p>
         </div>
       ) : (
         <div className="flex min-h-0 flex-1">
@@ -336,7 +350,9 @@ export function AttentionQueue({
 
             <div className="shrink-0 border-t border-border px-3 py-3">
               <Eyebrow tone="section">Snoozed</Eyebrow>
-              <p className="mt-1 font-mono text-micro text-subtle-foreground">Nothing snoozed</p>
+              <p className="mt-1 font-mono text-micro text-subtle-foreground">
+                {stats?.snoozed ? `${stats.snoozed} snoozed for later` : "Nothing snoozed"}
+              </p>
             </div>
           </aside>
 
@@ -524,7 +540,7 @@ export function AttentionQueue({
         </span>
         {stats?.approvedToday !== undefined && <span>{stats.approvedToday} approved today</span>}
         {stats?.snoozed !== undefined && <span>{stats.snoozed} snoozed</span>}
-        <span className="ml-auto hidden sm:inline">J/K move · ⏎ open · F flag · M mute · Esc close</span>
+        <span className="ml-auto hidden sm:inline">J/K move · ⏎ open · S snooze · F flag · M mute · Esc close</span>
       </footer>
     </div>
   );

@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import type { ReactNode, Ref } from "react";
 import { Eyebrow } from "@/components/atoms/Eyebrow";
 import { cn } from "@/lib/utils";
 
@@ -8,10 +8,21 @@ type Props = {
   meta?: ReactNode;
   actions?: ReactNode;
   titleId?: string;
+  titleRef?: Ref<HTMLHeadingElement>;
+  titleTabIndex?: number;
   className?: string;
 };
 
-export function PageHeader({ eyebrow, title, meta, actions, titleId, className }: Props) {
+export function PageHeader({
+  eyebrow,
+  title,
+  meta,
+  actions,
+  titleId,
+  titleRef,
+  titleTabIndex,
+  className,
+}: Props) {
   return (
     <div className={cn("flex items-start gap-4", className)}>
       <div className="min-w-0 flex-1">
@@ -20,7 +31,12 @@ export function PageHeader({ eyebrow, title, meta, actions, titleId, className }
             {eyebrow}
           </Eyebrow>
         )}
-        <h1 id={titleId} className="mt-1 text-xl font-semibold tracking-tight">
+        <h1
+          id={titleId}
+          ref={titleRef}
+          tabIndex={titleTabIndex}
+          className="mt-1 text-xl font-semibold tracking-tight outline-none"
+        >
           {title}
         </h1>
         {meta && (

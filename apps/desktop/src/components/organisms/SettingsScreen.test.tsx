@@ -124,6 +124,18 @@ describe("SettingsScreen — existing settings", () => {
     expect(screen.getByRole("heading", { level: 1, name: "Settings" })).toBeInTheDocument();
   });
 
+  it("renders the title with the shared page-title class", () => {
+    renderSettings();
+    expect(screen.getByRole("heading", { level: 1, name: "Settings" })).toHaveClass("text-xl", "font-semibold");
+  });
+
+  it("renders the eyebrow above the title and keeps the search action", () => {
+    renderSettings();
+    const heading = screen.getByRole("heading", { level: 1, name: "Settings" });
+    expect(heading.previousElementSibling).toHaveTextContent("Settings");
+    expect(screen.getByRole("searchbox", { name: "Search settings" })).toHaveAttribute("id", "settings-search");
+  });
+
   it("shows the current font size", () => {
     setupSettings(16);
     renderSettings();

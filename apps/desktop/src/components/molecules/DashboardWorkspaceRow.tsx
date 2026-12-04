@@ -1,5 +1,6 @@
 import { StatusDot } from "@/components/atoms/StatusDot";
 import { TruncatedText } from "@/components/atoms/TruncatedText";
+import { ListRow } from "@/components/molecules/ListRow";
 import type { SessionStatus } from "@/lib/sessionStatus";
 
 type Props = {
@@ -15,15 +16,15 @@ type Props = {
 // "Pick up where you left off").
 export function DashboardWorkspaceRow({ name, projectName, status, meta, onOpen }: Props) {
   return (
-    <button
-      type="button"
+    <ListRow
+      leading={<StatusDot status={status} />}
+      trailing={<span className="shrink-0 font-mono text-xs text-subtle-foreground">{meta}</span>}
       onClick={onOpen}
-      className="flex w-full items-center gap-2 rounded-md px-3 py-1.5 text-left transition-colors hover:bg-surface-1"
     >
-      <StatusDot status={status} />
-      <TruncatedText value={name} className="font-mono text-xs font-medium" />
-      <TruncatedText value={projectName} className="font-mono text-xs text-subtle-foreground" />
-      <span className="ml-auto shrink-0 font-mono text-xs text-subtle-foreground">{meta}</span>
-    </button>
+      <span className="flex min-w-0 items-center gap-2">
+        <TruncatedText value={name} className="font-mono text-xs font-medium text-foreground" />
+        <TruncatedText value={projectName} className="font-mono text-xs text-subtle-foreground" />
+      </span>
+    </ListRow>
   );
 }

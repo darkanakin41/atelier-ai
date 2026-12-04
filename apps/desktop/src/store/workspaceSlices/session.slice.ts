@@ -207,7 +207,8 @@ export function createSessionSlice(
     restorable: {},
     lastFocusedTerminalPane: {},
 
-    addSession: (workspaceId, override) => addSessionOfKind(set, get, workspaceId, "agent", override),
+    addSession: (workspaceId, override, initialPrompt) =>
+      addSessionOfKind(set, get, workspaceId, "agent", override, initialPrompt),
 
     addTerminalSession: (workspaceId) => addSessionOfKind(set, get, workspaceId, "terminal"),
 

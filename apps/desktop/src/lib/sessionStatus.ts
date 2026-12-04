@@ -73,7 +73,25 @@ export function statusDescription(status: SessionStatus, exitCode?: number): str
 }
 
 export function needsCloseConfirm(status: SessionStatus): boolean {
-  return status === "working" || status === "blocked";
+  return status === "working" || status === "blocked" || status === "done";
+}
+
+// Copy for the pane-close confirmation, shared by useConfirmedPaneClose so the
+// wording can't drift from what each status actually loses on close.
+export function closeConfirmCopy(status: SessionStatus): { title: string; description: string } {
+  switch (status) {
+    case "working":
+      return { title: "Close running session?", description: "The agent is still working. Closing will terminate it." };
+    case "blocked":
+      return { title: "Close running session?", description: "The agent is waiting on you. Closing will terminate it." };
+    case "done":
+      return {
+        title: "Close finished session?",
+        description: "The agent has finished, but its output may still be useful. Closing the pane discards it.",
+      };
+    default:
+      return { title: "Close running session?", description: "The agent process will be terminated." };
+  }
 }
 
 // Single source of truth for "what color represents this status" — consumed by

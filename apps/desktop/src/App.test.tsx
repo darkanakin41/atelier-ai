@@ -8,6 +8,7 @@ import { useNotifications } from "@/store/notifications";
 import { useAnnouncer } from "@/store/announcer";
 import { CHANGELOG_ENTRIES } from "@/lib/changelog";
 import { useSettings } from "@/store/settings";
+import { useAttentionSnooze } from "@/store/attentionSnooze";
 
 // --- Tauri stubs ---
 const winApi = vi.hoisted(() => ({
@@ -428,6 +429,7 @@ const LAYOUT = { activeSessionId: "s1", root: undefined };
 
 beforeEach(() => {
   elementWidthApi.width = null;
+  useAttentionSnooze.setState({ snoozedUntil: {} });
   paneFocusApi.focusActivePane.mockReset();
   mockStore.addSession.mockReset();
   mockStore.create.mockReset();
@@ -793,6 +795,77 @@ describe("header — needs-you chip", () => {
     fireEvent.click(screen.getByRole("button", { name: "1 needs you" }));
     expect(useSettings.getState().layout.mainView).toEqual({ kind: "attention" });
     expect(screen.getByTestId("attention-queue")).toBeInTheDocument();
+  });
+
+  it("snoozes a session and shows the all-clear-for-now state", () => {
+    mockStore.workspaces = [WORKBENCH];
+    mockStore.activeId = WORKBENCH.id;
+    mockStore.layouts = {
+      [WORKBENCH.id]: {
+        activeSessionId: "s1",
+        root: {
+          id: "r",
+          type: "leaf" as const,
+          session: {
+            sessionId: "s1",
+            kind: "agent" as const,
+            status: "blocked",
+            name: "Claude",
+            attention: {
+              tool: "Bash",
+              command: "pnpm test:e2e",
+              options: ["Yes", "No"],
+              summary: "Claude wants to run a Bash command",
+              capturedAt: Date.now(),
+            },
+          },
+        },
+      },
+    };
+    mockStore.blockedSessionCount = 1;
+    renderApp();
+    fireEvent.click(screen.getByRole("button", { name: "1 needs you" }));
+    const queue = screen.getByTestId("attention-queue");
+    fireEvent.click(within(queue).getByRole("button", { name: /^Snooze/ }));
+    expect(useAttentionSnooze.getState().snoozedCount()).toBe(1);
+    expect(screen.getByText(/All clear for now — 1 snoozed/)).toBeInTheDocument();
+  });
+
+  it("hands a blocked session off to a new pane with a brief", () => {
+    mockStore.workspaces = [WORKBENCH];
+    mockStore.activeId = WORKBENCH.id;
+    mockStore.layouts = {
+      [WORKBENCH.id]: {
+        activeSessionId: "s1",
+        root: {
+          id: "r",
+          type: "leaf" as const,
+          session: {
+            sessionId: "s1",
+            kind: "agent" as const,
+            status: "blocked",
+            name: "Claude",
+            attention: {
+              tool: "Bash",
+              command: "pnpm test:e2e",
+              options: ["Yes", "No"],
+              summary: "Claude wants to run a Bash command",
+              capturedAt: Date.now(),
+            },
+          },
+        },
+      },
+    };
+    mockStore.blockedSessionCount = 1;
+    renderApp();
+    fireEvent.click(screen.getByRole("button", { name: "1 needs you" }));
+    const queue = screen.getByTestId("attention-queue");
+    fireEvent.click(within(queue).getByRole("button", { name: /^Handoff/ }));
+    expect(mockStore.addSession).toHaveBeenCalledWith(
+      WORKBENCH.id,
+      undefined,
+      expect.stringContaining("taking over a session"),
+    );
   });
 
   it("shows the captured prompt context in the Attention Queue", () => {

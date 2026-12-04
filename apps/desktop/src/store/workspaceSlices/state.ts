@@ -274,7 +274,7 @@ export type State = {
   clearHistory: () => Promise<void>;
 
   open: (id: string) => void;
-  addSession: (workspaceId: string, override?: LaunchOptions) => void;
+  addSession: (workspaceId: string, override?: LaunchOptions, initialPrompt?: string) => void;
   addTerminalSession: (workspaceId: string) => void;
   runScript: (workspaceId: string, spec: PaneCommandSpec) => void;
   addLogSession: (workspaceId: string, spec: PaneCommandSpec) => void;

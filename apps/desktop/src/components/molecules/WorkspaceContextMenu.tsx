@@ -1,13 +1,23 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import type { LucideIcon } from "lucide-react";
 import { Pencil, Trash2, Bot, Download, Pin, PinOff, Variable, SlidersHorizontal, Bell, BellOff, FolderInput } from "lucide-react";
 import { confirmAndExportWorkspace } from "@/lib/exportWorkspace";
 import { MENU_PRIMITIVES, type MenuKind } from "@/lib/menuPrimitives";
 import { useWorkspaces, type Workspace } from "@/store/workspaces";
+import { collectLeaves } from "@/lib/paneTree";
 import { AgentPicker } from "@/components/molecules/AgentPicker";
 import { useConfirm } from "@/lib/useConfirm";
 import { WorkspaceLaunchDefaultsDialog } from "@/components/organisms/WorkspaceLaunchDefaultsDialog";
 import { WorkspaceGroupDialog } from "@/components/organisms/WorkspaceGroupDialog";
+
+// Named consequences beat a generic "all sessions" warning: the count is what
+// the user actually loses, and zero reads as reassurance rather than a threat.
+export function workspaceDeleteDescription(sessionCount: number): string {
+  if (sessionCount > 0) {
+    return `This will close ${sessionCount} session${sessionCount === 1 ? "" : "s"} and cannot be undone.`;
+  }
+  return "This workspace has no live sessions. The workspace will be removed.";
+}
 
 export type WorkspaceMenuAction = { label: string; icon: LucideIcon; onSelect: () => void };
 
@@ -32,6 +42,10 @@ export function WorkspaceContextMenu({ workspace, onRename, onDelete, onOpen, ki
   const toggleMute = useWorkspaces((s) => s.toggleMute);
   const revealPanel = useWorkspaces((s) => s.revealPanel);
   const requestEnvEdit = useWorkspaces((s) => s.requestEnvEdit);
+  // Select the root only — `collectLeaves` then counts inside useMemo, so a
+  // sibling workspace's layout change doesn't recompute this menu.
+  const layoutRoot = useWorkspaces((s) => s.layouts[workspace.id]?.root ?? null);
+  const sessionCount = useMemo(() => collectLeaves(layoutRoot).length, [layoutRoot]);
   const { confirm, confirmDialogJsx } = useConfirm();
   const [launchDefaultsOpen, setLaunchDefaultsOpen] = useState(false);
   const [groupOpen, setGroupOpen] = useState(false);
@@ -45,7 +59,7 @@ export function WorkspaceContextMenu({ workspace, onRename, onDelete, onOpen, ki
   async function handleDelete(e: React.MouseEvent) {
     const ok = await confirm({
       title: "Delete workspace?",
-      description: "This will close all sessions and cannot be undone.",
+      description: workspaceDeleteDescription(sessionCount),
       confirmLabel: "Delete",
       destructive: true,
     });
