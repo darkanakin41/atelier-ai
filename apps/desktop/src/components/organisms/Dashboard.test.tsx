@@ -114,6 +114,7 @@ const DEFAULT_PROPS = {
   onOpenRemoteFolder: vi.fn(),
   onAddSshHost: vi.fn(),
   onNewWorkspace: vi.fn(),
+  onOpenMachines: vi.fn(),
 };
 
 describe("Dashboard Escape", () => {

@@ -99,6 +99,7 @@ const DEFAULT_PROPS = {
   onSelectWorkspace: vi.fn(),
   onOpenDashboard: vi.fn(),
   onOpenAttentionQueue: vi.fn(),
+  onOpenMachines: vi.fn(),
   onOpenUsage: vi.fn(),
   onOpenSettings: vi.fn(),
   onShowShortcuts: vi.fn(),
@@ -169,6 +170,7 @@ beforeEach(() => {
   DEFAULT_PROPS.onSelectWorkspace.mockClear();
   DEFAULT_PROPS.onOpenDashboard.mockClear();
   DEFAULT_PROPS.onOpenAttentionQueue.mockClear();
+  DEFAULT_PROPS.onOpenMachines.mockClear();
   DEFAULT_PROPS.onOpenUsage.mockClear();
   DEFAULT_PROPS.onOpenSettings.mockClear();
   DEFAULT_PROPS.onShowShortcuts.mockClear();
@@ -488,6 +490,12 @@ describe("CommandPalette", () => {
       target: { value: "zzz" },
     });
     expect(screen.queryByText("Mission Control")).not.toBeInTheDocument();
+  });
+
+  it("shows the Machines action and calls onOpenMachines when selected", () => {
+    render(<CommandPalette {...DEFAULT_PROPS} />);
+    fireEvent.click(screen.getByText("Machines"));
+    expect(DEFAULT_PROPS.onOpenMachines).toHaveBeenCalledTimes(1);
   });
 
   it("shows the Usage action and calls onOpenUsage when selected", () => {

@@ -393,6 +393,7 @@ const commandPaletteApi = vi.hoisted(() => ({
     blockedSessionCount: number;
     onGoToNextBlocked: () => void;
     onOpenSettings: (tab?: string) => void;
+    onOpenMachines: () => void;
     onOpenUsage: () => void;
   },
 }));
@@ -2179,7 +2180,7 @@ describe("navbar — Settings and version buttons", () => {
     expect(paneFocusApi.focusActivePane).not.toHaveBeenCalled();
   });
 
-  it("Back only goes one level: a second Back after returning falls through to the workspace", () => {
+  it("Back walks the screen history stack", () => {
     mockStore.workspaces = [WORKBENCH];
     mockStore.activeId = WORKBENCH.id;
     mockStore.layouts = { [WORKBENCH.id]: { activeSessionId: "s1", root: leafRoot("idle") } };
@@ -2193,6 +2194,8 @@ describe("navbar — Settings and version buttons", () => {
 
     act(() => { projectScreenApi.props?.onClose(); });
 
+    expect(screen.getByTestId("dashboard")).toBeInTheDocument();
+    act(() => { dashboardApi.props?.onClose(); });
     expect(useSettings.getState().layout.mainView).toEqual({ kind: "workspace" });
   });
 
@@ -2549,6 +2552,16 @@ describe("navbar — Settings and version buttons", () => {
 
     fireEvent.click(within(header).getByRole("button", { name: "Dashboard" }));
     expect(sidebarApi.props?.isWorkspaceView).toBe(false);
+  });
+
+  it("opens the Machines view from the command palette", () => {
+    mockStore.workspaces = [WORKBENCH];
+    mockStore.activeId = WORKBENCH.id;
+    mockStore.layouts = { [WORKBENCH.id]: LAYOUT };
+    renderApp();
+    act(() => { commandPaletteApi.props?.onOpenMachines(); });
+    expect(useSettings.getState().layout.mainView).toEqual({ kind: "machines" });
+    expect(screen.getByTestId("machines-screen")).toBeInTheDocument();
   });
 
   it("opens a sidebar session in the workspace view", () => {

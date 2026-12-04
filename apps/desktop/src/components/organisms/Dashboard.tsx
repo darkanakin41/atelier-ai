@@ -62,9 +62,10 @@ type Props = {
   onOpenRemoteFolder: (host: string, folder: string, agentId: AgentId) => void;
   onAddSshHost: () => void;
   onNewWorkspace: () => void;
+  onOpenMachines: () => void;
 };
 
-export function Dashboard({ onClose, onOpenProject, onOpenFolder, onOpenRemoteFolder, onAddSshHost, onNewWorkspace }: Props) {
+export function Dashboard({ onClose, onOpenProject, onOpenFolder, onOpenRemoteFolder, onAddSshHost, onNewWorkspace, onOpenMachines }: Props) {
   const projects = useProjects((s) => s.projects);
   const createProject = useProjects((s) => s.create);
   const allWorkspaces = useWorkspaces((s) => s.workspaces);
@@ -429,6 +430,7 @@ export function Dashboard({ onClose, onOpenProject, onOpenFolder, onOpenRemoteFo
           machines.map((machine) => (
             <DashboardMachineRow
               key={machine.host ?? "local"}
+              onOpen={onOpenMachines}
               name={machine.name}
               host={machine.host}
               workspaceCount={machine.workspaceCount}

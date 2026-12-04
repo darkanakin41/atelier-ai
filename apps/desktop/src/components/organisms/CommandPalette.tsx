@@ -24,6 +24,7 @@ import {
   Activity,
   LayoutGrid,
   FolderPlus,
+  Server,
   Zap,
 } from "lucide-react";
 import { EmptyState } from "@/components/atoms/EmptyState";
@@ -67,6 +68,7 @@ type Props = {
   onSelectWorkspace: (id: string) => void;
   onOpenDashboard: () => void;
   onOpenAttentionQueue: () => void;
+  onOpenMachines: () => void;
   onOpenUsage: () => void;
   onOpenSettings: (tab?: string) => void;
   onOpenProject?: (id: string) => void;
@@ -136,6 +138,7 @@ export function CommandPalette({
   onSelectWorkspace,
   onOpenDashboard,
   onOpenAttentionQueue,
+  onOpenMachines,
   onOpenUsage,
   onOpenSettings,
   onOpenProject,
@@ -569,6 +572,7 @@ export function CommandPalette({
     mkAction("settings", "Open Settings", shortcutHint("settings"), Settings, onOpenSettings),
     mkAction("dashboard", "Mission Control", shortcutHint("dashboard"), LayoutDashboard, onOpenDashboard),
     ...(blockedSessionCount > 0 ? [] : [openAttentionQueueAction]),
+    mkAction("machines", "Machines", "", Server, onOpenMachines),
     mkAction("usage", "Usage", "", Activity, onOpenUsage),
     mkAction("new-workspace-dialog", NEW_WORKSPACE_LABEL, "", FolderPlus, onNewWorkspace),
     ...(sessionActionsEnabled

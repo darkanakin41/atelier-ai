@@ -63,6 +63,19 @@ describe("computeBreadcrumbSegments", () => {
     expect(segments).toEqual([{ label: "Mission Control" }]);
   });
 
+  it("machines view: renders 'Machines' as the only, current segment", () => {
+    const mainView: MainView = { kind: "machines" };
+    const segments = computeBreadcrumbSegments({
+      mainView,
+      activeWorkspace: WORKSPACE,
+      activeWorkspaceProject: PROJECT,
+      viewingProject: undefined,
+      activeLayout: undefined,
+      actions: actions(),
+    });
+    expect(segments).toEqual([{ label: "Machines" }]);
+  });
+
   it("attention view: renders 'Attention Queue' as the only, current segment", () => {
     const mainView: MainView = { kind: "attention" };
     const segments = computeBreadcrumbSegments({

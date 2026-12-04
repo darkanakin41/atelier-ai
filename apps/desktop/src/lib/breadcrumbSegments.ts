@@ -11,7 +11,8 @@ export type MainView =
   | { kind: "project"; projectId: string }
   | { kind: "settings"; tab: string }
   | { kind: "usage" }
-  | { kind: "attention" };
+  | { kind: "attention" }
+  | { kind: "machines" };
 
 export function isSameMainView(a: MainView, b: MainView): boolean {
   if (a.kind === "project" && b.kind === "project") return a.projectId === b.projectId;
@@ -56,6 +57,10 @@ export function computeBreadcrumbSegments(params: {
 
   if (mainView.kind === "attention") {
     return [{ label: "Attention Queue" }];
+  }
+
+  if (mainView.kind === "machines") {
+    return [{ label: "Machines" }];
   }
 
   if (mainView.kind === "dashboard") {

@@ -36,6 +36,7 @@ import { ProjectScreen } from "@/components/organisms/ProjectScreen";
 import { UsageView } from "@/components/organisms/UsageView";
 import { CommandPalette } from "@/components/organisms/CommandPalette";
 import { AttentionQueue } from "@/components/organisms/AttentionQueue";
+import { MachinesScreen } from "@/components/organisms/MachinesScreen";
 import { ShortcutsModal } from "@/components/organisms/ShortcutsModal";
 import { NewWorkspaceDialog } from "@/components/organisms/NewWorkspaceDialog";
 import { NotificationCenter } from "@/components/organisms/NotificationCenter";
@@ -302,22 +303,23 @@ function App() {
     const id = window.setInterval(() => setAttentionClock(Date.now()), 30_000);
     return () => window.clearInterval(id);
   }, [mainView.kind]);
-  // In-memory only, one level deep: lets Project/Usage's Back return to the
-  // screen they were opened from. goBack clears it so two screens opened from
-  // each other can't bounce Back between themselves forever.
-  const previousMainViewRef = useRef<MainView | undefined>(undefined);
+  // In-memory, bounded back stack: lets Project/Usage's Back walk the screen
+  // history instead of falling straight through to the workspace.
+  const viewHistoryRef = useRef<MainView[]>([]);
+  const VIEW_HISTORY_LIMIT = 20;
   const setMainView = useCallback(
     (updater: MainView | ((prev: MainView) => MainView)) => {
       const current = useSettings.getState().layout.mainView;
       const next = typeof updater === "function" ? updater(current) : updater;
-      if (!isSameMainView(current, next)) previousMainViewRef.current = current;
+      if (!isSameMainView(current, next)) {
+        viewHistoryRef.current = [...viewHistoryRef.current, current].slice(-VIEW_HISTORY_LIMIT);
+      }
       void updateLayout({ mainView: next });
     },
     [updateLayout],
   );
   const goBack = useCallback((): MainView => {
-    const target = previousMainViewRef.current ?? { kind: "workspace" };
-    previousMainViewRef.current = undefined;
+    const target = viewHistoryRef.current.pop() ?? { kind: "workspace" };
     void updateLayout({ mainView: target });
     return target;
   }, [updateLayout]);
@@ -329,10 +331,10 @@ function App() {
   const viewingProject = useProjects((s) =>
     mainView.kind === "project" ? s.projects.find((p) => p.id === mainView.projectId) : undefined,
   );
-  const closeMainView = useCallback(
-    () => setMainView((v) => (v.kind === "workspace" ? v : { kind: "workspace" })),
-    [setMainView],
-  );
+  const closeMainView = useCallback(() => {
+    viewHistoryRef.current = [];
+    setMainView((v) => (v.kind === "workspace" ? v : { kind: "workspace" }));
+  }, [setMainView]);
   // Shared by SettingsScreen/CommandPalette/ShortcutsModal's onClose — only
   // refocus the terminal when the workspace view is what's left showing;
   // `isWorkspaceView` is passed explicitly rather than read from `mainView`
@@ -379,6 +381,9 @@ function App() {
   const openAttentionQueue = useCallback(() => {
     setAttentionIndex(0);
     setMainView({ kind: "attention" });
+  }, [setMainView]);
+  const openMachines = useCallback(() => {
+    setMainView({ kind: "machines" });
   }, [setMainView]);
   const leaveToPreviousView = useCallback(() => {
     focusActiveTerminalIfWorkspace(goBack().kind === "workspace");
@@ -1015,6 +1020,7 @@ function App() {
                       onOpenRemoteFolder={(host, folder, agentId) => void handleOpenRemoteFolder(host, folder, agentId)}
                       onAddSshHost={() => openSettings("machines")}
                       onNewWorkspace={() => setNewWorkspaceOpen(true)}
+                      onOpenMachines={openMachines}
                     />
                   </div>
                 )}
@@ -1022,6 +1028,16 @@ function App() {
                 {mainView.kind === "usage" && (
                   <div className={MAIN_VIEW_OVERLAY_CLASSNAME}>
                     <UsageView onClose={leaveToPreviousView} />
+                  </div>
+                )}
+
+                {mainView.kind === "machines" && (
+                  <div className={MAIN_VIEW_OVERLAY_CLASSNAME}>
+                    <MachinesScreen
+                      onClose={leaveToPreviousView}
+                      onOpenWorkspace={handleOpenWorkspace}
+                      onAddMachine={() => openSettings("machines")}
+                    />
                   </div>
                 )}
 
@@ -1182,6 +1198,7 @@ function App() {
         onSelectWorkspace={(id) => { handleOpenWorkspace(id); setPaletteOpen(false); }}
         onOpenDashboard={() => { goToDashboard(); setPaletteOpen(false); }}
         onOpenAttentionQueue={() => { openAttentionQueue(); setPaletteOpen(false); }}
+        onOpenMachines={() => { openMachines(); setPaletteOpen(false); }}
         onOpenUsage={() => { openUsage(); setPaletteOpen(false); }}
         onOpenSettings={(tab) => { openSettings(tab); setPaletteOpen(false); }}
         onOpenProject={(id) => { openProject(id); setPaletteOpen(false); }}
