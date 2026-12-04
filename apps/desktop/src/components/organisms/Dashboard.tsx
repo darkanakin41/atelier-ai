@@ -15,8 +15,10 @@ import { DashboardMetric } from "@/components/molecules/DashboardMetric";
 import { DashboardAttentionRow } from "@/components/molecules/DashboardAttentionRow";
 import { DashboardWorkspaceRow } from "@/components/molecules/DashboardWorkspaceRow";
 import { DashboardProjectRow } from "@/components/molecules/DashboardProjectRow";
+import { DashboardMachineRow } from "@/components/molecules/DashboardMachineRow";
 import { useProjects } from "@/store/projects";
 import { useWorkspaces, useWorkspaceStatusSignatures, findOrCreateProjectByFolder } from "@/store/workspaces";
+import { useSshHosts } from "@/store/sshHosts";
 import { useSettings } from "@/store/settings";
 import type { AgentId } from "@/lib/agents";
 import { DashboardFirstRun } from "@/components/organisms/DashboardFirstRun";
@@ -43,6 +45,14 @@ const RECENT_WORKSPACES_LIMIT = 5;
 // covered by "Pick up where you left off" above.
 const RECENTLY_CLOSED_LIMIT = 5;
 
+type MachineSummary = {
+  name: string;
+  host?: string;
+  workspaceCount: number;
+  runningCount: number;
+  blocked: boolean;
+};
+
 type Props = {
   onClose: () => void;
   onOpenProject: (projectId: string) => void;
@@ -55,6 +65,7 @@ export function Dashboard({ onClose, onOpenProject, onOpenFolder, onOpenRemoteFo
   const projects = useProjects((s) => s.projects);
   const createProject = useProjects((s) => s.create);
   const allWorkspaces = useWorkspaces((s) => s.workspaces);
+  const hosts = useSshHosts((s) => s.hosts);
   // Re-renders only when a session's status or name actually changes, not on
   // every unrelated layouts tick (liveCwd, shellReady, unread, …) — see
   // useWorkspaceStatusSignatures (#493). The bands below still read the live
@@ -119,6 +130,57 @@ export function Dashboard({ onClose, onOpenProject, onOpenFolder, onOpenRemoteFo
     () => sortProjectsByActivity(projects, allWorkspaces),
     [projects, allWorkspaces],
   );
+  // Per-machine rollup for the "Machines" band. Reuses the blocked/running
+  // memos above (already keyed on statusSignatures) instead of walking the
+  // layouts tree again — local is always "This machine", every registered
+  // host gets a row even when it has no workspaces yet.
+  const machines = useMemo(() => {
+    const local = { workspaceCount: 0, runningCount: 0, blocked: false };
+    const byHost = new Map<string, { workspaceCount: number; runningCount: number; blocked: boolean }>();
+    for (const workspace of allWorkspaces) {
+      if (!workspace.remoteHost) {
+        local.workspaceCount += 1;
+        continue;
+      }
+      const entry = byHost.get(workspace.remoteHost) ?? { workspaceCount: 0, runningCount: 0, blocked: false };
+      entry.workspaceCount += 1;
+      byHost.set(workspace.remoteHost, entry);
+    }
+    for (const { workspace } of runningWorkspaces) {
+      const entry = workspace.remoteHost ? byHost.get(workspace.remoteHost) : local;
+      if (entry && entry.workspaceCount > 0) entry.runningCount += 1;
+    }
+    const blockedWorkspaceIds = new Set<string>();
+    for (const row of blockedRows) {
+      if (blockedWorkspaceIds.has(row.workspaceId)) continue;
+      blockedWorkspaceIds.add(row.workspaceId);
+      const entry = row.host ? byHost.get(row.host) : local;
+      if (entry && entry.workspaceCount > 0) {
+        entry.runningCount += 1;
+        entry.blocked = true;
+      }
+    }
+    const summaries: MachineSummary[] = [];
+    if (hosts.length > 0 || local.workspaceCount > 0) {
+      summaries.push({
+        name: "This machine",
+        workspaceCount: local.workspaceCount,
+        runningCount: local.runningCount,
+        blocked: local.blocked,
+      });
+    }
+    for (const host of hosts) {
+      const entry = byHost.get(host.alias);
+      summaries.push({
+        name: host.alias,
+        host: host.alias,
+        workspaceCount: entry?.workspaceCount ?? 0,
+        runningCount: entry?.runningCount ?? 0,
+        blocked: entry?.blocked ?? false,
+      });
+    }
+    return summaries;
+  }, [allWorkspaces, blockedRows, runningWorkspaces, hosts]);
   // Deleted workspaces only — a live workspace (running, blocked, or merely
   // idle) is already surfaced by one of the bands above; this band exists
   // to close the one gap those don't cover: recreating something you closed.
@@ -351,6 +413,26 @@ export function Dashboard({ onClose, onOpenProject, onOpenFolder, onOpenRemoteFo
           </ul>
         </DashboardBand>
       )}
+
+      <DashboardBand title="Machines">
+        {machines.length === 0 ? (
+          <div className="flex h-8 items-center gap-2 rounded-md px-3 font-mono text-xs text-subtle-foreground">
+            <StatusDot tone="muted" label="No machines" />
+            No machines configured — add one in Settings → Machines.
+          </div>
+        ) : (
+          machines.map((machine) => (
+            <DashboardMachineRow
+              key={machine.host ?? "local"}
+              name={machine.name}
+              host={machine.host}
+              workspaceCount={machine.workspaceCount}
+              runningCount={machine.runningCount}
+              blocked={machine.blocked}
+            />
+          ))
+        )}
+      </DashboardBand>
 
       <div className="flex flex-col gap-1.5">
         {sortedProjects.map((p) => {

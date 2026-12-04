@@ -108,7 +108,8 @@ describe("ProjectScreen", () => {
   it("renders the project's name, host, and folders", () => {
     render(<ProjectScreen {...DEFAULT_PROPS} />);
     showTab("Overview");
-    expect(screen.getByLabelText("Project name")).toHaveValue("Atelier");
+    expect(screen.getByRole("heading", { level: 1, name: "Atelier" })).toBeInTheDocument();
+    expect(screen.queryByLabelText("Project name")).not.toBeInTheDocument();
     expect(screen.getByText("This machine")).toBeInTheDocument();
     expect(screen.getByText("/repo/atelier")).toBeInTheDocument();
   });
@@ -154,11 +155,62 @@ describe("ProjectScreen", () => {
   it("renames the project on blur when the name changed", async () => {
     const user = userEvent.setup();
     render(<ProjectScreen {...DEFAULT_PROPS} />);
+    await user.click(screen.getByRole("button", { name: "Rename project" }));
     const input = screen.getByLabelText("Project name");
     await user.clear(input);
     await user.type(input, "Renamed");
     fireEvent.blur(input);
     expect(mockProjectsState.rename).toHaveBeenCalledWith("p1", "Renamed");
+  });
+
+  it("only reveals the name input after clicking Rename project, and focuses it", async () => {
+    const user = userEvent.setup();
+    render(<ProjectScreen {...DEFAULT_PROPS} />);
+    expect(screen.queryByLabelText("Project name")).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Rename project" }));
+    const input = screen.getByLabelText("Project name");
+    expect(input).toHaveValue("Atelier");
+    expect(input).toHaveFocus();
+    expect(screen.queryByRole("heading", { level: 1, name: "Atelier" })).not.toBeInTheDocument();
+  });
+
+  it("cancels renaming on Escape without saving or closing the screen", async () => {
+    const user = userEvent.setup();
+    render(<ProjectScreen {...DEFAULT_PROPS} />);
+    await user.click(screen.getByRole("button", { name: "Rename project" }));
+    const input = screen.getByLabelText("Project name");
+    await user.clear(input);
+    await user.type(input, "Discarded");
+    fireEvent.keyDown(input, { key: "Escape" });
+
+    expect(screen.queryByLabelText("Project name")).not.toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 1, name: "Atelier" })).toBeInTheDocument();
+    expect(mockProjectsState.rename).not.toHaveBeenCalled();
+    expect(DEFAULT_PROPS.onClose).not.toHaveBeenCalled();
+  });
+
+  it("saves the new name on Enter and leaves edit mode", async () => {
+    const user = userEvent.setup();
+    render(<ProjectScreen {...DEFAULT_PROPS} />);
+    await user.click(screen.getByRole("button", { name: "Rename project" }));
+    const input = screen.getByLabelText("Project name");
+    await user.clear(input);
+    await user.type(input, "New Name");
+    fireEvent.keyDown(input, { key: "Enter" });
+
+    expect(mockProjectsState.rename).toHaveBeenCalledWith("p1", "New Name");
+    expect(screen.queryByLabelText("Project name")).not.toBeInTheDocument();
+  });
+
+  it("does not call rename on Enter when the name is unchanged", async () => {
+    const user = userEvent.setup();
+    render(<ProjectScreen {...DEFAULT_PROPS} />);
+    await user.click(screen.getByRole("button", { name: "Rename project" }));
+    fireEvent.keyDown(screen.getByLabelText("Project name"), { key: "Enter" });
+
+    expect(mockProjectsState.rename).not.toHaveBeenCalled();
+    expect(screen.getByRole("heading", { level: 1, name: "Atelier" })).toBeInTheDocument();
   });
 
   it("adds a folder via the dialog", async () => {

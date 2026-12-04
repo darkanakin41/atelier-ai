@@ -35,7 +35,7 @@ type MockSession = { sessionId: string; kind: string; status: string; name?: str
 type MockLeaf = { id: string; type: "leaf"; session: MockSession };
 type MockSplit = { id: string; type: "split"; direction: string; children: (MockLeaf | MockSplit)[] };
 type MockLayout = { root: MockLeaf | MockSplit | null; activeSessionId: string };
-type MockWorkspace = { id: string; name?: string; projectId: string; agentId: string; lastOpenedAt?: number; pinned?: boolean };
+type MockWorkspace = { id: string; name?: string; projectId: string; agentId: string; lastOpenedAt?: number; pinned?: boolean; remoteHost?: string };
 type MockSnapshot = { id: string; name: string; folder: string; agentId: string; remoteHost?: string; projectId?: string; lastOpenedAt: number };
 const mockWorkspacesState = vi.hoisted(() => ({
   workspaces: [] as MockWorkspace[],
@@ -78,6 +78,10 @@ function metricFor(label: string): HTMLElement {
     .find((el) => el.textContent?.startsWith(label));
   if (!metric) throw new Error(`No dashboard metric for "${label}"`);
   return metric;
+}
+
+function machinesBand(): HTMLElement {
+  return screen.getByRole("heading", { level: 3, name: "Machines" }).parentElement as HTMLElement;
 }
 
 import { Dashboard } from "./Dashboard";
@@ -168,15 +172,17 @@ describe("Dashboard with existing projects", () => {
     ];
     render(<Dashboard {...DEFAULT_PROPS} />);
     // "Atelier" also labels the idle w1/w2 rows in "Pick up where you left
-    // off" here, so the project row itself is found via its unique stats text.
-    expect(screen.getByText("2 workspaces").closest("button")).toHaveTextContent("Atelier");
+    // off" here, so the project row itself is found via its unique stats text —
+    // the Machines band repeats that text, but only the project row is a button.
+    const projectRow = screen.getAllByText("2 workspaces").find((el) => el.closest("button"));
+    expect(projectRow?.closest("button")).toHaveTextContent("Atelier");
     expect(screen.getByText("Claude Code, OpenCode")).toBeInTheDocument();
   });
 
   it("shows singular 'workspace' for a count of 1", () => {
     mockWorkspacesState.workspaces = [{ id: "w1", name: "w1", projectId: "p1", agentId: "claude" }];
     render(<Dashboard {...DEFAULT_PROPS} />);
-    expect(screen.getByText("1 workspace")).toBeInTheDocument();
+    expect(screen.getAllByText("1 workspace").some((el) => el.closest("button"))).toBe(true);
   });
 
   it("shows 0 workspaces for a project with none", () => {
@@ -588,6 +594,78 @@ describe("Dashboard bands", () => {
     expect(screen.getByText("Bash")).toBeInTheDocument();
     expect(screen.getByText("Run the test suite?")).toBeInTheDocument();
     expect(screen.getByText("<1m")).toBeInTheDocument();
+  });
+});
+
+describe("Dashboard bands: Machines", () => {
+  beforeEach(() => {
+    mockProjectsState.projects = [{ id: "p1", name: "Atelier" }];
+  });
+
+  it("renders the Machines band with the local machine and its workspace/running counts", () => {
+    mockWorkspacesState.workspaces = [
+      { id: "w1", name: "Alpha", projectId: "p1", agentId: "claude" },
+      { id: "w2", name: "Beta", projectId: "p1", agentId: "claude" },
+    ];
+    mockWorkspacesState.layouts = {
+      w1: { root: sessionLeaf({ sessionId: "s1", kind: "agent", status: "working" }), activeSessionId: "s1" },
+    };
+    render(<Dashboard {...DEFAULT_PROPS} />);
+
+    const band = machinesBand();
+    expect(within(band).getByText("This machine")).toBeInTheDocument();
+    expect(within(band).getByText("2 workspaces · 1 running")).toBeInTheDocument();
+  });
+
+  it("counts workspaces per registered SSH host alongside local ones", () => {
+    useSshHosts.setState({ hosts: [{ alias: "prod", hostname: "10.0.0.1" }] });
+    mockWorkspacesState.workspaces = [
+      { id: "w1", name: "Alpha", projectId: "p1", agentId: "claude" },
+      { id: "w2", name: "Beta", projectId: "p1", agentId: "claude", remoteHost: "prod" },
+      { id: "w3", name: "Gamma", projectId: "p1", agentId: "claude", remoteHost: "prod" },
+    ];
+    mockWorkspacesState.layouts = {
+      w2: { root: sessionLeaf({ sessionId: "s1", kind: "agent", status: "working" }), activeSessionId: "s1" },
+    };
+    render(<Dashboard {...DEFAULT_PROPS} />);
+
+    const band = machinesBand();
+    expect(within(band).getByText("This machine")).toBeInTheDocument();
+    expect(within(band).getByText("prod")).toBeInTheDocument();
+    expect(within(band).getByText("1 workspace")).toBeInTheDocument();
+    expect(within(band).getByText("2 workspaces · 1 running")).toBeInTheDocument();
+  });
+
+  it("still renders a registered host with no workspaces, marked 'No workspaces'", () => {
+    useSshHosts.setState({ hosts: [{ alias: "lab", hostname: "10.0.0.2" }] });
+    render(<Dashboard {...DEFAULT_PROPS} />);
+
+    const band = machinesBand();
+    expect(within(band).getByText("lab")).toBeInTheDocument();
+    expect(within(band).getAllByText("No workspaces")).toHaveLength(2);
+  });
+
+  it("shows the amber tone on a machine with a blocked workspace", () => {
+    mockWorkspacesState.workspaces = [{ id: "w1", name: "Alpha", projectId: "p1", agentId: "claude" }];
+    mockWorkspacesState.layouts = {
+      w1: { root: sessionLeaf({ sessionId: "s1", kind: "agent", status: "blocked", name: "Fix bug" }), activeSessionId: "s1" },
+    };
+    render(<Dashboard {...DEFAULT_PROPS} />);
+
+    const band = machinesBand();
+    expect(within(band).getByRole("img", { name: "Blocked" })).toBeInTheDocument();
+    expect(within(band).getByText("1 workspace · 1 running")).toBeInTheDocument();
+  });
+
+  it("shows the empty line, with no action, when there are no hosts and no local workspaces", () => {
+    render(<Dashboard {...DEFAULT_PROPS} />);
+
+    const band = machinesBand();
+    expect(
+      within(band).getByText("No machines configured — add one in Settings → Machines."),
+    ).toBeInTheDocument();
+    expect(within(band).queryByText("This machine")).not.toBeInTheDocument();
+    expect(within(band).queryByRole("button")).not.toBeInTheDocument();
   });
 });
 

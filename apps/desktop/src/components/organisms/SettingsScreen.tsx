@@ -36,7 +36,8 @@ import {
 import { ThemeSelect } from "@/components/molecules/ThemeSelect";
 import { Eyebrow } from "@/components/atoms/Eyebrow";
 import { useSettings } from "@/store/settings";
-import { SETTINGS_TABS } from "@/lib/settingsTabs";
+import { SETTINGS_TABS, SETTINGS_TAB_GROUPS } from "@/lib/settingsTabs";
+import { cn } from "@/lib/utils";
 import { SETTINGS_SECTIONS, searchSettings, type SettingsSection, type SettingsSectionId } from "@/lib/settingsSearch";
 import { useEscapeToClose } from "@/lib/useEscapeToClose";
 import { BackLink } from "@/components/atoms/BackLink";
@@ -403,11 +404,29 @@ export function SettingsScreen({
           className="w-full gap-10"
         >
           <TabsList variant="line" className="w-40 shrink-0">
-            {SETTINGS_TABS.map(({ id, label, icon: Icon }) => (
-              <TabsTrigger key={id} value={id} className="gap-2">
-                <Icon className="size-3.5" />
-                {label}
-              </TabsTrigger>
+            {SETTINGS_TAB_GROUPS.map((group, index) => (
+              <div
+                key={group.id}
+                role="presentation"
+                className={cn(
+                  "flex w-full flex-col gap-1",
+                  index > 0 && "mt-1 border-t border-border/40 pt-2",
+                )}
+              >
+                <Eyebrow
+                  tone="section"
+                  data-settings-group={group.id}
+                  className="px-1.5 text-micro tracking-[0.14em]"
+                >
+                  {group.label}
+                </Eyebrow>
+                {group.tabs.map(({ id, label, icon: Icon }) => (
+                  <TabsTrigger key={id} value={id} className="gap-2">
+                    <Icon className="size-3.5" />
+                    {label}
+                  </TabsTrigger>
+                ))}
+              </div>
             ))}
           </TabsList>
 

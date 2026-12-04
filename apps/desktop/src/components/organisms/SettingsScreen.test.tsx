@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { describe, it, expect, vi, beforeAll, beforeEach } from "vitest";
-import { render, screen, fireEvent, waitFor, act } from "@testing-library/react";
+import { render, screen, fireEvent, waitFor, act, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 beforeAll(() => {
@@ -59,6 +59,7 @@ vi.mock("@/lib/changelog", async () => {
 const { useSettings } = await import("@/store/settings");
 import { SettingsScreen } from "./SettingsScreen";
 import { useAgentAvailability } from "@/store/agentAvailability";
+import { SETTINGS_TABS } from "@/lib/settingsTabs";
 
 function renderSettings(onClose: () => void = vi.fn(), initialTab = "general") {
   function Harness() {
@@ -158,7 +159,7 @@ describe("SettingsScreen — existing settings", () => {
   it("shows the System choice and its dark-theme picker bound to systemDarkTheme", () => {
     setupSettings(14, "system");
     renderSettings();
-    expect(screen.getByText("System")).toBeInTheDocument();
+    expect(screen.getByLabelText("Theme")).toHaveTextContent("System");
     expect(screen.getByLabelText("Dark theme")).toHaveTextContent("Gruvbox Dark");
   });
 
@@ -762,6 +763,39 @@ describe("SettingsScreen — tabs", () => {
     expect(await screen.findByText("Current version")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "3.1.4" })).toBeInTheDocument();
     expect(screen.getByRole("tab", { name: "About" })).toHaveAttribute("aria-selected", "true");
+  });
+});
+
+describe("SettingsScreen — grouped tab list", () => {
+  it("renders the General, System and About group labels above their tabs", () => {
+    renderSettings();
+    const tablist = screen.getByRole("tablist");
+    const labels = Array.from(tablist.querySelectorAll("[data-settings-group]"));
+    expect(labels.map((label) => label.textContent)).toEqual(["General", "System", "About"]);
+    for (const label of labels) expect(label).toHaveClass("font-mono", "uppercase", "text-micro");
+  });
+
+  it("still renders a trigger for every tab, in the flat tab order", () => {
+    renderSettings();
+    for (const tab of SETTINGS_TABS) {
+      expect(screen.getByRole("tab", { name: tab.label })).toBeInTheDocument();
+    }
+    const triggers = within(screen.getByRole("tablist")).getAllByRole("tab");
+    expect(triggers.map((trigger) => trigger.textContent)).toEqual(SETTINGS_TABS.map((tab) => tab.label));
+  });
+
+  it("treats group labels as labels, not tab stops", () => {
+    renderSettings();
+    expect(within(screen.getByRole("tablist")).getAllByRole("tab")).toHaveLength(SETTINGS_TABS.length);
+  });
+
+  it("keeps the group labels out of the keyboard tab order", () => {
+    renderSettings();
+    const tablist = screen.getByRole("tablist");
+    for (const label of tablist.querySelectorAll("[data-settings-group]")) {
+      expect(label.tagName).not.toBe("BUTTON");
+      expect(label).not.toHaveAttribute("tabindex");
+    }
   });
 });
 

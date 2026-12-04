@@ -481,3 +481,23 @@
 ::-webkit-scrollbar-corner {
     background: transparent;
 }
+
+/* Windows High Contrast / forced colours discard box-shadow, which is how
+   pane status rings and status dots normally carry their state. Keep the
+   colour cue on the dot and give the focused pane a real outline. */
+@media (forced-colors: active) {
+    [data-status-ring] {
+        outline: 2px solid CanvasText;
+        outline-offset: -2px;
+        box-shadow: none !important;
+    }
+
+    [data-status],
+    [data-tone] {
+        forced-color-adjust: none;
+    }
+
+    .pulse-running {
+        animation: none;
+    }
+}

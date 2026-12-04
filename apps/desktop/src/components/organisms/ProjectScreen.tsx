@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
 import { toast } from "sonner";
-import { X, Plus, Trash2, MoreHorizontal } from "lucide-react";
+import { X, Plus, Trash2, MoreHorizontal, Pencil } from "lucide-react";
 import { MachineIndicator } from "@/components/atoms/MachineIndicator";
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
@@ -87,6 +87,11 @@ export function ProjectScreen({ projectId, onClose, onBackToDashboard, onOpenWor
 
   const [tab, setTab] = useState<Tab>("workspaces");
   const [nameDraft, setNameDraft] = useState(project?.name ?? "");
+  const [editingName, setEditingName] = useState(false);
+  const nameInputRef = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (editingName) nameInputRef.current?.focus();
+  }, [editingName]);
   const [addingFolder, setAddingFolder] = useState(false);
   const [pendingHost, setPendingHost] = useState<string | undefined>(undefined);
   const [creatingWorkspace, setCreatingWorkspace] = useState(false);
@@ -175,6 +180,23 @@ export function ProjectScreen({ projectId, onClose, onBackToDashboard, onOpenWor
     return sum + countByStatus(collectLeaves(layout.root).map((l) => l.session), "blocked");
   }, 0);
   const folderCount = proj.folders.length;
+
+  async function commitNameEdit() {
+    const trimmed = nameDraft.trim();
+    setEditingName(false);
+    if (trimmed && trimmed !== proj.name) await renameProject(proj.id, trimmed);
+    else setNameDraft(proj.name);
+  }
+
+  function cancelNameEdit() {
+    setNameDraft(proj.name);
+    setEditingName(false);
+  }
+
+  function startNameEdit() {
+    setNameDraft(proj.name);
+    setEditingName(true);
+  }
 
   async function addWorktreesAsWorkspaces() {
     await runWithToast(
@@ -302,29 +324,40 @@ export function ProjectScreen({ projectId, onClose, onBackToDashboard, onOpenWor
         onOpenChange={setEditingRemoteHost}
         host={sshHosts.find((h) => h.alias === remoteHost)}
       />
-      <Eyebrow as="h1" className="sr-only">{proj.name}</Eyebrow>
       <BackLink onClick={onClose} />
 
       <div className="flex flex-wrap items-center gap-2">
-        <Input
-          value={nameDraft}
-          onChange={(e) => setNameDraft(e.target.value)}
-          onBlur={() => {
-            const trimmed = nameDraft.trim();
-            if (trimmed && trimmed !== project.name) void renameProject(project.id, trimmed);
-            else setNameDraft(project.name);
-          }}
-          className="h-9 max-w-sm text-xl font-semibold"
-          aria-label="Project name"
-        />
-        <span className="flex items-center gap-1 font-mono text-xs text-subtle-foreground">
+        {editingName ? (
+          <Input
+            ref={nameInputRef}
+            value={nameDraft}
+            onChange={(e) => setNameDraft(e.target.value)}
+            onBlur={() => void commitNameEdit()}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") e.currentTarget.blur();
+              if (e.key === "Escape") {
+                e.stopPropagation();
+                cancelNameEdit();
+              }
+            }}
+            className="h-9 max-w-sm text-xl font-semibold"
+            aria-label="Project name"
+          />
+        ) : (
+          <>
+            <h1 className="text-xl font-semibold tracking-tight">{proj.name}</h1>
+            <IconButton icon={Pencil} label="Rename project" size="md" onClick={startNameEdit} />
+          </>
+        )}
+      </div>
+
+      <div className="mt-1 flex flex-wrap items-center gap-2 font-mono text-xs text-subtle-foreground">
+        <span className="flex items-center gap-1">
           <MachineIndicator host={project.host} className="size-3.5" decorative />
           {project.host ?? "This machine"}
         </span>
-        <span className="font-mono text-xs text-faint-foreground">·</span>
-        <span className="font-mono text-xs text-subtle-foreground">
-          {workspaces.length} workspace{workspaces.length === 1 ? "" : "s"}
-        </span>
+        <span aria-hidden="true" className="text-faint-foreground">·</span>
+        <span>{workspaces.length} workspace{workspaces.length === 1 ? "" : "s"}</span>
       </div>
 
       <div className="mt-6 flex flex-wrap items-center gap-1.5" role="group" aria-label="Project sections">
