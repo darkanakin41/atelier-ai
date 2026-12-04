@@ -29,6 +29,12 @@ The first `pnpm tauri dev` downloads and compiles the full Rust dependency tree 
 - **Capability/permission changes** (`src-tauri/capabilities/**`) — also triggers a rebuild.
 - **Dep changes** (`package.json` / `Cargo.toml`) — `pnpm install` for JS, automatic for Rust on next build.
 
+## Make targets
+
+`make` lists the targets. The checks run in a Docker (or rootless Podman) dev image, so they need neither Node nor Rust on the host: `make typecheck`, `make lint`, `make test`, `make e2e`, `make rust` (Linux `cargo check` and `cargo test --lib`), `make rust-windows` (the CI cross-check) and `make ci`. `make storybook` serves Storybook on port 6006. `make dev` and `make release-linux` run on the host, so they need the prerequisites above (on Linux, WebKitGTK instead of the Windows toolchain).
+
+`make rust-windows` does not replace `pnpm check:rust` on Windows, below.
+
 ## Pre-merge checks
 
 Before pushing, always:
@@ -131,7 +137,7 @@ For `init`, we used `-t vite -b radix -p nova -y -f` once at scaffold time — s
    };
    ```
 
-   Wrap the command with `pwsh -Command <agent>` on Windows so PATH/`.cmd` resolution works. Set `capabilities` to whatever launch flags the CLI actually supports — `buildLaunchArgs` in the same file gates `--model`/`--permission-mode plan` on these flags, and `LaunchControls` hides the Plan Mode toggle when `supportsPlanMode` is `false`. This `AGENTS` entry carries capabilities only — it has no field for status-integration family; that's wired separately in step 2.
+   Wrap the command with `pwsh -Command <agent>` on Windows so PATH/`.cmd` resolution works. On Linux and macOS, `buildCommand` ignores that prefix and runs the last arg in the user's login shell instead. Set `capabilities` to whatever launch flags the CLI actually supports — `buildLaunchArgs` in the same file gates `--model`/`--permission-mode plan` on these flags, and `LaunchControls` hides the Plan Mode toggle when `supportsPlanMode` is `false`. This `AGENTS` entry carries capabilities only — it has no field for status-integration family; that's wired separately in step 2.
 
 2. **Wire deterministic status detection** in `apps/desktop/src-tauri/src/commands/status_integration.rs`. Pick the family that matches the new agent's harness and add one `family_for` match arm pointing at a new config const — `ensure_status_integration`/`remove_status_integration` themselves never change, only the data:
    - If it writes lifecycle events into a JSON hook-array config file (like Claude Code and Codex), add a `JsonHookConfig` const (path components + `ManagedEvent` mappings) and a `"newagent" => Family::JsonHooks(&NEWAGENT_HOOKS)` arm in `family_for`.
