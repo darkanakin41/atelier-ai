@@ -81,6 +81,8 @@ export type Settings = {
   // Whether the Usage view should lead with quota (Subscription — dollar
   // figures are fictional) or with USD (API credits, pay-as-you-go). See #357.
   billingPlan: BillingPlan;
+  // Monthly USD budget shown as a meter on the Usage view. 0 disables it.
+  usageBudgetUsd: number;
   onboardingTipsDismissed: boolean;
   // Shortcut id -> chord override (e.g. command-palette -> "Ctrl+Shift+K").
   shortcutOverrides: Record<string, string>;
@@ -111,6 +113,7 @@ const DEFAULTS: Settings = {
   telemetryEnabled: false,
   lastSeenVersion: undefined,
   billingPlan: "apiCredits",
+  usageBudgetUsd: 0,
   onboardingTipsDismissed: false,
   shortcutOverrides: {},
   layout: DEFAULT_LAYOUT,
@@ -140,6 +143,7 @@ function serialize(s: Settings): Settings {
     telemetryEnabled: s.telemetryEnabled,
     lastSeenVersion: s.lastSeenVersion,
     billingPlan: s.billingPlan,
+    usageBudgetUsd: s.usageBudgetUsd,
     onboardingTipsDismissed: s.onboardingTipsDismissed,
     shortcutOverrides: s.shortcutOverrides,
     layout: s.layout,

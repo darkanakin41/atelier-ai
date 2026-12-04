@@ -8,6 +8,7 @@ import { SessionLedgerRow } from "@/components/molecules/SessionLedgerRow";
 import { SortableHeader } from "@/components/molecules/SortableHeader";
 import { Skeleton } from "@/components/ui/skeleton";
 import { UsageStatTiles, type QuotaTileData } from "@/components/molecules/UsageStatTiles";
+import { BudgetMeter } from "@/components/molecules/BudgetMeter";
 import { UsageTrendChart, type TrendMetric } from "@/components/organisms/UsageTrendChart";
 import { UsageWorkspaceRollup } from "@/components/organisms/UsageWorkspaceRollup";
 import { compareRows, type SortKey } from "@/lib/sessionRowSort";
@@ -256,6 +257,8 @@ export function UsageView({ onClose, onOpenWorkspace }: Props) {
   const rangeTotals = useMemo(() => sumTotals(rangeDays), [rangeDays]);
 
   const plan = useSettings((s) => s.billingPlan);
+  const usageBudgetUsd = useSettings((s) => s.usageBudgetUsd);
+  const monthSpend = useMemo(() => costForDays(filterDays(allDays, "month", now)).total, [allDays, now]);
 
   useEscapeToClose(onClose);
 
@@ -342,6 +345,8 @@ export function UsageView({ onClose, onOpenWorkspace }: Props) {
             blockedSessions={blockedSessions}
           />
         )}
+
+        {usageBudgetUsd > 0 && <BudgetMeter spent={monthSpend} budget={usageBudgetUsd} />}
 
         <UsageTrendChart days={trendDays} metric={trendMetric} onMetricChange={setTrendMetric} />
 

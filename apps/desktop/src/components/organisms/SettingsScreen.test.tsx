@@ -100,6 +100,7 @@ function setupSettings(
     previewBrowserPath,
     lastSeenVersion,
     billingPlan,
+    usageBudgetUsd: 0,
     loaded: true,
     load: vi.fn(),
     update: mockUpdate,
@@ -502,6 +503,7 @@ describe("SettingsScreen — modified settings reset", () => {
     mockSettingsState.mockReturnValue({
       defaultAgentId: "claude",
       terminalFontSize: 14,
+      usageBudgetUsd: 0,
       terminalTheme: "atelier-dark",
       notifications: {
         enabled: false,
@@ -559,6 +561,50 @@ describe("SettingsScreen — billing plan toggle", () => {
     renderSettings();
     await user.click(screen.getByRole("button", { name: "API credits" }));
     expect(mockUpdate).toHaveBeenCalledWith({ billingPlan: "apiCredits" });
+  });
+});
+
+describe("SettingsScreen — monthly usage budget", () => {
+  it("shows 0 when no budget is set", () => {
+    renderSettings();
+    expect(screen.getByLabelText("Monthly usage budget")).toHaveValue(0);
+  });
+
+  it("describes the input with the helper text", () => {
+    renderSettings();
+    const input = screen.getByLabelText("Monthly usage budget");
+    expect(input).toHaveAttribute("aria-describedby", "settings-usage-budget-helper");
+    expect(document.getElementById("settings-usage-budget-helper")).toHaveTextContent(
+      "0 disables the budget meter. The meter compares this month’s estimated API cost.",
+    );
+  });
+
+  it("updates usageBudgetUsd as the number changes", () => {
+    renderSettings();
+    fireEvent.change(screen.getByLabelText("Monthly usage budget"), { target: { value: "25" } });
+    expect(mockUpdate).toHaveBeenCalledWith({ usageBudgetUsd: 25 });
+  });
+
+  it("clamps negatives and non-numbers to 0", () => {
+    renderSettings();
+    const input = screen.getByLabelText("Monthly usage budget");
+    fireEvent.change(input, { target: { value: "-10" } });
+    expect(mockUpdate).toHaveBeenLastCalledWith({ usageBudgetUsd: 0 });
+    fireEvent.change(input, { target: { value: "" } });
+    expect(mockUpdate).toHaveBeenLastCalledWith({ usageBudgetUsd: 0 });
+  });
+
+  it("offers a reset when non-zero and clears the budget", async () => {
+    setupSettings(14, "atelier-dark", false, undefined, undefined, false, "apiCredits", { usageBudgetUsd: 50 });
+    const user = userEvent.setup();
+    renderSettings();
+    await user.click(screen.getByRole("button", { name: "Reset Monthly usage budget" }));
+    expect(mockUpdate).toHaveBeenCalledWith({ usageBudgetUsd: 0 });
+  });
+
+  it("does not offer a reset at 0", () => {
+    renderSettings();
+    expect(screen.queryByRole("button", { name: "Reset Monthly usage budget" })).not.toBeInTheDocument();
   });
 });
 
@@ -691,6 +737,7 @@ describe("SettingsScreen notifications tab", () => {
     mockSettingsState.mockReturnValue({
       defaultAgentId: "claude",
       terminalFontSize: 14,
+      usageBudgetUsd: 0,
       notifications: {
         enabled: false,
         onBlocked: true,
@@ -713,6 +760,7 @@ describe("SettingsScreen notifications tab", () => {
     mockSettingsState.mockReturnValue({
       defaultAgentId: "claude",
       terminalFontSize: 14,
+      usageBudgetUsd: 0,
       notifications: {
         enabled: true,
         onBlocked: true,
@@ -802,6 +850,7 @@ describe("SettingsScreen — tabs", () => {
     mockSettingsState.mockReturnValue({
       defaultAgentId: "claude",
       terminalFontSize: 14,
+      usageBudgetUsd: 0,
       terminalTheme: "atelier-dark",
       notifications: {
         enabled: true,

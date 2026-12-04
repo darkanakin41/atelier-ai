@@ -69,6 +69,7 @@ export function SettingsScreen({
 }) {
   const settings = useSettings();
   const n = settings.notifications;
+  const usageBudgetUsd = settings.usageBudgetUsd ?? 0;
   const set = (patch: Partial<typeof n>) => settings.update({ notifications: { ...n, ...patch } });
   const [fontSizeDraft, setFontSizeDraft] = useState<string | null>(null);
   const [query, setQuery] = useState("");
@@ -309,6 +310,30 @@ export function SettingsScreen({
             Subscription leads with quota, since dollar figures are only an equivalent estimate. API credits leads with cost.
           </p>
         </div>
+
+        <FormRow
+          label="Monthly usage budget"
+          htmlFor="settings-usage-budget"
+          modified={usageBudgetUsd !== 0}
+          onReset={() => settings.update({ usageBudgetUsd: 0 })}
+        >
+          <Input
+            id="settings-usage-budget"
+            type="number"
+            min={0}
+            step={1}
+            value={String(usageBudgetUsd)}
+            aria-describedby="settings-usage-budget-helper"
+            onChange={(e) => {
+              const next = Number(e.target.value);
+              settings.update({ usageBudgetUsd: Number.isFinite(next) && next > 0 ? next : 0 });
+            }}
+            className="w-32"
+          />
+          <p id="settings-usage-budget-helper" className="font-mono text-xs text-subtle-foreground">
+            0 disables the budget meter. The meter compares this month’s estimated API cost.
+          </p>
+        </FormRow>
       </>
     ),
     privacy: (

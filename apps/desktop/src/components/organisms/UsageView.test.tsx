@@ -74,7 +74,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   useWorkspaces.setState({ workspaces: [], layouts: {} });
   useSshHosts.setState({ hosts: [] });
-  useSettings.setState({ billingPlan: "apiCredits" });
+  useSettings.setState({ billingPlan: "apiCredits", usageBudgetUsd: 0 });
 });
 
 describe("UsageView", () => {
@@ -402,5 +402,35 @@ describe("UsageView", () => {
     render(<UsageView onClose={onClose} />);
     await screen.findByText("No sessions ran today.");
     expect(screen.getByText("Equivalent API value")).toBeInTheDocument();
+  });
+
+  it("hides the budget meter when no budget is set", async () => {
+    mockInvoke({ localUsage: { days: [], files: [] } });
+    render(<UsageView onClose={onClose} />);
+    await screen.findByText("No sessions ran today.");
+    expect(screen.queryByText("Monthly budget")).not.toBeInTheDocument();
+  });
+
+  it("shows this month's spend against the budget", async () => {
+    useSettings.setState({ usageBudgetUsd: 10 });
+    mockInvoke({ localUsage: { days: [usageDay(TODAY, "claude-sonnet-4-6", 1_000_000, "s1")], files: [] } });
+    render(<UsageView onClose={onClose} />);
+    expect(await screen.findByText("$3.00 of $10.00")).toBeInTheDocument();
+    expect(screen.getByText("On track")).toBeInTheDocument();
+  });
+
+  it("scopes the budget meter's spend to the selected machine", async () => {
+    useSshHosts.setState({ hosts: [{ alias: "vps" }] });
+    useSettings.setState({ usageBudgetUsd: 12 });
+    mockInvoke({
+      localUsage: { days: [usageDay(TODAY, "claude-sonnet-4-6", 1_000_000, "s1")], files: [] },
+      remoteUsage: { days: [usageDay(TODAY, "claude-sonnet-4-6", 1_000_000, "s2")], files: [] },
+    });
+
+    render(<UsageView onClose={onClose} />);
+    expect(await screen.findByText("$6.00 of $12.00")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "vps" }));
+    expect(await screen.findByText("$3.00 of $12.00")).toBeInTheDocument();
   });
 });

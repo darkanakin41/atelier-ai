@@ -56,6 +56,7 @@ beforeEach(() => {
     defaultLaunchOptions: { model: "sonnet", planMode: false },
     telemetryEnabled: false,
     billingPlan: "apiCredits" as const,
+    usageBudgetUsd: 0,
     onboardingTipsDismissed: false,
     layout: DEFAULT_LAYOUT,
     loaded: false,
@@ -168,6 +169,7 @@ describe("useSettings.update", () => {
       telemetryEnabled: false,
       lastSeenVersion: undefined,
       billingPlan: "apiCredits",
+      usageBudgetUsd: 0,
       onboardingTipsDismissed: false,
       shortcutOverrides: {},
       layout: DEFAULT_LAYOUT,
@@ -359,6 +361,34 @@ describe("billingPlan", () => {
     mockGet.mockResolvedValueOnce({ billingPlan: "subscription" });
     await useSettings.getState().load();
     expect(useSettings.getState().billingPlan).toBe("subscription");
+  });
+});
+
+describe("usageBudgetUsd", () => {
+  it("defaults to 0, disabling the budget meter", async () => {
+    mockGet.mockResolvedValue(null);
+    await useSettings.getState().load();
+    expect(useSettings.getState().usageBudgetUsd).toBe(0);
+  });
+
+  it("persists usageBudgetUsd through update() and round-trips on reload", async () => {
+    mockGet.mockResolvedValue(null);
+    mockSet.mockResolvedValue(undefined);
+    mockSave.mockResolvedValue(undefined);
+    await useSettings.getState().load();
+    await useSettings.getState().update({ usageBudgetUsd: 75 });
+    expect(useSettings.getState().usageBudgetUsd).toBe(75);
+    expect(mockSet).toHaveBeenCalledWith("settings", expect.objectContaining({ usageBudgetUsd: 75 }));
+
+    mockGet.mockResolvedValue({ usageBudgetUsd: 75 });
+    await useSettings.getState().load();
+    expect(useSettings.getState().usageBudgetUsd).toBe(75);
+  });
+
+  it("restores a saved usageBudgetUsd on load()", async () => {
+    mockGet.mockResolvedValueOnce({ usageBudgetUsd: 120 });
+    await useSettings.getState().load();
+    expect(useSettings.getState().usageBudgetUsd).toBe(120);
   });
 });
 
