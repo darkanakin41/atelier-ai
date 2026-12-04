@@ -174,3 +174,46 @@ export function computeTerminalLinks(
   }
   return results;
 }
+
+// `src/auth/guard.ts:42` (optionally `:42:7`) in agent output. The leading
+// boundary keeps it from matching inside a URL or a longer path token.
+export const FILE_LINE_REGEX =
+  /(?:^|[\s("'`])((?:[\w.-]+\/)*[\w.-]+\.(?:[cm]?[jt]sx?|json|md|css|scss|html|py|rs|go|java|rb|php|yml|yaml|toml|sh|sql)):(\d+)(?::\d+)?/g;
+
+export type TerminalFileLinkMatch = TerminalLinkMatch & { path: string; line: number };
+
+export function computeTerminalFileLinks(
+  anchorIndex: number,
+  cols: number,
+  getLine: LineReader,
+  regex: RegExp = FILE_LINE_REGEX,
+): TerminalFileLinkMatch[] {
+  const window = buildLineWindow(anchorIndex, cols, getLine);
+  if (!window) return [];
+
+  const rex = new RegExp(regex.source, regex.flags.includes("g") ? regex.flags : `${regex.flags}g`);
+  const results: TerminalFileLinkMatch[] = [];
+  let match: RegExpExecArray | null;
+  while ((match = rex.exec(window.text))) {
+    const path = match[1];
+    const line = Number.parseInt(match[2], 10);
+    if (!path || !Number.isFinite(line) || line < 1) continue;
+    const raw = match[0];
+    if (raw.includes("://")) continue;
+    const text = `${path}:${line}`;
+    if (/[^\x00-\x7F]/.test(text)) continue;
+    const startIndex = match.index + raw.indexOf(path);
+    const start = mapIndexToPosition(window.startIndex, window.lineLengths, startIndex);
+    const end = mapIndexToPosition(window.startIndex, window.lineLengths, startIndex + text.length, "end");
+    results.push({
+      text,
+      path,
+      line,
+      range: {
+        start: { x: start.col + 1, y: start.row + 1 },
+        end: { x: end.col, y: end.row + 1 },
+      },
+    });
+  }
+  return results;
+}

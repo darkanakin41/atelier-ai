@@ -4,6 +4,8 @@ import { FitAddon } from "@xterm/addon-fit";
 import { SearchAddon } from "@xterm/addon-search";
 import { UnicodeGraphemesAddon } from "@xterm/addon-unicode-graphemes";
 import { openUrl } from "@tauri-apps/plugin-opener";
+import { useWorkspaces } from "@/store/workspaces";
+import { basename } from "@/lib/basename";
 import { toast } from "sonner";
 import { ClipboardPaste, Copy, Eraser, Search, TextSelect } from "lucide-react";
 import type { WebglAddon } from "@xterm/addon-webgl";
@@ -21,7 +23,7 @@ import { RendererPool } from "@/lib/rendererPool";
 import { TERMINAL_FONT_STACK, DEFAULT_TERMINAL_FONT_SIZE } from "@/lib/terminalThemes";
 import { useResolvedTheme } from "@/lib/useResolvedTheme";
 import { decodeOsc52, formatOsc52ToastMessage } from "@/lib/osc52";
-import { computeTerminalLinks, type LineReader } from "@/lib/terminalLinks";
+import { computeTerminalLinks, computeTerminalFileLinks, type LineReader } from "@/lib/terminalLinks";
 import {
   enterCopyMode,
   reduceCopyMode,
@@ -295,7 +297,37 @@ export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
           },
           leave: () => setHoveredLink(null),
         }));
-        callback(links);
+        const fileLinks =
+          workspaceId && !remoteHost
+            ? computeTerminalFileLinks(y - 1, term.cols, getLine).flatMap(({ range, text, path }) => {
+                const dir = cwd?.replace(/[/\\]+$/, "");
+                const resolved = path.startsWith("/")
+                  ? path
+                  : dir
+                    ? `${dir}/${path.replace(/^\.\//, "")}`
+                    : undefined;
+                if (!resolved) return [];
+                return [{
+                  range,
+                  text,
+                  activate: (event: MouseEvent) => {
+                    if (!isLinkActivation(event, IS_MAC)) return;
+                    useWorkspaces.getState().openFile(workspaceId, { name: basename(resolved), path: resolved });
+                  },
+                  hover: (event: MouseEvent) => {
+                    const rect = containerRef.current?.getBoundingClientRect();
+                    setHoveredLink({
+                      url: text,
+                      x: event.clientX - (rect?.left ?? 0),
+                      y: event.clientY - (rect?.top ?? 0),
+                      width: rect?.width ?? 0,
+                    });
+                  },
+                  leave: () => setHoveredLink(null),
+                }];
+              })
+            : [];
+        callback([...links, ...fileLinks]);
       },
     });
 

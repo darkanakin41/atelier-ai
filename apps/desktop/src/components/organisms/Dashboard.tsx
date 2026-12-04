@@ -15,8 +15,10 @@ import { DashboardMetric } from "@/components/molecules/DashboardMetric";
 import { DashboardAttentionRow } from "@/components/molecules/DashboardAttentionRow";
 import { DashboardWorkspaceRow } from "@/components/molecules/DashboardWorkspaceRow";
 import { DashboardProjectRow } from "@/components/molecules/DashboardProjectRow";
+import { DashboardActivityRow } from "@/components/molecules/DashboardActivityRow";
 import { DashboardMachineRow } from "@/components/molecules/DashboardMachineRow";
 import { useProjects } from "@/store/projects";
+import { useNotifications } from "@/store/notifications";
 import { useWorkspaces, useWorkspaceStatusSignatures, findOrCreateProjectByFolder } from "@/store/workspaces";
 import { useSshHosts } from "@/store/sshHosts";
 import { useSettings } from "@/store/settings";
@@ -78,6 +80,8 @@ export function Dashboard({ onClose, onOpenProject, onOpenFolder, onOpenRemoteFo
   const openWorkspace = useWorkspaces((s) => s.open);
   const jumpToSession = useWorkspaces((s) => s.jumpToSession);
   const recentHistory = useRecentHistory(openWorkspace);
+  const notificationEvents = useNotifications((s) => s.events);
+  const recentActivity = notificationEvents.slice(0, 5);
   const defaultAgentId = useSettings((s) => s.defaultAgentId);
   const { confirm, confirmDialogJsx } = useConfirm();
 
@@ -434,6 +438,20 @@ export function Dashboard({ onClose, onOpenProject, onOpenFolder, onOpenRemoteFo
           ))
         )}
       </DashboardBand>
+
+      {recentActivity.length > 0 && (
+        <DashboardBand title="Recent activity">
+          {recentActivity.map((event) => (
+            <DashboardActivityRow
+              key={event.id}
+              type={event.type}
+              message={event.message}
+              time={formatRelativeTime(event.timestamp)}
+              onOpen={event.paneId ? () => jumpToSession(event.workspaceId, event.paneId!) : undefined}
+            />
+          ))}
+        </DashboardBand>
+      )}
 
       <div className="flex flex-col gap-1.5">
         {sortedProjects.map((p) => {

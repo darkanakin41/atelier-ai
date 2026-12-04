@@ -4,6 +4,8 @@ import {
   buildLineWindow,
   mapIndexToPosition,
   computeTerminalLinks,
+  computeTerminalFileLinks,
+  FILE_LINE_REGEX,
   type LineInfo,
   type LineReader,
 } from "./terminalLinks";
@@ -282,5 +284,36 @@ describe("computeTerminalLinks", () => {
 describe("URL_REGEX", () => {
   it("matches a plain http(s) URL", () => {
     expect(URL_REGEX.test("http://example.com")).toBe(true);
+  });
+});
+
+describe("computeTerminalFileLinks", () => {
+  it("finds a file:line token and maps its range", () => {
+    const lines: LineInfo[] = [{ text: "at src/auth/guard.ts:42 in the log", isWrapped: false }];
+    const links = computeTerminalFileLinks(0, 80, reader(lines));
+    expect(links).toHaveLength(1);
+    expect(links[0]).toMatchObject({ text: "src/auth/guard.ts:42", path: "src/auth/guard.ts", line: 42 });
+    expect(links[0].range.start).toEqual({ x: 4, y: 1 });
+  });
+
+  it("finds multiple tokens on one row", () => {
+    const lines: LineInfo[] = [{ text: "a.ts:1 and b.tsx:2", isWrapped: false }];
+    expect(computeTerminalFileLinks(0, 80, reader(lines)).map((l) => l.text)).toEqual(["a.ts:1", "b.tsx:2"]);
+  });
+
+  it("does not match a URL with a port", () => {
+    const lines: LineInfo[] = [{ text: "see http://example.com:8080/x", isWrapped: false }];
+    expect(computeTerminalFileLinks(0, 80, reader(lines))).toEqual([]);
+  });
+
+  it("ignores a token without a supported code extension", () => {
+    const lines: LineInfo[] = [{ text: "see image.png:12", isWrapped: false }];
+    expect(computeTerminalFileLinks(0, 80, reader(lines))).toEqual([]);
+  });
+});
+
+describe("FILE_LINE_REGEX", () => {
+  it("accepts a plain path and line", () => {
+    expect(FILE_LINE_REGEX.test("src/a.ts:7")).toBe(true);
   });
 });

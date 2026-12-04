@@ -85,6 +85,7 @@ function machinesBand(): HTMLElement {
 }
 
 import { Dashboard } from "./Dashboard";
+import { useNotifications } from "@/store/notifications";
 import { useSshHosts } from "@/store/sshHosts";
 import { useSettings } from "@/store/settings";
 import { useAgentAvailability } from "@/store/agentAvailability";
@@ -437,6 +438,20 @@ describe("Dashboard import workspace (#351)", () => {
 describe("Dashboard bands", () => {
   beforeEach(() => {
     mockProjectsState.projects = [{ id: "p1", name: "Atelier" }];
+  });
+
+  it("shows recent activity and deep-links the event's session", async () => {
+    useNotifications.setState({
+      events: [
+        { id: "e1", type: "blocked", workspaceId: "w1", paneId: "s1", message: "Atelier — Claude — Needs your input", timestamp: Date.now(), read: false },
+      ],
+    });
+    render(<Dashboard {...DEFAULT_PROPS} />);
+    const row = screen.getByText("Atelier — Claude — Needs your input").closest("button");
+    expect(row).not.toBeNull();
+    await userEvent.click(row!);
+    expect(mockWorkspacesState.jumpToSession).toHaveBeenCalledWith("w1", "s1");
+    useNotifications.setState({ events: [] });
   });
 
   it("shows a 'Needs you' row for a blocked session and deep-links via jumpToSession", async () => {
