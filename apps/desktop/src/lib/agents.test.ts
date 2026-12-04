@@ -1,5 +1,6 @@
-import { describe, it, expect } from "vitest";
-import { AGENTS, agentBinaryName, buildCommand, buildSshWrapArgs, buildTerminalCommand, remoteBashScript, remoteEnvExports, remotePathArg, resolveLaunchOptions, PWSH_OSC_PROLOGUE, REMOTE_CLEAR_SCREEN } from "./agents";
+import { afterEach, beforeEach, describe, it, expect, vi } from "vitest";
+import { AGENTS, agentBinaryName, buildCommand, buildSshWrapArgs, buildTerminalCommand, remoteBashScript, remoteEnvExports, remotePathArg, resolveLaunchOptions, PWSH_OSC_PROLOGUE, POSIX_OSC_PROLOGUE, REMOTE_CLEAR_SCREEN } from "./agents";
+import { LINUX_USER_AGENT, WINDOWS_USER_AGENT } from "@/test/userAgents";
 import { decodeRemoteScript } from "@/test/decodeRemoteScript";
 
 // Every local -Command string is prefixed with the OSC marker prologue (see
@@ -813,5 +814,66 @@ describe("buildCommand claudeSession", () => {
       resume: false,
     });
     expect(result.args[3]).toBe(wrapLocal("opencode tui"));
+  });
+});
+
+describe("local launch off Windows (Linux/macOS)", () => {
+  beforeEach(() => {
+    vi.spyOn(navigator, "userAgent", "get").mockReturnValue(LINUX_USER_AGENT);
+  });
+
+  afterEach(() => {
+    vi.spyOn(navigator, "userAgent", "get").mockReturnValue(WINDOWS_USER_AGENT);
+  });
+
+  const AGENT_SCRIPT = `${POSIX_OSC_PROLOGUE}; exec "\${SHELL:-/bin/sh}" -l -i -c "$1"`;
+
+  it("runs the agent in the user's interactive login shell, with the line as $1", () => {
+    const result = buildCommand("claude", "/home/user/project");
+    expect(result.command).toBe("/bin/sh");
+    expect(result.args).toEqual(["-c", AGENT_SCRIPT, "sh", "claude"]);
+    expect(result.cwd).toBe("/home/user/project");
+  });
+
+  it("emits the ready marker, and the initial cwd with an empty OSC 7 host", () => {
+    expect(POSIX_OSC_PROLOGUE).toContain("777;ready");
+    expect(POSIX_OSC_PROLOGUE).toContain(`]7;file://%s\\007' "$PWD"`);
+    expect(POSIX_OSC_PROLOGUE).toContain("PROMPT_COMMAND");
+  });
+
+  it("single-quotes the model, session id and prompt for the shell", () => {
+    const result = buildCommand(
+      "claude",
+      "/p",
+      undefined,
+      undefined,
+      { model: "opus", planMode: true },
+      "it's $HOME",
+      { id: "abc", resume: true },
+    );
+    expect(result.args[3]).toBe("claude --resume 'abc' --model 'opus' --permission-mode plan 'it'\\''s $HOME'");
+  });
+
+  it("flattens newlines in the prompt to keep it one shell token", () => {
+    const result = buildCommand("claude", "/p", undefined, undefined, undefined, "line1\nline2");
+    expect(result.args[3]).toBe("claude 'line1 line2'");
+  });
+
+  it("keeps the agent's own invocation, e.g. opencode tui", () => {
+    expect(buildCommand("opencode", "/p").args[3]).toBe("opencode tui");
+  });
+
+  it("still tunnels a remote workspace through ssh", () => {
+    expect(buildCommand("claude", "/p", "host").command).toBe("ssh");
+    expect(buildTerminalCommand("/p", "host").command).toBe("ssh");
+  });
+
+  it("opens a terminal pane in the user's login shell after the markers", () => {
+    const result = buildTerminalCommand("/home/user/project");
+    expect(result).toEqual({
+      command: "/bin/sh",
+      args: ["-c", `${POSIX_OSC_PROLOGUE}; exec "\${SHELL:-/bin/sh}" -l`],
+      cwd: "/home/user/project",
+    });
   });
 });

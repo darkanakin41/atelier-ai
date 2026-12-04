@@ -1,0 +1,40 @@
+# podman-compose runs services in a pod by default, and a pod ignores the keep-id user namespace the Makefile asks for.
+x-podman:
+  in_pod: false
+
+services:
+  # One-off commands from the Makefile.
+  dev:
+    build:
+      context: docker
+      dockerfile: dev.Dockerfile
+      args:
+        PLAYWRIGHT_VERSION: ${PLAYWRIGHT_VERSION:-}
+    user: "${UID:-1000}:${GID:-1000}"
+    working_dir: /app
+    # The repository keeps its own SELinux label; without this, an enforcing host refuses the container access to it.
+    security_opt:
+      - label=disable
+    # The git tests of the Tauri crate commit in scratch repositories, and the container has no git config.
+    environment:
+      GIT_AUTHOR_NAME: Atelier dev
+      GIT_AUTHOR_EMAIL: dev@atelier.invalid
+      GIT_COMMITTER_NAME: Atelier dev
+      GIT_COMMITTER_EMAIL: dev@atelier.invalid
+    volumes:
+      - .:/app
+      # The container keeps its own node_modules, so it never touches the host ones `make dev` uses.
+      - node-modules:/app/node_modules
+      - desktop-node-modules:/app/apps/desktop/node_modules
+      - shared-node-modules:/app/packages/shared/node_modules
+      - cargo-registry:/usr/local/cargo/registry
+      - cargo-target:/cargo-target
+      - corepack:/opt/corepack
+
+volumes:
+  node-modules:
+  desktop-node-modules:
+  shared-node-modules:
+  cargo-registry:
+  cargo-target:
+  corepack:
