@@ -6,6 +6,8 @@ import { sortAttentionItems } from "@/lib/attentionQueue";
 import { collectLeaves } from "@/lib/paneTree";
 import { sessionLabel } from "@/lib/sessionLabel";
 import { AGENTS } from "@/lib/agents";
+import { summarizeSessionStats, statsSessionId, fmtSessionCost, type SessionStats } from "@/lib/sessionStats";
+import type { WorkspaceGitSummary } from "@/store/workspaceGitSummary";
 
 type AttentionLike = {
   tool?: string;
@@ -18,11 +20,18 @@ type AttentionLike = {
 
 type SessionWithAttention = Session & { attention?: AttentionLike };
 
+type AttentionExtras = {
+  statsById?: Record<string, SessionStats | null>;
+  gitByWorkspace?: Record<string, WorkspaceGitSummary>;
+  transcriptFor?: (sessionId: string) => string[] | undefined;
+};
+
 export function buildAttentionQueueItems(
   workspaces: Workspace[],
   layouts: Record<string, WorkspaceLayout>,
   projects: Project[],
   now = Date.now(),
+  extras: AttentionExtras = {},
 ): AttentionQueueItem[] {
   const projectNames = new Map(projects.map((p) => [p.id, p.name]));
   const items: AttentionQueueItem[] = [];
@@ -35,6 +44,10 @@ export function buildAttentionQueueItems(
       const session = leaf.session as SessionWithAttention;
       if (session.status !== "blocked") return;
       const attention = session.attention;
+      const statsId = statsSessionId(session, ws.agentId);
+      const stats = statsId ? extras.statsById?.[statsId] : null;
+      const summary = stats ? summarizeSessionStats(stats, now, false) : null;
+      const git = extras.gitByWorkspace?.[ws.id];
       items.push({
         workspaceId: ws.id,
         sessionId: session.sessionId,
@@ -51,6 +64,11 @@ export function buildAttentionQueueItems(
         options: attention?.options,
         flagged: session.flagged,
         muted: session.muted,
+        contextPercent: summary?.context?.pct,
+        cost: summary ? fmtSessionCost(summary.cost) : undefined,
+        diff: git && git.files > 0 ? { files: git.files, added: git.added, removed: git.removed } : undefined,
+        files: git?.entries,
+        transcript: extras.transcriptFor?.(session.sessionId),
       });
     });
   }

@@ -682,6 +682,15 @@ describe("DiffPanel", () => {
       expect(mockToastError).not.toHaveBeenCalled();
     });
 
+    it("sends the review brief to the agent pane when a sender is provided", () => {
+      const onSendReview = vi.fn(() => true);
+      renderPanel({ onSendReview });
+      fireEvent.click(screen.getByRole("button", { name: "Send review notes to agent" }));
+      expect(onSendReview).toHaveBeenCalledWith(expect.stringContaining("Please review these changes before continuing"));
+      expect(onSendReview).toHaveBeenCalledWith(expect.stringContaining("Review brief (scope: all)"));
+      expect(mockToastSuccess).toHaveBeenCalledWith("Review notes inserted into the agent pane");
+    });
+
     it("hides the copy brief control when there are no files", () => {
       renderPanel({ files: [] });
       expect(screen.queryByRole("button", { name: "Copy review brief" })).not.toBeInTheDocument();

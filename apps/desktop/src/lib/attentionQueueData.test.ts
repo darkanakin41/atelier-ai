@@ -4,6 +4,7 @@ import { makeLeaf } from "@/lib/paneTree";
 import type { Session } from "@/lib/workspaceTypes";
 import type { Workspace, WorkspaceLayout } from "@/store/workspaces";
 import type { Project } from "@/store/projects";
+import type { SessionStats } from "@/lib/sessionStats";
 
 const NOW = 1_000_000;
 
@@ -111,5 +112,36 @@ describe("buildAttentionQueueItems", () => {
     )[0];
     expect(item.flagged).toBe(true);
     expect(item.muted).toBe(true);
+  });
+});
+
+describe("buildAttentionQueueItems extras", () => {
+  it("adds session stats, diff files and a transcript when supplied", () => {
+    const stats: SessionStats = {
+      startedAt: null,
+      lastPromptAt: null,
+      lastTurnDurationMs: null,
+      lastTurnEndedAt: null,
+      latestModel: "opus",
+      latestContextTokens: 120_000,
+      days: [],
+    };
+    const item = buildAttentionQueueItems(
+      [workspace()],
+      { w1: layout(session({ claudeSessionId: "claude-1" })) },
+      projects,
+      NOW,
+      {
+        statsById: { "claude-1": stats },
+        gitByWorkspace: {
+          w1: { files: 1, added: 8, removed: 2, entries: [{ path: "src/a.ts", status: "M", added: 8, removed: 2 }] },
+        },
+        transcriptFor: (sessionId) => [`transcript for ${sessionId}`],
+      },
+    )[0];
+    expect(item.contextPercent).toBe(60);
+    expect(item.diff).toEqual({ files: 1, added: 8, removed: 2 });
+    expect(item.files).toEqual([{ path: "src/a.ts", status: "M", added: 8, removed: 2 }]);
+    expect(item.transcript).toEqual(["transcript for s1"]);
   });
 });

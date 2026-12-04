@@ -61,6 +61,7 @@ import { attentionKey, useAttentionSnooze } from "@/store/attentionSnooze";
 import { jumpAndFocusSession } from "@/lib/jumpAndFocusSession";
 import type { AttentionQueueItem } from "@/lib/attentionQueue";
 import { useWorkspaceGitSummary } from "@/store/workspaceGitSummary";
+import { readTerminalTranscript } from "@/lib/terminalBufferRegistry";
 import { withShortcut } from "@/lib/shortcuts";
 import { useTrayLifecycle } from "@/lib/useTrayLifecycle";
 import { useTraySync } from "@/lib/useTraySync";
@@ -192,6 +193,7 @@ function App() {
 
   const allProjects = useProjects((s) => s.projects);
   const gitSummary = useWorkspaceGitSummary((s) => (activeId ? s.byWorkspace[activeId] : undefined));
+  const gitByWorkspace = useWorkspaceGitSummary((s) => s.byWorkspace);
   const activeWorkspaceProject = useProjects((s) =>
     activeWorkspace ? s.projects.find((p) => p.id === activeWorkspace.projectId) : undefined,
   );
@@ -209,6 +211,7 @@ function App() {
   const activeAccountLabel = activeStatsId ? findProfile(activeProfiles, focusedSession?.launchOptions?.accountId)?.label : undefined;
   const activeIdentity = activeAccountLabel ? `${activeAccountLabel}@${hostKeyFor(activeWorkspace?.remoteHost)}` : undefined;
   const activeSessionStats = useSessionStats((s) => (activeStatsId ? s.byId[activeStatsId] : undefined));
+  const allStatsById = useSessionStats((s) => s.byId);
 
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [paletteInitialQuery, setPaletteInitialQuery] = useState<string | undefined>(undefined);
@@ -218,8 +221,13 @@ function App() {
   const snoozeAttention = useAttentionSnooze((s) => s.snooze);
 
   const allAttentionItems = useMemo(
-    () => buildAttentionQueueItems(workspaces, layouts, allProjects),
-    [workspaces, layouts, allProjects],
+    () =>
+      buildAttentionQueueItems(workspaces, layouts, allProjects, attentionClock, {
+        statsById: allStatsById,
+        gitByWorkspace,
+        transcriptFor: readTerminalTranscript,
+      }),
+    [workspaces, layouts, allProjects, allStatsById, gitByWorkspace, attentionClock],
   );
   const attentionItems = useMemo(
     () =>

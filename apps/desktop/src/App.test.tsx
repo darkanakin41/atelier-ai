@@ -10,6 +10,7 @@ import { CHANGELOG_ENTRIES } from "@/lib/changelog";
 import { useSettings } from "@/store/settings";
 import { useAttentionSnooze } from "@/store/attentionSnooze";
 import { useWorkspaceGitSummary } from "@/store/workspaceGitSummary";
+import { registerTerminalBuffer } from "@/lib/terminalBufferRegistry";
 
 // --- Tauri stubs ---
 const winApi = vi.hoisted(() => ({
@@ -797,6 +798,30 @@ describe("header — needs-you chip", () => {
     fireEvent.click(screen.getByRole("button", { name: "1 needs you" }));
     expect(useSettings.getState().layout.mainView).toEqual({ kind: "attention" });
     expect(screen.getByTestId("attention-queue")).toBeInTheDocument();
+  });
+
+  it("shows the terminal transcript and changed files in the Attention Queue", () => {
+    mockStore.workspaces = [WORKBENCH];
+    mockStore.activeId = WORKBENCH.id;
+    mockStore.layouts = { [WORKBENCH.id]: { activeSessionId: "s1", root: leafRoot("blocked") } };
+    mockStore.blockedSessionCount = 1;
+    useWorkspaceGitSummary.setState({
+      byWorkspace: {
+        [WORKBENCH.id]: {
+          files: 1,
+          added: 8,
+          removed: 2,
+          entries: [{ path: "src/auth.ts", status: "M", added: 8, removed: 2 }],
+        },
+      },
+    });
+    const unregister = registerTerminalBuffer("s1", () => ["line from transcript"]);
+    renderApp();
+    fireEvent.click(screen.getByRole("button", { name: "1 needs you" }));
+    const queue = screen.getByTestId("attention-queue");
+    expect(within(queue).getByText("line from transcript")).toBeInTheDocument();
+    expect(within(queue).getAllByText("src/auth.ts").length).toBeGreaterThan(0);
+    unregister();
   });
 
   it("snoozes a session and shows the all-clear-for-now state", () => {
@@ -1786,7 +1811,7 @@ describe("workspace pane actions", () => {
     mockStore.workspaces = [WORKBENCH];
     mockStore.activeId = WORKBENCH.id;
     mockStore.layouts = { [WORKBENCH.id]: LAYOUT };
-    useWorkspaceGitSummary.setState({ byWorkspace: { [WORKBENCH.id]: { files: 2, added: 12, removed: 3 } } });
+    useWorkspaceGitSummary.setState({ byWorkspace: { [WORKBENCH.id]: { files: 2, added: 12, removed: 3, entries: [] } } });
     renderApp();
     fireEvent.click(screen.getByRole("button", { name: /2 changes/i }));
     expect(useSettings.getState().layout.panelActiveTabByWorkspace[WORKBENCH.id]).toBe("diff");

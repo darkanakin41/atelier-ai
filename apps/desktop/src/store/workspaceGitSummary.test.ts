@@ -25,22 +25,26 @@ beforeEach(() => {
 
 describe("summarizeFileDiff", () => {
   it("counts files and line totals", () => {
-    expect(summarizeFileDiff([file("a", 3, 1), file("b", 2, 4)])).toEqual({
+    expect(summarizeFileDiff([file("a", 3, 1), file("b", 2, 4)])).toMatchObject({
       files: 2,
       added: 5,
       removed: 5,
+      entries: [
+        { path: "a", status: "M", added: 3, removed: 1 },
+        { path: "b", status: "M", added: 2, removed: 4 },
+      ],
     });
   });
 
   it("returns zeroes for an empty list", () => {
-    expect(summarizeFileDiff([])).toEqual({ files: 0, added: 0, removed: 0 });
+    expect(summarizeFileDiff([])).toEqual({ files: 0, added: 0, removed: 0, entries: [] });
   });
 });
 
 describe("useWorkspaceGitSummary", () => {
   it("stores and clears a summary per workspace", () => {
     useWorkspaceGitSummary.getState().setSummary("ws1", [file("a", 2, 1)]);
-    expect(useWorkspaceGitSummary.getState().byWorkspace.ws1).toEqual({ files: 1, added: 2, removed: 1 });
+    expect(useWorkspaceGitSummary.getState().byWorkspace.ws1).toMatchObject({ files: 1, added: 2, removed: 1 });
     useWorkspaceGitSummary.getState().clear("ws1");
     expect(useWorkspaceGitSummary.getState().byWorkspace.ws1).toBeUndefined();
   });

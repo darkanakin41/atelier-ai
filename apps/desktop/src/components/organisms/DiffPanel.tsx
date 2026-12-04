@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
-import { ClipboardCopy, ListMinus, ListPlus, RefreshCw } from "lucide-react";
+import { ClipboardCopy, ListMinus, ListPlus, RefreshCw, Send } from "lucide-react";
 import { toast } from "sonner";
 import { computeDiffStat, type DiffScope, type FileDiff } from "@/lib/gitDiff";
 import { copyText } from "@/lib/terminalClipboard";
@@ -53,6 +53,7 @@ type Props = {
   // workspace root changes — otherwise a message typed for one repo would
   // survive a switch to another and could be committed there instead.
   commitBoxKey?: string;
+  onSendReview?: (brief: string) => boolean | void;
 };
 
 const SCOPE_OPTIONS = ["all", "staged", "unstaged"] as const;
@@ -73,7 +74,7 @@ function buildReviewBrief(scope: DiffScope, rows: ReviewRow[], reviewed: Set<str
   ].join("\n");
 }
 
-export function DiffPanel({ files, status, error, scope, onScopeChange, updatedAt, onRefresh, refreshing = false, onOpenFile, selectRequest, onToggleStage, onStageAll, onUnstageAll, onDiscard, hasStagedChanges = false, onCommit, commitBoxKey }: Props) {
+export function DiffPanel({ files, status, error, scope, onScopeChange, updatedAt, onRefresh, refreshing = false, onOpenFile, selectRequest, onToggleStage, onStageAll, onUnstageAll, onDiscard, hasStagedChanges = false, onCommit, commitBoxKey, onSendReview }: Props) {
   const { confirm, confirmDialogJsx } = useConfirm();
   const list = useMemo(() => files ?? [], [files]);
   const [selectedPath, setSelectedPath] = useState<string | null>(list[0]?.path ?? null);
@@ -238,6 +239,13 @@ export function DiffPanel({ files, status, error, scope, onScopeChange, updatedA
     }
   };
 
+  const handleSendReview = () => {
+    if (!onSendReview) return;
+    const brief = buildReviewBrief(scope, reviewRows, reviewed);
+    const sent = onSendReview(`Please review these changes before continuing:\n\n${brief}`);
+    if (sent !== false) toast.success("Review notes inserted into the agent pane");
+  };
+
   const isLoading = files === null && !hasError;
 
   // formatRelativeTime is only recomputed on render, and local workspaces don't
@@ -257,6 +265,9 @@ export function DiffPanel({ files, status, error, scope, onScopeChange, updatedA
           <IconButton icon={RefreshCw} label="Refresh diff" size="sm" onClick={onRefresh} disabled={refreshing} />
           {list.length > 0 && (
             <IconButton icon={ClipboardCopy} label="Copy review brief" size="sm" onClick={handleCopyBrief} />
+          )}
+          {list.length > 0 && onSendReview && (
+            <IconButton icon={Send} label="Send review notes to agent" size="sm" onClick={handleSendReview} />
           )}
           {updatedAt !== null && (
             <span className="font-mono text-xs text-subtle-foreground">Updated {formatRelativeTime(updatedAt)}</span>

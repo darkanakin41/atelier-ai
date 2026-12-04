@@ -569,9 +569,10 @@ export function WorkspacePanel({
       (layout?.root ? collectLeaves(layout.root).find((l) => TERMINAL_PANE_KINDS.has(l.session.kind))?.session.sessionId : undefined);
     if (!sessionId) {
       toast.error("No terminal to insert into");
-      return;
+      return false;
     }
     window.dispatchEvent(new CustomEvent(`insert-text:${sessionId}`, { detail: text }));
+    return true;
   };
 
   const handleInsertIntoTerminal = (path: string) => dispatchInsertText(quotePathForShell(path));
@@ -865,6 +866,7 @@ export function WorkspacePanel({
           hasStagedChanges={hasStagedChanges}
           onCommit={handleCommit}
           commitBoxKey={`${activeRoot}:${remoteHost ?? ""}`}
+          onSendReview={(brief) => dispatchInsertText(brief)}
         />
       </div>
       {/* Preview tab — floating-browser controls only; the rendered page itself
