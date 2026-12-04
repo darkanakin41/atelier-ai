@@ -345,7 +345,7 @@ export function UsageView({ onClose }: Props) {
         ) : (
           <div className="flex flex-col gap-2">
             {sortedRows.length > 0 && (
-              <table className="w-full border-collapse">
+              <table data-testid="usage-ledger" className="w-full border-collapse">
                 <thead>
                   <tr className="border-b border-border/50">
                     <th className="px-1 py-1.5" aria-hidden="true" />

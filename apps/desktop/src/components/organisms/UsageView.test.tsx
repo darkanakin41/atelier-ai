@@ -141,7 +141,7 @@ describe("UsageView", () => {
       remoteUsage: { days: [], files: [fileFor("s2", TODAY, "claude-sonnet-4-6", 20)] },
     });
     render(<UsageView onClose={onClose} />);
-    const table = await screen.findByRole("table");
+    const table = await screen.findByTestId("usage-ledger");
     const before = within(table).getAllByRole("row").length;
     fireEvent.click(screen.getByRole("button", { name: "vps" }));
     await waitFor(() => expect(within(table).getAllByRole("row")).toHaveLength(before - 1));
@@ -195,10 +195,10 @@ describe("UsageView", () => {
     expect(screen.getAllByText("Unattributed").length).toBeGreaterThan(0);
 
     fireEvent.click(screen.getAllByText("Frontend")[0]);
-    await waitFor(() => expect(screen.getAllByRole("row")).toHaveLength(3)); // header + 1 data row + totals
+    await waitFor(() => expect(within(screen.getByTestId("usage-ledger")).getAllByRole("row")).toHaveLength(3)); // header + 1 data row + totals
 
     fireEvent.click(screen.getAllByText("Frontend")[0]);
-    await waitFor(() => expect(screen.getAllByRole("row").length).toBeGreaterThan(3));
+    await waitFor(() => expect(within(screen.getByTestId("usage-ledger")).getAllByRole("row").length).toBeGreaterThan(3));
   });
 
   it("sorts rows by column, toggling ascending then descending on repeat click", async () => {
@@ -228,7 +228,7 @@ describe("UsageView", () => {
     render(<UsageView onClose={onClose} />);
     await screen.findAllByText("Zeta");
 
-    const rowOrder = () => screen.getAllByRole("row").slice(1, -1).map((r) => r.textContent ?? "");
+    const rowOrder = () => within(screen.getByTestId("usage-ledger")).getAllByRole("row").slice(1, -1).map((r) => r.textContent ?? "");
 
     fireEvent.click(screen.getByRole("button", { name: /^Workspace/ }));
     await waitFor(() => expect(rowOrder()[0]).toContain("Alpha"));
@@ -246,7 +246,7 @@ describe("UsageView", () => {
     });
     render(<UsageView onClose={onClose} />);
     await screen.findAllByText("2.0M");
-    const table = screen.getByRole("table");
+    const table = screen.getByTestId("usage-ledger");
     expect(within(table).getByText("$6.00")).toBeInTheDocument();
   });
 
