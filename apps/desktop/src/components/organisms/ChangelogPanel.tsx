@@ -46,7 +46,7 @@ export function ChangelogPanel() {
 
       {projectUrl && (
         <a
-          href={`${projectUrl}/-/blob/main/CHANGELOG.md`}
+          href={`${projectUrl}/blob/main/CHANGELOG.md`}
           target="_blank"
           rel="noreferrer"
           className="flex items-center gap-1 self-start font-mono text-xs text-subtle-foreground hover:text-foreground hover:underline"

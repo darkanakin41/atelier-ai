@@ -71,14 +71,14 @@ describe("ChangelogPanel", () => {
   it("links out to the full changelog derived from the latest entry's compare URL", () => {
     mockEntries.push({
       version: "2.0.0",
-      compareUrl: "https://gitlab.example.com/project/atelier-ai/compare/v1.0.0...v2.0.0",
+      compareUrl: "https://github.com/darkanakin41/atelier-ai/compare/v1.0.0...v2.0.0",
       date: "2026-07-02",
       body: "* new",
     });
     render(<ChangelogPanel />);
     expect(screen.getByRole("link", { name: /view full changelog/i })).toHaveAttribute(
       "href",
-      "https://gitlab.example.com/project/atelier-ai/-/blob/main/CHANGELOG.md",
+      "https://github.com/darkanakin41/atelier-ai/blob/main/CHANGELOG.md",
     );
   });
 
