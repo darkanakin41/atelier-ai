@@ -392,7 +392,7 @@ describe("Sidebar (expanded) empty state", () => {
   });
 });
 
-describe("Sidebar memoization (perf: gitlab#165)", () => {
+describe("Sidebar memoization", () => {
   it("does not re-walk pane trees or re-sort on a re-render that doesn't change workspaces/layouts", async () => {
     const { collectLeaves } = await import("@/lib/paneTree");
     mockWorkspaces = [makeWorkspace({ id: "ws-1" }), makeWorkspace({ id: "ws-2" })];
@@ -766,7 +766,7 @@ describe("Sidebar (collapsed) grouping", () => {
   });
 });
 
-describe("Sidebar active highlight vs. isWorkspaceView (gitlab#276)", () => {
+describe("Sidebar active highlight vs. isWorkspaceView", () => {
   it("expanded: highlights the active workspace's row when the workspace view is showing", () => {
     mockWorkspaces = [makeWorkspace({ id: "ws-1" })];
     mockActiveId = "ws-1";

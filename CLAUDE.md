@@ -10,7 +10,7 @@ Project documentation lives in `docs/`:
 - `docs/architecture.md` — stack, monorepo layout, a "where things live" quick reference, components, PTY lifecycle, state flow, agent invocation
 - `docs/development.md` — prereqs, dev loop, gotchas, how to add agents / commands / components / plugins
 
-**Planning lives entirely in GitLab, not in docs.** Each version is a milestone; goals, scope, status, checklists, and open questions are issues (epics group tasks via an `epic::<slug>` label). There is no roadmap or plan document in `docs/` — check the [milestones](https://gitlab.local.darkanakin41.com/project/atelier-ai/-/milestones) for that.
+**Planning lives entirely in GitHub, not in docs.** Each version is a milestone; goals, scope, status, checklists, and open questions are issues. There is no roadmap or plan document in `docs/` — check the [milestones](https://github.com/darkanakin41/atelier-ai/milestones) for that.
 
 **Keep docs current as the project moves forward.** When a change alters how things fit together (a new Tauri command, a new agent shape, a new gotcha, a backend piece landing), update the relevant `docs/*.md` in the same change. The README and this file are entry points; `docs/` is the source of truth for "how does this actually work."
 
@@ -23,7 +23,7 @@ Use `@atelier/shared` for types shared across packages.
 - Don't add error handling, fallbacks, or validation for scenarios that can't happen. Trust internal call sites and framework guarantees. Only validate at boundaries (user input, OS calls, external IO).
 - Prefer editing existing files over creating new ones. Don't introduce premature abstractions — three similar lines beats a half-baked helper.
 - For Tauri commands: add them to the relevant module under `apps/desktop/src-tauri/src/commands/` (or a new module if none fits). Expose them via `tauri::generate_handler![...]` in `lib.rs`.
-- **Any branch touching `apps/desktop/src-tauri/` must merge `origin/main` and then pass `pnpm check:rust` on Windows before the MR is opened or merged.** CI never compiles Rust (`rust:check` is disabled, and it runs on Linux, which strips `#[cfg(windows)]` code), so this local run is the only gate. See "Pre-merge checks" in `docs/development.md`.
+- **Any branch touching `apps/desktop/src-tauri/` must merge `origin/main` and then pass `pnpm check:rust` on Windows before the PR is opened or merged.** CI only cross-compiles Rust from Linux (`rust-check-windows-cross`), which cannot catch MSVC-only failures, so this local run is the only authoritative gate. See "Pre-merge checks" in `docs/development.md`.
 - For new agents: add an entry to `AGENTS` in `apps/desktop/src/lib/agents.ts`. On Windows, host the agent under `pwsh.exe -NoLogo -NoProfile -Command <agent>` so `.cmd` shims resolve.
 
 ### Testing

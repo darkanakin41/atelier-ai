@@ -73,7 +73,7 @@ describe("StatusBar", () => {
     expect(root).not.toHaveClass("invisible");
   });
 
-  it("is visually and semantically hidden without unmounting when hidden is true (gitlab#370)", () => {
+  it("is visually and semantically hidden without unmounting when hidden is true", () => {
     render(<StatusBar sessionCount={0} hidden />);
     const root = screen.getByText("0 sessions").parentElement!;
     expect(root).toHaveAttribute("aria-hidden", "true");

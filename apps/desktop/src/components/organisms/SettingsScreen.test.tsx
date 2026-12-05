@@ -797,7 +797,7 @@ describe("SettingsScreen — tabs", () => {
     expect(await screen.findByText("This machine")).toBeInTheDocument();
   });
 
-  it("falls back to the first tab when the persisted tab no longer exists (gitlab#346)", () => {
+  it("falls back to the first tab when the persisted tab no longer exists", () => {
     renderSettings(vi.fn(), "usage");
     expect(screen.getByRole("tab", { name: "General" })).toHaveAttribute("aria-selected", "true");
     expect(screen.getByText("Terminal font size")).toBeInTheDocument();
@@ -956,7 +956,7 @@ describe("SettingsScreen — grouped tab list", () => {
 });
 
 describe("SettingsScreen — Machines tab", () => {
-  it("Escape closes a nested dialog without closing Settings behind it (gitlab#367)", async () => {
+  it("Escape closes a nested dialog without closing Settings behind it", async () => {
     setupSettings(14);
     invoke.mockImplementation((cmd: string) => {
       if (cmd === "read_local_claude_account")
@@ -978,7 +978,7 @@ describe("SettingsScreen — Machines tab", () => {
   });
 });
 
-describe("SettingsScreen — Escape with a nested Select open (gitlab#367)", () => {
+describe("SettingsScreen — Escape with a nested Select open", () => {
   it("Escape closes an open Select without closing Settings behind it", async () => {
     const onClose = vi.fn();
     const user = userEvent.setup();

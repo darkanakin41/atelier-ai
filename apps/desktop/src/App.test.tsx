@@ -2419,7 +2419,7 @@ describe("navbar — Settings and version buttons", () => {
     expect(screen.getByTestId("settings-screen").getAttribute("data-active-tab")).toBe("machines");
   });
 
-  it("re-clicking the Settings gear while Settings is already open preserves the current tab (gitlab#276)", () => {
+  it("re-clicking the Settings gear while Settings is already open preserves the current tab", () => {
     render(<App />);
     act(() => { commandPaletteApi.props?.onOpenSettings("usage"); });
     expect(screen.getByTestId("settings-screen").getAttribute("data-active-tab")).toBe("usage");
@@ -2432,7 +2432,7 @@ describe("navbar — Settings and version buttons", () => {
     expect(screen.getByTestId("settings-screen").getAttribute("data-active-tab")).toBe("usage");
   });
 
-  it("reopening Settings after closing it returns to the last tab viewed, not General (gitlab#369)", () => {
+  it("reopening Settings after closing it returns to the last tab viewed, not General", () => {
     render(<App />);
     const header = document.querySelector<HTMLElement>("header[data-tauri-drag-region]")!;
     fireEvent.click(within(header).getByRole("button", { name: "Settings" }));
@@ -2448,7 +2448,7 @@ describe("navbar — Settings and version buttons", () => {
     expect(screen.getByTestId("settings-screen").getAttribute("data-active-tab")).toBe("sshHosts");
   });
 
-  it("hides the StatusBar while Settings is open, so it doesn't keep reporting the hidden workspace's session count (gitlab#370)", () => {
+  it("hides the StatusBar while Settings is open, so it doesn't keep reporting the hidden workspace's session count", () => {
     mockStore.workspaces = [WORKBENCH];
     mockStore.activeId = WORKBENCH.id;
     mockStore.layouts = { [WORKBENCH.id]: { activeSessionId: "s1", root: leafRoot("idle") } };
@@ -2464,12 +2464,12 @@ describe("navbar — Settings and version buttons", () => {
     expect(statusBar()).toHaveAttribute("aria-hidden", "false");
   });
 
-  it("hides the StatusBar in the no-active-workspace Dashboard fallback, so it isn't rendered under the Dashboard overlay too (gitlab#370)", () => {
+  it("hides the StatusBar in the no-active-workspace Dashboard fallback, so it isn't rendered under the Dashboard overlay too", () => {
     render(<App />);
     expect(screen.getByText("0 sessions").parentElement).toHaveAttribute("aria-hidden", "true");
   });
 
-  it("hides the StatusBar while the Dashboard overlay is open via the header button (gitlab#370)", () => {
+  it("hides the StatusBar while the Dashboard overlay is open via the header button", () => {
     mockStore.workspaces = [WORKBENCH];
     mockStore.activeId = WORKBENCH.id;
     mockStore.layouts = { [WORKBENCH.id]: { activeSessionId: "s1", root: leafRoot("idle") } };
@@ -2479,7 +2479,7 @@ describe("navbar — Settings and version buttons", () => {
     expect(screen.getByText("1 session").parentElement).toHaveAttribute("aria-hidden", "true");
   });
 
-  it("hides the StatusBar while the Project overlay is open (gitlab#370)", () => {
+  it("hides the StatusBar while the Project overlay is open", () => {
     mockStore.workspaces = [WORKBENCH];
     mockStore.activeId = WORKBENCH.id;
     mockStore.layouts = { [WORKBENCH.id]: { activeSessionId: "s1", root: leafRoot("idle") } };
@@ -2494,7 +2494,7 @@ describe("navbar — Settings and version buttons", () => {
     expect(screen.getByTestId("usage-view")).toBeInTheDocument();
   });
 
-  it("marks the Settings header button current only while Settings is open (gitlab#276)", () => {
+  it("marks the Settings header button current only while Settings is open", () => {
     mockStore.workspaces = [WORKBENCH];
     mockStore.activeId = WORKBENCH.id;
     mockStore.layouts = { [WORKBENCH.id]: { activeSessionId: "s1", root: leafRoot("idle") } };
@@ -2510,7 +2510,7 @@ describe("navbar — Settings and version buttons", () => {
     expect(settingsButton).not.toHaveAttribute("aria-current");
   });
 
-  it("marks the Dashboard header button current only while the Dashboard overlay is open (gitlab#276)", () => {
+  it("marks the Dashboard header button current only while the Dashboard overlay is open", () => {
     mockStore.workspaces = [WORKBENCH];
     mockStore.activeId = WORKBENCH.id;
     mockStore.layouts = { [WORKBENCH.id]: { activeSessionId: "s1", root: leafRoot("idle") } };
@@ -2526,7 +2526,7 @@ describe("navbar — Settings and version buttons", () => {
     expect(dashboardButton).not.toHaveAttribute("aria-current");
   });
 
-  it("marks the Dashboard header button current for the no-active-workspace fallback, not just the explicit Dashboard view (gitlab#276)", () => {
+  it("marks the Dashboard header button current for the no-active-workspace fallback, not just the explicit Dashboard view", () => {
     mockStore.workspaces = [];
     mockStore.activeId = null;
     render(<App />);
@@ -2537,7 +2537,7 @@ describe("navbar — Settings and version buttons", () => {
     expect(dashboardButton).toHaveAttribute("aria-current", "true");
   });
 
-  it("passes isWorkspaceView=true to the Sidebar in the workspace view, false once Settings/Dashboard/a Project screen is open (gitlab#276)", () => {
+  it("passes isWorkspaceView=true to the Sidebar in the workspace view, false once Settings/Dashboard/a Project screen is open", () => {
     mockStore.workspaces = [WORKBENCH];
     mockStore.activeId = WORKBENCH.id;
     mockStore.layouts = { [WORKBENCH.id]: { activeSessionId: "s1", root: leafRoot("idle") } };
@@ -2770,7 +2770,7 @@ describe("toolbar breadcrumb", () => {
     expect(within(breadcrumb).getByText("General")).toBeInTheDocument();
   });
 
-  it("clicking the Settings breadcrumb segment resets to the General tab and persists it as the last-viewed tab (gitlab#369)", () => {
+  it("clicking the Settings breadcrumb segment resets to the General tab and persists it as the last-viewed tab", () => {
     renderApp();
     const header = document.querySelector<HTMLElement>("header[data-tauri-drag-region]")!;
     fireEvent.click(within(header).getByRole("button", { name: "Settings" }));

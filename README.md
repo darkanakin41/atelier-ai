@@ -4,7 +4,7 @@ A self-hosted Agent Development Environment.
 
 Atelier is a desktop app for driving Claude Code (and later other agents) — pick a folder, pick an agent, launch it in an embedded terminal, local or over SSH.
 
-> Current scope, status, and roadmap live in [GitLab milestones](https://gitlab.local.darkanakin41.com/project/atelier-ai/-/milestones) — not here.
+> Current scope, status, and roadmap live in [GitHub milestones](https://github.com/darkanakin41/atelier-ai/milestones) and [issues](https://github.com/darkanakin41/atelier-ai/issues) — not here.
 
 ## Stack
 
@@ -63,7 +63,7 @@ docs/
 See `docs/` for in-depth references:
 
 - [`docs/vision.md`](docs/vision.md) — the short "what and why"
-- [GitLab milestones](https://gitlab.local.darkanakin41.com/project/atelier-ai/-/milestones) — scope, status, roadmap, and open questions (issues) — the only source for planning
+- [GitHub milestones](https://github.com/darkanakin41/atelier-ai/milestones) — scope, status, roadmap, and open questions (issues) — the only source for planning
 - [`docs/architecture.md`](docs/architecture.md) — system architecture and runtime flow
 - [`docs/development.md`](docs/development.md) — local setup, dev loop, gotchas, how-to recipes
 
@@ -73,3 +73,7 @@ See `docs/` for in-depth references:
 * [stablyai/orca](https://github.com/stablyai/orca)
 * [ogulcancelik/herdr](https://github.com/ogulcancelik/herdr)
 * [Conductor](https://www.conductor.build/) — macOS app for parallel Claude Code + Codex agents, each in an isolated git worktree (built-in diff viewer, PR creation, run/preview)
+
+## Licence
+
+Apache-2.0, see [LICENSE](LICENSE).
