@@ -1,0 +1,12 @@
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Known false positives"
+paths = [
+  # Fixtures of the secret redaction tests: AWS's documented example keys, the jwt.io sample token and placeholders.
+  '''packages/shared/src/types/grabPayload\.test\.ts''',
+  '''apps/backend/src/lib/redact\.test\.ts''',
+  '''apps/backend/src/ws/pty-ingest\.test\.ts''',
+  '''apps/desktop/src/lib/usePreviewGrabMode\.test\.ts''',
+]
