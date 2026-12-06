@@ -42,9 +42,11 @@ export const AGENTS: Record<
   opencode: {
     label: "OpenCode",
     command: "pwsh.exe",
-    args: ["-NoLogo", "-NoProfile", "-Command", "opencode tui"],
+    args: ["-NoLogo", "-NoProfile", "-Command", "opencode"],
+    // OpenCode v2 dropped the `tui` subcommand and rejects `--model` on its
+    // root TUI command (only `run`/`mini` accept it).
     capabilities: {
-      supportsModel: true,
+      supportsModel: false,
       supportsPlanMode: false,
       supportsScreenClassifyFallback: false,
       supportsSessionResume: false,
@@ -81,8 +83,8 @@ export const AGENTS: Record<
   },
 };
 
-// The first token of an agent's final launch arg (e.g. "claude" from "claude",
-// "opencode" from "opencode tui") is the binary that must resolve on PATH.
+// The first token of an agent's final launch arg is the binary that must
+// resolve on PATH.
 export function agentBinaryName(agentId: AgentId): string {
   const agent = AGENTS[agentId];
   const cliInvocation = agent.args[agent.args.length - 1];

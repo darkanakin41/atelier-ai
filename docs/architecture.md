@@ -617,8 +617,8 @@ export const AGENTS: Record<AgentId, {
   opencode: {
     label: "OpenCode",
     command: "pwsh.exe",
-    args: ["-NoLogo", "-NoProfile", "-Command", "opencode tui"],
-    capabilities: { supportsModel: true, supportsPlanMode: false },
+    args: ["-NoLogo", "-NoProfile", "-Command", "opencode"],
+    capabilities: { supportsModel: false, supportsPlanMode: false },
   },
 };
 ```
