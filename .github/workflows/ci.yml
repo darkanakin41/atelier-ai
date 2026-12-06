@@ -190,10 +190,8 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ needs.release.outputs.tag }}
         run: |
-          notes=$(gh release view "$TAG" --json body --jq .body)
-          test -n "$notes" || { echo "No release notes found for $TAG, skipping changelog sync"; exit 0; }
-          printf '%s\n\n' "$notes" | cat - CHANGELOG.md > CHANGELOG.md.new
-          mv CHANGELOG.md.new CHANGELOG.md
+          scripts/prepend-release-notes.sh "$TAG"
+          git diff --quiet CHANGELOG.md && { echo "No release notes to sync for $TAG"; exit 0; }
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add CHANGELOG.md
@@ -204,3 +202,16 @@ jobs:
             git pull --rebase origin main
             sleep 2
           done
+
+  # A tag pushed with GITHUB_TOKEN starts no workflow, so the bundles of a new release are built from here.
+  bundles:
+    needs: release
+    if: needs.release.outputs.tag != ''
+    permissions:
+      contents: write
+    uses: ./.github/workflows/release.yml
+    with:
+      tag: ${{ needs.release.outputs.tag }}
+    secrets:
+      TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+      TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
