@@ -25,7 +25,8 @@ pub struct AppDiagnostics {
 pub fn get_app_diagnostics(app: tauri::AppHandle) -> AppDiagnostics {
     let os_info = os_info::get();
     AppDiagnostics {
-        version: env!("CARGO_PKG_VERSION").to_string(),
+        // The release build injects the tag into the Tauri config; Cargo.toml keeps a placeholder version.
+        version: app.package_info().version.to_string(),
         commit_hash: env!("GIT_HASH").to_string(),
         os: os_info.os_type().to_string(),
         os_version: os_info.version().to_string(),

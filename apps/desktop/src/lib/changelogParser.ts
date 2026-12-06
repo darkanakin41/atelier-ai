@@ -38,6 +38,14 @@ export function compareVersions(a: string, b: string): number {
   return 0;
 }
 
+// The entries after `lastSeen` up to `current`: what the What's new dialog
+// lists after an update.
+export function entriesSince(entries: ChangelogEntry[], lastSeen: string, current: string): ChangelogEntry[] {
+  return entries.filter(
+    ({ version }) => compareVersions(version, lastSeen) > 0 && compareVersions(version, current) <= 0,
+  );
+}
+
 // Derives the project's base URL from an entry's compareUrl (e.g.
 // "https://host/project/atelier-ai/compare/v1...v2" ->
 // "https://host/project/atelier-ai") so the changelog's "View full

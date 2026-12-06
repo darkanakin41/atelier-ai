@@ -50,3 +50,7 @@ test-results
 
 # Superpowers brainstorm sessions
 .superpowers/
+
+# Updater signing key pair, see docs/releasing.md
+.updater.key
+.updater.key.pub

@@ -4,6 +4,8 @@ version = "0.1.0"
 description = "A Tauri App"
 authors = ["you"]
 edition = "2021"
+license = "Apache-2.0"
+repository = "https://github.com/darkanakin41/atelier-ai"
 
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
 
@@ -29,6 +31,7 @@ tauri-plugin-store = "2"
 tauri-plugin-clipboard-manager = "2"
 tauri-plugin-http = "2"
 tauri-plugin-notification = "2"
+tauri-plugin-updater = "2"
 # default-features off to drop native-tls: the project already standardises on
 # rustls (see the reqwest dep further down), so reuse that TLS stack for the
 # Sentry transport too instead of linking a second one. No tauri-plugin-sentry:
@@ -68,6 +71,10 @@ futures = "0.3"
 # already resolved transitively via arboard (tauri-plugin-clipboard-manager), so this adds
 # no new crate to the dependency tree, just a direct version pin with a minimal feature set.
 image = { version = "0.25", default-features = false, features = ["png"] }
+
+[dev-dependencies]
+# A mock app runs the updater against a local server in the tests of commands/updates.rs.
+tauri = { version = "2", features = ["test"] }
 
 # Needed by lib.rs's ICoreWebView2Settings3::SetAreBrowserAcceleratorKeysEnabled call, which
 # stops WebView2 from swallowing Ctrl+F/Ctrl+P/F3 before they reach our own in-app search.

@@ -22,6 +22,7 @@ import { FormRow } from "@/components/molecules/FormRow";
 import { MachineAccounts } from "@/components/organisms/MachineAccounts";
 import { ChangelogPanel } from "@/components/organisms/ChangelogPanel";
 import { AboutDiagnostics } from "@/components/organisms/AboutDiagnostics";
+import { AboutUpdates } from "@/components/organisms/AboutUpdates";
 import { CHANGELOG_ENTRIES } from "@/lib/changelog";
 import { type AgentId } from "@/lib/agents";
 import {
@@ -462,6 +463,7 @@ export function SettingsScreen({
     about: (
       <>
         <AboutDiagnostics />
+        <AboutUpdates />
         <ChangelogPanel />
       </>
     ),

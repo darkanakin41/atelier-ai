@@ -8,9 +8,8 @@ Claude Code today is a per-machine experience: state, history, MCP servers, and 
 
 ## Repository
 
-- **Local path:** `G:\projects\node\atelier-ai`
-- **Remote:** https://gitlab.local.darkanakin41.com/project/atelier-ai
+- **Remote:** https://github.com/darkanakin41/atelier-ai
 
 ---
 
-Planning (goals, scope, roadmap, milestones, open questions) lives entirely in GitLab now — see the [milestones](https://gitlab.local.darkanakin41.com/project/atelier-ai/-/milestones) and their issues, not this file.
+Planning (goals, scope, roadmap, milestones, open questions) lives entirely in GitHub — see the [milestones](https://github.com/darkanakin41/atelier-ai/milestones) and their issues, not this file.

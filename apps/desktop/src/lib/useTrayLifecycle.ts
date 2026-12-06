@@ -1,7 +1,7 @@
 import { useEffect, useRef } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { listen } from "@tauri-apps/api/event";
-import { collectLeaves } from "@/lib/paneTree";
+import { hasRunningAgents } from "@/lib/runningAgents";
 import type { WorkspaceLayout } from "@/store/workspaces";
 import type { ConfirmOptions } from "@/lib/useConfirm";
 import { useSettings } from "@/store/settings";
@@ -24,14 +24,7 @@ export function useTrayLifecycle(
     let unlisten: (() => void) | undefined;
     let disposed = false;
     listen("tray://quit-requested", async () => {
-      const anyBusy = Object.values(layoutsRef.current).some(
-        (l) =>
-          l.root &&
-          collectLeaves(l.root).some(
-            (leaf) => leaf.session.status === "working" || leaf.session.status === "blocked",
-          ),
-      );
-      if (anyBusy) {
+      if (hasRunningAgents(layoutsRef.current)) {
         const ok = await confirmQuit({
           title: "Agents are still running",
           description: "Quit anyway? Running sessions will be terminated.",

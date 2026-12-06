@@ -85,8 +85,7 @@ const OPENCODE_PLUGIN: JsPluginConfig = JsPluginConfig {
 };
 
 // Codex's hook config is the same JSON hook-array shape Claude uses, just a
-// different file and event names — see docs/superpowers/specs/2026-07-08
-// -provider-abstraction-opencode-design.md §2. Proves the family is pure data:
+// different file and event names. Proves the family is pure data:
 // adding this agent required no new Rust logic, only a new JsonHookConfig.
 const CODEX_HOOKS: JsonHookConfig = JsonHookConfig {
     path_components: &[".codex", "hooks.json"],

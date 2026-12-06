@@ -38,6 +38,7 @@ How Atelier is wired together. Update this file whenever the structure changes.
 | SSH connection + remote fs | `apps/desktop/src-tauri/src/commands/ssh.rs` (incl. per-host hostname/user/port/identity file), `commands::ssh_connection_test`, `commands::remote_file` |
 | Agent status hooks (install/uninstall) | `apps/desktop/src-tauri/src/commands/status_hooks.rs` |
 | Agent status watch (local file + remote SSH poll) | `apps/desktop/src-tauri/src/commands/status_watch.rs`, `apps/desktop/src/lib/statusTransport.ts` |
+| App updates and What's new | `apps/desktop/src-tauri/src/commands/updates.rs`, `apps/desktop/src/store/updates.ts`, `apps/desktop/src/lib/useWhatsNew.ts`; release flow in `docs/releasing.md` |
 
 ## Keyboard shortcuts
 

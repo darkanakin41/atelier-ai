@@ -1,0 +1,217 @@
+name: CI
+
+# Typecheck, lint, unit tests and the Rust cross-compile check, then semantic-release on main.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  COREPACK_ENABLE_DOWNLOAD_PROMPT: 0
+
+jobs:
+  typecheck:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 26
+      - run: |
+          corepack enable
+          pnpm install --frozen-lockfile
+          pnpm typecheck
+
+  lint-desktop:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 26
+      - run: |
+          corepack enable
+          pnpm install --frozen-lockfile
+          pnpm --filter @atelier/desktop lint
+
+  unit-shared:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 26
+      - run: |
+          corepack enable
+          pnpm install --frozen-lockfile
+          pnpm --filter @atelier/shared test:ci
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: shared-coverage
+          path: packages/shared/coverage/
+          retention-days: 7
+
+  # 8 shards, each running an eighth of the suite: coverage instrumentation is memory-heavy per shard.
+  # Each shard writes a Vitest blob report; unit-desktop-report merges them into one JUnit + coverage result.
+  unit-desktop:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6, 7, 8]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 26
+      - run: |
+          corepack enable
+          pnpm install --frozen-lockfile
+          pnpm --filter @atelier/desktop test:ci:shard --shard=${{ matrix.shard }}/8 --outputFile=.vitest-reports/blob-${{ matrix.shard }}.json
+      # An artifact name can be uploaded only once per run, so each shard gets its own.
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: desktop-blob-report-${{ matrix.shard }}
+          # upload-artifact skips hidden paths by default, and Vitest writes the blobs under .vitest-reports
+          path: apps/desktop/.vitest-reports/
+          include-hidden-files: true
+          retention-days: 1
+
+  unit-desktop-report:
+    needs: [unit-desktop]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: desktop-blob-report-*
+          merge-multiple: true
+          path: apps/desktop/.vitest-reports
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 26
+      - run: |
+          corepack enable
+          pnpm install --frozen-lockfile
+          pnpm --filter @atelier/desktop test:ci:merge
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: desktop-coverage
+          path: apps/desktop/coverage/
+          retention-days: 7
+
+  # Cross-compiles the src-tauri crate to x86_64-pc-windows-gnu with mingw-w64: cfg attributes follow the target
+  # triple, so #[cfg(windows)] code is compiled for real without a Windows runner. It is a check, not a native build:
+  # `pnpm check:rust` on a Windows host stays the authoritative gate (see docs/development.md).
+  rust-check-windows-cross:
+    runs-on: ubuntu-latest
+    env:
+      SCCACHE_VERSION: "0.16.0"
+      SCCACHE_SHA256: "aec995a83ad3dff3d14b6314e08858b7b73d35ca85a5bcf3d3a9ec07dee35588"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends mingw-w64 pkg-config libssl-dev
+          rustup toolchain install stable --profile minimal
+          rustup target add x86_64-pc-windows-gnu
+          curl -fsSL -o /tmp/sccache.tar.gz "https://github.com/mozilla/sccache/releases/download/v${SCCACHE_VERSION}/sccache-v${SCCACHE_VERSION}-x86_64-unknown-linux-musl.tar.gz"
+          echo "${SCCACHE_SHA256}  /tmp/sccache.tar.gz" | sha256sum -c -
+          tar xz -C /tmp -f /tmp/sccache.tar.gz
+          install -m 0755 "/tmp/sccache-v${SCCACHE_VERSION}-x86_64-unknown-linux-musl/sccache" "$HOME/.cargo/bin/sccache"
+      - env:
+          CC_x86_64_pc_windows_gnu: x86_64-w64-mingw32-gcc
+          CARGO_TARGET_X86_64_PC_WINDOWS_GNU_LINKER: x86_64-w64-mingw32-gcc
+          CARGO_INCREMENTAL: 0
+          RUSTC_WRAPPER: sccache
+        run: |
+          cargo check --manifest-path apps/desktop/src-tauri/Cargo.toml --target x86_64-pc-windows-gnu --all-targets
+          sccache --show-stats
+
+  # Tags the next version from the conventional commits once main is green, and creates its GitHub release.
+  release:
+    needs: [typecheck, lint-desktop, unit-shared, unit-desktop, unit-desktop-report, rust-check-windows-cross]
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    outputs:
+      tag: ${{ steps.tag.outputs.tag }}
+    steps:
+      # semantic-release pushes the tag with the credentials the checkout keeps.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+      - run: npm install -g semantic-release@25.0.9 conventional-changelog-conventionalcommits@8.0.0
+      # The output is the new tag only: a rerun on a released commit must not sync its notes again.
+      - id: tag
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          released=$(git tag --points-at HEAD --list 'v*')
+          semantic-release
+          [ -n "$released" ] || echo "tag=$(git tag --points-at HEAD --list 'v*' | head -1)" >> "$GITHUB_OUTPUT"
+
+  # semantic-release writes the notes to the GitHub release only. The desktop build bundles CHANGELOG.md, and that
+  # build is manual, so the notes are committed to main here. A tag pushed with GITHUB_TOKEN starts no workflow, so
+  # this runs after the release job rather than on the tag, and its own push to main starts no CI run either.
+  changelog:
+    needs: release
+    if: needs.release.outputs.tag != ''
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+      - env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.release.outputs.tag }}
+        run: |
+          scripts/prepend-release-notes.sh "$TAG"
+          git diff --quiet CHANGELOG.md && { echo "No release notes to sync for $TAG"; exit 0; }
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add CHANGELOG.md
+          git commit -m "docs(changelog): sync $TAG [skip ci]"
+          for i in 1 2 3; do
+            git push origin HEAD:main && break
+            [ "$i" = 3 ] && { echo "Push failed after 3 attempts"; exit 1; }
+            git pull --rebase origin main
+            sleep 2
+          done
+
+  # A tag pushed with GITHUB_TOKEN starts no workflow, so the bundles of a new release are built from here.
+  bundles:
+    needs: release
+    if: needs.release.outputs.tag != ''
+    permissions:
+      contents: write
+    uses: ./.github/workflows/release.yml
+    with:
+      tag: ${{ needs.release.outputs.tag }}
+    secrets:
+      TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+      TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}

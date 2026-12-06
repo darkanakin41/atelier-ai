@@ -62,9 +62,8 @@ export const AGENTS: Record<
   },
   // Second example non-Claude provider, proving the abstraction extends
   // without touching buildCommand/usePtySession: only this map entry plus a
-  // matching JsonHookConfig in status_integration.rs (data, not new logic —
-  // see docs/superpowers/specs/2026-07-08-provider-abstraction-opencode-design.md
-  // §2) were added. Launch flag support is left conservatively off rather
+  // matching JsonHookConfig in status_integration.rs (data, not new logic)
+  // were added. Launch flag support is left conservatively off rather
   // than guessed, since Codex's CLI flags weren't verified for this pass.
   codex: {
     label: "Codex",

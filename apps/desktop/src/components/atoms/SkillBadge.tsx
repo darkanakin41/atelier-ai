@@ -20,7 +20,7 @@ export function SkillBadge({ badge, pluginName }: { badge: Badge; pluginName?: s
   return (
     <Chip
       // A specific plugin gets a color auto-generated from its name (same
-      // deterministic hash-to-hue helper this app already uses for GitLab
+      // deterministic hash-to-hue helper this app already uses for ticket
       // label chips) so several plugins' skills stay visually distinguishable
       // in a mixed list — the generic "Local"/"Plugin" badges stay on their
       // existing semantic tones, since there's no per-source name to color by.

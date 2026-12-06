@@ -80,9 +80,11 @@ export type Settings = {
   // Opt-in Sentry error reporting (frontend: @/lib/telemetry.ts; backend:
   // read straight from this same settings.json in src-tauri's lib.rs).
   telemetryEnabled: boolean;
-  // Version the user last viewed on Settings > About — drives the "new
-  // version" dot on the header's Settings gear (#275).
+  // Version the user last viewed on Settings > About or in the What's new
+  // dialog — drives that dialog and the "new version" dot on the header's
+  // Settings gear (#275).
   lastSeenVersion?: string;
+  checkUpdates: boolean;
   // Whether the Usage view should lead with quota (Subscription — dollar
   // figures are fictional) or with USD (API credits, pay-as-you-go). See #357.
   billingPlan: BillingPlan;
@@ -119,6 +121,7 @@ const DEFAULTS: Settings = {
   previewBrowserPath: undefined,
   telemetryEnabled: false,
   lastSeenVersion: undefined,
+  checkUpdates: true,
   billingPlan: "apiCredits",
   usageBudgetUsd: 0,
   onboardingTipsDismissed: false,
@@ -150,6 +153,7 @@ function serialize(s: Settings): Settings {
     previewBrowserPath: s.previewBrowserPath,
     telemetryEnabled: s.telemetryEnabled,
     lastSeenVersion: s.lastSeenVersion,
+    checkUpdates: s.checkUpdates,
     billingPlan: s.billingPlan,
     usageBudgetUsd: s.usageBudgetUsd,
     onboardingTipsDismissed: s.onboardingTipsDismissed,

@@ -1,6 +1,8 @@
 {
   "name": "atelier-ai",
   "private": true,
+  "license": "Apache-2.0",
+  "repository": "https://github.com/darkanakin41/atelier-ai",
   "version": "0.0.0",
   "packageManager": "pnpm@11.0.9",
   "scripts": {

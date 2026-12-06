@@ -19,7 +19,7 @@ const chip = (hue: number): CSSProperties => ({
   color: `oklch(0.85 0.10 ${hue}deg)`,
 });
 
-// Deterministic per-name label color (not the real GitLab label color).
+// Deterministic per-name label color (not the real tracker label color).
 export function labelColor(name: string): CSSProperties {
   return chip(hueOf(name));
 }

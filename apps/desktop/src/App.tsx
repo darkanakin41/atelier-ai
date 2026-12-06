@@ -41,11 +41,13 @@ import { AttentionQueue } from "@/components/organisms/AttentionQueue";
 import { MachinesScreen } from "@/components/organisms/MachinesScreen";
 import { WorkspaceCompare } from "@/components/organisms/WorkspaceCompare";
 import { ShortcutsModal } from "@/components/organisms/ShortcutsModal";
+import { WhatsNewDialog } from "@/components/organisms/WhatsNewDialog";
 import { NewWorkspaceDialog } from "@/components/organisms/NewWorkspaceDialog";
 import { NotificationCenter } from "@/components/organisms/NotificationCenter";
 import { useConfirm } from "@/lib/useConfirm";
 import { LaunchPopover } from "@/components/molecules/LaunchPopover";
 import { Breadcrumb } from "@/components/molecules/Breadcrumb";
+import { UpdateNotice } from "@/components/molecules/UpdateNotice";
 import { useUsageWarning } from "@/lib/useUsageWarning";
 import { useNotificationWatcher } from "@/lib/useNotificationWatcher";
 import { useGlobalStatusListener } from "@/lib/globalStatusListener";
@@ -56,6 +58,9 @@ import { getPanelWidthMax } from "@/lib/panelWidth";
 import { useElementWidth } from "@/lib/useElementWidth";
 import { SIDEBAR_WIDTH_MIN, resolveResponsiveLayout } from "@/lib/responsiveLayout";
 import { useAppBootstrap } from "@/lib/useAppBootstrap";
+import { useUpdateChecks } from "@/lib/useUpdateChecks";
+import { useInstallUpdate } from "@/lib/useInstallUpdate";
+import { useWhatsNew } from "@/lib/useWhatsNew";
 import { useGlobalShortcuts } from "@/lib/useGlobalShortcuts";
 import { buildAttentionQueueItems } from "@/lib/attentionQueueData";
 import { buildAttentionHandoffPrompt } from "@/lib/attentionHandoff";
@@ -196,6 +201,9 @@ function App() {
   useAppBootstrap();
   const { confirm: confirmQuit, confirmDialogJsx: quitConfirmDialogJsx } = useConfirm();
   const { requestClose: requestClosePane, confirmDialogJsx: closePaneConfirmDialogJsx } = useConfirmedPaneClose();
+  useUpdateChecks();
+  const { requestInstall: requestUpdateInstall, confirmDialogJsx: updateConfirmDialogJsx } = useInstallUpdate();
+  const whatsNew = useWhatsNew(CHANGELOG_ENTRIES);
   const activeProfiles = useHostProfiles(activeWorkspace?.remoteHost);
 
   const allProjects = useProjects((s) => s.projects);
@@ -1024,6 +1032,7 @@ function App() {
               <TooltipContent>{withShortcut("Open the Attention Queue", "attention-queue")}</TooltipContent>
             </Tooltip>
           )}
+          <UpdateNotice onInstall={() => void requestUpdateInstall()} />
           <NotificationCenter />
           <Tooltip>
             <TooltipTrigger asChild>
@@ -1323,6 +1332,8 @@ function App() {
               onOpenAttention={openAttentionQueue}
               usageWarning={usageWarning}
               onOpenUsage={openUsage}
+              version={currentVersion}
+              onOpenChangelog={() => openSettings("about")}
             />
 
           </div>
@@ -1411,7 +1422,14 @@ function App() {
         defaultHost={newWorkspaceContext.host}
       />
       <ShortcutsModal open={shortcutsOpen} onClose={() => { setShortcutsOpen(false); focusActiveTerminalIfWorkspace(isWorkspaceView); }} />
+      <WhatsNewDialog
+        open={whatsNew.open}
+        entries={whatsNew.entries}
+        onClose={whatsNew.close}
+        onOpenChangelog={() => { whatsNew.close(); openSettings("about"); }}
+      />
       {quitConfirmDialogJsx}
+      {updateConfirmDialogJsx}
       {closePaneConfirmDialogJsx}
       <div aria-live="polite" aria-atomic="true" className="sr-only">
         <span key={announcementId}>{announcement}</span>

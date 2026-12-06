@@ -1,0 +1,119 @@
+name: Release
+
+# Builds the signed bundles of a tag, attaches them to its GitHub release with the latest.json manifest the in-app
+# updater reads. The bundles job of ci.yml calls it with the tag semantic-release pushed; a tag pushed by hand starts
+# it too, and a manual run rebuilds the bundles of a tag. See docs/releasing.md.
+on:
+  workflow_call:
+    inputs:
+      tag:
+        type: string
+        required: true
+    secrets:
+      TAURI_SIGNING_PRIVATE_KEY:
+        required: true
+      TAURI_SIGNING_PRIVATE_KEY_PASSWORD:
+        required: true
+  workflow_dispatch:
+    inputs:
+      tag:
+        type: string
+        required: true
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+env:
+  TAG: ${{ inputs.tag || github.ref_name }}
+  COREPACK_ENABLE_DOWNLOAD_PROMPT: 0
+
+jobs:
+  build:
+    strategy:
+      matrix:
+        include:
+          - os: ubuntu-latest
+            bundles: appimage,deb
+          - os: windows-latest
+            bundles: nsis
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.TAG }}
+          persist-credentials: false
+      # Installed apps accept only bundles signed with the key they were built with, so a release never ships unsigned.
+      - env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+        run: |
+          test -n "$TAURI_SIGNING_PRIVATE_KEY" || { echo '::error::TAURI_SIGNING_PRIVATE_KEY is not set, see docs/releasing.md'; exit 1; }
+          ! grep -q '"pubkey": ""' apps/desktop/src-tauri/tauri.conf.json || { echo '::error::plugins.updater.pubkey in tauri.conf.json is empty, see docs/releasing.md'; exit 1; }
+      - if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends \
+            libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev patchelf
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 26
+      # The checked-out tag predates the commit that syncs its own notes into CHANGELOG.md.
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: scripts/prepend-release-notes.sh "$TAG"
+      # The version overrides the placeholder in tauri.conf.json: it names the bundles and is what the updater compares.
+      - env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          corepack enable
+          pnpm install --frozen-lockfile
+          pnpm --filter @atelier/desktop tauri build --bundles ${{ matrix.bundles }} \
+            --config src-tauri/tauri.release.conf.json --config "{\"version\":\"${TAG#v}\"}"
+      # GitHub rewrites spaces in asset names, which would break the URLs in latest.json: "Atelier AI" becomes "Atelier-AI".
+      - run: |
+          mkdir dist
+          find apps/desktop/src-tauri/target/release/bundle -type f \
+            \( -name '*.AppImage' -o -name '*.AppImage.sig' -o -name '*.deb' -o -name '*-setup.exe' -o -name '*-setup.exe.sig' \) \
+            -exec sh -c 'cp "$1" "dist/$(basename "$1" | tr " " "-")"' _ {} \;
+          ls -l dist
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: bundles-${{ runner.os }}
+          path: dist/
+          if-no-files-found: error
+
+  # One job writes to the release, so the build jobs keep a read-only token and never race to create it.
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: bundles-*
+          merge-multiple: true
+          path: assets
+      # semantic-release creates the release with its notes; a tag pushed by hand has none yet.
+      # latest.json is the manifest installed apps read from the latest release: each platform's bundle and signature.
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --verify-tag --title "$TAG" --notes ""
+          version="${TAG#v}"
+          cd assets
+          appimage=$(ls "Atelier-AI_${version}"_*.AppImage)
+          setup=$(ls "Atelier-AI_${version}"_*-setup.exe)
+          notes=$(gh release view "$TAG" --json body --jq .body)
+          platform() { jq -n --arg url "https://github.com/$GH_REPO/releases/download/$TAG/$1" --arg signature "$(cat "$1.sig")" '{$url, $signature}'; }
+          jq -n --arg version "$version" --arg notes "${notes:-Atelier $version}" --arg pub_date "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+            --argjson linux "$(platform "$appimage")" --argjson windows "$(platform "$setup")" \
+            '{$version, $notes, $pub_date, platforms: {"linux-x86_64": $linux, "windows-x86_64": $windows}}' \
+            > latest.json
+          gh release upload "$TAG" ./* --clobber

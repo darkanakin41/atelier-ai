@@ -35,6 +35,8 @@ type StatusBarProps = {
   // change the flex column's child count and reflow/resize the terminal
   // area (and its live PTYs) mounted behind the overlay (#370).
   hidden?: boolean;
+  version?: string;
+  onOpenChangelog?: () => void;
 };
 
 export function StatusBar({
@@ -52,6 +54,8 @@ export function StatusBar({
   usageWarning,
   onOpenUsage,
   hidden = false,
+  version,
+  onOpenChangelog,
 }: StatusBarProps) {
   const modelLabel = activeModel ? `model: ${activeModel}` : null;
   const changesLabel = changes && changes.files > 0
@@ -114,6 +118,16 @@ export function StatusBar({
       {!cwd && <span className="flex-1" aria-hidden="true" />}
       {sessionStats && <StatusBarSessionStats stats={sessionStats} working={sessionWorking} />}
       {usageWarning && <UsageWarningBadge indicator={usageWarning} onClick={onOpenUsage} />}
+      {version && (
+        <button
+          type="button"
+          onClick={onOpenChangelog}
+          title="Open the changelog"
+          className="text-subtle-foreground hover:text-foreground hover:underline"
+        >
+          v{version}
+        </button>
+      )}
     </div>
   );
 }

@@ -34,5 +34,13 @@
       "icons/icon.icns",
       "icons/icon.ico"
     ]
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDlGREQwRkQ4M0NGQzBBOTgKUldTWUN2dzgyQS9kbjN1dEJ3ZUlKUGROZ1VMM2dTQnR5TVY1R0cvMmtwQ0xUaUt6VkFQN0NUYUMK",
+      "endpoints": [
+        "https://github.com/darkanakin41/atelier-ai/releases/latest/download/latest.json"
+      ]
+    }
   }
 }

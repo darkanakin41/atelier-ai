@@ -45,7 +45,8 @@ describe("UsageTrendChart", () => {
     render(<UsageTrendChart days={days} metric="cost" onMetricChange={vi.fn()} />);
     expect(screen.getByRole("table")).toBeInTheDocument();
     expect(screen.getByRole("table")).toHaveTextContent("Daily cost trend by date");
-    expect(screen.getByRole("img").getAttribute("aria-label")).toContain("5 May");
+    const lastDay = new Date("2026-05-05T00:00:00").toLocaleDateString(undefined, { month: "short", day: "numeric" });
+    expect(screen.getByRole("img").getAttribute("aria-label")).toContain(lastDay);
   });
 
   it("switches metric via the segmented control", () => {
