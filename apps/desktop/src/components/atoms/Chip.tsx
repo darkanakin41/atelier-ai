@@ -36,6 +36,15 @@ const VARIANT_PADDING: Record<ChipVariant, string> = {
   text: "",
 };
 
+// Non-text chips are visual targets in dense toolbars, so every boxed variant
+// clears the 24px minimum; the inline `text` variant stays inside its sentence.
+const VARIANT_TARGET: Record<ChipVariant, string> = {
+  outline: "min-h-6",
+  filled: "min-h-6",
+  ghost: "min-h-6",
+  text: "",
+};
+
 type ChipProps = ComponentProps<"span"> & {
   tone?: ChipTone;
   variant?: ChipVariant;
@@ -53,10 +62,10 @@ export function Chip({
     <span
       data-tone={tone}
       className={cn(
-        "inline-flex shrink-0 items-center text-xs",
+        "inline-flex shrink-0 items-center whitespace-nowrap text-xs",
         shape === "square"
-          ? cn("size-[15px] justify-center rounded-sm", variant === "outline" && "border")
-          : cn("rounded-full", VARIANT_PADDING[variant]),
+          ? cn("size-6 justify-center rounded-sm", variant === "outline" && "border")
+          : cn("rounded-full", VARIANT_PADDING[variant], VARIANT_TARGET[variant]),
         TONE_TEXT[tone],
         variant === "outline" && TONE_BORDER[tone],
         variant === "filled" && TONE_FILL[tone],

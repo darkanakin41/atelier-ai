@@ -49,6 +49,7 @@ beforeEach(() => {
   useSettings.setState({
     defaultAgentId: "claude" as const,
     terminalFontSize: 14,
+    uiScale: 100,
     terminalScrollback: 10_000,
     copyOnSelect: false,
     screenReaderMode: true,
@@ -86,6 +87,20 @@ describe("useSettings.load", () => {
     await useSettings.getState().load();
     expect(useSettings.getState().terminalScrollback).toBe(50_000);
     expect(useSettings.getState().copyOnSelect).toBe(true);
+  });
+
+  it("restores a persisted uiScale and clamps a corrupt one", async () => {
+    mockGet.mockResolvedValue({ uiScale: 125 });
+    await useSettings.getState().load();
+    expect(useSettings.getState().uiScale).toBe(125);
+
+    mockGet.mockResolvedValue({ uiScale: 9000 });
+    await useSettings.getState().load();
+    expect(useSettings.getState().uiScale).toBe(150);
+
+    mockGet.mockResolvedValue({});
+    await useSettings.getState().load();
+    expect(useSettings.getState().uiScale).toBe(100);
   });
 
   it("restores a persisted screenReaderMode, and defaults on when absent", async () => {
@@ -158,6 +173,7 @@ describe("useSettings.update", () => {
     expect(mockSet).toHaveBeenCalledWith("settings", {
       defaultAgentId: "claude",
       terminalFontSize: 16,
+      uiScale: 100,
       terminalTheme: "atelier-dark",
       terminalScrollback: 10_000,
       copyOnSelect: false,

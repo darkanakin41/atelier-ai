@@ -20,7 +20,7 @@ type Story = StoryObj<typeof meta>;
 
 export const WithText: Story = {
   args: {
-    label: "FOLDER",
+    label: "Folder",
     htmlFor: "story-folder",
     children: <span className="font-mono text-xs text-muted-foreground">~/projects/my-app</span>,
   },

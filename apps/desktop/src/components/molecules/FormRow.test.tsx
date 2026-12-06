@@ -22,6 +22,17 @@ describe("FormRow", () => {
     expect(container.querySelector("label")?.getAttribute("for")).toBe("folder");
   });
 
+  it("renders a sans sentence-case label, not the uppercase mono Eyebrow voice", () => {
+    const { container } = render(
+      <FormRow label="Folder" htmlFor="folder">
+        <input id="folder" />
+      </FormRow>,
+    );
+    const label = container.querySelector("label")!;
+    expect(label).toHaveClass("font-sans", "text-sm", "font-medium");
+    expect(label).not.toHaveClass("font-mono", "uppercase");
+  });
+
   it("gives the label a stable id derived from htmlFor, for group aria-labelledby use", () => {
     const { container } = render(
       <FormRow label="Folder" htmlFor="folder">

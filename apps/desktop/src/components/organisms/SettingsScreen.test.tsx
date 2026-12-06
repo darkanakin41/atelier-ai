@@ -82,6 +82,7 @@ function setupSettings(
   mockSettingsState.mockReturnValue({
     defaultAgentId: "claude",
     terminalFontSize,
+    uiScale: 100,
     terminalTheme,
     terminalScrollback: 10_000,
     copyOnSelect: false,
@@ -318,6 +319,33 @@ describe("SettingsScreen — existing settings", () => {
     renderSettings();
     const sample = screen.getByText("$ atelier run --agent claude");
     expect(sample).toHaveStyle({ fontSize: "18px" });
+  });
+
+  it("renders the UI scale control at the persisted value", () => {
+    setupSettings(14, "atelier-dark", false, undefined, undefined, false, "apiCredits", { uiScale: 120 });
+    renderSettings();
+    expect((screen.getByLabelText("UI scale") as HTMLInputElement).value).toBe("120");
+  });
+
+  it("persists a new UI scale when the slider moves", () => {
+    setupSettings(14);
+    renderSettings();
+    fireEvent.change(screen.getByLabelText("UI scale"), { target: { value: "115" } });
+    expect(mockUpdate).toHaveBeenCalledWith({ uiScale: 115 });
+  });
+
+  it("resets the UI scale to 100", async () => {
+    setupSettings(14, "atelier-dark", false, undefined, undefined, false, "apiCredits", { uiScale: 120 });
+    const user = userEvent.setup();
+    renderSettings();
+    await user.click(screen.getByRole("button", { name: "Reset to default UI scale" }));
+    expect(mockUpdate).toHaveBeenCalledWith({ uiScale: 100 });
+  });
+
+  it("disables the UI scale reset at 100", () => {
+    setupSettings(14);
+    renderSettings();
+    expect(screen.getByRole("button", { name: "Reset to default UI scale" })).toBeDisabled();
   });
 
   it("grays out an agent whose binary isn't installed in the default-agent select", async () => {

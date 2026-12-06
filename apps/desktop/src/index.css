@@ -59,6 +59,14 @@
     --color-violet: var(--violet);
     --color-flame: var(--flame);
 
+    /* Chart series — deliberately separate from the status palette so a data
+       series never reads as "running" or "needs you". */
+    --color-chart-1: var(--chart-1);
+    --color-chart-2: var(--chart-2);
+    --color-chart-3: var(--chart-3);
+    --color-chart-4: var(--chart-4);
+    --color-chart-5: var(--chart-5);
+
     /* Every custom colour needs a `--color-*` alias or Tailwind generates no
        utility for it — which is why call sites reached for `bg-sky-400` and
        friends, breaking themed mode. */
@@ -75,23 +83,22 @@
     --color-surface-2: var(--surface-2);
     --color-surface-3: var(--surface-3);
 
-    /* Type scale — six steps replacing 11 accidental rendered sizes (8-20px
-       arbitrary values plus the Tailwind defaults). Overrides Tailwind's
-       own --text-xs/sm/base/lg/xl so every existing named-scale call site
-       picks up the new px values without touching the call sites themselves. */
+    /* Type scale — six steps: 10 / 12 / 13 / 15 / 18 / 24px, body at 13.
+       Overrides Tailwind's own --text-xs/sm/base/lg/xl so every existing
+       named-scale call site picks up the new ramp without being rewritten. */
     --text-micro: 0.625rem;
-    /* Tailwind pairs its own text-xs/sm/base/lg/xl with a --text-*--line-height
-       ratio it keeps regardless of the font-size override above, so those five
-       stay managed. text-micro is a wholly new step with no such pair — without
-       one it renders with no line-height at all, so it gets one explicitly. */
-    --text-micro--line-height: var(--leading-micro);
-    --text-xs: 0.6875rem;
-    --text-sm: 0.75rem;
-    --text-base: 0.875rem;
-    --text-lg: 1rem;
-    --text-xl: 1.25rem;
+    --text-micro--line-height: 1.2;
+    --text-xs: 0.75rem;
+    --text-xs--line-height: 1.35;
+    --text-sm: 0.8125rem;
+    --text-sm--line-height: 1.55;
+    --text-base: 0.9375rem;
+    --text-base--line-height: 1.55;
+    --text-lg: 1.125rem;
+    --text-lg--line-height: 1.4;
+    --text-xl: 1.5rem;
+    --text-xl--line-height: 1.25;
 
-    --leading-micro: 1.2;
     --leading-tight: 1.35;
     --leading-normal: 1.55;
 
@@ -198,6 +205,14 @@
     --violet:       oklch(0.62  0.19  300);
     --flame:        oklch(0.68  0.20  40);
 
+    /* Chart series (see the `--color-chart-*` aliases above). Fixed, like the
+       status palette, so a series never picks up the current brand accent. */
+    --chart-1:      oklch(0.72  0.19  148);
+    --chart-2:      oklch(0.68  0.14  235);
+    --chart-3:      oklch(0.62  0.19  300);
+    --chart-4:      oklch(0.75  0.16  70);
+    --chart-5:      oklch(0.68  0.20  40);
+
     /* Syntax + prose, hoisted out of ~25 literals scattered through the rules
        below. These are the default (unthemed) values; `:root.themed` below
        derives the themed equivalents from --theme-* instead. */
@@ -246,7 +261,7 @@
         @apply border-border outline-ring;
     }
     body {
-        @apply bg-background text-foreground antialiased;
+        @apply bg-background text-foreground text-sm antialiased;
     }
     html {
         @apply font-sans;
@@ -390,10 +405,31 @@
    Light (#eeedeb), the ground these tokens most often sit on as text. */
 :root.light {
     color-scheme: light;
-    --signal-amber:      oklch(0.52  0.12  65);   /* 4.84:1 */
-    --signal-amber-glow: oklch(0.52  0.12  65 / 14%);
+    /* 5.75:1 on --card (#eeedeb) and 4.73:1 on its own 14% tint — the pair
+       the "needs you" pill renders. The old value cleared 4.5:1 on the card
+       but only 4.02:1 on the tint, which is the surface that actually ships. */
+    --signal-amber:      oklch(0.48  0.11  65);
+    --signal-amber-glow: oklch(0.48  0.11  65 / 14%);
     --violet:            oklch(0.50  0.17  300);  /* 5.56:1 */
     --flame:             oklch(0.52  0.16  40);   /* 5.04:1 */
+
+    /* Light gets its own foreground ramp instead of reusing the dark ground's
+       percentages: the text roles darken (muted 8.2:1 and subtle 4.7:1 against
+       the lightest surface, 9.7/5.5:1 on --card) and the hairlines strengthen
+       from 12% to 22% of the foreground so they stay visible on white. */
+    --muted-foreground:  color-mix(in srgb, var(--theme-fg) 86%, var(--theme-bg));
+    --subtle-foreground: color-mix(in srgb, var(--theme-fg) 70%, var(--theme-bg));
+    --faint-foreground:  color-mix(in srgb, var(--theme-fg) 52%, var(--theme-bg));
+    --border:            color-mix(in srgb, var(--theme-fg) 22%, transparent);
+    --input:             color-mix(in srgb, var(--theme-fg) 24%, transparent);
+
+    /* Chart series on a light ground, every one ≥3:1 against --card. */
+    --chart-1:           oklch(0.48  0.14  150);
+    --chart-2:           oklch(0.50  0.14  235);
+    --chart-3:           oklch(0.50  0.17  300);
+    --chart-4:           oklch(0.52  0.14  70);
+    --chart-5:           oklch(0.52  0.17  30);
+
     --elevation-2: 0 4px 12px oklch(0 0 0 / 10%), 0 0 0 1px var(--border);
     --elevation-3: 0 16px 48px oklch(0 0 0 / 16%), 0 0 0 1px var(--border);
 }

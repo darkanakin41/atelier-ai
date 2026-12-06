@@ -19,7 +19,7 @@ export type SettingsSection = { id: SettingsSectionId; tab: string; keywords: re
 // Search index for Settings' search box, in render order. Keywords should
 // cover every visible field label in the section so typing one finds it.
 export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
-  { id: "appearance", tab: "general", keywords: ["Appearance", "Terminal font size", "Theme", "Dark theme", "Terminal screen-reader output", "accessibility"] },
+  { id: "appearance", tab: "general", keywords: ["Appearance", "Terminal font size", "UI scale", "Theme", "Dark theme", "Terminal screen-reader output", "accessibility"] },
   { id: "terminal", tab: "general", keywords: ["Terminal", "Scrollback", "history", "Copy on select", "clipboard"] },
   { id: "workspace-defaults", tab: "general", keywords: ["Workspace defaults", "Agent for new workspaces"] },
   { id: "browser", tab: "general", keywords: ["Browser", "Browser executable", "preview", "path"] },
