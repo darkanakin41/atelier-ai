@@ -19,9 +19,9 @@ export type BreadcrumbSegment = {
 type Props = {
   segments: BreadcrumbSegment[];
   className?: string;
-  // Collapses every segment before the last two into a "…" menu, so the
-  // workspace and session (the two the user navigates by) always survive a
-  // narrow header. Off by default for plain trails.
+  // Collapses every segment before the last two into a "…" menu when the trail
+  // is longer than three, so the workspace and session (the two the user
+  // navigates by) always survive a narrow header. Off by default for plain trails.
   collapseMiddle?: boolean;
   // The machine the destination runs on, rendered as a chip at the end.
   machine?: { label: string; host?: string };
@@ -32,7 +32,7 @@ function segmentClass(isLast: boolean): string {
 }
 
 export function Breadcrumb({ segments, className, collapseMiddle = false, machine }: Props) {
-  const collapsed = collapseMiddle && segments.length > 2 ? segments.slice(0, -2) : [];
+  const collapsed = collapseMiddle && segments.length > 3 ? segments.slice(0, -2) : [];
   const visible = collapsed.length > 0 ? segments.slice(-2) : segments;
 
   function renderSegment(segment: BreadcrumbSegment, isLast: boolean) {

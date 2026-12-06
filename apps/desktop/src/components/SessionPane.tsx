@@ -699,9 +699,7 @@ export const SessionPane = memo(function SessionPane({
                       )}
                     >
                       <span className="shrink-0 text-micro opacity-70">Alt+{i + 1}</span>
-                      <span className="min-w-0 truncate">
-                        {i + 1}. {option}
-                      </span>
+                      <span className="min-w-0 truncate">{option}</span>
                     </button>
                   );
                 })}

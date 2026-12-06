@@ -70,7 +70,7 @@ export function AttentionDecideRail({
       </section>
 
       <section>
-        <Eyebrow tone="section">Later</Eyebrow>
+        <Eyebrow tone="section">More</Eyebrow>
         <div className="mt-2">
           <AttentionActionList actions={later} />
         </div>

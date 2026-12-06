@@ -55,10 +55,11 @@ describe("Breadcrumb collapse", () => {
     render(
       <Breadcrumb
         collapseMiddle
-        segments={[{ label: "Acme" }, { label: "Workspace" }, { label: "#02" }]}
+        segments={[{ label: "Acme" }, { label: "Group" }, { label: "Workspace" }, { label: "#02" }]}
       />,
     );
     expect(screen.queryByText("Acme")).not.toBeInTheDocument();
+    expect(screen.queryByText("Group")).not.toBeInTheDocument();
     expect(screen.getByText("Workspace")).toBeInTheDocument();
     expect(screen.getByText("#02")).toBeInTheDocument();
 
@@ -71,12 +72,25 @@ describe("Breadcrumb collapse", () => {
     render(
       <Breadcrumb
         collapseMiddle
-        segments={[{ label: "Acme", onClick }, { label: "Workspace" }, { label: "#02" }]}
+        segments={[{ label: "Acme", onClick }, { label: "Group" }, { label: "Workspace" }, { label: "#02" }]}
       />,
     );
     await userEvent.click(screen.getByRole("button", { name: "Show full location" }));
     await userEvent.click(await screen.findByRole("menuitem", { name: "Acme" }));
     expect(onClick).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps a short three-segment trail fully visible", () => {
+    render(
+      <Breadcrumb
+        collapseMiddle
+        segments={[{ label: "Acme" }, { label: "Workspace" }, { label: "#02" }]}
+      />,
+    );
+    expect(screen.queryByRole("button", { name: "Show full location" })).not.toBeInTheDocument();
+    expect(screen.getByText("Acme")).toBeInTheDocument();
+    expect(screen.getByText("Workspace")).toBeInTheDocument();
+    expect(screen.getByText("#02")).toBeInTheDocument();
   });
 
   it("does not collapse when there are only two segments", () => {

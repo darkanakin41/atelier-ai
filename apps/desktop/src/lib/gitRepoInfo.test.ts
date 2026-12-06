@@ -63,6 +63,11 @@ describe("readGitStatus", () => {
 });
 
 describe("folderRelativeStatus", () => {
+  it("returns an empty map when a transient IPC read yields no status", () => {
+    expect(folderRelativeStatus(null, "")).toEqual({});
+    expect(folderRelativeStatus(undefined, "sub/")).toEqual({});
+  });
+
   it("returns the map unchanged when the folder is the repo root", () => {
     const status = { "src/a.ts": "M" };
     expect(folderRelativeStatus(status, "")).toBe(status);
