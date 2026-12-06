@@ -9,9 +9,9 @@ function percentOf(indicator: UsageIndicator): number {
 
 function resetLabel(indicator: UsageIndicator): string | null {
   if (indicator.source !== "quota") return null;
-  if (indicator.level === "recovering") return formatCountdown(indicator.resetsAt);
-  const formatted = formatResetsAt(indicator.resetsAt);
-  return formatted ? `resets ${formatted}` : null;
+  const countdown = formatCountdown(indicator.resetsAt);
+  if (!countdown) return null;
+  return indicator.level === "recovering" ? countdown : `resets in ${countdown}`;
 }
 
 function titleFor(indicator: UsageIndicator): string {

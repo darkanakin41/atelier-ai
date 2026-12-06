@@ -41,6 +41,7 @@ const DEFAULT_PROPS = {
   onClose: vi.fn(),
   onOpenWorkspace: vi.fn(),
   onAddMachine: vi.fn(),
+  onNewWorkspace: vi.fn(),
 };
 
 beforeEach(() => {
@@ -131,6 +132,20 @@ describe("MachinesScreen", () => {
     const card = screen.getByRole("article", { name: "This machine" });
     await user.click(within(card).getByRole("button", { name: /Alpha/ }));
     expect(DEFAULT_PROPS.onOpenWorkspace).toHaveBeenCalledWith("w1");
+  });
+
+  it("offers New workspace here on each machine card, scoped to that machine", async () => {
+    mockSshHostsState.hosts = [{ alias: "prod", hostname: "10.0.0.1" }];
+    const user = userEvent.setup();
+    render(<MachinesScreen {...DEFAULT_PROPS} />);
+
+    const prod = screen.getByRole("article", { name: "prod" });
+    await user.click(within(prod).getByRole("button", { name: "New workspace here" }));
+    expect(DEFAULT_PROPS.onNewWorkspace).toHaveBeenCalledWith("prod");
+
+    const local = screen.getByRole("article", { name: "This machine" });
+    await user.click(within(local).getByRole("button", { name: "New workspace here" }));
+    expect(DEFAULT_PROPS.onNewWorkspace).toHaveBeenLastCalledWith(undefined);
   });
 
   it("calls onAddMachine from the header action", async () => {

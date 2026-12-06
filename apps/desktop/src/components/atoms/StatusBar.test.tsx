@@ -1,6 +1,7 @@
 import { describe, it, expect, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
 import { StatusBar } from "./StatusBar";
+import { renderWithTooltip } from "@/test/renderWithProviders";
 import type { SessionStats } from "@/lib/sessionStats";
 
 const stats: SessionStats = {
@@ -97,5 +98,52 @@ describe("StatusBar", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe("StatusBar context", () => {
+  it("shows the active workspace, dirty summary, cwd and blocked count", () => {
+    const onOpenChanges = vi.fn();
+    const onOpenAttention = vi.fn();
+    render(
+      <StatusBar
+        sessionCount={2}
+        workspaceName="atelier-ai"
+        changes={{ files: 3, added: 10, removed: 2 }}
+        onOpenChanges={onOpenChanges}
+        cwd="/repo/atelier"
+        blockedCount={1}
+        onOpenAttention={onOpenAttention}
+      />,
+    );
+    expect(screen.getByText("atelier-ai")).toBeInTheDocument();
+    expect(screen.getByText("3 changes")).toBeInTheDocument();
+    expect(screen.getByText("+10")).toBeInTheDocument();
+    expect(screen.getByText("−2")).toBeInTheDocument();
+    expect(screen.getByText("/repo/atelier")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "1 blocked" })).toBeInTheDocument();
+
+    vi.mocked(onOpenChanges).mockClear();
+    screen.getByText("3 changes").closest("button")!.click();
+    expect(onOpenChanges).toHaveBeenCalledTimes(1);
+    screen.getByRole("button", { name: "1 blocked" }).click();
+    expect(onOpenAttention).toHaveBeenCalledTimes(1);
+  });
+
+  it("renders the quota badge when a usage indicator is provided", () => {
+    renderWithTooltip(
+      <StatusBar
+        sessionCount={0}
+        usageWarning={{ source: "heuristic", level: "ok", percentOfPeak: 25, todayTokens: 25, peakTokens: 100, machine: "local" }}
+        onOpenUsage={vi.fn()}
+      />,
+    );
+    expect(screen.getByRole("button", { name: /25%/ })).toBeInTheDocument();
+  });
+
+  it("omits the dirty and blocked affordances when there is nothing to show", () => {
+    render(<StatusBar sessionCount={0} />);
+    expect(screen.queryByText(/changes?$/)).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /blocked/ })).not.toBeInTheDocument();
   });
 });

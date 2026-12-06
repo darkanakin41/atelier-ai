@@ -242,7 +242,7 @@ vi.mock("@/components/Sidebar", () => ({
   },
 }));
 const projectScreenApi = vi.hoisted(() => ({
-  props: undefined as undefined | { projectId: string; onClose: () => void; onBackToDashboard: () => void },
+  props: undefined as undefined | { projectId: string; onClose: () => void },
 }));
 vi.mock("@/components/organisms/ProjectScreen", () => ({
   ProjectScreen: (props: typeof projectScreenApi.props) => {
@@ -938,7 +938,7 @@ describe("header — needs-you chip", () => {
     mockStore.focusNextBlockedSession.mockReturnValue(true);
     renderApp();
     const header = document.querySelector<HTMLElement>("header[data-tauri-drag-region]")!;
-    fireEvent.click(within(header).getByRole("button", { name: "Dashboard" }));
+    fireEvent.click(within(header).getByRole("button", { name: "Home" }));
     expect(screen.getByTestId("dashboard")).toBeInTheDocument();
 
     fireEvent.keyDown(window, { ctrlKey: true, key: "Enter" });
@@ -957,7 +957,7 @@ describe("header — needs-you chip", () => {
     mockStore.focusNextBlockedSession.mockReturnValue(false);
     renderApp();
     const header = document.querySelector<HTMLElement>("header[data-tauri-drag-region]")!;
-    fireEvent.click(within(header).getByRole("button", { name: "Dashboard" }));
+    fireEvent.click(within(header).getByRole("button", { name: "Home" }));
 
     fireEvent.keyDown(window, { ctrlKey: true, key: "Enter" });
 
@@ -1077,7 +1077,7 @@ describe("resize mode", () => {
     expect(document.activeElement).toBe(hiddenTerminalInput);
 
     const header = document.querySelector<HTMLElement>("header[data-tauri-drag-region]")!;
-    fireEvent.click(within(header).getByRole("button", { name: "Dashboard" }));
+    fireEvent.click(within(header).getByRole("button", { name: "Home" }));
 
     expect(document.activeElement).not.toBe(hiddenTerminalInput);
     hiddenTerminalInput.remove();
@@ -1097,7 +1097,7 @@ describe("resize mode", () => {
     expect(screen.getByTestId("pane-tree-container")).not.toHaveAttribute("inert");
 
     const header = document.querySelector<HTMLElement>("header[data-tauri-drag-region]")!;
-    fireEvent.click(within(header).getByRole("button", { name: "Dashboard" }));
+    fireEvent.click(within(header).getByRole("button", { name: "Home" }));
 
     expect(screen.getByTestId("pane-tree-container")).toHaveAttribute("inert");
   });
@@ -1108,7 +1108,7 @@ describe("resize mode", () => {
     mockStore.layouts = { [WORKBENCH.id]: LAYOUT };
     renderApp();
     const header = document.querySelector<HTMLElement>("header[data-tauri-drag-region]")!;
-    fireEvent.click(within(header).getByRole("button", { name: "Dashboard" }));
+    fireEvent.click(within(header).getByRole("button", { name: "Home" }));
     expect(screen.getByTestId("pane-tree-container")).toHaveAttribute("inert");
 
     act(() => { dashboardApi.props?.onClose(); });
@@ -1815,7 +1815,8 @@ describe("workspace pane actions", () => {
     mockStore.layouts = { [WORKBENCH.id]: LAYOUT };
     useWorkspaceGitSummary.setState({ byWorkspace: { [WORKBENCH.id]: { files: 2, added: 12, removed: 3, entries: [] } } });
     renderApp();
-    fireEvent.click(screen.getByRole("button", { name: /2 changes/i }));
+    const header = document.querySelector<HTMLElement>("header[data-tauri-drag-region]")!;
+    fireEvent.click(within(header).getByRole("button", { name: /2 changes/i }));
     expect(useSettings.getState().layout.panelActiveTabByWorkspace[WORKBENCH.id]).toBe("diff");
   });
 
@@ -2121,7 +2122,7 @@ describe("navbar — Settings and version buttons", () => {
     mockStore.layouts = { [WORKBENCH.id]: { activeSessionId: "s1", root: leafRoot("idle") } };
     render(<App />);
     const header = document.querySelector<HTMLElement>("header[data-tauri-drag-region]")!;
-    fireEvent.click(within(header).getByRole("button", { name: "Dashboard" }));
+    fireEvent.click(within(header).getByRole("button", { name: "Home" }));
 
     expect(screen.getByTestId("dashboard")).toBeInTheDocument();
     expect(screen.getByTestId("session-pane")).toHaveAttribute("data-session-id", "s1");
@@ -2133,7 +2134,7 @@ describe("navbar — Settings and version buttons", () => {
     mockStore.layouts = { [WORKBENCH.id]: { activeSessionId: "s1", root: leafRoot("idle") } };
     render(<App />);
     const header = document.querySelector<HTMLElement>("header[data-tauri-drag-region]")!;
-    fireEvent.click(within(header).getByRole("button", { name: "Atelier, go to Dashboard" }));
+    fireEvent.click(within(header).getByRole("button", { name: "Home" }));
 
     expect(screen.getByTestId("dashboard")).toBeInTheDocument();
   });
@@ -2144,7 +2145,7 @@ describe("navbar — Settings and version buttons", () => {
     mockStore.layouts = { [WORKBENCH.id]: { activeSessionId: "s1", root: leafRoot("idle") } };
     render(<App />);
     const header = document.querySelector<HTMLElement>("header[data-tauri-drag-region]")!;
-    fireEvent.click(within(header).getByRole("button", { name: "Dashboard" }));
+    fireEvent.click(within(header).getByRole("button", { name: "Home" }));
     paneFocusApi.focusActivePane.mockClear();
 
     act(() => { dashboardApi.props?.onClose(); });
@@ -2170,7 +2171,7 @@ describe("navbar — Settings and version buttons", () => {
     mockStore.layouts = { [WORKBENCH.id]: { activeSessionId: "s1", root: leafRoot("idle") } };
     render(<App />);
     const header = document.querySelector<HTMLElement>("header[data-tauri-drag-region]")!;
-    fireEvent.click(within(header).getByRole("button", { name: "Dashboard" }));
+    fireEvent.click(within(header).getByRole("button", { name: "Home" }));
     act(() => { dashboardApi.props?.onOpenProject("p1"); });
     paneFocusApi.focusActivePane.mockClear();
 
@@ -2187,7 +2188,7 @@ describe("navbar — Settings and version buttons", () => {
     mockStore.layouts = { [WORKBENCH.id]: { activeSessionId: "s1", root: leafRoot("idle") } };
     render(<App />);
     const header = document.querySelector<HTMLElement>("header[data-tauri-drag-region]")!;
-    fireEvent.click(within(header).getByRole("button", { name: "Dashboard" }));
+    fireEvent.click(within(header).getByRole("button", { name: "Home" }));
     act(() => { dashboardApi.props?.onOpenProject("p1"); });
     act(() => { commandPaletteApi.props?.onOpenUsage(); });
     act(() => { usageViewApi.props?.onClose(); });
@@ -2200,16 +2201,16 @@ describe("navbar — Settings and version buttons", () => {
     expect(useSettings.getState().layout.mainView).toEqual({ kind: "workspace" });
   });
 
-  it("the Project screen's Back to dashboard opens the Dashboard even when it was opened from the workspace", () => {
+  it("Back on a Project opened from the workspace returns to the workspace", () => {
     mockStore.workspaces = [WORKBENCH];
     mockStore.activeId = WORKBENCH.id;
     mockStore.layouts = { [WORKBENCH.id]: { activeSessionId: "s1", root: leafRoot("idle") } };
     render(<App />);
     fireEvent.click(screen.getByText("open-project-p1"));
 
-    act(() => { projectScreenApi.props?.onBackToDashboard(); });
+    act(() => { projectScreenApi.props?.onClose(); });
 
-    expect(screen.getByTestId("dashboard")).toBeInTheDocument();
+    expect(useSettings.getState().layout.mainView).toEqual({ kind: "workspace" });
   });
 
   it("Back on Usage opened from the workspace returns to the workspace and focuses its terminal", () => {
@@ -2246,7 +2247,7 @@ describe("navbar — Settings and version buttons", () => {
     winApi.setTitle.mockClear();
     fireEvent.keyDown(window, { ctrlKey: true, shiftKey: true, key: "N" });
 
-    expect(winApi.setTitle).toHaveBeenCalledWith("Atelier");
+    expect(winApi.setTitle).toHaveBeenCalledWith("Home — Atelier");
   });
 
   it("does not focus the hidden terminal when the command palette closes over the Dashboard overlay", () => {
@@ -2475,7 +2476,7 @@ describe("navbar — Settings and version buttons", () => {
     mockStore.layouts = { [WORKBENCH.id]: { activeSessionId: "s1", root: leafRoot("idle") } };
     render(<App />);
     const header = document.querySelector<HTMLElement>("header[data-tauri-drag-region]")!;
-    fireEvent.click(within(header).getByRole("button", { name: "Dashboard" }));
+    fireEvent.click(within(header).getByRole("button", { name: "Home" }));
     expect(screen.getByText("1 session").parentElement).toHaveAttribute("aria-hidden", "true");
   });
 
@@ -2516,7 +2517,7 @@ describe("navbar — Settings and version buttons", () => {
     mockStore.layouts = { [WORKBENCH.id]: { activeSessionId: "s1", root: leafRoot("idle") } };
     render(<App />);
     const header = document.querySelector<HTMLElement>("header[data-tauri-drag-region]")!;
-    const dashboardButton = within(header).getByRole("button", { name: "Dashboard" });
+    const dashboardButton = within(header).getByRole("button", { name: "Home" });
     expect(dashboardButton).not.toHaveAttribute("aria-current");
 
     fireEvent.click(dashboardButton);
@@ -2531,7 +2532,7 @@ describe("navbar — Settings and version buttons", () => {
     mockStore.activeId = null;
     render(<App />);
     const header = document.querySelector<HTMLElement>("header[data-tauri-drag-region]")!;
-    const dashboardButton = within(header).getByRole("button", { name: "Dashboard" });
+    const dashboardButton = within(header).getByRole("button", { name: "Home" });
 
     expect(screen.getByTestId("dashboard")).toBeInTheDocument();
     expect(dashboardButton).toHaveAttribute("aria-current", "true");
@@ -2551,7 +2552,7 @@ describe("navbar — Settings and version buttons", () => {
     fireEvent.click(screen.getByText("open-project-p1"));
     expect(sidebarApi.props?.isWorkspaceView).toBe(false);
 
-    fireEvent.click(within(header).getByRole("button", { name: "Dashboard" }));
+    fireEvent.click(within(header).getByRole("button", { name: "Home" }));
     expect(sidebarApi.props?.isWorkspaceView).toBe(false);
   });
 
@@ -2632,7 +2633,7 @@ describe("navbar — Settings and version buttons", () => {
     expect(sidebarApi.props?.activeProjectId).toBe("p1");
 
     const header = document.querySelector<HTMLElement>("header[data-tauri-drag-region]")!;
-    fireEvent.click(within(header).getByRole("button", { name: "Dashboard" }));
+    fireEvent.click(within(header).getByRole("button", { name: "Home" }));
     expect(sidebarApi.props?.activeProjectId).toBeUndefined();
   });
 });
@@ -2644,9 +2645,9 @@ describe("toolbar breadcrumb", () => {
     mockStore.layouts = { [WORKBENCH.id]: LAYOUT };
     renderApp();
     const header = document.querySelector<HTMLElement>("header[data-tauri-drag-region]")!;
-    fireEvent.click(within(header).getByRole("button", { name: "Dashboard" }));
+    fireEvent.click(within(header).getByRole("button", { name: "Home" }));
     const breadcrumb = screen.getByRole("navigation", { name: "Breadcrumb" });
-    expect(within(breadcrumb).getByText("Mission Control")).toBeInTheDocument();
+    expect(within(breadcrumb).getByText("Home")).toBeInTheDocument();
     expect(within(breadcrumb).queryByText("My WB")).not.toBeInTheDocument();
   });
 
@@ -2655,7 +2656,7 @@ describe("toolbar breadcrumb", () => {
     mockStore.activeId = null;
     renderApp();
     const breadcrumb = screen.getByRole("navigation", { name: "Breadcrumb" });
-    expect(within(breadcrumb).getByText("Mission Control")).toBeInTheDocument();
+    expect(within(breadcrumb).getByText("Home")).toBeInTheDocument();
   });
 
   it("renders the breadcrumb and workspace toolbar inside the single title bar, centred in its own drag region (#528)", () => {
@@ -2676,7 +2677,7 @@ describe("toolbar breadcrumb", () => {
     const header = document.querySelector<HTMLElement>("header[data-tauri-drag-region]")!;
     expect(within(header).queryByTestId("workspace-toolbar")).not.toBeInTheDocument();
     const breadcrumb = within(header).getByRole("navigation", { name: "Breadcrumb" });
-    expect(breadcrumb).toHaveTextContent(/^Mission Control$/);
+    expect(breadcrumb).toHaveTextContent(/^Home$/);
     expect(within(header).getByRole("button", { name: "Settings" })).toBeInTheDocument();
     expect(within(header).getByRole("button", { name: "Close" })).toBeInTheDocument();
   });
@@ -2711,8 +2712,7 @@ describe("toolbar breadcrumb", () => {
     expect(within(toolbar).queryByRole("button", { name: "New terminal" })).not.toBeInTheDocument();
     expect(within(toolbar).queryByRole("button", { name: "Open browser pane" })).not.toBeInTheDocument();
     expect(within(header).getByText(/need/i)).toBeInTheDocument();
-    const labels = Array.from(header.querySelectorAll("button")).map((b) => b.getAttribute("aria-label"));
-    expect(labels[labels.length - 1]).toBe("Close");
+    expect(within(header).getByRole("button", { name: "Close" })).toBeInTheDocument();
 
     await user.click(within(toolbar).getByRole("button", { name: "Workspace actions" }));
     await user.click(await screen.findByRole("menuitem", { name: "New terminal" }));
@@ -2765,7 +2765,9 @@ describe("toolbar breadcrumb", () => {
     expect(screen.queryByTestId("workspace-toolbar")).not.toBeInTheDocument();
     expect(screen.queryByText("local")).not.toBeInTheDocument();
     const breadcrumb = screen.getByRole("navigation", { name: "Breadcrumb" });
-    expect(within(breadcrumb).getByText("My WB")).toBeInTheDocument();
+    // The project/workspace segment collapses into the "…" menu, leaving the
+    // destination's own trail.
+    expect(within(breadcrumb).queryByText("My WB")).not.toBeInTheDocument();
     expect(within(breadcrumb).getByText("Settings")).toBeInTheDocument();
     expect(within(breadcrumb).getByText("General")).toBeInTheDocument();
   });

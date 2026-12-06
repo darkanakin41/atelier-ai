@@ -96,6 +96,7 @@ function makeWorkspace(overrides: Partial<Workspace> = {}): Workspace {
 
 const DEFAULT_PROPS = {
   onNewWorkspace: vi.fn(),
+  onNewWorkspaceInProject: vi.fn(),
   onOpenWorkspace: vi.fn(),
   onOpenSession: vi.fn(),
   width: 48,
@@ -163,7 +164,7 @@ describe("Sidebar (collapsed)", () => {
 
   it("labels the aside landmark", () => {
     render(<Sidebar {...DEFAULT_PROPS} />);
-    expect(screen.getByRole("navigation", { name: "Workspaces" })).toBeInTheDocument();
+    expect(screen.getByRole("navigation", { name: "Projects" })).toBeInTheDocument();
   });
 
   it("passes an onOpen that calls onOpenWorkspace to the rail's context menu (#334)", () => {
@@ -388,7 +389,7 @@ describe("Sidebar (expanded) empty state", () => {
     mockProjects = [];
     mockWorkspaces = [];
     render(<Sidebar {...EXPANDED_PROPS} />);
-    expect(screen.getByRole("navigation", { name: "Workspaces" })).toBeInTheDocument();
+    expect(screen.getByRole("navigation", { name: "Projects" })).toBeInTheDocument();
   });
 });
 
@@ -450,7 +451,7 @@ describe("Sidebar (expanded) attention rollup", () => {
 
     render(<Sidebar {...EXPANDED_PROPS} blockedSessionCount={2} />);
 
-    expect(screen.getByText("2 blocked")).toBeInTheDocument();
+    expect(screen.getAllByText("2 blocked").length).toBeGreaterThan(0);
   });
 
   it("hides the rollup when no workspace needs attention", () => {
@@ -480,7 +481,7 @@ describe("Sidebar (expanded) attention rollup", () => {
 
     render(<Sidebar {...EXPANDED_PROPS} blockedSessionCount={0} />);
 
-    expect(screen.getByText("1 running")).toBeInTheDocument();
+    expect(screen.getAllByText("1 running").length).toBeGreaterThan(0);
     expect(screen.queryByRole("button", { name: "1 running" })).not.toBeInTheDocument();
   });
 });
@@ -723,12 +724,13 @@ describe("Sidebar (expanded) grouping", () => {
     expect(screen.getByText("New workspace")).toBeInTheDocument();
   });
 
-  it("opens the project when the empty group's New workspace affordance is clicked", () => {
+  it("opens the New workspace dialog for the empty group's project when its affordance is clicked", () => {
     mockProjects = [{ id: "p1", name: "Has Workspace" }, { id: "p2", name: "Empty Project" }];
     mockWorkspaces = [makeWorkspace({ id: "ws-1", projectId: "p1" })];
     render(<Sidebar {...EXPANDED_PROPS} />);
     fireEvent.click(screen.getByText("New workspace"));
-    expect(DEFAULT_PROPS.onOpenProject).toHaveBeenCalledWith("p2");
+    expect(DEFAULT_PROPS.onNewWorkspaceInProject).toHaveBeenCalledWith("p2");
+    expect(DEFAULT_PROPS.onOpenProject).not.toHaveBeenCalled();
   });
 
   it("hides an empty project group's New workspace affordance while filtering", () => {

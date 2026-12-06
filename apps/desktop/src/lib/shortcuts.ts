@@ -40,7 +40,7 @@ export const SHORTCUTS = [
   { id: "command-palette", label: "Command palette", scope: "global", keys: ["Ctrl+Shift+P", "Ctrl+K"] },
   { id: "file-open", label: "Fuzzy file open", scope: "global", keys: ["Ctrl+Shift+O", "Ctrl+P"] },
   { id: "settings", label: "Settings", scope: "global", keys: ["Ctrl+,"] },
-  { id: "dashboard", label: "Mission Control", scope: "global", keys: ["Ctrl+Shift+N"] },
+  { id: "dashboard", label: "Home", scope: "global", keys: ["Ctrl+Shift+N"] },
   { id: "attention-queue", label: "Attention Queue", scope: "global", keys: ["Ctrl+Shift+A"] },
   { id: "focus-sidebar", label: "Focus workspace list", scope: "global", keys: ["Ctrl+Shift+E"] },
   { id: "focus-terminal", label: "Focus active terminal (outside a terminal)", scope: "global", keys: ["Escape"] },

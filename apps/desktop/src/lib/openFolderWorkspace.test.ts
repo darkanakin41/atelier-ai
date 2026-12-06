@@ -9,8 +9,9 @@ vi.mock("@/store/workspaces", () => ({
 }));
 
 const mockAddFolder = vi.hoisted(() => vi.fn(() => Promise.resolve()));
+const projectsState = vi.hoisted(() => ({ projects: [] as { id: string; folders: string[] }[] }));
 vi.mock("@/store/projects", () => ({
-  useProjects: { getState: () => ({ addFolder: mockAddFolder }) },
+  useProjects: { getState: () => ({ addFolder: mockAddFolder, projects: projectsState.projects }) },
 }));
 
 const mockCreateGitWorktree = vi.hoisted(() => vi.fn(() => Promise.resolve()));
@@ -253,6 +254,7 @@ describe("createWorkspaceFromDraft", () => {
     mockFindOrCreateProjectByFolder.mockReset().mockResolvedValue("p1");
     mockAddFolder.mockReset().mockResolvedValue(undefined);
     mockCreateGitWorktree.mockReset().mockResolvedValue(undefined);
+    projectsState.projects = [];
     createWorkspace.mockReset().mockResolvedValue("ws-new");
   });
 
@@ -262,6 +264,21 @@ describe("createWorkspaceFromDraft", () => {
     expect(mockCreateGitWorktree).not.toHaveBeenCalled();
     expect(mockFindOrCreateProjectByFolder).toHaveBeenCalledWith("/repo", "claude", undefined);
     expect(createWorkspace).toHaveBeenCalledWith({ name: "repo", folder: "/repo", agentId: "claude", projectId: "p1", remoteHost: undefined });
+  });
+
+  it("uses an explicitly chosen project and adds the folder to it", async () => {
+    projectsState.projects = [{ id: "p9", folders: ["/existing"] }];
+    const id = await createWorkspaceFromDraft({ folder: "/repo", agentId: "claude", projectId: "p9" }, createWorkspace);
+    expect(id).toBe("ws-new");
+    expect(mockFindOrCreateProjectByFolder).not.toHaveBeenCalled();
+    expect(mockAddFolder).toHaveBeenCalledWith("p9", "/repo");
+    expect(createWorkspace).toHaveBeenCalledWith({ name: "repo", folder: "/repo", agentId: "claude", projectId: "p9", remoteHost: undefined });
+  });
+
+  it("does not re-add a folder the chosen project already has", async () => {
+    projectsState.projects = [{ id: "p9", folders: ["/repo"] }];
+    await createWorkspaceFromDraft({ folder: "/repo", agentId: "claude", projectId: "p9" }, createWorkspace);
+    expect(mockAddFolder).not.toHaveBeenCalled();
   });
 
   it("creates the worktree at the resolved path and opens a workspace on it in the repo's project", async () => {

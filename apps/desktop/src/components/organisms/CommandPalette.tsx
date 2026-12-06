@@ -573,7 +573,7 @@ export function CommandPalette({
 
   const allActions: ActionItem[] = [
     mkAction("settings", "Open Settings", shortcutHint("settings"), Settings, onOpenSettings),
-    mkAction("dashboard", "Mission Control", shortcutHint("dashboard"), LayoutDashboard, onOpenDashboard),
+    mkAction("dashboard", "Home", shortcutHint("dashboard"), LayoutDashboard, onOpenDashboard),
     ...(blockedSessionCount > 0 ? [] : [openAttentionQueueAction]),
     mkAction("machines", "Machines", "", Server, onOpenMachines),
     mkAction("compare", "Compare workspaces", "", GitCompare, onOpenCompare),

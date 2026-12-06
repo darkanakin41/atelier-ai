@@ -47,6 +47,12 @@ const RECENT_WORKSPACES_LIMIT = 5;
 // covered by "Pick up where you left off" above.
 const RECENTLY_CLOSED_LIMIT = 5;
 
+// Reading content is capped at 72rem and data rows at 60rem, matching the
+// shell's width contract so a 1600px window doesn't stretch row labels and
+// their meta to opposite edges.
+const READING_WIDTH = "mx-auto w-full max-w-[72rem]";
+const DATA_WIDTH = "max-w-[60rem]";
+
 type MachineSummary = {
   name: string;
   host?: string;
@@ -63,9 +69,11 @@ type Props = {
   onAddSshHost: () => void;
   onNewWorkspace: () => void;
   onOpenMachines: () => void;
+  onOpenAttentionQueue?: () => void;
+  onFocusSidebar?: () => void;
 };
 
-export function Dashboard({ onClose, onOpenProject, onOpenFolder, onOpenRemoteFolder, onAddSshHost, onNewWorkspace, onOpenMachines }: Props) {
+export function Dashboard({ onClose, onOpenProject, onOpenFolder, onOpenRemoteFolder, onAddSshHost, onNewWorkspace, onOpenMachines, onOpenAttentionQueue, onFocusSidebar }: Props) {
   const projects = useProjects((s) => s.projects);
   const createProject = useProjects((s) => s.create);
   const allWorkspaces = useWorkspaces((s) => s.workspaces);
@@ -246,6 +254,10 @@ export function Dashboard({ onClose, onOpenProject, onOpenFolder, onOpenRemoteFo
     }
   }
 
+  function focusProjects() {
+    document.getElementById("dashboard-projects")?.scrollIntoView({ block: "start" });
+  }
+
   if (projects.length === 0) {
     return (
       <div className="relative flex h-full w-full flex-col items-center justify-center overflow-y-auto px-6 py-10 md:px-12">
@@ -263,12 +275,13 @@ export function Dashboard({ onClose, onOpenProject, onOpenFolder, onOpenRemoteFo
   }
 
   return (
-    <div className="relative flex h-full w-full flex-col overflow-y-auto px-6 py-10 md:px-12">
+    <div className="relative flex h-full w-full flex-col overflow-y-auto">
       {confirmDialogJsx}
+      <div className={`${READING_WIDTH} flex flex-col px-6 py-10 md:px-12`}>
       <PageHeader
         className="mb-5"
         eyebrow="Home"
-        title="Mission Control"
+        title="Home"
         meta="Projects, workspaces and agents across every machine."
         actions={!creating ? (
           <>
@@ -294,6 +307,7 @@ export function Dashboard({ onClose, onOpenProject, onOpenFolder, onOpenRemoteFo
           value={runningWorkspaces.length}
           meta={`${liveSessionCount} session${liveSessionCount === 1 ? "" : "s"}`}
           icon={Activity}
+          onClick={onFocusSidebar}
         />
         <DashboardMetric
           label="Needs you"
@@ -301,9 +315,20 @@ export function Dashboard({ onClose, onOpenProject, onOpenFolder, onOpenRemoteFo
           meta={blockedRows.length === 0 ? "all clear" : "blocked"}
           tone="amber"
           icon={Bell}
+          onClick={onOpenAttentionQueue}
         />
-        <DashboardMetric label="Projects" value={sortedProjects.length} icon={FolderKanban} />
-        <DashboardMetric label="Workspaces" value={allWorkspaces.length} icon={LayoutGrid} />
+        <DashboardMetric
+          label="Projects"
+          value={sortedProjects.length}
+          icon={FolderKanban}
+          onClick={focusProjects}
+        />
+        <DashboardMetric
+          label="Workspaces"
+          value={allWorkspaces.length}
+          icon={LayoutGrid}
+          onClick={onFocusSidebar}
+        />
       </div>
 
       <div className="mb-6">
@@ -349,7 +374,7 @@ export function Dashboard({ onClose, onOpenProject, onOpenFolder, onOpenRemoteFo
         ) : null}
       </div>
 
-      <DashboardBand title="Needs you">
+      <DashboardBand title="Needs you" className={DATA_WIDTH}>
         {blockedRows.length > 0 ? (
           blockedRows.map((row) => (
             <DashboardAttentionRow
@@ -371,8 +396,26 @@ export function Dashboard({ onClose, onOpenProject, onOpenFolder, onOpenRemoteFo
         )}
       </DashboardBand>
 
+      <div id="dashboard-projects">
+        <DashboardBand title="Projects" className={DATA_WIDTH}>
+          {sortedProjects.map((p) => {
+            const stats = statsByProject.get(p.id);
+            return (
+              <DashboardProjectRow
+                key={p.id}
+                name={p.name}
+                host={p.host}
+                workspaceCount={stats?.count ?? 0}
+                agentIds={stats?.agents ?? []}
+                onOpen={() => onOpenProject(p.id)}
+              />
+            );
+          })}
+        </DashboardBand>
+      </div>
+
       {runningWorkspaces.length > 0 && (
-        <DashboardBand title="Running now">
+        <DashboardBand title="Running now" className={DATA_WIDTH}>
           {runningWorkspaces.map(({ workspace, sessionCount, status }) => (
             <DashboardWorkspaceRow
               key={workspace.id}
@@ -387,7 +430,7 @@ export function Dashboard({ onClose, onOpenProject, onOpenFolder, onOpenRemoteFo
       )}
 
       {recentWorkspaces.length > 0 && (
-        <DashboardBand title="Pick up where you left off">
+        <DashboardBand title="Pick up where you left off" className={DATA_WIDTH}>
           {recentWorkspaces.map((workspace) => (
             <DashboardWorkspaceRow
               key={workspace.id}
@@ -402,7 +445,7 @@ export function Dashboard({ onClose, onOpenProject, onOpenFolder, onOpenRemoteFo
       )}
 
       {closedHistory.length > 0 && (
-        <DashboardBand title="Recently closed">
+        <DashboardBand title="Recently closed" className={DATA_WIDTH}>
           <ul className="flex flex-col">
             {closedHistory.map((entry, i) => (
               <RecentCard
@@ -420,7 +463,7 @@ export function Dashboard({ onClose, onOpenProject, onOpenFolder, onOpenRemoteFo
         </DashboardBand>
       )}
 
-      <DashboardBand title="Machines">
+      <DashboardBand title="Machines" className={DATA_WIDTH}>
         {machines.length === 0 ? (
           <div className="flex h-8 items-center gap-2 rounded-md px-3 font-mono text-xs text-subtle-foreground">
             <StatusDot tone="muted" label="No machines" />
@@ -442,7 +485,7 @@ export function Dashboard({ onClose, onOpenProject, onOpenFolder, onOpenRemoteFo
       </DashboardBand>
 
       {recentActivity.length > 0 && (
-        <DashboardBand title="Recent activity">
+        <DashboardBand title="Recent activity" className={DATA_WIDTH}>
           {recentActivity.map((event) => (
             <DashboardActivityRow
               key={event.id}
@@ -454,21 +497,6 @@ export function Dashboard({ onClose, onOpenProject, onOpenFolder, onOpenRemoteFo
           ))}
         </DashboardBand>
       )}
-
-      <div className="flex flex-col gap-1.5">
-        {sortedProjects.map((p) => {
-          const stats = statsByProject.get(p.id);
-          return (
-            <DashboardProjectRow
-              key={p.id}
-              name={p.name}
-              host={p.host}
-              workspaceCount={stats?.count ?? 0}
-              agentIds={stats?.agents ?? []}
-              onOpen={() => onOpenProject(p.id)}
-            />
-          );
-        })}
       </div>
     </div>
   );

@@ -88,21 +88,20 @@ beforeEach(() => {
 
 const DEFAULT_PROPS = { projectId: "p1", onClose: vi.fn(), onBackToDashboard: vi.fn(), onOpenWorkspace: vi.fn(), onLaunchWorkspace: vi.fn() };
 
-const showTab = (name: "Overview" | "Workspaces" | "Settings") =>
+const showTab = (name: "Overview" | "Workspaces" | "Defaults") =>
   fireEvent.click(screen.getByRole("button", { name }));
 
 describe("ProjectScreen", () => {
   it("shows a not-found state for an unknown project id", () => {
     render(<ProjectScreen {...DEFAULT_PROPS} projectId="missing" />);
     expect(screen.getByText("This project no longer exists — it may have been deleted.")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Back to dashboard" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Back" })).toBeInTheDocument();
   });
 
-  it("returns to the dashboard from the not-found state", () => {
+  it("goes back from the not-found state", () => {
     render(<ProjectScreen {...DEFAULT_PROPS} projectId="missing" />);
-    fireEvent.click(screen.getByRole("button", { name: "Back to dashboard" }));
-    expect(DEFAULT_PROPS.onBackToDashboard).toHaveBeenCalled();
-    expect(DEFAULT_PROPS.onClose).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Back" }));
+    expect(DEFAULT_PROPS.onClose).toHaveBeenCalled();
   });
 
   it("renders the project's name, host, and folders", () => {
@@ -117,17 +116,18 @@ describe("ProjectScreen", () => {
   it("exposes the project name as the screen's h1 and labels each section as an h2", () => {
     render(<ProjectScreen {...DEFAULT_PROPS} />);
     expect(screen.getByRole("heading", { level: 1, name: "Atelier" })).toBeInTheDocument();
+    showTab("Workspaces");
     expect(screen.getByRole("heading", { level: 2, name: /Workspaces/ })).toBeInTheDocument();
     showTab("Overview");
     expect(screen.getByRole("heading", { level: 2, name: "Folders" })).toBeInTheDocument();
     expect(screen.getByRole("heading", { level: 2, name: "Recent" })).toBeInTheDocument();
-    showTab("Settings");
+    showTab("Defaults");
     expect(screen.getByRole("heading", { level: 2, name: "Default agent" })).toBeInTheDocument();
   });
 
   it("renders the Danger zone heading in the full destructive token for contrast", () => {
     render(<ProjectScreen {...DEFAULT_PROPS} />);
-    showTab("Settings");
+    showTab("Defaults");
     const heading = screen.getByRole("heading", { level: 2, name: "Danger zone" });
     expect(heading).toHaveClass("text-destructive");
     expect(heading).not.toHaveClass("text-destructive/80");
@@ -143,7 +143,6 @@ describe("ProjectScreen", () => {
     render(<ProjectScreen {...DEFAULT_PROPS} />);
     fireEvent.click(screen.getByRole("button", { name: "Back" }));
     expect(DEFAULT_PROPS.onClose).toHaveBeenCalled();
-    expect(DEFAULT_PROPS.onBackToDashboard).not.toHaveBeenCalled();
   });
 
   it("calls onClose on Escape", () => {
@@ -290,6 +289,7 @@ describe("ProjectScreen", () => {
     ];
     const user = userEvent.setup();
     render(<ProjectScreen {...DEFAULT_PROPS} />);
+    showTab("Workspaces");
     expect(screen.getByText("Main")).toBeInTheDocument();
     expect(screen.queryByText("Other project ws")).not.toBeInTheDocument();
     await user.click(screen.getByText("Main"));
@@ -298,6 +298,7 @@ describe("ProjectScreen", () => {
 
   it("renders Import workspace next to New workspace in the Workspaces section (#275)", () => {
     render(<ProjectScreen {...DEFAULT_PROPS} />);
+    showTab("Workspaces");
     expect(screen.getByRole("button", { name: "Import workspace" })).toBeInTheDocument();
     expect(screen.getByText("New workspace")).toBeInTheDocument();
   });
@@ -305,14 +306,14 @@ describe("ProjectScreen", () => {
   it("disables Delete project while it has workspaces", () => {
     mockWorkspacesState.workspaces = [{ id: "ws-1", name: "Main", folder: "/repo/atelier", projectId: "p1" }];
     render(<ProjectScreen {...DEFAULT_PROPS} />);
-    showTab("Settings");
+    showTab("Defaults");
     expect(screen.getByText("Delete project").closest("button")).toBeDisabled();
   });
 
   it("shows the disabled reason as visible helper text under Delete project, wired via aria-describedby (#487)", () => {
     mockWorkspacesState.workspaces = [{ id: "ws-1", name: "Main", folder: "/repo/atelier", projectId: "p1" }];
     render(<ProjectScreen {...DEFAULT_PROPS} />);
-    showTab("Settings");
+    showTab("Defaults");
     const button = screen.getByText("Delete project").closest("button")!;
     const hint = screen.getByText("Move or delete this project's workspaces first");
     expect(hint).toBeInTheDocument();
@@ -321,7 +322,7 @@ describe("ProjectScreen", () => {
 
   it("hides the disabled-reason helper text once Delete project is enabled", () => {
     render(<ProjectScreen {...DEFAULT_PROPS} />);
-    showTab("Settings");
+    showTab("Defaults");
     expect(screen.queryByText("Move or delete this project's workspaces first")).not.toBeInTheDocument();
     expect(screen.getByText("Delete project").closest("button")).not.toHaveAttribute("aria-describedby");
   });
@@ -329,7 +330,7 @@ describe("ProjectScreen", () => {
   it("clicking Delete project opens a confirmation dialog instead of deleting immediately", async () => {
     const user = userEvent.setup();
     render(<ProjectScreen {...DEFAULT_PROPS} />);
-    showTab("Settings");
+    showTab("Defaults");
     await user.click(screen.getByText("Delete project"));
     expect(await screen.findByRole("alertdialog")).toBeInTheDocument();
     expect(mockProjectsState.remove).not.toHaveBeenCalled();
@@ -338,7 +339,7 @@ describe("ProjectScreen", () => {
   it("deletes the project, toasts success, and closes once the dialog is confirmed", async () => {
     const user = userEvent.setup();
     render(<ProjectScreen {...DEFAULT_PROPS} />);
-    showTab("Settings");
+    showTab("Defaults");
     await user.click(screen.getByText("Delete project"));
     await user.click(await screen.findByRole("button", { name: "Delete" }));
     expect(mockProjectsState.remove).toHaveBeenCalledWith("p1");
@@ -349,7 +350,7 @@ describe("ProjectScreen", () => {
   it("cancelling the dialog does not delete the project", async () => {
     const user = userEvent.setup();
     render(<ProjectScreen {...DEFAULT_PROPS} />);
-    showTab("Settings");
+    showTab("Defaults");
     await user.click(screen.getByText("Delete project"));
     await user.click(await screen.findByRole("button", { name: "Cancel" }));
     expect(mockProjectsState.remove).not.toHaveBeenCalled();
@@ -360,7 +361,7 @@ describe("ProjectScreen", () => {
     mockProjectsState.remove.mockRejectedValueOnce(new Error("disk full"));
     const user = userEvent.setup();
     render(<ProjectScreen {...DEFAULT_PROPS} />);
-    showTab("Settings");
+    showTab("Defaults");
     await user.click(screen.getByText("Delete project"));
     await user.click(await screen.findByRole("button", { name: "Delete" }));
     await waitFor(() => expect(toastError).toHaveBeenCalled());
@@ -371,7 +372,7 @@ describe("ProjectScreen", () => {
   it("does not delete and toasts an error if a workspace was added to the project while the confirmation dialog was open", async () => {
     const user = userEvent.setup();
     render(<ProjectScreen {...DEFAULT_PROPS} />);
-    showTab("Settings");
+    showTab("Defaults");
     await user.click(screen.getByText("Delete project"));
     mockWorkspacesState.workspaces = [{ id: "ws-race", name: "Race", folder: "/repo/atelier", projectId: "p1" }];
     await user.click(await screen.findByRole("button", { name: "Delete" }));
@@ -383,6 +384,7 @@ describe("ProjectScreen", () => {
   it("seeds the new-workspace agent picker with the project's current default agent each time the form is opened (#340)", async () => {
     const user = userEvent.setup();
     const { rerender } = render(<ProjectScreen {...DEFAULT_PROPS} />);
+    showTab("Workspaces");
 
     await user.click(screen.getByText("New workspace"));
     const agentGroup = () => screen.getByRole("radiogroup", { name: "AGENT" });
@@ -403,7 +405,7 @@ describe("ProjectScreen", () => {
     useSettings.setState({ defaultLaunchOptions: { planMode: true } });
     const user = userEvent.setup();
     render(<ProjectScreen {...DEFAULT_PROPS} />);
-    showTab("Settings");
+    showTab("Defaults");
     await user.click(screen.getByText("Launch defaults"));
     expect(screen.getByText("From global defaults")).toBeInTheDocument();
   });
@@ -413,7 +415,7 @@ describe("ProjectScreen", () => {
       { id: "p1", name: "Atelier", folders: ["/repo/atelier"], defaultAgentId: "claude", launchDefaults: { model: "" } },
     ];
     render(<ProjectScreen {...DEFAULT_PROPS} />);
-    showTab("Settings");
+    showTab("Defaults");
     expect(screen.getByText("no model")).toBeInTheDocument();
   });
 
@@ -421,6 +423,7 @@ describe("ProjectScreen", () => {
     mockWorkspacesState.workspaces = [{ id: "ws-1", name: "Main", folder: "/repo/atelier", projectId: "p1" }];
     const user = userEvent.setup();
     render(<ProjectScreen {...DEFAULT_PROPS} />);
+    showTab("Workspaces");
 
     await user.click(screen.getByRole("button", { name: "Main actions" }));
     expect(await screen.findByText("Environment…")).toBeInTheDocument();
@@ -432,7 +435,7 @@ describe("ProjectScreen", () => {
     const user = userEvent.setup();
     render(<ProjectScreen {...DEFAULT_PROPS} />);
 
-    showTab("Settings");
+    showTab("Defaults");
     expect(screen.getByRole("radiogroup", { name: "Default agent" })).toBeInTheDocument();
 
     showTab("Workspaces");
@@ -444,6 +447,7 @@ describe("ProjectScreen", () => {
   it("creates a workspace scoped to the project's folder list and opens it", async () => {
     const user = userEvent.setup();
     render(<ProjectScreen {...DEFAULT_PROPS} />);
+    showTab("Workspaces");
 
     await user.click(screen.getByText("New workspace"));
     await user.click(screen.getByRole("combobox", { name: "FOLDER" }));
@@ -470,6 +474,7 @@ describe("ProjectScreen", () => {
   it("prefills the folder and name when the project has exactly one folder", async () => {
     const user = userEvent.setup();
     render(<ProjectScreen {...DEFAULT_PROPS} />);
+    showTab("Workspaces");
 
     await user.click(screen.getByText("New workspace"));
     expect(screen.getByLabelText("NAME")).toHaveValue("atelier");
@@ -486,6 +491,7 @@ describe("ProjectScreen", () => {
     ];
     const user = userEvent.setup();
     render(<ProjectScreen {...DEFAULT_PROPS} />);
+    showTab("Workspaces");
 
     await user.click(screen.getByText("New workspace"));
     const launch = screen.getByRole("button", { name: "Launch" });
@@ -496,6 +502,7 @@ describe("ProjectScreen", () => {
   it("explains why Launch is disabled when the name is blank", async () => {
     const user = userEvent.setup();
     render(<ProjectScreen {...DEFAULT_PROPS} />);
+    showTab("Workspaces");
 
     await user.click(screen.getByText("New workspace"));
     await user.clear(screen.getByLabelText("NAME"));
@@ -506,6 +513,7 @@ describe("ProjectScreen", () => {
     mockWorkspacesState.create.mockRejectedValueOnce(new Error("disk full"));
     const user = userEvent.setup();
     render(<ProjectScreen {...DEFAULT_PROPS} />);
+    showTab("Workspaces");
 
     await user.click(screen.getByText("New workspace"));
     await user.click(screen.getByText("Launch"));
@@ -524,6 +532,7 @@ describe("ProjectScreen", () => {
     mockWorkspacesState.create.mockRejectedValueOnce(new Error("disk full"));
     const user = userEvent.setup();
     render(<ProjectScreen {...DEFAULT_PROPS} />);
+    showTab("Workspaces");
 
     await user.click(screen.getByText("New workspace"));
     await user.click(screen.getByText("Launch"));
@@ -539,6 +548,7 @@ describe("ProjectScreen", () => {
     mockWorkspacesState.create.mockRejectedValueOnce(new Error("disk full"));
     const user = userEvent.setup();
     render(<ProjectScreen {...DEFAULT_PROPS} />);
+    showTab("Workspaces");
 
     await user.click(screen.getByText("New workspace"));
     await user.click(screen.getByText("Launch"));
@@ -554,6 +564,7 @@ describe("ProjectScreen", () => {
   it("does not overwrite an already-chosen folder and name when the form is closed and reopened", async () => {
     const user = userEvent.setup();
     render(<ProjectScreen {...DEFAULT_PROPS} />);
+    showTab("Workspaces");
 
     await user.click(screen.getByText("New workspace"));
     const nameInput = screen.getByLabelText("NAME");
@@ -578,6 +589,7 @@ describe("ProjectScreen", () => {
     ];
     const user = userEvent.setup();
     render(<ProjectScreen {...DEFAULT_PROPS} />);
+    showTab("Workspaces");
 
     await user.click(screen.getByText("New workspace"));
     expect(screen.getByLabelText("NAME")).toHaveValue("");
@@ -587,6 +599,7 @@ describe("ProjectScreen", () => {
   it("closes the new-workspace form on Escape without leaving the project screen (#352)", async () => {
     const user = userEvent.setup();
     render(<ProjectScreen {...DEFAULT_PROPS} />);
+    showTab("Workspaces");
     await user.click(screen.getByText("New workspace"));
     expect(screen.getByLabelText("NAME")).toBeInTheDocument();
     fireEvent.keyDown(screen.getByLabelText("NAME"), { key: "Escape" });
@@ -597,6 +610,7 @@ describe("ProjectScreen", () => {
   it("moves focus into the new-workspace form on open, so an immediate Escape reaches it (#352)", async () => {
     const user = userEvent.setup();
     render(<ProjectScreen {...DEFAULT_PROPS} />);
+    showTab("Workspaces");
     await user.click(screen.getByText("New workspace"));
     expect(screen.getByLabelText("NAME")).toHaveFocus();
   });
@@ -643,6 +657,7 @@ describe("ProjectScreen", () => {
     mockProjectsState.projects = [{ id: "p1", name: "Empty", folders: [], defaultAgentId: "claude" }];
     const user = userEvent.setup();
     render(<ProjectScreen {...DEFAULT_PROPS} />);
+    showTab("Workspaces");
     await user.click(screen.getByText("New workspace"));
     await user.click(screen.getByRole("button", { name: "Add a folder…" }));
     await waitFor(() => expect(mockProjectsState.addFolder).toHaveBeenCalledWith("p1", "/repo/picked"));
@@ -653,6 +668,7 @@ describe("ProjectScreen", () => {
     mockProjectsState.projects = [{ id: "p1", name: "Empty", folders: [], defaultAgentId: "claude" }];
     const user = userEvent.setup();
     const { rerender } = render(<ProjectScreen {...DEFAULT_PROPS} />);
+    showTab("Workspaces");
     await user.click(screen.getByText("New workspace"));
     await user.click(screen.getByRole("button", { name: "Add a folder…" }));
     await waitFor(() => expect(mockProjectsState.addFolder).toHaveBeenCalledWith("p1", "/repo/picked"));
@@ -673,6 +689,7 @@ describe("ProjectScreen", () => {
 
   it("shows an empty-workspaces hint when the project has no workspaces", () => {
     render(<ProjectScreen {...DEFAULT_PROPS} />);
+    showTab("Workspaces");
     expect(screen.getByText("No workspaces yet — a workspace is one folder plus one agent.")).toBeInTheDocument();
   });
 
@@ -962,11 +979,11 @@ describe("ProjectScreen git repo awareness", () => {
 });
 
 describe("ProjectScreen tabs", () => {
-  it("defaults to the Workspaces tab", () => {
+  it("defaults to the Overview tab", () => {
     render(<ProjectScreen {...DEFAULT_PROPS} />);
-    expect(screen.getByRole("button", { name: "Workspaces" })).toHaveAttribute("aria-pressed", "true");
-    expect(screen.getByText("New workspace")).toBeInTheDocument();
-    expect(screen.queryByRole("heading", { level: 2, name: "Folders" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Overview" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("heading", { level: 2, name: "Folders" })).toBeInTheDocument();
+    expect(screen.queryByText("New workspace")).not.toBeInTheDocument();
   });
 
   it("shows folders and recent history on the Overview tab", () => {
@@ -978,10 +995,10 @@ describe("ProjectScreen tabs", () => {
     expect(screen.getByText("/repo/atelier")).toBeInTheDocument();
   });
 
-  it("shows the default agent and danger zone on the Settings tab", () => {
+  it("shows the default agent and danger zone on the Defaults tab", () => {
     render(<ProjectScreen {...DEFAULT_PROPS} />);
-    showTab("Settings");
-    expect(screen.getByRole("button", { name: "Settings" })).toHaveAttribute("aria-pressed", "true");
+    showTab("Defaults");
+    expect(screen.getByRole("button", { name: "Defaults" })).toHaveAttribute("aria-pressed", "true");
     expect(screen.getByRole("heading", { level: 2, name: "Default agent" })).toBeInTheDocument();
     expect(screen.getByRole("heading", { level: 2, name: "Danger zone" })).toBeInTheDocument();
   });
@@ -994,8 +1011,8 @@ describe("ProjectScreen tabs", () => {
     expect(screen.getByRole("button", { name: "Workspaces" })).toHaveAttribute("aria-pressed", "false");
     expect(screen.getByRole("heading", { level: 2, name: "Folders" })).toBeInTheDocument();
 
-    showTab("Settings");
-    expect(screen.getByRole("button", { name: "Settings" })).toHaveAttribute("aria-pressed", "true");
+    showTab("Defaults");
+    expect(screen.getByRole("button", { name: "Defaults" })).toHaveAttribute("aria-pressed", "true");
     expect(screen.getByRole("heading", { level: 2, name: "Danger zone" })).toBeInTheDocument();
 
     showTab("Workspaces");
