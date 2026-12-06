@@ -1834,14 +1834,6 @@ describe("WorkspacePanel Git panel", () => {
 });
 
 describe("WorkspacePanel diff tab", () => {
-  // The file-level default resolves every invoke to [], which is not a valid
-  // read_npm_scripts payload: the panel would crash once it resolves.
-  beforeEach(() => {
-    mockInvoke.mockImplementation((cmd: string) =>
-      Promise.resolve(cmd === "read_npm_scripts" ? { package_manager: "npm", scripts: [] } : []),
-    );
-  });
-
   afterEach(() => {
     Object.defineProperty(window, "innerWidth", { value: 1024, configurable: true });
     window.localStorage.clear();

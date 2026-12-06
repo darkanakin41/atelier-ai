@@ -13,6 +13,9 @@ export default defineConfig({
     setupFiles: ["src/test/setup.ts"],
     testTimeout: 15000,
     maxWorkers: 1,
+    // Node 25+ ships its own global localStorage, unusable without
+    // --localstorage-file, and it shadows jsdom's working one.
+    execArgv: ["--no-experimental-webstorage"],
     coverage: {
       provider: "v8",
       include: ["src/**/*.{ts,tsx}"],
