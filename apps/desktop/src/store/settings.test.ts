@@ -33,7 +33,7 @@ const DEFAULT_NOTIFICATIONS = {
 
 const DEFAULT_LAYOUT = {
   sidebarWidth: 320,
-  panelWidth: 320,
+  panelWidth: 430,
   sidebarCollapsed: false,
   collapsedSidebarGroups: [] as string[],
   mainView: { kind: "workspace" as const },

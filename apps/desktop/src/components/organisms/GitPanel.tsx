@@ -2,11 +2,11 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { GitBranch } from "lucide-react";
 import { readGitRepoInfo, type GitRepoInfo } from "@/lib/gitRepoInfo";
 import { Chip } from "@/components/atoms/Chip";
-import { ConsoleCardHeader } from "@/components/atoms/ConsoleCardHeader";
 import { EmptyState } from "@/components/atoms/EmptyState";
 import { AheadBehindChips } from "@/components/molecules/AheadBehindChips";
 import { AsyncStatusIndicator } from "@/components/molecules/AsyncStatusIndicator";
 import { CollapsibleSection } from "@/components/molecules/CollapsibleSection";
+import { PanelHeader } from "@/components/molecules/PanelHeader";
 import { GitBranchList } from "@/components/organisms/GitBranchList";
 import { GitCommitList } from "@/components/organisms/GitCommitList";
 import { GitGraphSection } from "@/components/organisms/GitGraphSection";
@@ -106,7 +106,7 @@ export function GitPanel({ folder, remoteHost, workspaceId, refreshToken }: Prop
   if (error !== null) {
     return (
       <div className="flex flex-1 flex-col">
-        <ConsoleCardHeader label="Git" />
+        <PanelHeader title="Source control" />
         <AsyncStatusIndicator status="error" error={error} onRetry={refresh} />
       </div>
     );
@@ -115,7 +115,7 @@ export function GitPanel({ folder, remoteHost, workspaceId, refreshToken }: Prop
   if (info === null) {
     return (
       <div className="flex flex-1 flex-col">
-        <ConsoleCardHeader label="Git" />
+        <PanelHeader title="Source control" />
         <AsyncStatusIndicator status="loading" />
       </div>
     );
@@ -134,7 +134,7 @@ export function GitPanel({ folder, remoteHost, workspaceId, refreshToken }: Prop
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <ConsoleCardHeader label="Git" className="flex shrink-0 items-center justify-between">
+      <PanelHeader title="Source control" className="justify-between">
         <div className="flex items-center gap-1">
           {info.branch && (
             <Chip tone="muted" variant="outline" className="font-mono" title={`Current branch: ${info.branch}`}>
@@ -153,7 +153,7 @@ export function GitPanel({ folder, remoteHost, workspaceId, refreshToken }: Prop
           )}
           {syncStatus?.hasUpstream && <AheadBehindChips ahead={syncStatus.ahead} behind={syncStatus.behind} />}
         </div>
-      </ConsoleCardHeader>
+      </PanelHeader>
       <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-3 py-2">
         <CollapsibleSection title="Sync" {...sectionProps("sync")}>
           <GitSyncSection folder={folder} remoteHost={remoteHost} onChanged={refreshInfo} status={syncStatus} onReloadStatus={reloadSyncStatus} />

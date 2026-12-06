@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
-import { CheckCheck, ClipboardCheck, ClipboardCopy, ListMinus, ListPlus, ListX, MessageSquare, RefreshCw, Send, Trash2, X } from "lucide-react";
+import { CheckCheck, ClipboardCheck, ClipboardCopy, GitCompare, ListMinus, ListPlus, ListX, Maximize2, MessageSquare, Minimize2, RefreshCw, Send, Trash2, X } from "lucide-react";
 import { toast } from "sonner";
 import { computeDiffStat, type DiffScope, type FileDiff } from "@/lib/gitDiff";
 import { copyText } from "@/lib/terminalClipboard";
@@ -8,6 +8,7 @@ import { CommitBox } from "@/components/molecules/CommitBox";
 import { DiffFileListItem } from "@/components/molecules/DiffFileListItem";
 import { DiffHunkList, type ReviewComment } from "@/components/molecules/DiffHunkList";
 import { SegmentedControl } from "@/components/molecules/SegmentedControl";
+import { PanelHeader } from "@/components/molecules/PanelHeader";
 import { ConsoleCard } from "@/components/atoms/ConsoleCard";
 import { EmptyState } from "@/components/atoms/EmptyState";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -26,6 +27,9 @@ export type { ReviewComment };
 // every line — force unified rendering and disable the toggle rather than
 // let the mode render as unusable garbage.
 const SPLIT_MIN_WIDTH = 700;
+// Below this, the file list leaves no room for code — swap it for a file
+// select and give the diff the full panel width.
+const NARROW_DIFF_WIDTH = 520;
 const FILE_LIST_MIN_WIDTH = 180;
 const FILE_LIST_MAX_WIDTH = 240;
 const FILE_LIST_DEFAULT_WIDTH = 210;
@@ -56,6 +60,10 @@ type Props = {
   // survive a switch to another and could be committed there instead.
   commitBoxKey?: string;
   onSendReview?: (brief: string) => boolean | void;
+  // Review mode widens the whole panel; the toggle here is the explicit
+  // enter/exit affordance, so the width change is never a surprise.
+  reviewMode?: boolean;
+  onToggleReview?: () => void;
 };
 
 const SCOPE_OPTIONS = ["all", "staged", "unstaged"] as const;
@@ -104,7 +112,7 @@ function buildReviewBrief(
   ].join("\n");
 }
 
-export function DiffPanel({ files, status, error, scope, onScopeChange, updatedAt, onRefresh, refreshing = false, onOpenFile, selectRequest, onToggleStage, onStageAll, onUnstageAll, onDiscard, hasStagedChanges = false, onCommit, commitBoxKey, onSendReview }: Props) {
+export function DiffPanel({ files, status, error, scope, onScopeChange, updatedAt, onRefresh, refreshing = false, onOpenFile, selectRequest, onToggleStage, onStageAll, onUnstageAll, onDiscard, hasStagedChanges = false, onCommit, commitBoxKey, onSendReview, reviewMode = false, onToggleReview }: Props) {
   const { confirm, confirmDialogJsx } = useConfirm();
   const list = useMemo(() => files ?? [], [files]);
   const [selectedPath, setSelectedPath] = useState<string | null>(list[0]?.path ?? null);
@@ -123,6 +131,7 @@ export function DiffPanel({ files, status, error, scope, onScopeChange, updatedA
   // tab) rather than genuinely too narrow — treat it like "unmeasured" so
   // switching tabs doesn't flash split into disabled for a frame.
   const isTooNarrowForSplit = contentWidth !== null && contentWidth > 0 && contentWidth < SPLIT_MIN_WIDTH;
+  const isNarrowDiff = contentWidth !== null && contentWidth > 0 && contentWidth < NARROW_DIFF_WIDTH;
   const effectiveLayout = isTooNarrowForSplit ? "unified" : layout;
 
   useEffect(() => {
@@ -419,50 +428,59 @@ export function DiffPanel({ files, status, error, scope, onScopeChange, updatedA
   }, [updatedAt]);
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-3 p-3">
-      <div className="flex shrink-0 items-center justify-between gap-2">
-        <div className="flex items-center gap-1.5">
-          <IconButton icon={RefreshCw} label="Refresh diff" size="sm" onClick={onRefresh} disabled={refreshing} />
-          {list.length > 0 && (
-            <IconButton icon={ClipboardCopy} label="Copy review brief" size="sm" onClick={handleCopyBrief} />
-          )}
-          {list.length > 0 && totalHunks > 0 && selectedHunkCount < totalHunks && (
-            <IconButton icon={CheckCheck} label="Select all hunks" size="sm" onClick={selectAllHunks} />
-          )}
-          {selectedHunkCount > 0 && (
-            <>
-              <IconButton icon={ClipboardCheck} label="Copy selected hunks" size="sm" onClick={handleCopySelectedHunks} />
-              <IconButton icon={ListX} label="Clear hunk selection" size="sm" onClick={clearHunkSelection} />
-            </>
-          )}
-          {list.length > 0 && onSendReview && (
-            <IconButton icon={Send} label="Send review notes to agent" size="sm" onClick={handleSendReview} />
-          )}
-          {list.length > 0 && (
-            <button
-              type="button"
-              onClick={() => setNotesOpen((open) => !open)}
-              aria-expanded={notesOpen}
-              className="flex h-6 items-center gap-1 rounded-sm border border-border px-1.5 font-mono text-xs text-subtle-foreground transition-colors hover:bg-surface-2 hover:text-foreground focus-ring"
-            >
-              <MessageSquare className="size-3" aria-hidden="true" />
-              Notes{notes.trim() ? " · 1" : ""}
-            </button>
-          )}
-          {comments.length > 0 && (
-            <>
-              <span data-testid="diff-comment-count" className="font-mono text-xs text-subtle-foreground">
-                {comments.length} {comments.length === 1 ? "comment" : "comments"}
-              </span>
-              <IconButton icon={Trash2} label="Clear comments" size="sm" onClick={clearComments} />
-            </>
-          )}
-          {updatedAt !== null && (
-            <span className="font-mono text-xs text-subtle-foreground">Updated {formatRelativeTime(updatedAt)}</span>
-          )}
-        </div>
+    <div className="flex min-h-0 flex-1 flex-col gap-2 px-3 pt-3 pb-20">
+      <PanelHeader title="Review">
+        <IconButton icon={RefreshCw} label="Refresh diff" size="sm" onClick={onRefresh} disabled={refreshing} />
+        {onToggleReview && (
+          <button
+            type="button"
+            onClick={onToggleReview}
+            aria-pressed={reviewMode}
+            className="flex h-6 items-center gap-1 rounded-sm border border-border px-1.5 font-mono text-xs text-subtle-foreground transition-colors hover:bg-surface-2 hover:text-foreground focus-ring"
+          >
+            {reviewMode ? <Minimize2 className="size-3" aria-hidden="true" /> : <Maximize2 className="size-3" aria-hidden="true" />}
+            {reviewMode ? "Exit review" : "Review"}
+          </button>
+        )}
+        {list.length > 0 && (
+          <IconButton icon={ClipboardCopy} label="Copy review brief" size="sm" onClick={handleCopyBrief} />
+        )}
+        {list.length > 0 && totalHunks > 0 && selectedHunkCount < totalHunks && (
+          <IconButton icon={CheckCheck} label="Select all hunks" size="sm" onClick={selectAllHunks} />
+        )}
+        {selectedHunkCount > 0 && (
+          <>
+            <IconButton icon={ClipboardCheck} label="Copy selected hunks" size="sm" onClick={handleCopySelectedHunks} />
+            <IconButton icon={ListX} label="Clear hunk selection" size="sm" onClick={clearHunkSelection} />
+          </>
+        )}
+        {list.length > 0 && onSendReview && (
+          <IconButton icon={Send} label="Send review notes to agent" size="sm" onClick={handleSendReview} />
+        )}
+        {list.length > 0 && (
+          <button
+            type="button"
+            onClick={() => setNotesOpen((open) => !open)}
+            aria-expanded={notesOpen}
+            className="flex h-6 items-center gap-1 rounded-sm border border-border px-1.5 font-mono text-xs text-subtle-foreground transition-colors hover:bg-surface-2 hover:text-foreground focus-ring"
+          >
+            <MessageSquare className="size-3" aria-hidden="true" />
+            Notes{notes.trim() ? " · 1" : ""}
+          </button>
+        )}
+        {comments.length > 0 && (
+          <>
+            <span data-testid="diff-comment-count" className="font-mono text-xs text-subtle-foreground">
+              {comments.length} {comments.length === 1 ? "comment" : "comments"}
+            </span>
+            <IconButton icon={Trash2} label="Clear comments" size="sm" onClick={clearComments} />
+          </>
+        )}
+        {updatedAt !== null && (
+          <span className="font-mono text-xs text-subtle-foreground">Updated {formatRelativeTime(updatedAt)}</span>
+        )}
         <SegmentedControl value={scope} options={SCOPE_OPTIONS} onChange={onScopeChange} labels={SCOPE_LABELS} />
-      </div>
+      </PanelHeader>
       {commentTarget && (
         <form
           onSubmit={(event) => {
@@ -533,93 +551,168 @@ export function DiffPanel({ files, status, error, scope, onScopeChange, updatedA
       ) : hasError ? (
         <AsyncStatusIndicator status="error" error={error} onRetry={onRefresh} retryDisabled={refreshing} subject="diff" />
       ) : list.length === 0 ? (
-        <EmptyState title="No changes." className="flex-1" />
+        <EmptyState
+          icon={GitCompare}
+          title="No changes."
+          description="The working tree is clean — commit or switch branches to see a diff."
+          action={{ label: "Refresh", onClick: onRefresh }}
+          className="flex-1"
+        />
       ) : (
-        <div ref={contentRef} className="flex min-h-0 flex-1 gap-1">
-          <ConsoleCard data-testid="diff-file-list" className="flex shrink-0 flex-col" style={{ width: fileListWidth }}>
-            <ConsoleCardHeader className="flex shrink-0 items-center justify-between" label="Files">
-              <div className="flex items-center gap-1.5">
-                <span className="font-mono text-xs text-subtle-foreground" data-testid="diff-reviewed-count">
-                  {reviewedCount} of {list.length} reviewed
-                </span>
-                <span className="font-mono text-xs text-subtle-foreground" data-testid="diff-hunk-selection-count">
+        <div ref={contentRef} className="flex min-h-0 flex-1 flex-col gap-1">
+          {isNarrowDiff && (
+            <div className="flex shrink-0 flex-wrap items-center gap-1.5 rounded-md border border-border bg-surface-1 px-2 py-1.5">
+              <label htmlFor="diff-file-select" className="shrink-0 font-mono text-xs text-subtle-foreground">
+                Files ({list.length})
+              </label>
+              <select
+                id="diff-file-select"
+                aria-label={`Select diff file (${list.length} files)`}
+                value={selected?.path ?? ""}
+                onChange={(event) => setSelectedPath(event.target.value)}
+                className="min-w-0 flex-1 rounded-sm border border-border bg-background px-1.5 py-1 font-mono text-xs text-foreground outline-none focus-ring"
+              >
+                {stats.map(({ file, stat }) => (
+                  <option key={file.path} value={file.path}>
+                    {file.path} (+{stat.added} −{stat.removed})
+                  </option>
+                ))}
+              </select>
+              <DiffStatCounts added={totals.added} removed={totals.removed} data-testid="diff-total-stat" />
+              {canStageAll && <IconButton icon={ListPlus} label="Stage all" size="sm" onClick={onStageAll} />}
+              {canUnstageAll && <IconButton icon={ListMinus} label="Unstage all" size="sm" onClick={onUnstageAll} />}
+            </div>
+          )}
+          <div className="flex min-h-0 flex-1 gap-1">
+            {!isNarrowDiff && (
+              <>
+                <ConsoleCard data-testid="diff-file-list" className="flex shrink-0 flex-col" style={{ width: fileListWidth }}>
+                  <ConsoleCardHeader className="flex shrink-0 items-center justify-between gap-1" label="Files">
+                    <div className="flex min-w-0 items-center gap-1.5 overflow-hidden whitespace-nowrap">
+                      <span className="font-mono text-xs text-subtle-foreground" data-testid="diff-reviewed-count">
+                        {reviewedCount} of {list.length} reviewed
+                      </span>
+                      <DiffStatCounts added={totals.added} removed={totals.removed} data-testid="diff-total-stat" />
+                      {canStageAll && <IconButton icon={ListPlus} label="Stage all" size="sm" onClick={onStageAll} />}
+                      {canUnstageAll && <IconButton icon={ListMinus} label="Unstage all" size="sm" onClick={onUnstageAll} />}
+                    </div>
+                  </ConsoleCardHeader>
+                  {/* Arrow-key/j-k navigation lives on this scroll container so it
+                      also works when focus sits on a row's own buttons; the container
+                      itself is a single tab stop rather than the right ARIA widget
+                      (a listbox would need per-row option roles). */}
+                  {/* eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions */}
+                  <div
+                    data-testid="diff-file-items"
+                    role="group"
+                    aria-label="Diff files"
+                    // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex
+                    tabIndex={0}
+                    onKeyDown={handleListKeyDown}
+                    className="focus-ring flex flex-col overflow-y-auto"
+                  >
+                    {stats.map(({ file, stat }) => (
+                      <DiffFileListItem
+                        key={file.path}
+                        path={file.path}
+                        status={file.status}
+                        selected={file.path === selected.path}
+                        onSelect={() => setSelectedPath(file.path)}
+                        onOpenFile={onOpenFile ? () => onOpenFile(file.path) : undefined}
+                        added={stat.added}
+                        removed={stat.removed}
+                        staged={file.staged}
+                        onToggleStage={onToggleStage ? () => onToggleStage(file) : undefined}
+                        // A rename's old path isn't in the list, so discarding only the new
+                        // path would delete it while leaving the old one deleted too.
+                        onDiscard={onDiscard && file.status !== "R" ? () => void handleDiscard(file) : undefined}
+                        reviewed={reviewed.has(file.path)}
+                        onToggleReviewed={() => toggleReviewed(file.path)}
+                      />
+                    ))}
+                  </div>
+                </ConsoleCard>
+                <ResizeHandle
+                  label="Resize file list"
+                  onResize={(delta) =>
+                    setFileListWidth((w) => Math.max(FILE_LIST_MIN_WIDTH, Math.min(FILE_LIST_MAX_WIDTH, w + delta)))
+                  }
+                  value={fileListWidth}
+                  min={FILE_LIST_MIN_WIDTH}
+                  max={FILE_LIST_MAX_WIDTH}
+                />
+              </>
+            )}
+            <ConsoleCard className="flex min-w-0 flex-1 flex-col">
+              <ConsoleCardHeader className="flex shrink-0 items-center justify-between gap-2">
+                <span className="min-w-0 overflow-hidden text-ellipsis whitespace-nowrap font-mono text-xs text-subtle-foreground" data-testid="diff-hunk-selection-count">
                   {selectedHunkCount} of {totalHunks} hunks selected
                 </span>
-                <DiffStatCounts added={totals.added} removed={totals.removed} data-testid="diff-total-stat" />
-                {canStageAll && <IconButton icon={ListPlus} label="Stage all" size="sm" onClick={onStageAll} />}
-                {canUnstageAll && <IconButton icon={ListMinus} label="Unstage all" size="sm" onClick={onUnstageAll} />}
-              </div>
-            </ConsoleCardHeader>
-            {/* Arrow-key/j-k navigation lives on this scroll container so it
-                also works when focus sits on a row's own buttons; the container
-                itself is a single tab stop rather than the right ARIA widget
-                (a listbox would need per-row option roles). */}
-            {/* eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions */}
-            <div
-              data-testid="diff-file-items"
-              role="group"
-              aria-label="Diff files"
-              // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex
-              tabIndex={0}
-              onKeyDown={handleListKeyDown}
-              className="focus-ring flex flex-col overflow-y-auto"
-            >
-              {stats.map(({ file, stat }) => (
-                <DiffFileListItem
-                  key={file.path}
-                  path={file.path}
-                  status={file.status}
-                  selected={file.path === selected.path}
-                  onSelect={() => setSelectedPath(file.path)}
-                  onOpenFile={onOpenFile ? () => onOpenFile(file.path) : undefined}
-                  added={stat.added}
-                  removed={stat.removed}
-                  staged={file.staged}
-                  onToggleStage={onToggleStage ? () => onToggleStage(file) : undefined}
-                  // A rename's old path isn't in the list, so discarding only the new
-                  // path would delete it while leaving the old one deleted too.
-                  onDiscard={onDiscard && file.status !== "R" ? () => void handleDiscard(file) : undefined}
-                  reviewed={reviewed.has(file.path)}
-                  onToggleReviewed={() => toggleReviewed(file.path)}
+                <SegmentedControl
+                  value={effectiveLayout}
+                  options={["unified", "split"]}
+                  onChange={setLayout}
+                  disabledOptions={isTooNarrowForSplit ? ["split"] : undefined}
+                  disabledReason="Panel too narrow for split view"
                 />
-              ))}
+              </ConsoleCardHeader>
+              {selected.hunks.length === 0 ? (
+                <div className="flex-1 overflow-y-auto">
+                  <p className="px-4 py-3 font-mono text-xs text-subtle-foreground">No hunks (rename only).</p>
+                </div>
+              ) : (
+                <DiffHunkList
+                  hunks={selected.hunks}
+                  layout={effectiveLayout}
+                  path={selected.path}
+                  comments={comments.filter((comment) => comment.path === selected.path)}
+                  onCommentRequest={requestComment}
+                  selectedHunks={selectedHunkIndexes}
+                  onToggleHunk={(index) => toggleHunk(selected.path, index)}
+                />
+              )}
+            </ConsoleCard>
+          </div>
+          {isNarrowDiff && (
+            <div className="flex shrink-0 flex-wrap items-center gap-x-2 gap-y-1 font-mono text-xs text-subtle-foreground">
+              <span data-testid="diff-reviewed-count">{reviewedCount} of {list.length} reviewed</span>
+              {onToggleStage && (
+                <button
+                  type="button"
+                  onClick={() => onToggleStage(selected)}
+                  className="rounded-sm border border-border px-1.5 py-0.5 text-muted-foreground transition-colors hover:bg-surface-2 hover:text-foreground focus-ring"
+                >
+                  {selected.staged ? "Unstage" : "Stage"}
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => toggleReviewed(selected.path)}
+                aria-pressed={reviewed.has(selected.path)}
+                className="rounded-sm border border-border px-1.5 py-0.5 text-muted-foreground transition-colors hover:bg-surface-2 hover:text-foreground focus-ring"
+              >
+                {reviewed.has(selected.path) ? "Reviewed" : "Mark reviewed"}
+              </button>
+              {onOpenFile && (
+                <button
+                  type="button"
+                  onClick={() => onOpenFile(selected.path)}
+                  className="rounded-sm border border-border px-1.5 py-0.5 text-muted-foreground transition-colors hover:bg-surface-2 hover:text-foreground focus-ring"
+                >
+                  Open file
+                </button>
+              )}
+              {onDiscard && selected.status !== "R" && (
+                <button
+                  type="button"
+                  onClick={() => void handleDiscard(selected)}
+                  className="rounded-sm border border-border px-1.5 py-0.5 text-destructive transition-colors hover:bg-surface-2 focus-ring"
+                >
+                  Discard
+                </button>
+              )}
             </div>
-          </ConsoleCard>
-          <ResizeHandle
-            label="Resize file list"
-            onResize={(delta) =>
-              setFileListWidth((w) => Math.max(FILE_LIST_MIN_WIDTH, Math.min(FILE_LIST_MAX_WIDTH, w + delta)))
-            }
-            value={fileListWidth}
-            min={FILE_LIST_MIN_WIDTH}
-            max={FILE_LIST_MAX_WIDTH}
-          />
-          <ConsoleCard className="flex min-w-0 flex-1 flex-col">
-            <ConsoleCardHeader className="flex shrink-0 justify-end">
-              <SegmentedControl
-                value={effectiveLayout}
-                options={["unified", "split"]}
-                onChange={setLayout}
-                disabledOptions={isTooNarrowForSplit ? ["split"] : undefined}
-                disabledReason="Panel too narrow for split view"
-              />
-            </ConsoleCardHeader>
-            {selected.hunks.length === 0 ? (
-              <div className="flex-1 overflow-y-auto">
-                <p className="px-4 py-3 font-mono text-xs text-subtle-foreground">No hunks (rename only).</p>
-              </div>
-            ) : (
-              <DiffHunkList
-                hunks={selected.hunks}
-                layout={effectiveLayout}
-                path={selected.path}
-                comments={comments.filter((comment) => comment.path === selected.path)}
-                onCommentRequest={requestComment}
-                selectedHunks={selectedHunkIndexes}
-                onToggleHunk={(index) => toggleHunk(selected.path, index)}
-              />
-            )}
-          </ConsoleCard>
+          )}
         </div>
       )}
       {notesOpen && list.length > 0 && (
@@ -639,7 +732,9 @@ export function DiffPanel({ files, status, error, scope, onScopeChange, updatedA
         </div>
       )}
       {onCommit && (list.length > 0 || hasStagedChanges) && (
-        <CommitBox key={commitBoxKey} disabled={!hasStagedChanges} onCommit={onCommit} />
+        <div className="sticky bottom-0 z-10 shrink-0 bg-card/95 backdrop-blur">
+          <CommitBox key={commitBoxKey} disabled={!hasStagedChanges} onCommit={onCommit} />
+        </div>
       )}
       {confirmDialogJsx}
     </div>

@@ -11,6 +11,12 @@ export type PaneTab = {
   badge?: number;
 };
 
+export const TAB_RAIL_COLLAPSE_WIDTH = 340;
+
+export function shouldCollapseTabRail(panelWidth: number): boolean {
+  return panelWidth < TAB_RAIL_COLLAPSE_WIDTH;
+}
+
 type Props = {
   tabs: PaneTab[];
   activeTab: string;
@@ -79,7 +85,7 @@ export function PaneTabRail({ tabs, activeTab, onSelect, utility, collapsed }: P
             tabIndex={active ? 0 : -1}
             onClick={() => onSelect(tab.id)}
             className={cn(
-              "flex shrink-0 items-center gap-1 rounded-md px-2 py-1 text-xs transition-colors",
+              "flex shrink-0 items-center gap-1 rounded-md px-1.5 py-1 text-xs transition-colors",
               active
                 ? "bg-muted text-foreground"
                 : "text-muted-foreground hover:bg-surface-1 hover:text-foreground",

@@ -23,6 +23,13 @@ describe("SkillList", () => {
     render(<SkillList rows={[]} status="done" onSelect={() => {}} onRefresh={() => {}} />);
     expect(screen.getByText("No skills found.")).toBeInTheDocument();
   });
+  it("explains the empty state and offers a refresh action", () => {
+    const onRefresh = vi.fn();
+    render(<SkillList rows={[]} status="done" onSelect={() => {}} onRefresh={onRefresh} />);
+    expect(screen.getByText(/add a skill\.md/i)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
+    expect(onRefresh).toHaveBeenCalledOnce();
+  });
   it("forwards selection", () => {
     const onSelect = vi.fn();
     render(<SkillList rows={rows} status="done" onSelect={onSelect} onRefresh={() => {}} />);

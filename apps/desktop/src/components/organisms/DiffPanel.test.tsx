@@ -950,4 +950,82 @@ describe("DiffPanel", () => {
       expect(screen.queryByRole("button", { name: /discard changes/i })).not.toBeInTheDocument();
     });
   });
+
+  describe("review mode", () => {
+    it("renders a Review toggle that enters review mode", () => {
+      const onToggleReview = vi.fn();
+      renderWithTooltip(
+        <DiffPanel files={files} status="done" error={null} scope="all" onScopeChange={vi.fn()} updatedAt={null} onRefresh={vi.fn()} onToggleReview={onToggleReview} />,
+      );
+      fireEvent.click(screen.getByRole("button", { name: "Review" }));
+      expect(onToggleReview).toHaveBeenCalledTimes(1);
+    });
+
+    it("shows Exit review and the Review title while review mode is active", () => {
+      renderWithTooltip(
+        <DiffPanel files={files} status="done" error={null} scope="all" onScopeChange={vi.fn()} updatedAt={null} onRefresh={vi.fn()} reviewMode onToggleReview={vi.fn()} />,
+      );
+      expect(screen.getByText("Review")).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Exit review" })).toHaveAttribute("aria-pressed", "true");
+    });
+  });
+
+  describe("narrow vs wide layout", () => {
+    const renderPanel = (overrides: Partial<Parameters<typeof DiffPanel>[0]> = {}) =>
+      renderWithTooltip(
+        <DiffPanel files={files} status="done" error={null} scope="all" onScopeChange={vi.fn()} updatedAt={null} onRefresh={vi.fn()} {...overrides} />,
+      );
+
+    it("shows the file list and no file select when the diff is wide", () => {
+      renderPanel();
+      reportContentWidth(900);
+      expect(screen.getByTestId("diff-file-list")).toBeInTheDocument();
+      expect(screen.queryByLabelText(/select diff file/i)).not.toBeInTheDocument();
+    });
+
+    it("hides the file list behind a Files (n) select when the diff is narrow", () => {
+      renderPanel();
+      reportContentWidth(500);
+
+      expect(screen.queryByTestId("diff-file-list")).not.toBeInTheDocument();
+      expect(screen.getByText("Files (2)")).toBeInTheDocument();
+      const select = screen.getByLabelText("Select diff file (2 files)");
+      expect(select).toHaveValue("src/a.rs");
+      expect(screen.getByText("src/a.rs (+1 −1)")).toBeInTheDocument();
+      expect(screen.getByText("src/b.rs (+1 −0)")).toBeInTheDocument();
+    });
+
+    it("switches files from the narrow select", () => {
+      renderPanel();
+      reportContentWidth(500);
+
+      fireEvent.change(screen.getByLabelText("Select diff file (2 files)"), { target: { value: "src/b.rs" } });
+      expect(screen.getByText("hi")).toBeInTheDocument();
+      expect(screen.queryByText("old")).not.toBeInTheDocument();
+    });
+
+    it("forces unified rendering and disables split below 700px even while narrow", () => {
+      renderPanel();
+      reportContentWidth(500);
+      expect(screen.getByRole("button", { name: /split/i })).toHaveAttribute("aria-disabled", "true");
+      fireEvent.click(screen.getByRole("button", { name: /split/i }));
+      expect(screen.queryByTestId("diff-split-row")).not.toBeInTheDocument();
+      expect(screen.getAllByTestId("diff-line-unified").length).toBeGreaterThan(0);
+    });
+
+    it("keeps the selected file's stage, review and open actions in narrow mode", () => {
+      const onToggleStage = vi.fn();
+      const onOpenFile = vi.fn();
+      renderPanel({ onToggleStage, onOpenFile });
+      reportContentWidth(500);
+
+      fireEvent.click(screen.getByRole("button", { name: "Stage" }));
+      fireEvent.click(screen.getByRole("button", { name: "Mark reviewed" }));
+      fireEvent.click(screen.getByRole("button", { name: "Open file" }));
+
+      expect(onToggleStage).toHaveBeenCalledWith(files[0]);
+      expect(screen.getByRole("button", { name: "Reviewed" })).toHaveAttribute("aria-pressed", "true");
+      expect(onOpenFile).toHaveBeenCalledWith("src/a.rs");
+    });
+  });
 });

@@ -2,7 +2,7 @@ import { describe, it, expect, vi } from "vitest";
 import { render, screen, fireEvent } from "@testing-library/react";
 import { renderWithTooltip } from "@/test/renderWithProviders";
 import { FileText, GitCompare, Play } from "lucide-react";
-import { PaneTabRail } from "./PaneTabRail";
+import { PaneTabRail, shouldCollapseTabRail } from "./PaneTabRail";
 
 const TABS = [
   { id: "run", label: "Run", icon: Play },
@@ -203,6 +203,17 @@ describe("PaneTabRail", () => {
       render(<PaneTabRail tabs={THREE} activeTab="run" onSelect={onSelect} />);
       fireEvent.keyDown(screen.getByRole("tab", { name: "Run" }), { key: "a" });
       expect(onSelect).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("shouldCollapseTabRail", () => {
+    it("keeps icon + label at the default panel width and down to ~360px", () => {
+      expect(shouldCollapseTabRail(430)).toBe(false);
+      expect(shouldCollapseTabRail(360)).toBe(false);
+    });
+
+    it("collapses to icon-only below the threshold", () => {
+      expect(shouldCollapseTabRail(339)).toBe(true);
     });
   });
 });
