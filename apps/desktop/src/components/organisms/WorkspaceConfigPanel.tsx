@@ -7,6 +7,7 @@ import { EnvVarEditor } from "@/components/molecules/EnvVarEditor";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { ConsoleCard } from "@/components/atoms/ConsoleCard";
 import { ConsoleCardHeader } from "@/components/atoms/ConsoleCardHeader";
+import { EmptyState } from "@/components/atoms/EmptyState";
 import { CONSOLE_ROW_DIVIDER, CONSOLE_ROW_TEXT } from "@/lib/consoleStyles";
 import { Eyebrow } from "@/components/atoms/Eyebrow";
 import { Chip } from "@/components/atoms/Chip";
@@ -209,9 +210,13 @@ export function WorkspaceConfigPanel({ workspaceId, folder, remoteHost, onRun }:
                 </div>
               )}
               {runnable.length === 0 ? (
-                <p className={cn("px-3 py-2 font-mono text-xs text-subtle-foreground", CONSOLE_ROW_DIVIDER)}>
-                  No setup or run command yet.
-                </p>
+                <EmptyState
+                  icon={Play}
+                  title="No setup or run command yet."
+                  description="Add commands to launch this workspace from the panel."
+                  action={{ label: "Set up commands", onClick: () => setEditing(true) }}
+                  className={cn("py-4", CONSOLE_ROW_DIVIDER)}
+                />
               ) : (
                 <ul className={cn("flex flex-col", CONSOLE_ROW_DIVIDER)}>
                   {runnable.map(({ label, command }) => (

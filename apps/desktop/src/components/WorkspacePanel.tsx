@@ -46,13 +46,23 @@ import { PreviewPaneBody } from "@/components/organisms/PreviewPaneBody";
 import { useSkills, skillContentKey } from "@/store/skills";
 import { useWorkspaces, TERMINAL_PANE_KINDS } from "@/store/workspaces";
 import { useProjects } from "@/store/projects";
+import { useSettings } from "@/store/settings";
+import {
+  PANEL_WIDTH_DEFAULT,
+  clampPanelWidth,
+  getReviewPanelMax,
+  getReviewPanelWidth,
+  readPanelReviewPreference,
+  writePanelReviewPreference,
+} from "@/lib/panelWidth";
 import { resolveInheritedEnv } from "@/lib/resolveInheritedConfig";
 import { useWorkspaceScopedLayoutField } from "@/lib/useWorkspaceScopedLayoutField";
 import { WorkspaceConfigPanel } from "@/components/organisms/WorkspaceConfigPanel";
 import { AccountPicker } from "@/components/molecules/AccountPicker";
 import { AddLogPaneField } from "@/components/molecules/AddLogPaneField";
 import type { PaneCommandSpec } from "@/lib/workspaceTypes";
-import { PaneTabRail, type PaneTab } from "@/components/molecules/PaneTabRail";
+import { PaneTabRail, shouldCollapseTabRail, type PaneTab } from "@/components/molecules/PaneTabRail";
+import { PanelHeader } from "@/components/molecules/PanelHeader";
 import { RootSwitcher } from "@/components/molecules/RootSwitcher";
 import { ErrorBanner } from "@/components/molecules/ErrorBanner";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
@@ -66,10 +76,6 @@ export type SectionState<T> = {
 const idle = <T,>(): SectionState<T> => ({ status: "idle", data: null, error: null });
 
 type Tab = "run" | "config" | "files" | "git" | "skills" | "diff" | "preview";
-// Below this width there isn't room for all seven tab labels — PaneTabRail
-// collapses to icon-only tabs (label moves into a tooltip) instead of
-// scrolling them off-screen.
-const TAB_RAIL_COLLAPSE_WIDTH = 480;
 // "tools" was split into "run" + "config" (#525); a persisted "tools" lands
 // on "run", where its scripts used to live.
 const LEGACY_TAB_IDS: Record<string, Tab> = { tools: "run" };
@@ -138,6 +144,110 @@ export function WorkspacePanel({
   useEffect(() => {
     activeTabRef.current = activeTab;
   }, [activeTab]);
+  const updateLayout = useSettings((s) => s.updateLayout);
+  const [reviewMode, setReviewModeState] = useState(false);
+  const reviewModeRef = useRef(false);
+  const reviewRestoreWidthRef = useRef<number | null>(null);
+  const reviewWidthPersistedRef = useRef<number | null>(null);
+  const reviewWorkspaceRef = useRef(workspaceId);
+
+  const setReviewMode = useCallback((next: boolean) => {
+    reviewModeRef.current = next;
+    setReviewModeState(next);
+  }, []);
+
+  const enterReview = useCallback(() => {
+    const current = useSettings.getState().layout.panelWidth;
+    const layoutSettings = useSettings.getState().layout;
+    const maxWidth = getReviewPanelMax(window.innerWidth, layoutSettings.sidebarWidth, layoutSettings.sidebarCollapsed);
+    const preference = readPanelReviewPreference(workspaceId);
+    // When the app relaunches with the Diff tab already active, the persisted
+    // panelWidth is the review width from last session — use the saved
+    // pre-review width instead of treating the wide width as "previous".
+    const restoreWidth =
+      preference.reviewWidth === current && preference.restoreWidth !== null
+        ? preference.restoreWidth
+        : current;
+    reviewRestoreWidthRef.current = restoreWidth;
+    reviewWidthPersistedRef.current = null;
+    writePanelReviewPreference(workspaceId, { autoEnter: true, restoreWidth });
+    const nextWidth = clampPanelWidth(
+      preference.reviewWidth ?? getReviewPanelWidth(window.innerWidth, maxWidth),
+      maxWidth,
+    );
+    setReviewMode(true);
+    if (nextWidth !== current) void updateLayout({ panelWidth: nextWidth });
+  }, [workspaceId, updateLayout, setReviewMode]);
+
+  const exitReview = useCallback(
+    (rememberExit: boolean) => {
+      const inReview = reviewModeRef.current;
+      if (inReview) {
+        writePanelReviewPreference(workspaceId, {
+          reviewWidth: useSettings.getState().layout.panelWidth,
+          ...(rememberExit ? { autoEnter: false } : {}),
+        });
+      }
+      const fallback = readPanelReviewPreference(workspaceId).restoreWidth ?? PANEL_WIDTH_DEFAULT;
+      const restoredWidth = clampPanelWidth(reviewRestoreWidthRef.current ?? fallback);
+      reviewRestoreWidthRef.current = null;
+      reviewWidthPersistedRef.current = null;
+      setReviewMode(false);
+      if (useSettings.getState().layout.panelWidth !== restoredWidth) {
+        void updateLayout({ panelWidth: restoredWidth });
+      }
+    },
+    [workspaceId, updateLayout, setReviewMode],
+  );
+
+  useEffect(() => {
+    if (reviewWorkspaceRef.current !== workspaceId) {
+      const previousWorkspace = reviewWorkspaceRef.current;
+      reviewWorkspaceRef.current = workspaceId;
+      if (reviewModeRef.current) {
+        writePanelReviewPreference(previousWorkspace, {
+          reviewWidth: useSettings.getState().layout.panelWidth,
+        });
+        const restoredWidth = clampPanelWidth(
+          reviewRestoreWidthRef.current
+            ?? readPanelReviewPreference(previousWorkspace).restoreWidth
+            ?? PANEL_WIDTH_DEFAULT,
+        );
+        reviewRestoreWidthRef.current = null;
+        reviewWidthPersistedRef.current = null;
+        setReviewMode(false);
+        if (useSettings.getState().layout.panelWidth !== restoredWidth) {
+          void updateLayout({ panelWidth: restoredWidth });
+        }
+      }
+    }
+    if (activeTab === "diff") {
+      if (!reviewModeRef.current && readPanelReviewPreference(workspaceId).autoEnter) enterReview();
+      return;
+    }
+    if (reviewModeRef.current) exitReview(false);
+  }, [activeTab, workspaceId, enterReview, exitReview, setReviewMode, updateLayout]);
+
+  useEffect(() => {
+    if (reviewMode) {
+      if (reviewWidthPersistedRef.current === null) {
+        reviewWidthPersistedRef.current = width;
+        return;
+      }
+      if (reviewWidthPersistedRef.current === width) return;
+      reviewWidthPersistedRef.current = width;
+      writePanelReviewPreference(workspaceId, { reviewWidth: width });
+      return;
+    }
+    reviewWidthPersistedRef.current = null;
+    const timer = setTimeout(() => writePanelReviewPreference(workspaceId, { restoreWidth: width }), 250);
+    return () => clearTimeout(timer);
+  }, [reviewMode, width, workspaceId]);
+
+  const toggleReview = useCallback(() => {
+    if (reviewModeRef.current) exitReview(true);
+    else enterReview();
+  }, [enterReview, exitReview]);
   const [filter, setFilter] = useState("");
   const [jbError, setJbError] = useState<string | null>(null);
   const [jbHint, setJbHint] = useState(false);
@@ -645,7 +755,7 @@ export function WorkspacePanel({
         tabs={tabs}
         activeTab={activeTab}
         onSelect={(tab) => setActiveTab(tab as Tab)}
-        collapsed={width < TAB_RAIL_COLLAPSE_WIDTH}
+        collapsed={shouldCollapseTabRail(width)}
         utility={
           <Tooltip>
             <TooltipTrigger asChild>
@@ -685,6 +795,7 @@ export function WorkspacePanel({
         {...tabPanelProps("run")}
         className={cn("flex min-h-0 flex-col overflow-hidden", activeTab === "run" ? "flex-1" : "hidden")}
       >
+        <PanelHeader title="Scripts" />
         <div className="shrink-0 px-3 pb-1 pt-2">
           <div className="flex items-center gap-1.5 rounded-md border border-border bg-muted/20 px-2 py-1 focus-ring">
             <Search className="size-2.5 shrink-0 text-subtle-foreground" />
@@ -702,7 +813,16 @@ export function WorkspacePanel({
         <div className="flex-1 overflow-y-auto">
           <div className="flex flex-col gap-2 px-2 py-2">
             {bothDoneEmpty ? (
-              <EmptyState title={filter ? "No matches." : "No scripts or make targets found."} />
+              filter ? (
+                <EmptyState icon={Search} title="No matches." description="Try a different filter." />
+              ) : (
+                <EmptyState
+                  icon={Play}
+                  title="No scripts or make targets found."
+                  description="Add a package.json script or a Makefile target, then refresh."
+                  action={{ label: "Refresh", onClick: () => { fetchNpm(); fetchMake(); } }}
+                />
+              )
             ) : (
               <>
                 <ToolSection
@@ -755,6 +875,7 @@ export function WorkspacePanel({
         {...tabPanelProps("config")}
         className={cn("flex min-h-0 flex-1 flex-col overflow-y-auto", activeTab !== "config" && "hidden")}
       >
+        <PanelHeader title="Configuration" />
         <div className="flex flex-col gap-2 px-2 py-2">
           <AccountPicker
             remoteHost={remoteHost}
@@ -775,6 +896,7 @@ export function WorkspacePanel({
         {...tabPanelProps("files")}
         className={cn("flex min-h-0 flex-1 flex-col overflow-hidden", activeTab !== "files" && "hidden")}
       >
+        <PanelHeader title="Explorer" />
         <ErrorBoundary label="Explorer error">
           <FileExplorer
             key={`${activeRoot}:${remoteHost ?? ""}`}
@@ -813,6 +935,7 @@ export function WorkspacePanel({
         {...tabPanelProps("skills")}
         className={cn("flex min-h-0 flex-1 flex-col overflow-hidden", activeTab !== "skills" && "hidden")}
       >
+        <PanelHeader title="Skill library" />
         {selectedSkill ? (
           (() => {
             const skill = skillRows.find((r) => r.name === selectedSkill);
@@ -867,6 +990,8 @@ export function WorkspacePanel({
           onCommit={handleCommit}
           commitBoxKey={`${activeRoot}:${remoteHost ?? ""}`}
           onSendReview={(brief) => dispatchInsertText(brief)}
+          reviewMode={reviewMode}
+          onToggleReview={toggleReview}
         />
       </div>
       {/* Preview tab — floating-browser controls only; the rendered page itself
@@ -877,6 +1002,7 @@ export function WorkspacePanel({
         {...tabPanelProps("preview")}
         className={cn("flex min-h-0 flex-1 flex-col overflow-hidden", activeTab !== "preview" && "hidden")}
       >
+        <PanelHeader title="Web preview" />
         <PreviewPaneBody
           paneId={workspaceId}
           workspaceId={workspaceId}

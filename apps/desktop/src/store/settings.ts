@@ -8,6 +8,7 @@ import type { NotificationSettings } from "@/lib/notifications";
 import type { MainView } from "@/lib/breadcrumbSegments";
 import { DEFAULT_TERMINAL_THEME } from "@/lib/terminalThemes";
 import { DEFAULT_TERMINAL_SCROLLBACK } from "@/lib/terminalPreferences";
+import { PANEL_WIDTH_DEFAULT } from "@/lib/panelWidth";
 import { SETTINGS_TABS } from "@/lib/settingsTabs";
 import { DEFAULT_UI_SCALE, clampUiScale } from "@/lib/uiScale";
 
@@ -42,7 +43,7 @@ export type LayoutSettings = {
 
 const DEFAULT_LAYOUT: LayoutSettings = {
   sidebarWidth: 320,
-  panelWidth: 320,
+  panelWidth: PANEL_WIDTH_DEFAULT,
   sidebarCollapsed: false,
   collapsedSidebarGroups: [],
   mainView: { kind: "workspace" },
