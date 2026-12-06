@@ -1,4 +1,5 @@
 import { useEffect, useId, useMemo, useState } from "react";
+import { ArrowLeft } from "lucide-react";
 import { ConsoleCard } from "@/components/atoms/ConsoleCard";
 import { ConsoleCardHeader } from "@/components/atoms/ConsoleCardHeader";
 import { DiffStatCounts } from "@/components/atoms/DiffStatCounts";
@@ -100,6 +101,14 @@ export function WorkspaceCompare({ leftWorkspaceId, rightWorkspaceId, onClose, o
   const summary = useMemo(() => compareSummary(comparison), [comparison]);
   const sharedChanged = useMemo(() => comparison.both.filter(hasStatsDelta), [comparison.both]);
 
+  // Both pickers offer only the pair's project: the copy promises a
+  // same-project comparison, so the selection must not be able to break it.
+  const pairProjectId = leftWorkspace?.projectId ?? rightWorkspace?.projectId;
+  const pairWorkspaces = useMemo(
+    () => workspaces.filter((workspace) => !pairProjectId || workspace.projectId === pairProjectId),
+    [workspaces, pairProjectId],
+  );
+
   const leftRows = useMemo(() => leftDiff.files.map(summarizeDiffFile), [leftDiff.files]);
   const rightRows = useMemo(() => rightDiff.files.map(summarizeDiffFile), [rightDiff.files]);
   const leftPaths = useMemo(() => new Set(leftRows.map((file) => file.path)), [leftRows]);
@@ -153,13 +162,14 @@ export function WorkspaceCompare({ leftWorkspaceId, rightWorkspaceId, onClose, o
         title="Compare workspaces"
         meta="Left vs right · same project"
         actions={
-          <Button variant="outline" size="sm" onClick={onClose}>
-            Close
+          <Button variant="outline" size="sm" onClick={onClose} className="gap-1.5">
+            <ArrowLeft className="size-3.5" aria-hidden="true" />
+            Back
           </Button>
         }
       />
 
-      <div className="grid gap-3 md:grid-cols-2">
+      <div className="grid gap-3 min-[1000px]:grid-cols-2">
         {sides.map((side) => {
           const projectName = projectNameFor(side.workspace);
           return (
@@ -179,7 +189,7 @@ export function WorkspaceCompare({ leftWorkspaceId, rightWorkspaceId, onClose, o
                 {!side.workspace && (
                   <option value={side.workspaceId}>{side.label} workspace not found</option>
                 )}
-                {workspaces.map((workspace) => (
+                {pairWorkspaces.map((workspace) => (
                   <option key={workspace.id} value={workspace.id}>
                     {workspace.name}
                   </option>
@@ -218,7 +228,7 @@ export function WorkspaceCompare({ leftWorkspaceId, rightWorkspaceId, onClose, o
         )}
       </ConsoleCard>
 
-      <div className="grid min-h-0 flex-1 gap-3 md:grid-cols-2">
+      <div className="grid min-h-0 flex-1 gap-3 min-[1000px]:grid-cols-2">
         {sides.map((side) => {
           const totals = totalOf(side.rows);
           return (
@@ -238,15 +248,18 @@ export function WorkspaceCompare({ leftWorkspaceId, rightWorkspaceId, onClose, o
                 ) : (
                   <ul aria-label={`${side.label} workspace files`} className="flex flex-col">
                     {side.rows.map((file) => (
-                      <li key={file.path} className="flex items-center gap-2 border-b border-border px-3 py-1.5 last:border-b-0">
-                        <GitStatusChip status={file.status} />
-                        <span className="min-w-0 flex-1 truncate font-mono text-xs text-foreground">{file.path}</span>
+                      <li
+                        key={file.path}
+                        className="grid grid-cols-[1.25rem_minmax(0,1fr)_auto_auto] items-center gap-2 border-b border-border px-3 py-1.5 last:border-b-0"
+                      >
+                        <GitStatusChip status={file.status} className="justify-self-start" />
+                        <span className="min-w-0 truncate font-mono text-xs text-foreground" title={file.path}>{file.path}</span>
                         <DiffStatCounts added={file.added} removed={file.removed} className="shrink-0" />
-                        {bothReady && !side.otherPaths.has(file.path) && (
+                        {bothReady && !side.otherPaths.has(file.path) ? (
                           <span className="shrink-0 font-mono text-micro uppercase tracking-[0.14em] text-faint-foreground">
                             {side.onlyLabel}
                           </span>
-                        )}
+                        ) : <span aria-hidden="true" />}
                       </li>
                     ))}
                   </ul>
@@ -272,14 +285,14 @@ export function WorkspaceCompare({ leftWorkspaceId, rightWorkspaceId, onClose, o
               const right = file.right;
               if (!left || !right) return null;
               return (
-                <li key={file.path} className="flex flex-wrap items-center gap-2 border-b border-border px-3 py-1.5 last:border-b-0">
-                  <GitStatusChip status={left.status} />
-                  <span className="min-w-0 flex-1 truncate font-mono text-xs text-foreground">{file.path}</span>
+                <li
+                  key={file.path}
+                  className="grid grid-cols-[1.25rem_minmax(0,1fr)_auto_auto_auto] items-center gap-2 border-b border-border px-3 py-1.5 last:border-b-0"
+                >
+                  <GitStatusChip status={left.status} className="justify-self-start" />
+                  <span className="min-w-0 truncate font-mono text-xs text-foreground" title={file.path}>{file.path}</span>
                   <span className="font-mono text-xs text-subtle-foreground" data-testid={`compare-left-stat-${file.path}`}>
                     +{left.added} -{left.removed}
-                  </span>
-                  <span aria-hidden="true" className="font-mono text-xs text-faint-foreground">
-                    →
                   </span>
                   <span className="font-mono text-xs text-subtle-foreground" data-testid={`compare-right-stat-${file.path}`}>
                     +{right.added} -{right.removed}

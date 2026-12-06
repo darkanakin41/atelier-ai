@@ -186,10 +186,11 @@ describe("DashboardFirstRun tips", () => {
 });
 
 describe("DashboardFirstRun remote", () => {
-  it("offers Add an SSH host when no host is configured", async () => {
+  it("offers Add an SSH host under the secondary More menu when no host is configured", async () => {
     const user = userEvent.setup();
     render(<DashboardFirstRun {...PROPS} />);
-    await user.click(screen.getByRole("button", { name: "Add an SSH host" }));
+    await user.click(screen.getByRole("button", { name: "More" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Add an SSH host…" }));
     expect(PROPS.onAddSshHost).toHaveBeenCalledTimes(1);
   });
 
@@ -245,10 +246,11 @@ describe("DashboardFirstRun remote", () => {
     expect(screen.queryByRole("button", { name: "Use /srv/api on prod" })).not.toBeInTheDocument();
   });
 
-  it("forwards Import workspace", async () => {
+  it("forwards Import workspace from the secondary More menu", async () => {
     const user = userEvent.setup();
     render(<DashboardFirstRun {...PROPS} />);
-    await user.click(screen.getByRole("button", { name: "Import workspace" }));
+    await user.click(screen.getByRole("button", { name: "More" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Import workspace…" }));
     expect(PROPS.onImportWorkspace).toHaveBeenCalledTimes(1);
   });
 });

@@ -19,7 +19,7 @@ import { collectLeaves } from "@/lib/paneTree";
 import { attentionSummary, attentionTotal } from "@/lib/workspaceSort";
 import { BLOCKED_BADGE_CLASSES } from "@/lib/blockedBadgeClasses";
 import { ATTENTION_BUTTON_CLASSES } from "@/lib/attentionButtonClasses";
-import { groupWorkspaces } from "@/lib/workspaceGroups";
+import { groupWorkspaces, groupRollup } from "@/lib/workspaceGroups";
 import { WorkspaceGroupHeader } from "@/components/molecules/WorkspaceGroupHeader";
 import { EmptyProjectGroup } from "@/components/molecules/EmptyProjectGroup";
 import { SegmentedControl } from "@/components/molecules/SegmentedControl";
@@ -44,6 +44,9 @@ const SCOPE_LABELS: Record<WorkspaceScope, string> = { all: "All", local: "Local
 
 type SidebarProps = {
   onNewWorkspace: () => void;
+  // Opens the shared New workspace dialog pre-scoped to a project (the
+  // empty-group affordance used to redirect to the project screen instead).
+  onNewWorkspaceInProject?: (projectId: string) => void;
   onOpenWorkspace: (id: string) => void;
   // Opens a specific session inside a workspace (the session layer under the
   // active workspace's row). Optional so the sidebar still renders without it.
@@ -65,6 +68,7 @@ type SidebarProps = {
 
 export function Sidebar({
   onNewWorkspace,
+  onNewWorkspaceInProject,
   onOpenWorkspace,
   onOpenSession,
   width,
@@ -277,8 +281,8 @@ export function Sidebar({
     [workspaces, statusOf, blockedCountOf],
   );
   const { pinned, groups } = useMemo(
-    () => groupWorkspaces(workspaces, projects, statusOf),
-    [workspaces, projects, statusOf],
+    () => groupWorkspaces(workspaces, projects, statusOf, blockedCountOf),
+    [workspaces, projects, statusOf, blockedCountOf],
   );
   const q = filter.toLowerCase();
   // Substring match on name, folder, and project label (the command palette
@@ -361,7 +365,7 @@ export function Sidebar({
     return (
       <nav
         ref={asideRef}
-        aria-label="Workspaces"
+        aria-label="Projects"
         className="flex h-full shrink-0 flex-col items-center gap-1 overflow-y-auto bg-card py-2"
         style={{ width }}
       >
@@ -398,10 +402,10 @@ export function Sidebar({
   }
 
   return (
-    <nav ref={asideRef} aria-label="Workspaces" className="flex h-full shrink-0 flex-col bg-card" style={{ width }}>
+    <nav ref={asideRef} aria-label="Projects" className="flex h-full shrink-0 flex-col bg-card" style={{ width }}>
       <div className="flex items-center justify-between px-4 pt-4 pb-1">
         <span className="text-xs font-medium tracking-[0.2em] text-subtle-foreground uppercase">
-          Workspaces
+          Projects
         </span>
         {newWorkspaceButton("bottom")}
       </div>
@@ -496,6 +500,7 @@ export function Sidebar({
                   <WorkspaceGroupHeader
                     label={group.label}
                     count={visibleGroupWorkspaces.length}
+                    rollup={groupRollup(group)}
                     collapsed={collapsed}
                     onToggle={() => toggleGroup(group.key)}
                     host={group.host}
@@ -510,7 +515,7 @@ export function Sidebar({
                         <div id={panelId}>
                           <EmptyProjectGroup
                             projectLabel={group.label}
-                            onNewWorkspace={() => onOpenProject(group.key)}
+                            onNewWorkspace={() => onNewWorkspaceInProject?.(group.key)}
                           />
                         </div>
                       )

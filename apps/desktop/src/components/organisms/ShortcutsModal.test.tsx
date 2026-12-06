@@ -55,9 +55,9 @@ describe("ShortcutsModal", () => {
     expect(screen.getByText("Close pane")).toBeInTheDocument();
   });
 
-  it("labels Ctrl+Shift+N as Mission Control, matching the header button and command palette", () => {
+  it("labels Ctrl+Shift+N as Home, matching the header button and command palette", () => {
     render(<ShortcutsModal open onClose={() => {}} />);
-    expect(screen.getByText("Mission Control")).toBeInTheDocument();
+    expect(screen.getByText("Home")).toBeInTheDocument();
   });
 
   it("lists the sidebar navigation shortcuts (#282)", () => {

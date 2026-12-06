@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeAll, beforeEach } from "vitest";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
-const { openDialog, mockCreateFromDraft, mockReadRepoInfo, mockToastError, mockCreate, settingsState, sshState } = vi.hoisted(() => ({
+const { openDialog, mockCreateFromDraft, mockReadRepoInfo, mockToastError, mockCreate, settingsState, sshState, projectsState } = vi.hoisted(() => ({
   mockReadRepoInfo: vi.fn(),
   openDialog: vi.fn(),
   mockCreateFromDraft: vi.fn(),
@@ -10,6 +10,7 @@ const { openDialog, mockCreateFromDraft, mockReadRepoInfo, mockToastError, mockC
   mockCreate: vi.fn(),
   settingsState: { defaultAgentId: "claude", defaultLaunchOptions: {} },
   sshState: { hosts: [{ alias: "prod" }] as { alias: string }[] },
+  projectsState: { projects: [] as { id: string; name: string; folders: string[]; host?: string; defaultAgentId: string }[] },
 }));
 
 vi.mock("@tauri-apps/plugin-store", () => ({
@@ -42,6 +43,9 @@ vi.mock("@/store/sshHosts", () => ({
 vi.mock("@/store/workspaces", () => ({
   useWorkspaces: (sel: (s: { create: typeof mockCreate }) => unknown) => sel({ create: mockCreate }),
 }));
+vi.mock("@/store/projects", () => ({
+  useProjects: (sel: (s: typeof projectsState) => unknown) => sel(projectsState),
+}));
 
 import { NewWorkspaceDialog } from "./NewWorkspaceDialog";
 
@@ -58,6 +62,7 @@ beforeEach(() => {
   mockCreateFromDraft.mockReset().mockResolvedValue("ws-new");
   mockReadRepoInfo.mockReset().mockResolvedValue({ isRepo: true, repoPrefix: "" });
   mockToastError.mockReset();
+  projectsState.projects = [];
 });
 
 function renderDialog() {
@@ -309,5 +314,56 @@ describe("NewWorkspaceDialog", () => {
     );
     expect(onLaunch).not.toHaveBeenCalled();
     expect(onOpenChange).not.toHaveBeenCalled();
+  });
+});
+
+describe("NewWorkspaceDialog project context", () => {
+  it("pre-selects the context project's machine, folder and default agent", async () => {
+    projectsState.projects = [
+      { id: "p1", name: "Atelier", folders: ["/repo/atelier"], host: "prod", defaultAgentId: "opencode" },
+    ];
+    render(<NewWorkspaceDialog open onOpenChange={vi.fn()} onLaunch={vi.fn()} projectId="p1" />);
+
+    expect(screen.getByLabelText("PROJECT")).toHaveValue("p1");
+    expect(screen.getByText("prod")).toBeInTheDocument();
+    expect(screen.getByText("/repo/atelier")).toBeInTheDocument();
+    expect(screen.getByRole("radio", { name: "OpenCode" })).toHaveAttribute("aria-checked", "true");
+  });
+
+  it("launches into the chosen project and passes its id to the create step", async () => {
+    projectsState.projects = [
+      { id: "p1", name: "Atelier", folders: ["/repo/atelier"], defaultAgentId: "claude" },
+    ];
+    const onLaunch = vi.fn();
+    render(<NewWorkspaceDialog open onOpenChange={vi.fn()} onLaunch={onLaunch} projectId="p1" />);
+
+    await userEvent.click(screen.getByRole("button", { name: "Launch" }));
+
+    await waitFor(() => expect(onLaunch).toHaveBeenCalledWith("ws-new", {}));
+    expect(mockCreateFromDraft).toHaveBeenCalledWith(
+      expect.objectContaining({ folder: "/repo/atelier", projectId: "p1" }),
+      mockCreate,
+    );
+  });
+
+  it("switching project reseeds its machine and first folder", async () => {
+    projectsState.projects = [
+      { id: "p1", name: "Atelier", folders: ["/repo/atelier"], defaultAgentId: "claude" },
+      { id: "p2", name: "Docs", folders: ["/repo/docs"], host: "prod", defaultAgentId: "opencode" },
+    ];
+    render(<NewWorkspaceDialog open onOpenChange={vi.fn()} onLaunch={vi.fn()} />);
+
+    await userEvent.selectOptions(screen.getByLabelText("PROJECT"), "p2");
+    expect(screen.getByText("prod")).toBeInTheDocument();
+    expect(screen.getByText("/repo/docs")).toBeInTheDocument();
+  });
+
+  it("launches on Enter from a text input (the reason shows inline until then)", async () => {
+    const onLaunch = vi.fn();
+    render(<NewWorkspaceDialog open onOpenChange={vi.fn()} onLaunch={onLaunch} />);
+    await pickLocalFolder();
+    await userEvent.type(await screen.findByLabelText("Branch"), "feat/x");
+    await userEvent.keyboard("{Enter}");
+    await waitFor(() => expect(onLaunch).toHaveBeenCalled());
   });
 });

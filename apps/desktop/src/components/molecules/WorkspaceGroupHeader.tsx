@@ -11,6 +11,8 @@ type Props = {
   count: number;
   collapsed: boolean;
   onToggle: () => void;
+  // "2 blocked · 1 running" rollup for the project's sessions.
+  rollup?: string;
   // The host the project's workspaces run on — undefined means the local
   // machine. Rendered as a small indicator next to the label so it's clear
   // at a glance which machine a project belongs to.
@@ -25,7 +27,7 @@ type Props = {
   toggleId?: string;
 };
 
-export function WorkspaceGroupHeader({ label, count, collapsed, onToggle, host, onOpen, current, nested, panelId, toggleId }: Props) {
+export function WorkspaceGroupHeader({ label, count, collapsed, onToggle, rollup, host, onOpen, current, nested, panelId, toggleId }: Props) {
   const openRow = (
     <button
       type="button"
@@ -41,7 +43,12 @@ export function WorkspaceGroupHeader({ label, count, collapsed, onToggle, host, 
       <Eyebrow className="truncate font-medium" title={onOpen ? undefined : label}>
         {label}
       </Eyebrow>
-      <Eyebrow className="ml-auto font-medium">{count}</Eyebrow>
+      {rollup && (
+        <Eyebrow className="ml-auto shrink-0 font-medium text-signal-amber">
+          {rollup}
+        </Eyebrow>
+      )}
+      <Eyebrow className={cn("font-medium", !rollup && "ml-auto")}>{count}</Eyebrow>
     </button>
   );
 

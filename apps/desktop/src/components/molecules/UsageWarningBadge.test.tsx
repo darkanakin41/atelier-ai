@@ -58,11 +58,11 @@ describe("UsageWarningBadge", () => {
     expect(screen.getByRole("button")).toHaveAccessibleName(/88% of your recent peak day/i);
   });
 
-  it("renders quota-sourced wording with the reset time, distinct from the heuristic copy", () => {
-    render(<UsageWarningBadge indicator={quotaOf(91.2, "approaching", "2026-07-23T18:00:00Z")} />);
+  it("renders quota-sourced wording with a relative reset time, distinct from the heuristic copy", () => {
+    render(<UsageWarningBadge indicator={quotaOf(91.2, "approaching", new Date(Date.now() + 90 * 60_000).toISOString())} />);
     const button = screen.getByRole("button");
     expect(button).toHaveTextContent("91%");
-    expect(button).toHaveTextContent(/resets/);
+    expect(button).toHaveTextContent(/resets in 1h 30m/);
     expect(button).not.toHaveTextContent(/recent peak day/i);
   });
 

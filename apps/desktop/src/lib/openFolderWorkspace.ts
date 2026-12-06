@@ -139,6 +139,9 @@ export type NewWorkspaceDraft = {
   folder: string;
   remoteHost?: string;
   agentId: AgentId;
+  // An explicit project (chosen in the New workspace dialog) — when absent the
+  // project is derived from the folder, as "Open a folder" does.
+  projectId?: string;
   // `path` is relative to `repoRoot` (the picked folder's repo root) unless absolute.
   worktree?: { branch: string; path: string; repoRoot: string };
 };
@@ -147,18 +150,27 @@ export type NewWorkspaceDraft = {
 // off `folder` first and the workspace opens on the new worktree, which joins
 // the repo's own project — same as opening an existing worktree.
 export async function createWorkspaceFromDraft(
-  { folder, remoteHost, agentId, worktree }: NewWorkspaceDraft,
+  { folder, remoteHost, agentId, projectId, worktree }: NewWorkspaceDraft,
   createWorkspace: CreateWorkspace,
 ): Promise<string> {
-  if (!worktree) return openPickedFolderAsWorkspace(folder, remoteHost, agentId, createWorkspace);
+  if (!worktree) {
+    const targetProjectId = projectId ?? (await findOrCreateProjectByFolder(folder, agentId, remoteHost));
+    if (projectId) {
+      const project = useProjects.getState().projects.find((p) => p.id === projectId);
+      if (project && !project.folders.includes(folder)) {
+        await useProjects.getState().addFolder(projectId, folder);
+      }
+    }
+    return createWorkspace({ name: projectLabel(folder), folder, agentId, projectId: targetProjectId, remoteHost });
+  }
   const path = resolveWorktreePath(worktree.repoRoot, worktree.path);
   await createGitWorktree(folder, path, worktree.branch, remoteHost);
   // The worktree now exists on disk, so a retry would fail with "already
   // exists" — name it so the user can open it from the Git panel instead.
   try {
-    const projectId = await findOrCreateProjectByFolder(folder, agentId, remoteHost);
+    const targetProjectId = projectId ?? (await findOrCreateProjectByFolder(folder, agentId, remoteHost));
     return await createWorktreeWorkspace(
-      { id: projectId, host: remoteHost, defaultAgentId: agentId },
+      { id: targetProjectId, host: remoteHost, defaultAgentId: agentId },
       { path, branch: worktree.branch },
       useProjects.getState().addFolder,
       createWorkspace,

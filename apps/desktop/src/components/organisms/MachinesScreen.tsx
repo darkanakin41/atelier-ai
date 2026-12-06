@@ -19,6 +19,8 @@ type Props = {
   onClose: () => void;
   onOpenWorkspace: (workspaceId: string) => void;
   onAddMachine: () => void;
+  // Opens the shared New workspace dialog scoped to this machine.
+  onNewWorkspace?: (host?: string) => void;
 };
 
 const WORKSPACE_PREVIEW_LIMIT = 4;
@@ -37,7 +39,7 @@ function machineSubtitle(alias: string | undefined, hostname: string | undefined
   return `${user ? `${user}@` : ""}${hostname}${port ? `:${port}` : ""}`;
 }
 
-export function MachinesScreen({ onClose, onOpenWorkspace, onAddMachine }: Props) {
+export function MachinesScreen({ onClose, onOpenWorkspace, onAddMachine, onNewWorkspace }: Props) {
   const idBase = useId();
   const hosts = useSshHosts((s) => s.hosts);
   const workspaces = useWorkspaces((s) => s.workspaces);
@@ -120,14 +122,14 @@ export function MachinesScreen({ onClose, onOpenWorkspace, onAddMachine }: Props
           className="mt-10"
         />
       ) : (
-        <div className="mt-6 grid w-full max-w-5xl gap-3 md:grid-cols-2">
+        <div className="mt-6 grid w-full max-w-[72rem] items-stretch gap-3 md:grid-cols-2">
           {machines.map((machine) => {
             const titleId = `${idBase}-machine-${machine.alias ?? "local"}`;
             return (
               <article
                 key={machine.alias ?? "local"}
                 aria-labelledby={titleId}
-                className="flex flex-col rounded-lg border border-border bg-card"
+                className="flex h-full flex-col rounded-lg border border-border bg-card"
               >
                 <div className="flex items-start gap-2.5 border-b border-border/60 px-3.5 py-3">
                   <MachineIndicator host={machine.alias} className="mt-0.5 size-4 shrink-0 text-muted-foreground" decorative />
@@ -202,9 +204,13 @@ export function MachinesScreen({ onClose, onOpenWorkspace, onAddMachine }: Props
                   )}
                 </div>
 
-                <p className="mt-auto border-t border-border/60 px-3.5 py-2 text-[11px] text-subtle-foreground">
-                  Add a workspace from the sidebar.
-                </p>
+                <div className="mt-auto flex items-center justify-between gap-2 border-t border-border/60 px-3.5 py-2">
+                  <span className="text-[11px] text-subtle-foreground">Live session status</span>
+                  <Button variant="outline" size="sm" className="gap-1.5" onClick={() => onNewWorkspace?.(machine.alias)}>
+                    <Plus className="size-3.5" aria-hidden="true" />
+                    New workspace here
+                  </Button>
+                </div>
               </article>
             );
           })}

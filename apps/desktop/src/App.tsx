@@ -8,11 +8,12 @@ import {
   type DragEndEvent,
 } from "@dnd-kit/core";
 import { sortableKeyboardCoordinates } from "@dnd-kit/sortable";
-import { Plus, SquareTerminal, PanelRightClose, PanelRightOpen, PanelLeftClose, PanelLeftOpen, LayoutDashboard, CircleHelp, Globe, Settings, MoreHorizontal, LayoutGrid, FolderPlus, GitCompare } from "lucide-react";
+import { Plus, SquareTerminal, PanelRightClose, PanelRightOpen, PanelLeftClose, PanelLeftOpen, LayoutDashboard, CircleHelp, Globe, Settings, MoreHorizontal, LayoutGrid, FolderPlus, GitCompare, Activity, Server } from "lucide-react";
 import { toast } from "sonner";
 import { IconButton } from "@/components/atoms/IconButton";
 import { Toaster } from "@/components/ui/sonner";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { WorkspaceSettingsButton } from "@/components/molecules/WorkspaceSettingsButton";
 import type { WorkspaceMenuAction } from "@/components/molecules/WorkspaceContextMenu";
 import { Sidebar } from "@/components/Sidebar";
@@ -44,8 +45,6 @@ import { NotificationCenter } from "@/components/organisms/NotificationCenter";
 import { useConfirm } from "@/lib/useConfirm";
 import { LaunchPopover } from "@/components/molecules/LaunchPopover";
 import { Breadcrumb } from "@/components/molecules/Breadcrumb";
-import { MachineIndicator } from "@/components/atoms/MachineIndicator";
-import { UsageWarningBadge } from "@/components/molecules/UsageWarningBadge";
 import { useUsageWarning } from "@/lib/useUsageWarning";
 import { useNotificationWatcher } from "@/lib/useNotificationWatcher";
 import { useGlobalStatusListener } from "@/lib/globalStatusListener";
@@ -246,6 +245,22 @@ function App() {
   );
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [newWorkspaceOpen, setNewWorkspaceOpen] = useState(false);
+  const [newWorkspaceContext, setNewWorkspaceContext] = useState<{ projectId?: string; host?: string }>({});
+  const openNewWorkspace = useCallback((context: { projectId?: string; host?: string } = {}) => {
+    // A global launch pre-fills the current project/machine; an explicit
+    // context (empty project group, machine card) always wins.
+    const hasContext = context.projectId !== undefined || context.host !== undefined;
+    setNewWorkspaceContext(
+      hasContext ? context : { projectId: activeWorkspace?.projectId, host: activeWorkspace?.remoteHost },
+    );
+    setNewWorkspaceOpen(true);
+  }, [activeWorkspace?.projectId, activeWorkspace?.remoteHost]);
+  const [headerRef, headerWidth] = useElementWidth<HTMLElement>();
+  // Two rows below 1200px so the wordmark, breadcrumb and window controls stop
+  // fighting over the same pixels; measured on the header rather than the
+  // window so it also degrades correctly when the sidebar takes its share.
+  const compactHeader = headerWidth !== null && headerWidth < 1200;
+  const focusSidebar = useCallback(() => window.dispatchEvent(new Event("focus-sidebar")), []);
   const layout = useSettings((s) => s.layout);
   const updateLayout = useSettings((s) => s.updateLayout);
   // Collapsed by default with no active workspace; otherwise scoped to the
@@ -389,9 +404,11 @@ function App() {
   }, [setMainView]);
   const openCompare = useCallback(() => {
     const left = activeWorkspace ?? workspaces[0];
-    const right = workspaces.find((w) => w.id !== left?.id);
+    // The compare copy promises a same-project pair, so pick the right side
+    // from the same project rather than whatever happens to be next.
+    const right = workspaces.find((w) => w.id !== left?.id && w.projectId === left?.projectId);
     if (!left || !right) {
-      toast.error("Need two workspaces to compare");
+      toast.error("Need two workspaces in the same project to compare");
       return;
     }
     setMainView({ kind: "compare", leftWorkspaceId: left.id, rightWorkspaceId: right.id });
@@ -679,11 +696,23 @@ function App() {
       return;
     }
     if (mainView.kind === "dashboard") {
-      void win.setTitle("Atelier");
+      void win.setTitle("Home — Atelier");
       return;
     }
     if (mainView.kind === "usage") {
       void win.setTitle("Usage — Atelier");
+      return;
+    }
+    if (mainView.kind === "machines") {
+      void win.setTitle("Machines — Atelier");
+      return;
+    }
+    if (mainView.kind === "compare") {
+      void win.setTitle("Compare workspaces — Atelier");
+      return;
+    }
+    if (mainView.kind === "attention") {
+      void win.setTitle("Attention Queue — Atelier");
       return;
     }
     if (!activeWorkspace || !activeLayout) {
@@ -754,7 +783,7 @@ function App() {
     label: NEW_WORKSPACE_ACTION,
     tooltip: NEW_WORKSPACE_LABEL,
     icon: FolderPlus,
-    onSelect: () => setNewWorkspaceOpen(true),
+    onSelect: () => openNewWorkspace(),
   };
   const sessionActions: ToolbarAction[] = activeLayout && activeId
     ? [
@@ -806,69 +835,78 @@ function App() {
       >
         Skip to content
       </a>
-      <header data-tauri-drag-region className="flex h-10 shrink-0 items-center gap-3 border-b border-border bg-card/60 px-4">
-        <div className="flex shrink-0 items-center gap-1.5">
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <IconButton
-                size="lg"
-                icon={sidebarCollapsed ? PanelLeftOpen : PanelLeftClose}
-                label={sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"}
-                onClick={toggleSidebar}
+      <header
+        ref={headerRef}
+        data-tauri-drag-region
+        className={cn(
+          "shrink-0 border-b border-border bg-card/60",
+          compactHeader ? "flex flex-col" : "flex h-10 items-center gap-3 px-4",
+        )}
+      >
+        <div className={cn("flex min-w-0 items-center gap-3", compactHeader ? "h-10 px-4" : "flex-1")}>
+          <div className="flex shrink-0 items-center gap-1.5">
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <IconButton
+                  size="lg"
+                  icon={sidebarCollapsed ? PanelLeftOpen : PanelLeftClose}
+                  label={sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"}
+                  onClick={toggleSidebar}
+                />
+              </TooltipTrigger>
+              <TooltipContent>{sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"}</TooltipContent>
+            </Tooltip>
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <button
+                  type="button"
+                  aria-label="Home"
+                  aria-current={isDashboardView ? "true" : undefined}
+                  onClick={goToDashboard}
+                  className={cn(
+                    "flex items-center gap-1.5 rounded-md px-1.5 py-1 transition-colors hover:bg-surface-1 focus-ring",
+                    isDashboardView && "bg-primary/10",
+                  )}
+                >
+                  <LayoutDashboard className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+                  <span className="font-mono text-xs font-semibold tracking-[0.25em] uppercase" style={{ color: "var(--primary)" }}>
+                    ATELIER
+                  </span>
+                  {import.meta.env.DEV && (
+                    <span
+                      className="rounded-md px-1 font-mono text-xs font-semibold tracking-[0.15em] uppercase"
+                      style={{ background: "var(--primary-glow)", color: "var(--foreground)" }}
+                    >
+                      DEV
+                    </span>
+                  )}
+                </button>
+              </TooltipTrigger>
+              <TooltipContent>{withShortcut("Home", "dashboard")}</TooltipContent>
+            </Tooltip>
+          </div>
+
+          <div data-tauri-drag-region="deep" className="flex min-w-0 flex-1 items-center justify-center gap-2 overflow-hidden">
+            {breadcrumbSegments.length > 0 && (
+              <Breadcrumb
+                segments={breadcrumbSegments}
+                collapseMiddle
+                machine={toolbarWorkspace ? { label: toolbarWorkspace.remoteHost ?? "local", host: toolbarWorkspace.remoteHost } : undefined}
               />
-            </TooltipTrigger>
-            <TooltipContent>{sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"}</TooltipContent>
-          </Tooltip>
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <IconButton
-                size="lg"
-                icon={LayoutDashboard}
-                label="Dashboard"
-                active={isDashboardView}
-                onClick={goToDashboard}
-              />
-            </TooltipTrigger>
-            <TooltipContent>{withShortcut("Dashboard", "dashboard")}</TooltipContent>
-          </Tooltip>
-          <div className="flex items-center gap-1.5 border-l border-border/60 pl-1.5">
-            <button
-              type="button"
-              aria-label="Atelier, go to Dashboard"
-              onClick={goToDashboard}
-              className="rounded-sm font-mono text-xs font-semibold tracking-[0.25em] uppercase hover:opacity-80 focus-ring"
-              style={{ color: "var(--primary)" }}
-            >
-              ATELIER
-            </button>
-            {import.meta.env.DEV && (
-              <span
-                className="rounded-md px-1 font-mono text-xs font-semibold tracking-[0.15em] uppercase"
-                style={{ background: "var(--primary-glow)", color: "var(--foreground)" }}
-              >
-                DEV
-              </span>
             )}
           </div>
-        </div>
 
-        <div data-tauri-drag-region="deep" className="flex min-w-0 flex-1 items-center justify-center gap-3">
-          {breadcrumbSegments.length > 0 && <Breadcrumb segments={breadcrumbSegments} />}
-          {toolbarWorkspace && (
-            <span className="hidden items-center gap-1 text-subtle-foreground sm:flex">
-              <span aria-hidden="true">
-                <MachineIndicator host={toolbarWorkspace.remoteHost} className="size-3 shrink-0" />
-              </span>
-              <span className="font-mono text-xs">{toolbarWorkspace.remoteHost ?? "local"}</span>
-            </span>
+          {compactHeader && (
+            <div className="shrink-0 border-l border-border/60 pl-1">
+              <WindowControls />
+            </div>
           )}
         </div>
 
-        {/* Clips rather than pushing WindowControls off-screen if it still overflows. */}
-        <div className="flex min-w-0 items-center gap-1.5 overflow-hidden p-0.5">
+        <div className={cn("flex min-w-0 items-center gap-1.5", compactHeader ? "h-9 overflow-x-auto border-t border-border/40 px-3" : "shrink-0 overflow-hidden")}>
           {toolbarWorkspace && (
-          <div className="mr-1 flex items-center gap-1.5 border-r border-border/60 pr-2" data-testid="workspace-toolbar">
-            {!narrow && (
+          <div className="mr-1 flex shrink-0 items-center gap-1.5 border-r border-border/60 pr-2" data-testid="workspace-toolbar">
+            {!narrow && !compactHeader && (
               <>
                 {renderToolbarAction(newWorkspaceAction)}
                 {sessionActions.map(renderToolbarAction)}
@@ -910,7 +948,7 @@ function App() {
               icon={MoreHorizontal}
               label="Workspace actions"
               tooltip="Workspace actions"
-              extraActions={narrow ? [newWorkspaceAction, ...sessionActions, ...layoutActions] : undefined}
+              extraActions={narrow || compactHeader ? [newWorkspaceAction, ...sessionActions, ...layoutActions] : undefined}
             />
             <Tooltip>
               <TooltipTrigger asChild>
@@ -931,7 +969,7 @@ function App() {
                 <button
                   type="button"
                   onClick={openAttentionQueue}
-                  className={cn(ATTENTION_BUTTON_CLASSES, "rounded-full px-2 py-0.5")}
+                  className={cn(ATTENTION_BUTTON_CLASSES, "shrink-0 rounded-full px-2 py-0.5")}
                 >
                   {blockedPosition
                     ? `Needs you · ${blockedPosition.index}/${blockedPosition.total}`
@@ -941,7 +979,6 @@ function App() {
               <TooltipContent>{withShortcut("Open the Attention Queue", "attention-queue")}</TooltipContent>
             </Tooltip>
           )}
-          <UsageWarningBadge indicator={usageWarning} onClick={openUsage} />
           <NotificationCenter />
           <Tooltip>
             <TooltipTrigger asChild>
@@ -967,15 +1004,46 @@ function App() {
             </TooltipTrigger>
             <TooltipContent>{withShortcut("Keyboard shortcuts", "show-shortcuts")}</TooltipContent>
           </Tooltip>
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <IconButton size="lg" icon={MoreHorizontal} label="More" />
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              <DropdownMenuItem onSelect={openUsage}>
+                <Activity className="size-3.5" aria-hidden="true" />
+                Usage
+              </DropdownMenuItem>
+              <DropdownMenuItem onSelect={openMachines}>
+                <Server className="size-3.5" aria-hidden="true" />
+                Machines
+              </DropdownMenuItem>
+              <DropdownMenuItem onSelect={openCompare}>
+                <GitCompare className="size-3.5" aria-hidden="true" />
+                Compare workspaces
+              </DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => openNewWorkspace()}>
+                <FolderPlus className="size-3.5" aria-hidden="true" />
+                {NEW_WORKSPACE_LABEL}
+              </DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => setShortcutsOpen(true)}>
+                <CircleHelp className="size-3.5" aria-hidden="true" />
+                Keyboard shortcuts
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
         </div>
-        <div className="shrink-0 border-l border-border/60 pl-1">
-          <WindowControls />
-        </div>
+
+        {!compactHeader && (
+          <div className="shrink-0 border-l border-border/60 pl-1">
+            <WindowControls />
+          </div>
+        )}
       </header>
 
       <div ref={layoutRowRef} className="flex flex-1 overflow-hidden">
         <Sidebar
-          onNewWorkspace={() => setNewWorkspaceOpen(true)}
+          onNewWorkspace={() => openNewWorkspace()}
+          onNewWorkspaceInProject={(projectId) => openNewWorkspace({ projectId })}
           onOpenWorkspace={handleOpenWorkspace}
           width={effectiveSidebarWidth}
           collapsed={sidebarCollapsed}
@@ -1028,7 +1096,6 @@ function App() {
                       key={mainView.projectId}
                       projectId={mainView.projectId}
                       onClose={leaveToPreviousView}
-                      onBackToDashboard={goToDashboard}
                       onOpenWorkspace={handleOpenWorkspace}
                       onLaunchWorkspace={launchNewWorkspace}
                     />
@@ -1051,8 +1118,10 @@ function App() {
                       onOpenFolder={(agentId) => void handleOpenFolder(agentId)}
                       onOpenRemoteFolder={(host, folder, agentId) => void handleOpenRemoteFolder(host, folder, agentId)}
                       onAddSshHost={() => openSettings("machines")}
-                      onNewWorkspace={() => setNewWorkspaceOpen(true)}
+                      onNewWorkspace={() => openNewWorkspace()}
                       onOpenMachines={openMachines}
+                      onOpenAttentionQueue={openAttentionQueue}
+                      onFocusSidebar={focusSidebar}
                     />
                   </div>
                 )}
@@ -1081,6 +1150,7 @@ function App() {
                       onClose={leaveToPreviousView}
                       onOpenWorkspace={handleOpenWorkspace}
                       onAddMachine={() => openSettings("machines")}
+                      onNewWorkspace={(host) => openNewWorkspace({ host })}
                     />
                   </div>
                 )}
@@ -1196,6 +1266,14 @@ function App() {
               activeIdentity={activeIdentity}
               sessionStats={activeSessionStats}
               sessionWorking={focusedSession?.status === "working"}
+              workspaceName={activeWorkspace?.name}
+              changes={gitSummary ? { files: gitSummary.files, added: gitSummary.added, removed: gitSummary.removed } : undefined}
+              onOpenChanges={activeId ? () => revealWorkspacePanelTab(activeId, "diff") : undefined}
+              cwd={focusedSession?.liveCwd}
+              blockedCount={blockedSessionCount}
+              onOpenAttention={openAttentionQueue}
+              usageWarning={usageWarning}
+              onOpenUsage={openUsage}
             />
 
           </div>
@@ -1259,7 +1337,7 @@ function App() {
         onOpenSettings={(tab) => { openSettings(tab); setPaletteOpen(false); }}
         onOpenProject={(id) => { openProject(id); setPaletteOpen(false); }}
         onShowShortcuts={() => { setShortcutsOpen(true); setPaletteOpen(false); }}
-        onNewWorkspace={() => setNewWorkspaceOpen(true)}
+        onNewWorkspace={() => openNewWorkspace()}
         sessionActionsEnabled={isWorkbenchSpace && !!activeId}
         hasFocusedSession={!!activeSessionId}
         activeWorkspace={activeWorkspace}
@@ -1276,7 +1354,13 @@ function App() {
         onGoToNextBlocked={focusNextBlockedSession}
         showPreview
       />
-      <NewWorkspaceDialog open={newWorkspaceOpen} onOpenChange={setNewWorkspaceOpen} onLaunch={launchNewWorkspace} />
+      <NewWorkspaceDialog
+        open={newWorkspaceOpen}
+        onOpenChange={setNewWorkspaceOpen}
+        onLaunch={launchNewWorkspace}
+        projectId={newWorkspaceContext.projectId}
+        defaultHost={newWorkspaceContext.host}
+      />
       <ShortcutsModal open={shortcutsOpen} onClose={() => { setShortcutsOpen(false); focusActiveTerminalIfWorkspace(isWorkspaceView); }} />
       {quitConfirmDialogJsx}
       {closePaneConfirmDialogJsx}
