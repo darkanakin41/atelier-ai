@@ -25,6 +25,7 @@ const DEFAULT_NOTIFICATIONS = {
   enabled: true,
   onBlocked: true,
   onDone: true,
+  onExited: true,
   toast: true,
   system: true,
   systemOnlyWhenUnfocused: true,
@@ -33,7 +34,7 @@ const DEFAULT_NOTIFICATIONS = {
 
 const DEFAULT_LAYOUT = {
   sidebarWidth: 320,
-  panelWidth: 320,
+  panelWidth: 430,
   sidebarCollapsed: false,
   collapsedSidebarGroups: [] as string[],
   mainView: { kind: "workspace" as const },
@@ -49,6 +50,7 @@ beforeEach(() => {
   useSettings.setState({
     defaultAgentId: "claude" as const,
     terminalFontSize: 14,
+    uiScale: 100,
     terminalScrollback: 10_000,
     copyOnSelect: false,
     screenReaderMode: true,
@@ -86,6 +88,20 @@ describe("useSettings.load", () => {
     await useSettings.getState().load();
     expect(useSettings.getState().terminalScrollback).toBe(50_000);
     expect(useSettings.getState().copyOnSelect).toBe(true);
+  });
+
+  it("restores a persisted uiScale and clamps a corrupt one", async () => {
+    mockGet.mockResolvedValue({ uiScale: 125 });
+    await useSettings.getState().load();
+    expect(useSettings.getState().uiScale).toBe(125);
+
+    mockGet.mockResolvedValue({ uiScale: 9000 });
+    await useSettings.getState().load();
+    expect(useSettings.getState().uiScale).toBe(150);
+
+    mockGet.mockResolvedValue({});
+    await useSettings.getState().load();
+    expect(useSettings.getState().uiScale).toBe(100);
   });
 
   it("restores a persisted screenReaderMode, and defaults on when absent", async () => {
@@ -158,6 +174,7 @@ describe("useSettings.update", () => {
     expect(mockSet).toHaveBeenCalledWith("settings", {
       defaultAgentId: "claude",
       terminalFontSize: 16,
+      uiScale: 100,
       terminalTheme: "atelier-dark",
       terminalScrollback: 10_000,
       copyOnSelect: false,
@@ -214,6 +231,7 @@ describe("useSettings notifications", () => {
     expect(n.enabled).toBe(true);
     expect(n.onBlocked).toBe(true);
     expect(n.onDone).toBe(true);
+    expect(n.onExited).toBe(true);
     expect(n.toast).toBe(true);
     expect(n.system).toBe(true);
     expect(n.systemOnlyWhenUnfocused).toBe(true);
@@ -241,6 +259,7 @@ describe("useSettings notifications", () => {
     expect(n.enabled).toBe(false);
     expect(n.sound).toBe(false);
     expect(n.onBlocked).toBe(true);
+    expect(n.onExited).toBe(true);
   });
 });
 

@@ -13,12 +13,14 @@ import { formatRelativeTime } from "@/lib/time";
 import {
   useNotifications,
   useUnreadNotificationCount,
+  countUnread,
   isEventUnread,
   isEventStale,
   type NotificationEvent,
 } from "@/store/notifications";
 import { useWorkspaces, useSessionStatusMap, useSessionUnreadMap } from "@/store/workspaces";
 import { statusAccentColor, type SessionStatus } from "@/lib/sessionStatus";
+import { notificationRowLabel, notificationStatusWord } from "@/lib/notifications";
 import { jumpAndFocusSession } from "@/lib/jumpAndFocusSession";
 
 type FilterType = "all" | "blocked" | "done" | "exited";
@@ -41,6 +43,7 @@ type Group = { workspaceId: string; name: string; unread: number; events: Notifi
 export function NotificationCenter() {
   const events = useNotifications((s) => s.events);
   const markRead = useNotifications((s) => s.markRead);
+  const markAllRead = useNotifications((s) => s.markAllRead);
   const dismiss = useNotifications((s) => s.dismiss);
   const clear = useNotifications((s) => s.clear);
   const restore = useNotifications((s) => s.restore);
@@ -60,6 +63,28 @@ export function NotificationCenter() {
   // terminal's own focus below — but only a jump moves focus anywhere, so
   // Escape/outside-click/toggle should keep Radix's default restoration.
   const jumpedRef = useRef(false);
+  const headingRef = useRef<HTMLHeadingElement>(null);
+
+  // Always mounted (unlike the popover content) so a polite announcement
+  // still reaches a screen reader when toasts are off — the toast watcher's
+  // own announcement path is gated by workspace/session mute, not this one.
+  const liveSummary = useMemo(() => {
+    const sessions = { blocked: new Set<string>(), done: new Set<string>(), exited: new Set<string>() };
+    for (const event of events) {
+      if (!isEventUnread(event, sessionStatusMap, sessionUnreadMap)) continue;
+      const bucket = toStatus(event.type);
+      if (bucket === "blocked" || bucket === "done" || bucket === "exited") {
+        sessions[bucket].add(event.paneId ?? event.id);
+      }
+    }
+    const parts: string[] = [];
+    if (sessions.blocked.size > 0) {
+      parts.push(`${sessions.blocked.size} ${sessions.blocked.size === 1 ? "needs" : "need"} approval`);
+    }
+    if (sessions.done.size > 0) parts.push(`${sessions.done.size} finished`);
+    if (sessions.exited.size > 0) parts.push(`${sessions.exited.size} exited`);
+    return parts.length > 0 ? `Notifications: ${parts.join(", ")}` : "No unread notifications";
+  }, [events, sessionStatusMap, sessionUnreadMap]);
 
   const groups = useMemo(() => {
     const filtered = filter === "all" ? events : events.filter((e) => e.type === filter);
@@ -72,7 +97,9 @@ export function NotificationCenter() {
         map.set(event.workspaceId, group);
       }
       group.events.push(event);
-      if (isEventUnread(event, sessionStatusMap, sessionUnreadMap)) group.unread += 1;
+    }
+    for (const group of map.values()) {
+      group.unread = countUnread(group.events, sessionStatusMap, sessionUnreadMap);
     }
     return [...map.values()];
   }, [events, filter, workspaces, sessionStatusMap, sessionUnreadMap]);
@@ -95,7 +122,10 @@ export function NotificationCenter() {
   function onClearAll() {
     const cleared = useNotifications.getState().events;
     clear();
-    toast("Notifications cleared", { action: { label: "Undo", onClick: () => restore(cleared) } });
+    toast("Notifications cleared", {
+      action: { label: "Undo", onClick: () => restore(cleared) },
+      duration: 8000,
+    });
   }
 
   function toggleCollapsed(workspaceId: string) {
@@ -108,7 +138,11 @@ export function NotificationCenter() {
   }
 
   return (
-    <Popover open={open} onOpenChange={setOpen}>
+    <>
+      <span role="status" aria-live="polite" className="sr-only">
+        {liveSummary}
+      </span>
+      <Popover open={open} onOpenChange={setOpen}>
       <Tooltip>
         <TooltipTrigger asChild>
           <PopoverTrigger asChild>
@@ -117,7 +151,7 @@ export function NotificationCenter() {
               {unreadCount > 0 && (
                 <span
                   className="absolute -right-0.5 -top-0.5 flex h-3.5 min-w-3.5 items-center justify-center rounded-full bg-destructive px-0.5 text-xs font-medium leading-none text-destructive-foreground"
-                  aria-label={`${unreadCount} unread notifications`}
+                  aria-label={`${unreadCount} unread ${unreadCount === 1 ? "session" : "sessions"}`}
                 >
                   {unreadCount > 9 ? "9+" : unreadCount}
                 </span>
@@ -130,21 +164,42 @@ export function NotificationCenter() {
       <PopoverContent
         className="w-96 gap-0 p-0"
         align="end"
+        onOpenAutoFocus={(e) => {
+          e.preventDefault();
+          headingRef.current?.focus();
+        }}
         onCloseAutoFocus={(e) => {
           if (jumpedRef.current) e.preventDefault();
           jumpedRef.current = false;
         }}
       >
         <div className="flex items-center justify-between gap-2 px-4 py-2.5">
-          <span className="text-xs font-semibold tracking-wide text-foreground">Notifications</span>
-          <button
-            type="button"
-            onClick={onClearAll}
-            disabled={events.length === 0}
-            className="text-xs text-muted-foreground transition-colors hover:text-foreground disabled:pointer-events-none disabled:opacity-30"
+          <h2
+            ref={headingRef}
+            tabIndex={-1}
+            className="text-xs font-semibold tracking-wide text-foreground outline-none"
           >
-            Clear all
-          </button>
+            Notifications
+          </h2>
+          <div className="flex items-center gap-3">
+            {unreadCount > 0 && (
+              <button
+                type="button"
+                onClick={markAllRead}
+                className="text-xs text-muted-foreground transition-colors hover:text-foreground"
+              >
+                Mark all read
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={onClearAll}
+              disabled={events.length === 0}
+              className="text-xs text-muted-foreground transition-colors hover:text-foreground disabled:pointer-events-none disabled:opacity-30"
+            >
+              Clear all
+            </button>
+          </div>
         </div>
         <div className="flex items-center gap-1 border-t border-border px-2 py-1.5">
           {FILTERS.map((f) => (
@@ -199,6 +254,9 @@ export function NotificationCenter() {
                     {group.events.map((event) => {
                       const unread = isEventUnread(event, sessionStatusMap, sessionUnreadMap);
                       const stale = isEventStale(event, sessionStatusMap);
+                      const statusWord = notificationStatusWord(event.type);
+                      const label = notificationRowLabel(event.message, group.name, statusWord);
+                      const showLabel = label !== "" && label !== statusWord;
                       const fullTime = new Date(event.timestamp).toLocaleString();
                       const fullTimeId = `notification-time-${event.id}`;
                       return (
@@ -215,17 +273,32 @@ export function NotificationCenter() {
                         >
                           <StatusDot status={toStatus(event.type)} className="mt-1.5" />
                           <span className="min-w-0 flex-1 leading-tight">
-                            <TruncatedText
-                              value={event.message}
-                              className={cn(
-                                "block text-xs",
-                                stale
-                                  ? "text-muted-foreground line-through"
-                                  : unread
-                                    ? "font-medium text-foreground"
-                                    : "text-muted-foreground",
+                            <span className={cn("flex flex-wrap items-center gap-1.5", stale && "line-through")}>
+                              <span
+                                className={cn(
+                                  "text-xs",
+                                  stale && "line-through",
+                                  unread && !stale ? "font-medium text-foreground" : "text-muted-foreground",
+                                )}
+                              >
+                                {statusWord}
+                              </span>
+                              {unread && (
+                                <span className="rounded-full bg-primary/20 px-1 text-[10px] font-semibold uppercase tracking-wide text-foreground">
+                                  Unread
+                                </span>
                               )}
-                            />
+                              {showLabel && (
+                                <TruncatedText
+                                  value={label}
+                                  className={cn(
+                                    "text-xs",
+                                    stale && "line-through",
+                                    unread && !stale ? "text-foreground" : "text-subtle-foreground",
+                                  )}
+                                />
+                              )}
+                            </span>
                             <Tooltip>
                               <TooltipTrigger asChild>
                                 <time
@@ -259,5 +332,6 @@ export function NotificationCenter() {
         </div>
       </PopoverContent>
     </Popover>
+    </>
   );
 }

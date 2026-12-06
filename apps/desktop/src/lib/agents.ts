@@ -8,11 +8,13 @@ export type AgentCapabilities = {
   // The agent's TUI can be heuristically classified by classifyScreen.ts as a
   // last-resort fallback when deterministic status install fails.
   supportsScreenClassifyFallback: boolean;
-  // The CLI has a session-id/resume flag pair to reattach a prior conversation.
-  supportsSessionResume: boolean;
+  // The CLI accepts a session id assigned by Atelier: assignFlag on the pane's
+  // first launch, resumeFlag on every relaunch. formatId maps the pane's UUID
+  // to the id shape the CLI accepts. Absent: every launch starts fresh.
+  sessionResume?: { assignFlag: string; resumeFlag: string; formatId?: (id: string) => string };
   // A flag to resume a session whose id must be *discovered* after the fact
   // (the agent mints its own id and can't accept a pre-assigned one from
-  // Atelier), as opposed to supportsSessionResume's assign-then-resume model.
+  // Atelier), as opposed to sessionResume's assign-then-resume model.
   // Resolved by usePtySession.ts, not buildCommand — see agents.ts's own
   // buildSessionArgs, which is untouched by this field.
   discoverSessionFlag?: string;
@@ -36,18 +38,26 @@ export const AGENTS: Record<
       supportsModel: true,
       supportsPlanMode: true,
       supportsScreenClassifyFallback: true,
-      supportsSessionResume: true,
+      sessionResume: { assignFlag: "--session-id", resumeFlag: "--resume" },
     },
   },
   opencode: {
     label: "OpenCode",
     command: "pwsh.exe",
-    args: ["-NoLogo", "-NoProfile", "-Command", "opencode tui"],
+    args: ["-NoLogo", "-NoProfile", "-Command", "opencode"],
+    // OpenCode v2 dropped the `tui` subcommand and rejects `--model` on its
+    // root TUI command (only `run`/`mini` accept it).
     capabilities: {
-      supportsModel: true,
+      supportsModel: false,
       supportsPlanMode: false,
       supportsScreenClassifyFallback: false,
-      supportsSessionResume: false,
+      // `--session` creates the session when the id is new, so one flag covers
+      // both launches. OpenCode rejects ids that don't start with "ses".
+      sessionResume: {
+        assignFlag: "--session",
+        resumeFlag: "--session",
+        formatId: (id) => `ses_${id.replace(/-/g, "")}`,
+      },
     },
   },
   // Second example non-Claude provider, proving the abstraction extends
@@ -64,7 +74,6 @@ export const AGENTS: Record<
       supportsModel: false,
       supportsPlanMode: false,
       supportsScreenClassifyFallback: false,
-      supportsSessionResume: false,
     },
   },
   pi: {
@@ -75,14 +84,13 @@ export const AGENTS: Record<
       supportsModel: true,
       supportsPlanMode: false,
       supportsScreenClassifyFallback: false,
-      supportsSessionResume: false,
       discoverSessionFlag: "--session",
     },
   },
 };
 
-// The first token of an agent's final launch arg (e.g. "claude" from "claude",
-// "opencode" from "opencode tui") is the binary that must resolve on PATH.
+// The first token of an agent's final launch arg is the binary that must
+// resolve on PATH.
 export function agentBinaryName(agentId: AgentId): string {
   const agent = AGENTS[agentId];
   const cliInvocation = agent.args[agent.args.length - 1];
@@ -224,11 +232,13 @@ function buildLaunchArgs(agentId: AgentId, launch?: LaunchOptions, quoteModel = 
 // path, left unquoted locally since pwsh re-parses the -Command string.
 // Capability-gated like buildLaunchArgs: a workspace's claudeSessionId is
 // assigned regardless of agent (see store/workspaces.ts), so an agent without
-// supportsSessionResume (e.g. opencode) must not receive these Claude-only flags.
+// sessionResume (e.g. codex) must not receive any session flag.
 function buildSessionArgs(agentId: AgentId, claudeSession?: ClaudeSessionArg, quoteId = false): string[] {
-  if (!claudeSession || !AGENTS[agentId].capabilities.supportsSessionResume) return [];
-  const flag = claudeSession.resume ? "--resume" : "--session-id";
-  const id = quoteId ? `'${escapeSingleQuotes(claudeSession.id)}'` : claudeSession.id;
+  const sessionResume = AGENTS[agentId].capabilities.sessionResume;
+  if (!claudeSession || !sessionResume) return [];
+  const flag = claudeSession.resume ? sessionResume.resumeFlag : sessionResume.assignFlag;
+  const rawId = sessionResume.formatId ? sessionResume.formatId(claudeSession.id) : claudeSession.id;
+  const id = quoteId ? `'${escapeSingleQuotes(rawId)}'` : rawId;
   return [flag, id];
 }
 

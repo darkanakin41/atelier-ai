@@ -1,6 +1,12 @@
 import { useState } from "react";
-import { FolderOpen, Upload } from "lucide-react";
+import { ChevronDown, FolderOpen } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { FormRow, formRowLabelId } from "@/components/molecules/FormRow";
 import { AgentPicker } from "@/components/molecules/AgentPicker";
 import { AddFolderButton } from "@/components/molecules/AddFolderButton";
@@ -52,6 +58,9 @@ export function DashboardFirstRun({ onOpenFolder, onOpenRemoteFolder, onImportWo
         <p className="font-mono text-xs text-muted-foreground">
           Pick a folder. Atelier starts {AGENTS[agentId].label} in it.
         </p>
+        <p className="max-w-sm font-mono text-xs text-subtle-foreground">
+          A project groups folders, a workspace launches an agent in one, and a session is a pane.
+        </p>
       </div>
 
       {defaultAgentMissing && (
@@ -75,7 +84,7 @@ export function DashboardFirstRun({ onOpenFolder, onOpenRemoteFolder, onImportWo
       )}
 
       <div className="flex flex-col items-center gap-1.5">
-        <div className="flex flex-wrap justify-center gap-1.5">
+        <div className="flex flex-wrap items-center justify-center gap-1.5">
           <Button
             onClick={() => onOpenFolder(agentId)}
             disabled={selectedAgentMissing}
@@ -85,10 +94,20 @@ export function DashboardFirstRun({ onOpenFolder, onOpenRemoteFolder, onImportWo
             <FolderOpen className="size-3.5" />
             {OPEN_FOLDER_LABEL}
           </Button>
-          <Button variant="outline" onClick={onImportWorkspace} className="w-fit gap-1.5">
-            <Upload className="size-3.5" />
-            Import workspace
-          </Button>
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button variant="outline" className="w-fit gap-1.5">
+                More
+                <ChevronDown className="size-3.5" aria-hidden="true" />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="center">
+              <DropdownMenuItem onSelect={onImportWorkspace}>Import workspace…</DropdownMenuItem>
+              {sshHosts.length === 0 && (
+                <DropdownMenuItem onSelect={onAddSshHost}>Add an SSH host…</DropdownMenuItem>
+              )}
+            </DropdownMenuContent>
+          </DropdownMenu>
         </div>
         {selectedAgentMissing && (
           <p id="first-run-open-hint" className="font-mono text-xs text-subtle-foreground">
@@ -99,7 +118,7 @@ export function DashboardFirstRun({ onOpenFolder, onOpenRemoteFolder, onImportWo
         )}
       </div>
 
-      {sshHosts.length > 0 ? (
+      {sshHosts.length > 0 && (
         <div className="flex w-full flex-col gap-1.5 text-left">
           {pickingHost ? (
             <>
@@ -125,17 +144,6 @@ export function DashboardFirstRun({ onOpenFolder, onOpenRemoteFolder, onImportWo
             ))
           )}
         </div>
-      ) : (
-        <p className="font-mono text-xs text-subtle-foreground">
-          Working on a remote machine?{" "}
-          <button
-            type="button"
-            onClick={onAddSshHost}
-            className="underline underline-offset-2 hover:text-foreground"
-          >
-            Add an SSH host
-          </button>
-        </p>
       )}
 
       {settingsLoaded && !tipsDismissed && (

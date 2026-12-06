@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { RefreshCw, Search } from "lucide-react";
+import { RefreshCw, Search, Sparkles } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { SkillRow } from "@/components/molecules/SkillRow";
 import { ConsoleCard } from "@/components/atoms/ConsoleCard";
@@ -61,7 +61,16 @@ export function SkillList({ rows, status, onSelect, onRefresh }: Props) {
             </div>
           </ConsoleCard>
         ) : filtered.length === 0 ? (
-          <EmptyState title={filter ? "No matches." : "No skills found."} />
+          filter ? (
+            <EmptyState icon={Search} title="No matches." description="Try a different filter." />
+          ) : (
+            <EmptyState
+              icon={Sparkles}
+              title="No skills found."
+              description="Add a SKILL.md under .claude/skills, or install a plugin."
+              action={{ label: "Refresh", onClick: onRefresh }}
+            />
+          )
         ) : (
           <ConsoleCard>
             <div className="flex flex-col">

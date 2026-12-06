@@ -9,6 +9,11 @@ export type WorkspaceGroup = {
   label: string;
   host?: string;
   workspaces: Workspace[];
+  // Rollup for the group header: blocked sessions first, then workspaces with a
+  // working session. Emitted as data (not a formatted string) so both the
+  // sidebar header and any future consumer stay in agreement.
+  blockedCount: number;
+  workingCount: number;
 };
 
 // Any legacy/unfoldered workspace has no meaningful path to derive a project
@@ -23,14 +28,28 @@ export function projectLabel(folder: string): string {
   return segments[segments.length - 1] || "Other";
 }
 
+function groupRecency(group: WorkspaceGroup): number {
+  return group.workspaces.reduce((latest, ws) => Math.max(latest, ws.lastOpenedAt ?? 0), 0);
+}
+
+// Attention first, then recency, then name: a project holding a blocked
+// session must outrank an idle-but-recent one, while two quiet projects fall
+// back to whichever was opened last.
+function groupRank(group: WorkspaceGroup): number {
+  if (group.blockedCount > 0) return 0;
+  if (group.workingCount > 0) return 1;
+  return 2;
+}
+
 // Buckets workspaces for the sidebar by their (mandatory) project. Pinned
 // workspaces float to their own list, exempt from grouping. Leaf lists keep
-// the existing sortWorkspaces order; groups sort alphabetically by project
-// name.
+// the existing sortWorkspaces order; groups sort by attention, then recency,
+// then project name.
 export function groupWorkspaces(
   workspaces: Workspace[],
   projects: Project[],
   statusOf: (ws: Workspace) => SessionStatus,
+  blockedCountOf: (ws: Workspace) => number = (ws) => (statusOf(ws) === "blocked" ? 1 : 0),
 ): { pinned: Workspace[]; groups: WorkspaceGroup[] } {
   const pinned = sortWorkspaces(
     workspaces.filter((w) => w.pinned),
@@ -60,15 +79,31 @@ export function groupWorkspaces(
   const groups: WorkspaceGroup[] = [...keys]
     .map((projectId) => {
       const project = projects.find((p) => p.id === projectId);
+      const bucket = buckets.get(projectId) ?? [];
       return {
         kind: "project" as const,
         key: projectId,
         label: project?.name ?? "Unknown project",
         host: project?.host,
-        workspaces: sortWorkspaces(buckets.get(projectId) ?? [], statusOf),
+        workspaces: sortWorkspaces(bucket, statusOf),
+        blockedCount: bucket.reduce((sum, ws) => sum + blockedCountOf(ws), 0),
+        workingCount: bucket.filter((ws) => statusOf(ws) === "working").length,
       };
     })
-    .sort((a, b) => a.label.localeCompare(b.label));
+    .sort(
+      (a, b) =>
+        groupRank(a) - groupRank(b) ||
+        groupRecency(b) - groupRecency(a) ||
+        a.label.localeCompare(b.label),
+    );
 
   return { pinned, groups };
+}
+
+// "2 blocked · 1 running" for a group header; empty when the project is quiet.
+export function groupRollup(group: Pick<WorkspaceGroup, "blockedCount" | "workingCount">): string {
+  const parts: string[] = [];
+  if (group.blockedCount > 0) parts.push(`${group.blockedCount} blocked`);
+  if (group.workingCount > 0) parts.push(`${group.workingCount} running`);
+  return parts.join(" · ");
 }

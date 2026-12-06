@@ -459,6 +459,15 @@ export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
     term.attachCustomKeyEventHandler((e) => {
       if (e.type !== "keydown") return true;
 
+      // F6 is the documented way out of the terminal (WCAG 2.1.2): hand focus
+      // to the workspace list. Pressing F6 again there returns to the pane
+      // (useGlobalShortcuts' focus-cycle).
+      if (e.key === "F6" && !e.ctrlKey && !e.altKey && !e.metaKey) {
+        e.preventDefault();
+        window.dispatchEvent(new Event("focus-sidebar"));
+        return false;
+      }
+
       if (copyRef.current.active) {
         const action = mapCopyKey(e.key);
         if (action) {
@@ -771,6 +780,7 @@ export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
           className="h-full w-full focus-within:outline-2 focus-within:outline-ring focus-within:-outline-offset-2"
           role="application"
           aria-label={label ? `Terminal: ${label}` : "Terminal"}
+          aria-describedby={`terminal-focus-hint-${sessionId}`}
           // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex
           tabIndex={0}
           onFocus={() => xtermRef.current?.focus()}
@@ -783,6 +793,9 @@ export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
           }}
         />
       </RowContextMenu>
+      <span id={`terminal-focus-hint-${sessionId}`} className="sr-only">
+        Press F6 to leave the terminal and focus the workspace list; press F6 again to return.
+      </span>
 
       {hoveredLink && (
         <div

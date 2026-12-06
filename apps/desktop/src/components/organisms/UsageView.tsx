@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { RefreshCw, Info, ChevronUp, ChevronDown } from "lucide-react";
+import { RefreshCw, Info, ChevronUp, ChevronDown, FolderOpen } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Eyebrow } from "@/components/atoms/Eyebrow";
+import { EmptyState } from "@/components/atoms/EmptyState";
 import { BackLink } from "@/components/atoms/BackLink";
 import { PageHeader } from "@/components/molecules/PageHeader";
 import { SessionLedgerRow } from "@/components/molecules/SessionLedgerRow";
@@ -47,6 +48,7 @@ import {
 import { sessionAccountMap } from "@/lib/sessionAccountMap";
 import { sessionWorkspaceMap } from "@/lib/sessionWorkspaceMap";
 import { withTimeout } from "@/lib/withTimeout";
+import { formatRelativeTime } from "@/lib/time";
 import { useEscapeToClose } from "@/lib/useEscapeToClose";
 import { useWorkspaces } from "@/store/workspaces";
 import { useSshHosts } from "@/store/sshHosts";
@@ -292,7 +294,15 @@ export function UsageView({ onClose, onOpenWorkspace }: Props) {
         <PageHeader
           eyebrow="Account"
           title="Usage"
-          meta="Tokens, cost and quota across every machine."
+          meta={
+            <>
+              <span>Tokens, cost and quota across every machine.</span>
+              <span data-testid="usage-freshness" className="text-subtle-foreground">
+                Updated {formatRelativeTime(now)} ·{" "}
+                {machineFilter ?? (doneMachines.length > 1 ? "all machines" : "this machine")}
+              </span>
+            </>
+          }
           actions={
             <Button variant="outline" size="icon-xs" onClick={() => resolveMachines(hosts)} aria-label="Refresh usage">
               <RefreshCw className={`size-3 ${pending > 0 ? "animate-spin" : ""}`} />
@@ -343,14 +353,34 @@ export function UsageView({ onClose, onOpenWorkspace }: Props) {
             activeSessions={workingSessions + blockedSessions}
             workingSessions={workingSessions}
             blockedSessions={blockedSessions}
+            partialLabels={erroredLabels}
           />
         )}
 
-        {usageBudgetUsd > 0 && <BudgetMeter spent={monthSpend} budget={usageBudgetUsd} />}
+        {usageBudgetUsd > 0 && <BudgetMeter spent={monthSpend} budget={usageBudgetUsd} now={now} />}
 
         <UsageTrendChart days={trendDays} metric={trendMetric} onMetricChange={setTrendMetric} />
 
-        <UsageWorkspaceRollup rollup={rollup} selected={workspaceFilter} onSelect={setWorkspaceFilter} />
+        {rollup.length > 0 ? (
+          <UsageWorkspaceRollup rollup={rollup} selected={workspaceFilter} onSelect={setWorkspaceFilter} />
+        ) : (
+          !initialLoading && (
+            <div className="flex flex-col gap-2">
+              <span className="font-mono text-xs tracking-[0.1em] text-muted-foreground uppercase">Cost by workspace</span>
+              <EmptyState
+                icon={FolderOpen}
+                title="No cost recorded in this range"
+                description="Run a session in a workspace and its cost will appear here."
+                action={
+                  workspaces[0] && onOpenWorkspace
+                    ? { label: "Open a workspace", onClick: () => onOpenWorkspace(workspaces[0].id) }
+                    : undefined
+                }
+                className="py-6"
+              />
+            </div>
+          )
+        )}
 
         <div className="flex items-center justify-between">
           <div className="flex gap-1">

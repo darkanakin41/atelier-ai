@@ -1834,9 +1834,58 @@ describe("WorkspacePanel Git panel", () => {
 });
 
 describe("WorkspacePanel diff tab", () => {
+  afterEach(() => {
+    Object.defineProperty(window, "innerWidth", { value: 1024, configurable: true });
+    window.localStorage.clear();
+  });
+
   it("renders a diff tab in the tab bar", () => {
     renderPanel();
     expect(screen.getByText("Diff")).toBeInTheDocument();
+  });
+
+  it("widens the panel when the diff tab opens and restores the previous width on leaving", async () => {
+    Object.defineProperty(window, "innerWidth", { value: 1600, configurable: true });
+    useSettings.setState({ layout: { ...useSettings.getState().layout, panelWidth: 430 } });
+    mockInvoke.mockImplementation((cmd: string) => {
+      if (cmd === "read_run_config") return Promise.resolve({ run_command: "sh", run_args_prefix: [] });
+      if (cmd === "read_npm_scripts") return Promise.resolve({ package_manager: "npm", scripts: [] });
+      if (cmd === "read_git_status") return Promise.resolve({});
+      return Promise.resolve(null);
+    });
+
+    renderPanel();
+    fireEvent.click(screen.getByRole("tab", { name: /^diff$/i }));
+
+    await waitFor(() => expect(useSettings.getState().layout.panelWidth).toBe(780));
+
+    fireEvent.click(screen.getByRole("tab", { name: /^run$/i }));
+    await waitFor(() => expect(useSettings.getState().layout.panelWidth).toBe(430));
+  });
+
+  it("honours an explicit Exit review and does not re-widen on the next visit", async () => {
+    Object.defineProperty(window, "innerWidth", { value: 1600, configurable: true });
+    useSettings.setState({ layout: { ...useSettings.getState().layout, panelWidth: 430 } });
+    mockInvoke.mockImplementation((cmd: string) => {
+      if (cmd === "read_run_config") return Promise.resolve({ run_command: "sh", run_args_prefix: [] });
+      if (cmd === "read_npm_scripts") return Promise.resolve({ package_manager: "npm", scripts: [] });
+      if (cmd === "read_git_status") return Promise.resolve({});
+      return Promise.resolve(null);
+    });
+
+    renderPanel();
+    fireEvent.click(screen.getByRole("tab", { name: /^diff$/i }));
+    await waitFor(() => expect(useSettings.getState().layout.panelWidth).toBe(780));
+
+    fireEvent.click(screen.getByRole("button", { name: "Exit review" }));
+    await waitFor(() => expect(useSettings.getState().layout.panelWidth).toBe(430));
+
+    fireEvent.click(screen.getByRole("tab", { name: /^run$/i }));
+    fireEvent.click(screen.getByRole("tab", { name: /^diff$/i }));
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(useSettings.getState().layout.panelWidth).toBe(430);
   });
 
   it("fetches and renders the diff panel when the diff tab is selected", async () => {

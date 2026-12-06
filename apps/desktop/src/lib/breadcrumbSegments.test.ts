@@ -50,7 +50,7 @@ describe("computeBreadcrumbSegments", () => {
     expect(segments).toEqual([{ label: "Usage" }]);
   });
 
-  it("dashboard view: renders 'Mission Control' rather than the workspace still mounted behind it", () => {
+  it("dashboard view: renders 'Home' rather than the workspace still mounted behind it", () => {
     const mainView: MainView = { kind: "dashboard" };
     const segments = computeBreadcrumbSegments({
       mainView,
@@ -60,7 +60,7 @@ describe("computeBreadcrumbSegments", () => {
       activeLayout: undefined,
       actions: actions(),
     });
-    expect(segments).toEqual([{ label: "Mission Control" }]);
+    expect(segments).toEqual([{ label: "Home" }]);
   });
 
   it("compare view: renders 'Compare workspaces' as the only, current segment", () => {

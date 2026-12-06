@@ -473,25 +473,25 @@ describe("CommandPalette", () => {
     expect(screen.getByText("Ghost Project")).toBeInTheDocument();
   });
 
-  it("shows the Mission Control action when query is empty", () => {
+  it("shows the Home action when query is empty", () => {
     render(<CommandPalette {...DEFAULT_PROPS} />);
-    expect(screen.getByText("Mission Control")).toBeInTheDocument();
+    expect(screen.getByText("Home")).toBeInTheDocument();
   });
 
-  it("shows the Mission Control action when query matches", () => {
+  it("shows the Home action when query matches", () => {
     render(<CommandPalette {...DEFAULT_PROPS} />);
     fireEvent.change(screen.getByRole("combobox", { name: "Search commands, workspaces, files, and actions" }), {
-      target: { value: "mission" },
+      target: { value: "home" },
     });
-    expect(screen.getByRole("option", { name: /mission control/i })).toBeInTheDocument();
+    expect(screen.getByRole("option", { name: /^Home/ })).toBeInTheDocument();
   });
 
-  it("hides the Mission Control action when query does not match", () => {
+  it("hides the Home action when query does not match", () => {
     render(<CommandPalette {...DEFAULT_PROPS} />);
     fireEvent.change(screen.getByRole("combobox", { name: "Search commands, workspaces, files, and actions" }), {
       target: { value: "zzz" },
     });
-    expect(screen.queryByText("Mission Control")).not.toBeInTheDocument();
+    expect(screen.queryByText("Home")).not.toBeInTheDocument();
   });
 
   it("shows the Machines action and calls onOpenMachines when selected", () => {
@@ -790,12 +790,12 @@ describe("CommandPalette", () => {
     expect(screen.queryByRole("option", { name: /show keyboard shortcuts/i })).not.toBeInTheDocument();
   });
 
-  it("hovering over the Mission Control action item marks it active, after a real mousemove", () => {
+  it("hovering over the Home action item marks it active, after a real mousemove", () => {
     mockState.workspaces = [];
     mockState.history = [];
     render(<CommandPalette {...DEFAULT_PROPS} />);
     fireEvent.mouseMove(window);
-    const option = screen.getByRole("option", { name: /mission control/i });
+    const option = screen.getByRole("option", { name: /^Home/ });
     const button = option.querySelector("button") as HTMLElement;
     fireEvent.mouseEnter(button);
     expect(option).toHaveAttribute("aria-selected", "true");
@@ -805,7 +805,7 @@ describe("CommandPalette", () => {
     mockState.workspaces = [];
     mockState.history = [];
     render(<CommandPalette {...DEFAULT_PROPS} />);
-    const option = screen.getByRole("option", { name: /mission control/i });
+    const option = screen.getByRole("option", { name: /^Home/ });
     const button = option.querySelector("button") as HTMLElement;
     fireEvent.mouseEnter(button);
     expect(option).toHaveAttribute("aria-selected", "false");

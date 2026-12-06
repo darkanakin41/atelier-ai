@@ -204,7 +204,7 @@ describe("AttentionQueue", () => {
     expect(screen.queryByRole("group", { name: "Confirm approval" })).not.toBeInTheDocument();
   });
 
-  it("opens the confirmation with A without sending anything", async () => {
+  it("confirms on the second A and clears the confirmation", async () => {
     const onApprove = vi.fn();
     render(
       <AttentionQueue
@@ -222,7 +222,29 @@ describe("AttentionQueue", () => {
     expect(screen.getByRole("group", { name: "Confirm approval" })).toBeInTheDocument();
 
     await userEvent.keyboard("a");
-    expect(onApprove).not.toHaveBeenCalled();
+    expect(onApprove).toHaveBeenCalledWith(ITEMS[0], "1\r");
+    expect(screen.queryByRole("group", { name: "Confirm approval" })).not.toBeInTheDocument();
+  });
+
+  it("confirms a pending approval with Enter instead of opening the pane", async () => {
+    const onApprove = vi.fn();
+    const onOpen = vi.fn();
+    render(
+      <AttentionQueue
+        items={ITEMS}
+        selectedIndex={0}
+        onSelect={vi.fn()}
+        onOpen={onOpen}
+        onClose={vi.fn()}
+        onApprove={onApprove}
+      />,
+    );
+
+    await userEvent.keyboard("a");
+    await userEvent.keyboard("{Enter}");
+
+    expect(onApprove).toHaveBeenCalledWith(ITEMS[0], "1\r");
+    expect(onOpen).not.toHaveBeenCalled();
   });
 
   it("cancels the confirmation with Cancel and Escape without closing the queue", async () => {
@@ -386,9 +408,8 @@ describe("AttentionQueue", () => {
       />,
     );
 
-    expect(screen.getByText("7 blocked · 4 machines")).toBeInTheDocument();
+    expect(screen.getByText("7 blocked · 2 snoozed · 4 machines")).toBeInTheDocument();
     expect(screen.getByText("12 approved today")).toBeInTheDocument();
-    expect(screen.getByText("2 snoozed")).toBeInTheDocument();
   });
 
   it("shows a calm empty state when nothing is blocked", () => {
@@ -397,5 +418,91 @@ describe("AttentionQueue", () => {
     expect(screen.getByText("All clear — nothing needs you.")).toBeInTheDocument();
     expect(screen.getByRole("img", { name: "All clear" })).toBeInTheDocument();
     expect(screen.getByText("0 blocked · 0 machines")).toBeInTheDocument();
+  });
+
+  it("never claims all clear while a blocked session is snoozed", () => {
+    render(
+      <AttentionQueue
+        items={[]}
+        selectedIndex={0}
+        onSelect={vi.fn()}
+        onOpen={vi.fn()}
+        onClose={vi.fn()}
+        snoozed={[{ item: ITEMS[0], until: Date.now() + 10 * 60_000 }]}
+      />,
+    );
+
+    expect(screen.queryByText(/All clear/)).not.toBeInTheDocument();
+    expect(screen.getAllByText("1 blocked · snoozed").length).toBeGreaterThan(0);
+  });
+
+  it("lists snoozed sessions in the Later tray with return and duration choices", async () => {
+    const onReturn = vi.fn();
+    const onSnooze = vi.fn();
+    render(
+      <AttentionQueue
+        items={ITEMS}
+        selectedIndex={0}
+        onSelect={vi.fn()}
+        onOpen={vi.fn()}
+        onClose={vi.fn()}
+        onSnooze={onSnooze}
+        onReturn={onReturn}
+        snoozed={[{ item: ITEMS[2], until: Date.now() + 12 * 60_000 }]}
+      />,
+    );
+
+    expect(screen.getByRole("region", { name: "Snoozed sessions" })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Return now" }));
+    expect(onReturn).toHaveBeenCalledWith(ITEMS[2]);
+
+    await userEvent.click(screen.getByRole("button", { name: /Snooze docs-review for 15 minutes/ }));
+    expect(onSnooze).toHaveBeenCalledWith(ITEMS[2], 15);
+  });
+
+  it("snoozes the active item for a chosen duration", async () => {
+    const onSnooze = vi.fn();
+    render(
+      <AttentionQueue
+        items={ITEMS}
+        selectedIndex={0}
+        onSelect={vi.fn()}
+        onOpen={vi.fn()}
+        onClose={vi.fn()}
+        onSnooze={onSnooze}
+      />,
+    );
+
+    await userEvent.click(screen.getByRole("button", { name: "60 minutes" }));
+    expect(onSnooze).toHaveBeenCalledWith(ITEMS[0], 60);
+  });
+
+  it("switches to list-or-detail with a back button below 1,100px", async () => {
+    const original = window.matchMedia;
+    window.matchMedia = vi.fn().mockReturnValue({
+      matches: true,
+      media: "(max-width: 1100px)",
+      onchange: null,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      dispatchEvent: vi.fn(),
+    }) as unknown as typeof window.matchMedia;
+    try {
+      render(<AttentionQueue items={ITEMS} selectedIndex={0} onSelect={vi.fn()} onOpen={vi.fn()} onClose={vi.fn()} />);
+
+      expect(screen.queryByRole("button", { name: "Back to queue" })).not.toBeInTheDocument();
+      await userEvent.click(queueRow(/web-client/));
+
+      expect(screen.getByRole("button", { name: "Back to queue" })).toBeInTheDocument();
+      expect(screen.getByText("Claude is asking for permission")).toBeInTheDocument();
+
+      await userEvent.click(screen.getByRole("button", { name: "Back to queue" }));
+      expect(screen.queryByRole("button", { name: "Back to queue" })).not.toBeInTheDocument();
+      expect(queueRow(/web-client/)).toBeInTheDocument();
+    } finally {
+      window.matchMedia = original;
+    }
   });
 });

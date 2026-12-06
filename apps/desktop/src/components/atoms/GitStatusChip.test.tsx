@@ -1,11 +1,56 @@
 import { describe, it, expect } from "vitest";
 import { render, screen } from "@testing-library/react";
-import { GitStatusChip } from "./GitStatusChip";
+import { GitStatusChip, gitStatusCode } from "./GitStatusChip";
+
+describe("gitStatusCode", () => {
+  it("passes porcelain codes through, uppercased", () => {
+    expect(gitStatusCode("m")).toBe("M");
+    expect(gitStatusCode("A")).toBe("A");
+    expect(gitStatusCode("??")).toBe("?");
+  });
+
+  it.each([
+    ["modified", "M"],
+    ["added", "A"],
+    ["new", "A"],
+    ["untracked", "?"],
+    ["deleted", "D"],
+    ["removed", "D"],
+    ["renamed", "R"],
+    ["copied", "C"],
+    ["typechange", "T"],
+    ["conflicted", "U"],
+    ["Conflict", "U"],
+  ])("maps the word %s to %s", (word, code) => {
+    expect(gitStatusCode(word)).toBe(code);
+  });
+
+  it("falls back to the first letter for unknown words and ? for empty input", () => {
+    expect(gitStatusCode("staged")).toBe("S");
+    expect(gitStatusCode("")).toBe("?");
+  });
+});
 
 describe("GitStatusChip", () => {
   it("renders the status letter", () => {
     render(<GitStatusChip status="M" />);
     expect(screen.getByText("M")).toBeInTheDocument();
+  });
+
+  it("renders a letter for a word status instead of the whole word", () => {
+    render(<GitStatusChip status="modified" />);
+    expect(screen.getByText("M")).toBeInTheDocument();
+    expect(screen.queryByText("modified")).not.toBeInTheDocument();
+  });
+
+  it("exposes the full status word to assistive tech", () => {
+    render(<GitStatusChip status="modified" />);
+    expect(screen.getByLabelText("modified")).toBeInTheDocument();
+  });
+
+  it("sits on the 24px target minimum", () => {
+    render(<GitStatusChip status="M" />);
+    expect(screen.getByText("M")).toHaveClass("size-6");
   });
 
   it("uses the pulse color for added files", () => {

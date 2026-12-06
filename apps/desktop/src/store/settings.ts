@@ -8,7 +8,9 @@ import type { NotificationSettings } from "@/lib/notifications";
 import type { MainView } from "@/lib/breadcrumbSegments";
 import { DEFAULT_TERMINAL_THEME } from "@/lib/terminalThemes";
 import { DEFAULT_TERMINAL_SCROLLBACK } from "@/lib/terminalPreferences";
+import { PANEL_WIDTH_DEFAULT } from "@/lib/panelWidth";
 import { SETTINGS_TABS } from "@/lib/settingsTabs";
+import { DEFAULT_UI_SCALE, clampUiScale } from "@/lib/uiScale";
 
 // App-shell layout state — window chrome the user arranges by hand
 // (sidebar/panel sizing, collapse state, which screen is showing). Persisted
@@ -41,7 +43,7 @@ export type LayoutSettings = {
 
 const DEFAULT_LAYOUT: LayoutSettings = {
   sidebarWidth: 320,
-  panelWidth: 320,
+  panelWidth: PANEL_WIDTH_DEFAULT,
   sidebarCollapsed: false,
   collapsedSidebarGroups: [],
   mainView: { kind: "workspace" },
@@ -56,6 +58,9 @@ const DEFAULT_LAYOUT: LayoutSettings = {
 export type Settings = {
   defaultAgentId: AgentId;
   terminalFontSize: number;
+  // App-chrome scale, 85–150 (%). Sets the root font size; terminal font size
+  // stays a separate setting.
+  uiScale: number;
   terminalTheme: string;
   terminalScrollback: number;
   copyOnSelect: boolean;
@@ -94,6 +99,7 @@ export type BillingPlan = "subscription" | "apiCredits";
 const DEFAULTS: Settings = {
   defaultAgentId: "claude",
   terminalFontSize: 14,
+  uiScale: DEFAULT_UI_SCALE,
   terminalTheme: DEFAULT_TERMINAL_THEME,
   terminalScrollback: DEFAULT_TERMINAL_SCROLLBACK,
   copyOnSelect: false,
@@ -103,6 +109,7 @@ const DEFAULTS: Settings = {
     enabled: true,
     onBlocked: true,
     onDone: true,
+    onExited: true,
     toast: true,
     system: true,
     systemOnlyWhenUnfocused: true,
@@ -132,6 +139,7 @@ function serialize(s: Settings): Settings {
   return {
     defaultAgentId: s.defaultAgentId,
     terminalFontSize: s.terminalFontSize,
+    uiScale: s.uiScale,
     terminalTheme: s.terminalTheme,
     terminalScrollback: s.terminalScrollback,
     copyOnSelect: s.copyOnSelect,
@@ -188,6 +196,7 @@ export const useSettings = create<State>((set, get) => ({
     set({
       ...DEFAULTS,
       ...saved,
+      uiScale: clampUiScale(saved.uiScale ?? DEFAULTS.uiScale),
       notifications: { ...DEFAULTS.notifications, ...(saved.notifications ?? {}) },
       layout: { ...DEFAULT_LAYOUT, ...(saved.layout ?? {}) },
       loaded: true,

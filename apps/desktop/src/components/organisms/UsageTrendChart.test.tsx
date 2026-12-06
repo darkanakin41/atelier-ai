@@ -76,4 +76,26 @@ describe("UsageTrendChart", () => {
     render(<UsageTrendChart days={[]} metric="cost" onMetricChange={vi.fn()} />);
     expect(screen.getByRole("img", { name: /daily usage trend/i })).toBeInTheDocument();
   });
+
+  it("renders a y-axis with readable ticks", () => {
+    render(<UsageTrendChart days={makeDays(5)} metric="cost" onMetricChange={vi.fn()} />);
+    const axis = screen.getByTestId("trend-y-axis");
+    expect(axis.children).toHaveLength(4);
+    expect(axis).toHaveTextContent("$0.00");
+  });
+
+  it("renders a persistent legend naming each series", () => {
+    render(<UsageTrendChart days={makeDays(5)} metric="cost" onMetricChange={vi.fn()} />);
+    expect(screen.getByTestId("trend-legend")).toHaveTextContent("Sonnet 4.6");
+    expect(screen.getByTestId("trend-legend")).toHaveTextContent("Mean");
+  });
+
+  it("shows the selected day's value and follows the hovered bar", () => {
+    const days = makeDays(5);
+    render(<UsageTrendChart days={days} metric="cost" onMetricChange={vi.fn()} />);
+    expect(screen.getByTestId("trend-selected-value")).toHaveTextContent("$3.00");
+
+    fireEvent.mouseEnter(screen.getByTestId(`trend-bar-${days[0].date}`));
+    expect(screen.getByTestId("trend-selected-value")).toHaveTextContent("$0.00");
+  });
 });

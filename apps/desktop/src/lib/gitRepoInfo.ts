@@ -23,7 +23,8 @@ export function readGitStatus(folder: string, remoteHost?: string): Promise<Reco
 
 // An entry equal to the prefix is the folder itself (remote porcelain reports a
 // wholly untracked folder that way) and has no file to badge.
-export function folderRelativeStatus(status: Record<string, string>, repoPrefix: string): Record<string, string> {
+export function folderRelativeStatus(status: Record<string, string> | null | undefined, repoPrefix: string): Record<string, string> {
+  if (!status) return {};
   if (!repoPrefix) return status;
   return Object.fromEntries(
     Object.entries(status)

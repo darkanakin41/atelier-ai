@@ -26,12 +26,12 @@ describe("modelLabel", () => {
 
 describe("tierChartColor", () => {
   it("returns the chart token for a known tier", () => {
-    expect(tierChartColor("claude-opus-4-8")).toBe("var(--violet)");
-    expect(tierChartColor("claude-sonnet-4-6")).toBe("var(--sky)");
-    expect(tierChartColor("claude-haiku-4-5-20251001")).toBe("var(--pulse)");
+    expect(tierChartColor("claude-opus-4-8")).toBe("var(--chart-3)");
+    expect(tierChartColor("claude-sonnet-4-6")).toBe("var(--chart-2)");
+    expect(tierChartColor("claude-haiku-4-5-20251001")).toBe("var(--chart-1)");
   });
   it("returns the amber token for an unknown model", () => {
-    expect(tierChartColor("mystery-model")).toBe("var(--signal-amber)");
+    expect(tierChartColor("mystery-model")).toBe("var(--chart-4)");
   });
 });
 

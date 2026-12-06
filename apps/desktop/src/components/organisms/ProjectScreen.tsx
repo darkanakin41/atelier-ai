@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
 import { toast } from "sonner";
-import { X, Plus, Trash2, MoreHorizontal, Pencil } from "lucide-react";
+import { X, Plus, Trash2, MoreHorizontal, Pencil, Play } from "lucide-react";
 import { MachineIndicator } from "@/components/atoms/MachineIndicator";
+import { StatusDot } from "@/components/atoms/StatusDot";
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { IconButton } from "@/components/atoms/IconButton";
@@ -45,26 +46,25 @@ import { useAsyncList } from "@/lib/useAsyncList";
 import { readGitRepoInfo, type GitRepoInfo, type GitWorktreeInfo } from "@/lib/gitRepoInfo";
 import { rowsFromEnv, envFromRows, type EnvRow } from "@/lib/envRows";
 import { collectLeaves } from "@/lib/paneTree";
-import { countByStatus } from "@/lib/sessionStatus";
-import type { AgentId, LaunchOptions } from "@/lib/agents";
+import { aggregateStatus, countByStatus } from "@/lib/sessionStatus";
+import { AGENTS, type AgentId, type LaunchOptions } from "@/lib/agents";
 
 type Tab = "overview" | "workspaces" | "settings";
 
 const TABS: { id: Tab; label: string }[] = [
   { id: "overview", label: "Overview" },
   { id: "workspaces", label: "Workspaces" },
-  { id: "settings", label: "Settings" },
+  { id: "settings", label: "Defaults" },
 ];
 
 type Props = {
   projectId: string;
   onClose: () => void;
-  onBackToDashboard: () => void;
   onOpenWorkspace: (id: string) => void;
   onLaunchWorkspace: (id: string) => void;
 };
 
-export function ProjectScreen({ projectId, onClose, onBackToDashboard, onOpenWorkspace, onLaunchWorkspace }: Props) {
+export function ProjectScreen({ projectId, onClose, onOpenWorkspace, onLaunchWorkspace }: Props) {
   const project = useProjects((s) => s.projects.find((p) => p.id === projectId));
   const renameProject = useProjects((s) => s.rename);
   const updateProject = useProjects((s) => s.update);
@@ -85,7 +85,7 @@ export function ProjectScreen({ projectId, onClose, onBackToDashboard, onOpenWor
   const createWorkspace = useWorkspaces((s) => s.create);
   const recentHistory = useRecentHistory(onOpenWorkspace, projectId);
 
-  const [tab, setTab] = useState<Tab>("workspaces");
+  const [tab, setTab] = useState<Tab>("overview");
   const [nameDraft, setNameDraft] = useState(project?.name ?? "");
   const [editingName, setEditingName] = useState(false);
   const nameInputRef = useRef<HTMLInputElement>(null);
@@ -154,7 +154,7 @@ export function ProjectScreen({ projectId, onClose, onBackToDashboard, onOpenWor
         <p className="font-mono text-xs text-muted-foreground">
           This project no longer exists — it may have been deleted.
         </p>
-        <Button variant="outline" size="sm" onClick={onBackToDashboard}>Back to dashboard</Button>
+        <Button variant="outline" size="sm" onClick={onClose}>Back</Button>
       </div>
     );
   }
@@ -560,29 +560,41 @@ export function ProjectScreen({ projectId, onClose, onBackToDashboard, onOpenWor
 
           {workspaces.length > 0 && (
           <ul className="flex flex-col overflow-hidden rounded-md border border-border/60">
-            {workspaces.map((ws) => (
-              <li
-                key={ws.id}
-                className={cn("group/ws-row flex w-full items-center gap-1 bg-surface-1/40", CONSOLE_ROW_DIVIDER)}
-              >
-                <button
-                  type="button"
-                  onClick={() => onOpenWorkspace(ws.id)}
-                  className="flex min-w-0 flex-1 items-center gap-2 px-2.5 py-1.5 text-left font-mono text-xs text-muted-foreground transition-colors hover:bg-surface-2 hover:text-foreground"
+            {workspaces.map((ws) => {
+              const status = aggregateStatus(collectLeaves(layouts[ws.id]?.root ?? null).map((l) => l.session));
+              return (
+                <li
+                  key={ws.id}
+                  className={cn("group/ws-row flex w-full items-center gap-1.5 bg-surface-1/40 px-2.5 py-1.5", CONSOLE_ROW_DIVIDER)}
                 >
-                  <TruncatedText value={ws.name} className="max-w-[60%]" />
-                  <TruncatedText value={ws.folder} className="ml-auto text-subtle-foreground" />
-                </button>
-                <WorkspaceSettingsButton
-                  workspace={ws}
-                  icon={MoreHorizontal}
-                  label={`${ws.name} actions`}
-                  size="sm"
-                  className="opacity-0 group-hover/ws-row:opacity-100 focus-visible:opacity-100"
-                  onOpen={() => onOpenWorkspace(ws.id)}
-                />
-              </li>
-            ))}
+                  <StatusDot status={status} />
+                  <button
+                    type="button"
+                    onClick={() => onOpenWorkspace(ws.id)}
+                    className="flex min-w-0 flex-1 items-center gap-2 text-left font-mono text-xs text-muted-foreground transition-colors hover:text-foreground focus-ring"
+                  >
+                    <TruncatedText value={ws.name} className="max-w-[40%] font-medium text-foreground" />
+                    <TruncatedText value={AGENTS[ws.agentId]?.label ?? ws.agentId} className="shrink-0 text-subtle-foreground" />
+                    <TruncatedText value={ws.folder} className="ml-auto text-subtle-foreground" />
+                  </button>
+                  <Button variant="ghost" size="sm" className="shrink-0" onClick={() => onOpenWorkspace(ws.id)}>
+                    Open
+                  </Button>
+                  <Button variant="outline" size="sm" className="shrink-0 gap-1" onClick={() => onLaunchWorkspace(ws.id)}>
+                    <Play className="size-3" aria-hidden="true" />
+                    Launch
+                  </Button>
+                  <WorkspaceSettingsButton
+                    workspace={ws}
+                    icon={MoreHorizontal}
+                    label={`${ws.name} actions`}
+                    size="sm"
+                    className="opacity-0 group-hover/ws-row:opacity-100 focus-visible:opacity-100"
+                    onOpen={() => onOpenWorkspace(ws.id)}
+                  />
+                </li>
+              );
+            })}
           </ul>
           )}
         </section>

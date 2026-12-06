@@ -71,6 +71,7 @@ function reset() {
     attachHoverPtyId: null,
     windowFocused: true,
     loaded: false,
+    loadError: null,
     previewDetections: {},
   } as unknown as Parameters<typeof useWorkspaces.setState>[0]);
   useProjects.setState({ projects: [], loaded: false });
@@ -118,6 +119,36 @@ describe("useWorkspaces.load", () => {
 
     await useWorkspaces.getState().load();
     expect(useWorkspaces.getState().loaded).toBe(true);
+    expect(useWorkspaces.getState().loadError).toBeNull();
+  });
+
+  it("records a load failure instead of leaving the boot spinner on forever", async () => {
+    mockGet.mockImplementation((key: string) => {
+      if (key === "workspaces") return Promise.reject(new Error("disk broke"));
+      return Promise.resolve(null);
+    });
+
+    await useWorkspaces.getState().load();
+
+    expect(useWorkspaces.getState().loaded).toBe(false);
+    expect(useWorkspaces.getState().loadError).toBe("disk broke");
+  });
+
+  it("clears the previous load error when Retry succeeds", async () => {
+    mockGet.mockImplementation((key: string) => {
+      if (key === "workspaces") return Promise.reject(new Error("disk broke"));
+      return Promise.resolve(null);
+    });
+    await useWorkspaces.getState().load();
+
+    mockGet.mockImplementation((key: string) => {
+      if (key === "workspaces") return Promise.resolve([makeWs()]);
+      return Promise.resolve(null);
+    });
+    await useWorkspaces.getState().load();
+
+    expect(useWorkspaces.getState().loaded).toBe(true);
+    expect(useWorkspaces.getState().loadError).toBeNull();
   });
 
   it("loads pre-multi-root cached workspaces (no `folders` key) without error", async () => {

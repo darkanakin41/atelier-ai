@@ -241,7 +241,7 @@ export const WorkspacePaneLayer = memo(function WorkspacePaneLayer({
                       toast.error(`${agentLabel} exited immediately`, {
                         description: isRemoteAgentSession
                           ? "Check the terminal for why — a failed connection, workspace path, or missing remote install can all exit this fast."
-                          : "Is `claude` installed and on PATH?",
+                          : `Is \`${agentLabel}\` installed and on PATH?`,
                         duration: 8000,
                       });
                     } else {
@@ -267,8 +267,8 @@ export const WorkspacePaneLayer = memo(function WorkspacePaneLayer({
                   onFirstSubmit={(() => {
                     // Every agent-kind session carries a claudeSessionId (see makeSession),
                     // so marksClaude is also true for a Pi pane here — harmless, since
-                    // buildSessionArgs never emits --session-id/--resume for an agent with
-                    // supportsSessionResume: false, leaving claudeSessionStarted dead state.
+                    // buildSessionArgs never emits a session flag for an agent without
+                    // sessionResume, leaving claudeSessionStarted dead state.
                     const marksClaude = shouldMarkClaudeSessionStarted(session);
                     const marksAgent =
                       !!AGENTS[ws.agentId]?.capabilities.discoverSessionFlag &&

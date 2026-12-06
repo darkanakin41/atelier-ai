@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { render, screen, fireEvent } from "@testing-library/react";
 import { ShortcutsModal } from "./ShortcutsModal";
 
 describe("ShortcutsModal", () => {
@@ -55,9 +55,9 @@ describe("ShortcutsModal", () => {
     expect(screen.getByText("Close pane")).toBeInTheDocument();
   });
 
-  it("labels Ctrl+Shift+N as Mission Control, matching the header button and command palette", () => {
+  it("labels Ctrl+Shift+N as Home, matching the header button and command palette", () => {
     render(<ShortcutsModal open onClose={() => {}} />);
-    expect(screen.getByText("Mission Control")).toBeInTheDocument();
+    expect(screen.getByText("Home")).toBeInTheDocument();
   });
 
   it("lists the sidebar navigation shortcuts (#282)", () => {
@@ -103,6 +103,29 @@ describe("ShortcutsModal", () => {
     render(<ShortcutsModal open onClose={() => {}} />);
     expect(screen.getByText("Focus left pane").closest("li")).toHaveTextContent("Ctrl+Alt+←");
     expect(screen.getByText("Split focused pane right").closest("li")).toHaveTextContent("Ctrl+Shift+Alt+→");
+  });
+
+  it("documents the F6 escape from the terminal", () => {
+    render(<ShortcutsModal open onClose={() => {}} />);
+    expect(screen.getByText(/Move focus between terminal and workspace list/).closest("li")).toHaveTextContent("F6");
+  });
+
+  it("keeps a visible close button", () => {
+    render(<ShortcutsModal open onClose={() => {}} />);
+    expect(screen.getByRole("button", { name: "Close" })).toBeInTheDocument();
+  });
+
+  it("filters the reference by search", () => {
+    render(<ShortcutsModal open onClose={() => {}} />);
+    fireEvent.change(screen.getByLabelText("Search shortcuts"), { target: { value: "copy mode" } });
+    expect(screen.getByText("Enter copy mode")).toBeInTheDocument();
+    expect(screen.queryByText("Command palette")).not.toBeInTheDocument();
+  });
+
+  it("says so when no shortcut matches the search", () => {
+    render(<ShortcutsModal open onClose={() => {}} />);
+    fireEvent.change(screen.getByLabelText("Search shortcuts"), { target: { value: "zzzz" } });
+    expect(screen.getByText("No shortcuts match “zzzz”.")).toBeInTheDocument();
   });
 
   it("renders nothing when closed", () => {

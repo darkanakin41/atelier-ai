@@ -12,6 +12,7 @@ import { LaunchControls } from "@/components/molecules/LaunchControls";
 import { AccountPicker } from "@/components/molecules/AccountPicker";
 import { ButtonWithReason } from "@/components/molecules/ButtonWithReason";
 import { useSshHosts } from "@/store/sshHosts";
+import { useProjects } from "@/store/projects";
 import { useSettings } from "@/store/settings";
 import { useWorkspaces } from "@/store/workspaces";
 import { createWorkspaceFromDraft } from "@/lib/openFolderWorkspace";
@@ -25,13 +26,19 @@ type Props = {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onLaunch: (workspaceId: string, options: LaunchOptions) => void;
+  // Context the dialog was opened from: the current project (preselected and
+  // pre-filled with its machine + first folder) and/or machine.
+  projectId?: string;
+  defaultHost?: string;
 };
 
-export function NewWorkspaceDialog({ open, onOpenChange, onLaunch }: Props) {
+export function NewWorkspaceDialog({ open, onOpenChange, onLaunch, projectId: initialProjectId, defaultHost }: Props) {
   const hosts = useSshHosts((s) => s.hosts);
+  const projects = useProjects((s) => s.projects);
   const defaultAgentId = useSettings((s) => s.defaultAgentId);
   const globalLaunchDefaults = useSettings((s) => s.defaultLaunchOptions);
   const createWorkspace = useWorkspaces((s) => s.create);
+  const [projectId, setProjectId] = useState<string | undefined>(initialProjectId);
   const [host, setHost] = useState<string>();
   const [folder, setFolder] = useState("");
   const [pickedAgentId, setPickedAgentId] = useState<AgentId>();
@@ -40,6 +47,10 @@ export function NewWorkspaceDialog({ open, onOpenChange, onLaunch }: Props) {
   const [launching, setLaunching] = useState(false);
   // The state alone can't stop a second click landing before the re-render.
   const launchingRef = useRef(false);
+
+  const project = projects.find((p) => p.id === projectId);
+  const contextProject = projects.find((p) => p.id === initialProjectId);
+
   // Keyed by host + folder so a result for an earlier pick is never mistaken for the current one.
   const [repoCheck, setRepoCheck] = useState<{ key: string; root: string | null } | null>(null);
   const repoKey = `${host ?? ""}\n${folder}`;
@@ -69,13 +80,17 @@ export function NewWorkspaceDialog({ open, onOpenChange, onLaunch }: Props) {
 
   useEffect(() => {
     if (!open) return;
-    setHost(undefined);
-    setFolder("");
-    setPickedAgentId(undefined);
+    setProjectId(initialProjectId);
+    setHost(contextProject?.host ?? defaultHost);
+    setFolder(contextProject?.folders[0] ?? "");
+    setPickedAgentId(contextProject?.defaultAgentId);
     setLaunchOptions({});
     setLaunching(false);
     resetWorktree();
-  }, [open, resetWorktree]);
+    // Only reseed when the dialog opens or its context changes — not on every
+    // projects-store tick, or a user's in-progress edit would be clobbered.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, initialProjectId, defaultHost, contextProject?.id]);
 
   const branch = repoRoot ? worktree.branch.trim() : "";
   const worktreePath = worktree.path.trim();
@@ -88,6 +103,15 @@ export function NewWorkspaceDialog({ open, onOpenChange, onLaunch }: Props) {
         : branch
           ? worktreePathError(worktreePath, host)
           : null;
+
+  function changeProject(next: string) {
+    const picked = projects.find((p) => p.id === next);
+    setProjectId(picked?.id);
+    setHost(picked?.host);
+    setFolder(picked?.folders[0] ?? "");
+    setLaunchOptions({ accountId: undefined });
+    if (picked) setPickedAgentId(picked.defaultAgentId);
+  }
 
   function changeHost(next: string | undefined) {
     setHost(next);
@@ -106,6 +130,7 @@ export function NewWorkspaceDialog({ open, onOpenChange, onLaunch }: Props) {
           folder,
           remoteHost: host,
           agentId,
+          projectId: project?.id,
           worktree: branch && repoRoot ? { branch, path: worktreePath, repoRoot } : undefined,
         },
         createWorkspace,
@@ -124,23 +149,52 @@ export function NewWorkspaceDialog({ open, onOpenChange, onLaunch }: Props) {
     // Not dismissable mid-launch, so an in-flight launch can't land on (and
     // close) a dialog the user has since reopened for something else.
     <Dialog open={open} onOpenChange={(next) => { if (!launchingRef.current) onOpenChange(next); }}>
-      <DialogContent className="max-h-[90vh] gap-4 overflow-y-auto sm:max-w-lg">
+      <DialogContent
+        className="max-h-[90vh] gap-4 overflow-y-auto sm:max-w-lg"
+        onKeyDown={(event) => {
+          if (event.key !== "Enter" || event.defaultPrevented) return;
+          const target = event.target as HTMLElement;
+          if (target.tagName !== "INPUT") return;
+          event.preventDefault();
+          void launch();
+        }}
+      >
         <DialogHeader>
           <DialogTitle className="font-mono text-xs font-semibold tracking-[0.2em] uppercase">
             New workspace
           </DialogTitle>
           <DialogDescription className="font-mono text-xs">
-            Pick a machine and a folder, then launch an agent in it.
+            A workspace is one folder plus one agent. Pick a project, a machine and a folder, then launch.
           </DialogDescription>
         </DialogHeader>
 
-        <FormRow label="MACHINE" htmlFor="new-workspace-machine">
-          <MachineSelect
-            id="new-workspace-machine"
-            host={host}
-            hosts={hosts.map((h) => h.alias)}
-            onChange={changeHost}
-          />
+        {projects.length > 0 && (
+          <FormRow label="PROJECT" htmlFor="new-workspace-project">
+            <select
+              id="new-workspace-project"
+              value={projectId ?? ""}
+              onChange={(event) => changeProject(event.target.value)}
+              className="h-8 w-full rounded-md border border-border bg-background px-2 font-mono text-xs text-foreground outline-none focus-ring"
+            >
+              <option value="">No project — use the folder's own</option>
+              {projects.map((p) => (
+                <option key={p.id} value={p.id}>{p.name}</option>
+              ))}
+            </select>
+          </FormRow>
+        )}
+
+        <FormRow label="MACHINE" htmlFor="new-workspace-machine" groupLabel={!!project}>
+          {project ? (
+            <p className="font-mono text-xs text-muted-foreground">{project.host ?? "This machine"}</p>
+          ) : (
+            <MachineSelect
+              id="new-workspace-machine"
+              host={host}
+              hosts={hosts.map((h) => h.alias)}
+              onChange={changeHost}
+            />
+          )}
         </FormRow>
 
         <FormRow label="FOLDER" htmlFor="new-workspace-folder" groupLabel>

@@ -9,6 +9,7 @@ import { Terminal } from "@/components/Terminal";
 import { CodeViewer } from "@/components/organisms/CodeViewer";
 import { SessionStatsChip } from "@/components/molecules/SessionStatsChip";
 import { quotePathForShell } from "@/lib/terminalInput";
+import { registerTerminalInput } from "@/lib/terminalBufferRegistry";
 import type { Session } from "@/store/workspaces";
 import type { SessionAttention } from "@/lib/workspaceTypes";
 import { useSessionStats } from "@/store/sessionStats";
@@ -210,6 +211,49 @@ describe("SessionPane permission card", () => {
     );
     expect(screen.queryByRole("button", { name: "Copy command" })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Focus terminal" })).toBeInTheDocument();
+  });
+
+  it("renders each parsed option as a button and marks the certified approval", () => {
+    render(<SessionPane {...baseProps} session={makeSession({ status: "blocked", attention })} />);
+
+    const group = screen.getByRole("group", { name: "Permission choices" });
+    expect(group).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /1\. Yes/ })).toHaveAttribute("aria-keyshortcuts", "Alt+1");
+    expect(screen.getByRole("button", { name: /2\. No/ })).toHaveAttribute("aria-keyshortcuts", "Alt+2");
+    expect(screen.getByRole("button", { name: /1\. Yes/ })).toHaveClass("bg-signal-amber/15");
+  });
+
+  it("sends the clicked option number to the pane", () => {
+    const writer = vi.fn();
+    const unregister = registerTerminalInput("s1", writer);
+    try {
+      render(<SessionPane {...baseProps} session={makeSession({ status: "blocked", attention })} />);
+      fireEvent.click(screen.getByRole("button", { name: /2\. No/ }));
+      expect(writer).toHaveBeenCalledWith("2\r");
+    } finally {
+      unregister();
+    }
+  });
+
+  it("picks an option with Alt+1…3 in the active pane only", async () => {
+    const writer = vi.fn();
+    const unregister = registerTerminalInput("s1", writer);
+    try {
+      const { rerender } = render(
+        <SessionPane {...baseProps} session={makeSession({ status: "blocked", attention })} />,
+      );
+      await userEvent.keyboard("{Alt>}1{/Alt}");
+      expect(writer).not.toHaveBeenCalled();
+
+      rerender(
+        <SessionPane {...baseProps} isActive session={makeSession({ status: "blocked", attention })} />,
+      );
+      screen.getByRole("button", { name: "Focus terminal" }).focus();
+      await userEvent.keyboard("{Alt>}2{/Alt}");
+      expect(writer).toHaveBeenCalledWith("2\r");
+    } finally {
+      unregister();
+    }
   });
 });
 

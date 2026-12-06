@@ -72,7 +72,7 @@ export function computeBreadcrumbSegments(params: {
   }
 
   if (mainView.kind === "dashboard") {
-    return [{ label: "Mission Control" }];
+    return [{ label: "Home" }];
   }
 
   if (mainView.kind === "settings") {

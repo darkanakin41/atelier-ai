@@ -9,6 +9,7 @@ export type NotificationSettings = {
   enabled: boolean;
   onBlocked: boolean;
   onDone: boolean;
+  onExited: boolean;
   toast: boolean;
   system: boolean;
   systemOnlyWhenUnfocused: boolean;
@@ -64,6 +65,7 @@ export function shouldNotify(
   if (!s.enabled) return none;
   if (trigger === "blocked" && !s.onBlocked) return none;
   if (trigger === "done" && !s.onDone) return none;
+  if (trigger === "exited" && !s.onExited) return none;
   // Only suppress when the transitioning session is the one the user is actually
   // looking at — a different pane in the same (focused) workspace still notifies.
   if (isActiveWorkspace && windowFocused && sessionId === focusedSessionId) return none;
@@ -81,4 +83,27 @@ export function shouldNotify(
   const system = s.system && (s.systemOnlyWhenUnfocused ? !windowFocused : true);
   const sound = s.sound && (toast || system);
   return { toast, system, sound };
+}
+
+// The single word every notification surface pairs with its status dot
+// (F-04: one dot + word, amber only for "needs you"). The watcher stores this
+// same word at the end of an event's message, so the center can strip it and
+// render the word itself rather than repeating it inside the row text.
+export function notificationStatusWord(type: string): string {
+  if (type === "blocked") return "Needs you";
+  if (type === "done") return "Finished";
+  if (type === "exited") return "Exited";
+  return "Update";
+}
+
+// A row inside a workspace group doesn't need to repeat the group header's
+// workspace name (F-04 / notifications finding) — strip both the name prefix
+// and the trailing status word the watcher stored, leaving the pane label (or
+// an empty string when the event had none).
+export function notificationRowLabel(message: string, workspaceName: string, statusWord: string): string {
+  const workspacePrefix = `${workspaceName} — `;
+  const withoutWorkspace = message.startsWith(workspacePrefix) ? message.slice(workspacePrefix.length) : message;
+  if (withoutWorkspace === statusWord) return "";
+  const statusSuffix = ` — ${statusWord}`;
+  return withoutWorkspace.endsWith(statusSuffix) ? withoutWorkspace.slice(0, -statusSuffix.length) : withoutWorkspace;
 }

@@ -158,7 +158,7 @@ describe("Dashboard with existing projects", () => {
 
   it("renders an h1 heading", () => {
     render(<Dashboard {...DEFAULT_PROPS} />);
-    expect(screen.getByRole("heading", { level: 1, name: "Mission Control" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 1, name: "Home" })).toBeInTheDocument();
   });
 
   it("calls onNewWorkspace when the New workspace button is clicked", async () => {
@@ -781,5 +781,37 @@ describe("Dashboard bands: Recently closed", () => {
     }));
     render(<Dashboard {...DEFAULT_PROPS} />);
     expect(screen.getAllByText(/^Session \d$/)).toHaveLength(5);
+  });
+});
+
+describe("Dashboard Home IA", () => {
+  beforeEach(() => {
+    mockProjectsState.projects = [{ id: "p1", name: "Atelier" }];
+  });
+
+  it("puts Projects above Running now and Recent", () => {
+    mockWorkspacesState.workspaces = [{ id: "w1", name: "Alpha", projectId: "p1", agentId: "claude" }];
+    mockWorkspacesState.layouts = {
+      w1: { root: sessionLeaf({ sessionId: "s1", kind: "agent", status: "working" }), activeSessionId: "s1" },
+    };
+    render(<Dashboard {...DEFAULT_PROPS} />);
+    const projects = screen.getByRole("heading", { level: 3, name: "Projects" });
+    const running = screen.getByRole("heading", { level: 3, name: "Running now" });
+    expect(projects.compareDocumentPosition(running) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("makes the Needs you and Workspaces tiles actionable", async () => {
+    const user = userEvent.setup();
+    const onOpenAttentionQueue = vi.fn();
+    const onFocusSidebar = vi.fn();
+    render(
+      <Dashboard {...DEFAULT_PROPS} onOpenAttentionQueue={onOpenAttentionQueue} onFocusSidebar={onFocusSidebar} />,
+    );
+
+    await user.click(metricFor("Needs you").closest("button")!);
+    expect(onOpenAttentionQueue).toHaveBeenCalledTimes(1);
+
+    await user.click(metricFor("Workspaces").closest("button")!);
+    expect(onFocusSidebar).toHaveBeenCalledTimes(1);
   });
 });

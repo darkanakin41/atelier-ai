@@ -6,6 +6,8 @@ import { save } from "@tauri-apps/plugin-dialog";
 import { cn } from "@/lib/utils";
 import { ATTENTION_BUTTON_CLASSES } from "@/lib/attentionButtonClasses";
 import { copyText } from "@/lib/terminalClipboard";
+import { sendTerminalInput } from "@/lib/terminalBufferRegistry";
+import { attentionApproval } from "@/lib/attentionApproval";
 import { withShortcut } from "@/lib/shortcuts";
 import { FLAGGED_COLOR } from "@/lib/flagColors";
 import { writeTextFile } from "@/lib/localFile";
@@ -259,6 +261,36 @@ export const SessionPane = memo(function SessionPane({
 
   const attention = session.status === "blocked" ? session.attention : undefined;
   const attentionCommand = attention?.command;
+  const attentionOptions = attention?.options.slice(0, 3) ?? [];
+  const approval = attention
+    ? attentionApproval({
+        tool: attention.tool,
+        command: attention.command,
+        options: attention.options,
+        summary: attention.summary,
+        detail: attention.detail,
+        capturedAt: attention.capturedAt,
+      })
+    : null;
+  const certifiedOption = approval ? Number(approval.keystroke.split("\r")[0]) - 1 : -1;
+
+  // Alt+1…3 picks a numbered option in the active pane. The terminal owns the
+  // keyboard, so this listens at the window; only the focused pane answers so
+  // split panes can't all submit at once.
+  useEffect(() => {
+    if (!isActive || attentionOptions.length === 0) return;
+    const handler = (event: KeyboardEvent) => {
+      if (!event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+      const wrapper = document.querySelector(`[data-pane-focus-wrapper="${session.sessionId}"]`);
+      if (!wrapper || !wrapper.contains(document.activeElement)) return;
+      const optionNumber = Number(event.key);
+      if (!Number.isInteger(optionNumber) || optionNumber < 1 || optionNumber > attentionOptions.length) return;
+      event.preventDefault();
+      if (!sendTerminalInput(session.sessionId, `${optionNumber}\r`)) termRef.current?.focus();
+    };
+    window.addEventListener("keydown", handler);
+    return () => window.removeEventListener("keydown", handler);
+  }, [isActive, session.sessionId, attentionOptions.length]);
 
   return (
     // Click-anywhere-to-focus-this-pane convenience wrapper, not itself the
@@ -642,14 +674,36 @@ export const SessionPane = memo(function SessionPane({
                 {attentionCommand}
               </code>
             )}
-            {attention.options.length > 0 && (
-              <ul className="flex flex-col gap-px">
-                {attention.options.slice(0, 3).map((option, i) => (
-                  <li key={i} className="truncate font-mono text-xs text-muted-foreground" title={option}>
-                    {i + 1}. {option}
-                  </li>
-                ))}
-              </ul>
+            {attentionOptions.length > 0 && (
+              <div className="flex flex-wrap gap-1" role="group" aria-label="Permission choices">
+                {attentionOptions.map((option, i) => {
+                  const certified = i === certifiedOption;
+                  return (
+                    <button
+                      key={i}
+                      type="button"
+                      aria-keyshortcuts={`Alt+${i + 1}`}
+                      aria-label={`${i + 1}. ${option} (Alt+${i + 1})`}
+                      title={option}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        if (!sendTerminalInput(session.sessionId, `${i + 1}\r`)) termRef.current?.focus();
+                      }}
+                      className={cn(
+                        "flex min-h-7 min-w-0 items-center gap-1.5 rounded-md border px-1.5 py-px text-left font-mono text-xs transition-colors",
+                        certified
+                          ? approval?.kind === "deny"
+                            ? "border-destructive/50 bg-destructive/10 text-destructive hover:bg-destructive/20"
+                            : "border-signal-amber/50 bg-signal-amber/15 text-signal-amber hover:bg-signal-amber/25"
+                          : "border-border text-muted-foreground hover:bg-surface-1 hover:text-foreground",
+                      )}
+                    >
+                      <span className="shrink-0 text-micro opacity-70">Alt+{i + 1}</span>
+                      <span className="min-w-0 truncate">{option}</span>
+                    </button>
+                  );
+                })}
+              </div>
             )}
             <div className="flex items-center gap-1.5">
               <button

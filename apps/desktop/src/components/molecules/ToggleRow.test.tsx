@@ -9,6 +9,13 @@ describe("ToggleRow", () => {
     expect(screen.getByLabelText("Some setting")).toBeChecked();
   });
 
+  it("renders a sans sentence-case label, not the uppercase mono Eyebrow voice", () => {
+    render(<ToggleRow id="row" label="Some setting" checked onChange={vi.fn()} />);
+    const label = screen.getByText("Some setting");
+    expect(label).toHaveClass("font-sans", "text-sm", "font-medium");
+    expect(label).not.toHaveClass("font-mono", "uppercase");
+  });
+
   it("calls onChange with the new value when toggled", async () => {
     const onChange = vi.fn();
     const user = userEvent.setup();

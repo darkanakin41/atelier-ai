@@ -9,7 +9,6 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { Label } from "@/components/ui/label";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ToggleRow } from "@/components/molecules/ToggleRow";
@@ -41,9 +40,12 @@ import {
 } from "@/lib/terminalPreferences";
 import { ThemeSelect } from "@/components/molecules/ThemeSelect";
 import { Eyebrow } from "@/components/atoms/Eyebrow";
+import { FieldLabel } from "@/components/atoms/FieldLabel";
 import { useSettings } from "@/store/settings";
+import { useNotificationPermission } from "@/lib/useNotificationPermission";
 import { SETTINGS_TABS, SETTINGS_TAB_GROUPS } from "@/lib/settingsTabs";
 import { cn } from "@/lib/utils";
+import { DEFAULT_UI_SCALE, MAX_UI_SCALE, MIN_UI_SCALE, clampUiScale } from "@/lib/uiScale";
 import { SETTINGS_SECTIONS, searchSettings, type SettingsSection, type SettingsSectionId } from "@/lib/settingsSearch";
 import { useEscapeToClose } from "@/lib/useEscapeToClose";
 import { BackLink } from "@/components/atoms/BackLink";
@@ -70,7 +72,9 @@ export function SettingsScreen({
   const settings = useSettings();
   const n = settings.notifications;
   const usageBudgetUsd = settings.usageBudgetUsd ?? 0;
+  const uiScale = clampUiScale(settings.uiScale ?? DEFAULT_UI_SCALE);
   const set = (patch: Partial<typeof n>) => settings.update({ notifications: { ...n, ...patch } });
+  const notificationPermission = useNotificationPermission(activeTab === "notifications");
   const [fontSizeDraft, setFontSizeDraft] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   const headingRef = useRef<HTMLHeadingElement>(null);
@@ -109,9 +113,7 @@ export function SettingsScreen({
         <SettingsSectionHeader title="Appearance" scope="machine" />
 
         <div className="flex flex-col gap-2">
-          <Eyebrow as={Label} htmlFor="settings-terminal-font-size" tone="field">
-            Terminal font size
-          </Eyebrow>
+          <FieldLabel htmlFor="settings-terminal-font-size">Terminal font size</FieldLabel>
           <div className="flex items-center gap-3">
             <Button
               variant="outline"
@@ -163,6 +165,37 @@ export function SettingsScreen({
           >
             $ atelier run --agent claude
           </div>
+        </div>
+
+        <div className="flex flex-col gap-2">
+          <FieldLabel htmlFor="settings-ui-scale">UI scale</FieldLabel>
+          <div className="flex items-center gap-3">
+            <input
+              id="settings-ui-scale"
+              type="range"
+              min={MIN_UI_SCALE}
+              max={MAX_UI_SCALE}
+              step={1}
+              value={uiScale}
+              aria-label="UI scale"
+              aria-describedby="settings-ui-scale-helper"
+              onChange={(e) => settings.update({ uiScale: clampUiScale(Number(e.target.value)) })}
+              className="h-1.5 w-56 cursor-pointer accent-primary"
+            />
+            <span className="w-10 font-mono text-xs tabular-nums text-subtle-foreground">{uiScale}%</span>
+            <Button
+              variant="ghost"
+              size="icon-xs"
+              onClick={() => settings.update({ uiScale: DEFAULT_UI_SCALE })}
+              disabled={uiScale === DEFAULT_UI_SCALE}
+              aria-label="Reset to default UI scale"
+            >
+              <RotateCcw className="size-3.5" />
+            </Button>
+          </div>
+          <p id="settings-ui-scale-helper" className="text-xs text-subtle-foreground">
+            Scales the app chrome and text. Terminal font size is separate.
+          </p>
         </div>
 
         {/* Theme — drives both the terminal palette and the app chrome */}
@@ -299,14 +332,14 @@ export function SettingsScreen({
       <>
         <SettingsSectionHeader title="Usage" scope="synced" />
         <div className="flex flex-col gap-2">
-          <Eyebrow tone="field">Billing</Eyebrow>
+          <FieldLabel as="span">Billing</FieldLabel>
           <SegmentedControl<BillingPlan>
             value={settings.billingPlan}
             options={["subscription", "apiCredits"] as const}
             onChange={(v) => settings.update({ billingPlan: v })}
             labels={{ subscription: "Subscription", apiCredits: "API credits" }}
           />
-          <p className="font-mono text-xs text-subtle-foreground">
+          <p className="text-xs text-subtle-foreground">
             Subscription leads with quota, since dollar figures are only an equivalent estimate. API credits leads with cost.
           </p>
         </div>
@@ -330,7 +363,7 @@ export function SettingsScreen({
             }}
             className="w-32"
           />
-          <p id="settings-usage-budget-helper" className="font-mono text-xs text-subtle-foreground">
+          <p id="settings-usage-budget-helper" className="text-xs text-subtle-foreground">
             0 disables the budget meter. The meter compares this month’s estimated API cost.
           </p>
         </FormRow>
@@ -358,6 +391,7 @@ export function SettingsScreen({
         <ToggleRow
           id="notif-enabled"
           label="Enable notifications"
+          helper="The notification center always records blocked, finished and exited events. These settings control how Atelier gets your attention."
           checked={n.enabled}
           modified={n.enabled !== DEFAULT_NOTIFICATIONS_ENABLED}
           onReset={() => set({ enabled: DEFAULT_NOTIFICATIONS_ENABLED })}
@@ -367,6 +401,7 @@ export function SettingsScreen({
           <Eyebrow as="legend" tone="field">Notify me when</Eyebrow>
           <ToggleRow id="notif-blocked" label="Agent is blocked" checked={n.onBlocked} disabled={!n.enabled} onChange={(v) => set({ onBlocked: v })} />
           <ToggleRow id="notif-done" label="Agent finishes a task" checked={n.onDone} disabled={!n.enabled} onChange={(v) => set({ onDone: v })} />
+          <ToggleRow id="notif-exited" label="Agent exits" checked={n.onExited} disabled={!n.enabled} onChange={(v) => set({ onExited: v })} />
         </fieldset>
         <fieldset className="m-0 flex flex-col gap-4 border-t-0 border-r-0 border-b-0 border-l border-border/40 p-0 pl-4">
           <Eyebrow as="legend" tone="field">Delivery</Eyebrow>
@@ -376,6 +411,34 @@ export function SettingsScreen({
             <ToggleRow id="notif-system-unfocused" label="Only when window unfocused" checked={n.systemOnlyWhenUnfocused} disabled={!n.enabled || !n.system} onChange={(v) => set({ systemOnlyWhenUnfocused: v })} />
           </div>
           <ToggleRow id="notif-sound" label="Play sound" checked={n.sound} disabled={!n.enabled} onChange={(v) => set({ sound: v })} />
+          <div className="flex flex-col gap-1.5">
+            <div className="flex items-center gap-2">
+              <Button
+                variant="outline"
+                size="xs"
+                onClick={() => void notificationPermission.sendTest()}
+                disabled={notificationPermission.sending || notificationPermission.state === "checking"}
+              >
+                Send test notification
+              </Button>
+              <span className="font-mono text-xs text-subtle-foreground">
+                {notificationPermission.state === "checking" && "Checking OS permission…"}
+                {notificationPermission.state === "granted" && "Allowed by your OS."}
+                {notificationPermission.state === "denied" && "Blocked by your OS."}
+                {notificationPermission.state === "unavailable" && "Permission state unavailable."}
+              </span>
+            </div>
+            {notificationPermission.state === "denied" && (
+              <p role="status" className="font-mono text-xs text-destructive">
+                System notifications are blocked. Allow Atelier in your OS notification settings to receive them.
+              </p>
+            )}
+            {notificationPermission.state === "unavailable" && (
+              <p role="status" className="font-mono text-xs text-subtle-foreground">
+                Atelier couldn&apos;t read the OS notification permission on this platform.
+              </p>
+            )}
+          </div>
         </fieldset>
       </>
     ),

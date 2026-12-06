@@ -47,7 +47,7 @@ const ITEM_HEIGHT: Record<ListItem["kind"], number> = {
   "dir-empty": 24,
 };
 // The root's own empty state is a full EmptyState block, not a tree row.
-const ROOT_EMPTY_HEIGHT = 96;
+const ROOT_EMPTY_HEIGHT = 140;
 
 function absolutePath(folder: string, path: string[]): string {
   return path.length === 0 ? folder : `${folder}/${path.join("/")}`;
@@ -746,7 +746,13 @@ export function FileExplorer({
                   )}
 
                   {item.kind === "dir-empty" && item.path.length === 0 && (
-                    <EmptyState title={item.filtered ? "No matches." : "This folder is empty."} className="py-6" />
+                    <EmptyState
+                      icon={FolderOpen}
+                      title={item.filtered ? "No matches." : "This folder is empty."}
+                      description={item.filtered ? "Try a different filter." : "Add files to this workspace, then refresh."}
+                      action={item.filtered ? undefined : { label: "Refresh", onClick: () => fetchDir([]) }}
+                      className="py-6"
+                    />
                   )}
 
                   {item.kind === "dir-empty" && item.path.length > 0 && (

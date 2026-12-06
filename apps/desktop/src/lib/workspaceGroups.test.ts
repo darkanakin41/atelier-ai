@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { groupWorkspaces, projectLabel } from "@/lib/workspaceGroups";
+import { groupRollup, groupWorkspaces, projectLabel } from "@/lib/workspaceGroups";
 import type { Workspace } from "@/store/workspaces";
 import type { Project } from "@/store/projects";
 
@@ -42,7 +42,7 @@ describe("groupWorkspaces", () => {
   it("renders a group for a project with zero workspaces", () => {
     const project = makeProject({ id: "p1", name: "Atelier" });
     const { groups } = groupWorkspaces([], [project], idle);
-    expect(groups).toEqual([{ kind: "project", key: "p1", label: "Atelier", host: undefined, workspaces: [] }]);
+    expect(groups).toEqual([{ kind: "project", key: "p1", label: "Atelier", host: undefined, workspaces: [], blockedCount: 0, workingCount: 0 }]);
   });
 
   it("does not render an empty group for a project whose only workspaces are pinned", () => {
@@ -57,7 +57,7 @@ describe("groupWorkspaces", () => {
     const project = makeProject({ id: "p1", name: "Atelier" });
     const ws = makeWs({ projectId: "p1" });
     const { groups } = groupWorkspaces([ws], [project], idle);
-    expect(groups).toEqual([{ kind: "project", key: "p1", label: "Atelier", host: undefined, workspaces: [ws] }]);
+    expect(groups).toEqual([{ kind: "project", key: "p1", label: "Atelier", host: undefined, workspaces: [ws], blockedCount: 0, workingCount: 0 }]);
   });
 
   it("surfaces the project's host on the group", () => {
@@ -73,13 +73,51 @@ describe("groupWorkspaces", () => {
     expect(groups[0].label).toBe("Unknown project");
   });
 
-  it("sorts groups alphabetically by project name", () => {
+  it("sorts quiet groups alphabetically by project name", () => {
     const zeta = makeProject({ id: "z", name: "Zeta" });
     const alpha = makeProject({ id: "a", name: "Alpha" });
     const wsZ = makeWs({ id: "wz", projectId: "z" });
     const wsA = makeWs({ id: "wa", projectId: "a" });
     const { groups } = groupWorkspaces([wsZ, wsA], [zeta, alpha], idle);
     expect(groups.map((g) => g.label)).toEqual(["Alpha", "Zeta"]);
+  });
+
+  it("orders projects by attention, then recency, then name", () => {
+    const blocked = makeProject({ id: "blocked", name: "Zulu" });
+    const running = makeProject({ id: "running", name: "Yankee" });
+    const older = makeProject({ id: "older", name: "Alpha" });
+    const newer = makeProject({ id: "newer", name: "Bravo" });
+    const statusOf = (ws: Workspace) =>
+      ws.id === "blocked" ? ("blocked" as const) : ws.id === "running" ? ("working" as const) : ("idle" as const);
+    const { groups } = groupWorkspaces(
+      [
+        makeWs({ id: "blocked", projectId: "blocked" }),
+        makeWs({ id: "running", projectId: "running" }),
+        makeWs({ id: "older", projectId: "older", lastOpenedAt: 100 }),
+        makeWs({ id: "newer", projectId: "newer", lastOpenedAt: 200 }),
+      ],
+      [blocked, running, older, newer],
+      statusOf,
+    );
+    expect(groups.map((g) => g.label)).toEqual(["Zulu", "Yankee", "Bravo", "Alpha"]);
+  });
+
+  it("rolls up blocked and working counts per group", () => {
+    const project = makeProject({ id: "p1" });
+    const statusOf = (ws: Workspace) => (ws.id === "b" ? ("blocked" as const) : ws.id === "r" ? ("working" as const) : ("idle" as const));
+    const { groups } = groupWorkspaces(
+      [makeWs({ id: "b", projectId: "p1" }), makeWs({ id: "r", projectId: "p1" }), makeWs({ id: "i", projectId: "p1" })],
+      [project],
+      statusOf,
+      (ws) => (ws.id === "b" ? 2 : 0),
+    );
+    expect(groups[0].blockedCount).toBe(2);
+    expect(groups[0].workingCount).toBe(1);
+    expect(groupRollup(groups[0])).toBe("2 blocked · 1 running");
+  });
+
+  it("emits an empty rollup for a quiet group", () => {
+    expect(groupRollup({ blockedCount: 0, workingCount: 0 })).toBe("");
   });
 
   it("groups multiple workspaces under the same project together", () => {
