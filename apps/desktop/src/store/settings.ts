@@ -103,6 +103,7 @@ const DEFAULTS: Settings = {
     enabled: true,
     onBlocked: true,
     onDone: true,
+    onExited: true,
     toast: true,
     system: true,
     systemOnlyWhenUnfocused: true,

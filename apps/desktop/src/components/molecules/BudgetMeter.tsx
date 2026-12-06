@@ -1,19 +1,30 @@
+import { useState } from "react";
 import { Chip, type ChipTone } from "@/components/atoms/Chip";
-import { fmtCost } from "@/lib/usage";
+import { budgetProjection, fmtCost } from "@/lib/usage";
 
 type BudgetStatus = { label: string; tone: ChipTone; color: string };
 
 function budgetStatus(pct: number): BudgetStatus {
   if (pct >= 100) return { label: "Over budget", tone: "danger", color: "var(--destructive)" };
   if (pct >= 70) return { label: "Approaching", tone: "warning", color: "var(--signal-amber)" };
-  return { label: "On track", tone: "success", color: "var(--pulse)" };
+  return { label: `${Math.round(pct)}% used`, tone: "success", color: "var(--pulse)" };
+}
+
+// A bare "on track" hides whether the month is simply young. Compare
+// month-to-date spend against where an even pace would be today.
+function paceWord(pct: number, expectedPct: number): string {
+  const delta = pct - expectedPct;
+  if (delta > 8) return "ahead of pace";
+  if (delta < -8) return "under pace";
+  return "on pace";
 }
 
 /** This month's estimated spend against the user's monthly USD budget. */
-export function BudgetMeter({ spent, budget }: { spent: number; budget: number }) {
+export function BudgetMeter({ spent, budget, now }: { spent: number; budget: number; now?: number }) {
+  const [mountedAt] = useState(() => Date.now());
   if (budget <= 0) return null;
 
-  const pct = (spent / budget) * 100;
+  const { pct, projected, expectedPct } = budgetProjection(spent, budget, now ?? mountedAt);
   const status = budgetStatus(pct);
   const filled = Math.max(0, Math.min(100, pct));
 
@@ -42,9 +53,13 @@ export function BudgetMeter({ spent, budget }: { spent: number; budget: number }
         <div className="h-full rounded-full" style={{ width: `${filled}%`, backgroundColor: status.color }} />
       </div>
 
-      <div className="flex items-center justify-between gap-2 font-mono text-xs text-subtle-foreground">
-        <span>Resets on the 1st</span>
-        {pct >= 100 && <span className="text-destructive">Over by {fmtCost(spent - budget)}</span>}
+      <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 font-mono text-xs text-subtle-foreground">
+        <span>
+          Projected {fmtCost(projected)} · {paceWord(pct, expectedPct)}
+        </span>
+        <span>
+          {pct >= 100 ? `Over by ${fmtCost(spent - budget)}` : "Resets on the 1st"}
+        </span>
       </div>
     </div>
   );

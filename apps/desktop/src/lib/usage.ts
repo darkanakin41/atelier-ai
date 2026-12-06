@@ -139,6 +139,42 @@ export function periodDelta(currentDays: DayModel[], previousDays: DayModel[], m
   return { current, previous, pctChange };
 }
 
+// Month-to-date spend projected to the full month, plus where a linear pace
+// would have put the user today — turns the budget meter from a bare "on
+// track" into an honest "61% used, projecting $X" (F-04 / Usage finding).
+export type BudgetProjection = { pct: number; projected: number; expectedPct: number };
+
+export function budgetProjection(spent: number, budget: number, now: number): BudgetProjection {
+  const pct = budget > 0 ? (spent / budget) * 100 : 0;
+  const d = new Date(now);
+  const daysInMonth = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate();
+  const elapsed = d.getDate() / daysInMonth;
+  return {
+    pct,
+    projected: elapsed > 0 ? spent / elapsed : spent,
+    expectedPct: elapsed * 100,
+  };
+}
+
+// Rounds a chart's top tick up to a readable number (1/2/2.5/5/10 × 10ⁿ) so
+// the y-axis labels are round values instead of fractions of the data's peak.
+function niceStep(raw: number): number {
+  const exponent = Math.floor(Math.log10(raw));
+  const base = 10 ** exponent;
+  const fraction = raw / base;
+  const nice = fraction <= 1 ? 1 : fraction <= 2 ? 2 : fraction <= 2.5 ? 2.5 : fraction <= 5 ? 5 : 10;
+  return nice * base;
+}
+
+export function chartScale(maxValue: number, tickCount = 4): { max: number; ticks: number[] } {
+  const steps = Math.max(1, tickCount - 1);
+  const step = niceStep(Math.max(maxValue, 1) / steps);
+  return {
+    max: step * steps,
+    ticks: Array.from({ length: tickCount }, (_, i) => step * i),
+  };
+}
+
 // Same window filter as filterDays, applied per-file so files with no days
 // left in the window drop out entirely (their sessionId would otherwise
 // contribute an empty entry to a by-account grouping).

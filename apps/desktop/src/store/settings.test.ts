@@ -25,6 +25,7 @@ const DEFAULT_NOTIFICATIONS = {
   enabled: true,
   onBlocked: true,
   onDone: true,
+  onExited: true,
   toast: true,
   system: true,
   systemOnlyWhenUnfocused: true,
@@ -214,6 +215,7 @@ describe("useSettings notifications", () => {
     expect(n.enabled).toBe(true);
     expect(n.onBlocked).toBe(true);
     expect(n.onDone).toBe(true);
+    expect(n.onExited).toBe(true);
     expect(n.toast).toBe(true);
     expect(n.system).toBe(true);
     expect(n.systemOnlyWhenUnfocused).toBe(true);
@@ -241,6 +243,7 @@ describe("useSettings notifications", () => {
     expect(n.enabled).toBe(false);
     expect(n.sound).toBe(false);
     expect(n.onBlocked).toBe(true);
+    expect(n.onExited).toBe(true);
   });
 });
 

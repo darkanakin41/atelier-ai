@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from "vitest";
-import { diffTransitions, shouldNotify, type NotificationSettings } from "./notifications";
+import { diffTransitions, shouldNotify, notificationStatusWord, notificationRowLabel, type NotificationSettings } from "./notifications";
 import type { WorkspaceLayout, Session, PaneNode } from "@/lib/workspaceTypes";
 import { makeLeaf, collectLeaves } from "@/lib/paneTree";
 
@@ -21,6 +21,7 @@ const layout = (sessions: { sessionId: string; status: string }[]): WorkspaceLay
 
 const ALL_ON: NotificationSettings = {
   enabled: true, onBlocked: true, onDone: true,
+  onExited: true,
   toast: true, system: true, systemOnlyWhenUnfocused: true, sound: true,
 };
 
@@ -89,6 +90,9 @@ describe("shouldNotify", () => {
     expect(shouldNotify("blocked", "s1", false, "s1", false, { ...ALL_ON, onBlocked: false })).toEqual({ toast: false, system: false, sound: false });
     expect(shouldNotify("done", "s1", false, "s1", false, { ...ALL_ON, onDone: false })).toEqual({ toast: false, system: false, sound: false });
   });
+  it("exited is gated by onExited", () => {
+    expect(shouldNotify("exited", "s1", false, "s1", false, { ...ALL_ON, onExited: false })).toEqual({ toast: false, system: false, sound: false });
+  });
   it("exited is not gated by onBlocked/onDone", () => {
     expect(shouldNotify("exited", "s1", false, "s1", false, { ...ALL_ON, onBlocked: false, onDone: false })).toEqual({ toast: false, system: true, sound: true });
   });
@@ -127,5 +131,27 @@ describe("shouldNotify", () => {
   });
   it("sound delivers via the toast channel", () => {
     expect(shouldNotify("blocked", "s1", false, undefined, true, { ...ALL_ON, system: false }).sound).toBe(true);
+  });
+});
+
+describe("notification words", () => {
+  it("maps each status to one word", () => {
+    expect(notificationStatusWord("blocked")).toBe("Needs you");
+    expect(notificationStatusWord("done")).toBe("Finished");
+    expect(notificationStatusWord("exited")).toBe("Exited");
+    expect(notificationStatusWord("custom")).toBe("Update");
+  });
+
+  it("strips the group's workspace name and the status word from a row", () => {
+    expect(notificationRowLabel("Atelier — agent — Needs you", "Atelier", "Needs you")).toBe("agent");
+    expect(notificationRowLabel("Atelier — agent — Finished", "Atelier", "Finished")).toBe("agent");
+  });
+
+  it("returns an empty string when the event had no pane label", () => {
+    expect(notificationRowLabel("Atelier — Finished", "Atelier", "Finished")).toBe("");
+  });
+
+  it("leaves a message it can't parse unchanged", () => {
+    expect(notificationRowLabel("Some other event", "Atelier", "Finished")).toBe("Some other event");
   });
 });

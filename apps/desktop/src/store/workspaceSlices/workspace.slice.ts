@@ -1,5 +1,6 @@
 import type { StoreApi } from "zustand";
 import { omitKey } from "@/lib/omitKey";
+import { parseError } from "@/lib/error";
 import { getPersisted } from "@/lib/lazyStorePersist";
 import { addAndPersist } from "@/lib/addAndPersist";
 import { useRecentFiles } from "../recentFiles";
@@ -54,6 +55,7 @@ export function createWorkspaceSlice(
   | "activeId"
   | "openRequest"
   | "loaded"
+  | "loadError"
   | "load"
   | "create"
   | "rename"
@@ -74,49 +76,56 @@ export function createWorkspaceSlice(
     activeId: undefined,
     openRequest: 0,
     loaded: false,
+    loadError: null,
 
     load: async () => {
-      await useProjects.getState().load();
-      // Legacy persisted "board" workspaces (the removed ticketing feature) predate
-      // the `type` field being narrowed to "workbench" only — drop them rather than
-      // let migrateWorkspace's `?? "workbench"` fallback (a no-op on a truthy
-      // "board") coerce them into a broken, folder-less workbench.
-      const migratedFrom = (await getPersisted<Workspace[]>(store, CACHE_KEY, []))
-        .map(migrateWorkspace)
-        .filter((w) => w.type === "workbench");
-      // A failure here (e.g. a disk write erroring mid-migration) must not
-      // leave `loaded` stuck false forever — fail soft to the un-migrated list
-      // (workspaces without a projectId fall into an "Unknown project" bucket
-      // in the sidebar rather than bricking the app on the loading screen).
-      let cached = migratedFrom;
+      set({ loadError: null });
       try {
-        cached = await migrateToProjects(migratedFrom);
-        if (cached !== migratedFrom) await persistCache(cached);
-      } catch (err) {
-        console.error("workspace-project migration failed, continuing un-migrated", err);
-      }
-      type RawSnapshot = Omit<WorkspaceSnapshot, "type"> & { type?: WorkspaceSnapshot["type"] };
-      const history = (await getPersisted<RawSnapshot[]>(store, HISTORY_KEY, []))
-        .filter((h) => (h.type ?? "workbench") === "workbench")
-        .map((h): WorkspaceSnapshot => ({ ...h, type: "workbench" }));
-      const savedActiveId = await getPersisted<string | undefined>(store, ACTIVE_KEY, undefined);
-
-      const savedSessions =
-        (await store.get<Record<string, RestorableLayout>>(SAVED_KEY)) ??
-        deriveLegacyBlueprints(await store.get<Record<string, WorkspaceLayout>>(LAYOUTS_KEY));
-
-      const layouts: Record<string, WorkspaceLayout> = {};
-      const restorable: Record<string, RestorableLayout> = {};
-      for (const [id, raw] of Object.entries(savedSessions)) {
-        if (cached.some((w) => w.id === id)) {
-          const bp = migrateBlueprint(raw as RestorableLayout);
-          restorable[id] = bp;
-          layouts[id] = { root: null, activeSessionId: "" };
+        await useProjects.getState().load();
+        // Legacy persisted "board" workspaces (the removed ticketing feature) predate
+        // the `type` field being narrowed to "workbench" only — drop them rather than
+        // let migrateWorkspace's `?? "workbench"` fallback (a no-op on a truthy
+        // "board") coerce them into a broken, folder-less workbench.
+        const migratedFrom = (await getPersisted<Workspace[]>(store, CACHE_KEY, []))
+          .map(migrateWorkspace)
+          .filter((w) => w.type === "workbench");
+        // A failure here (e.g. a disk write erroring mid-migration) must not
+        // leave `loaded` stuck false forever — fail soft to the un-migrated list
+        // (workspaces without a projectId fall into an "Unknown project" bucket
+        // in the sidebar rather than bricking the app on the loading screen).
+        let cached = migratedFrom;
+        try {
+          cached = await migrateToProjects(migratedFrom);
+          if (cached !== migratedFrom) await persistCache(cached);
+        } catch (err) {
+          console.error("workspace-project migration failed, continuing un-migrated", err);
         }
-      }
+        type RawSnapshot = Omit<WorkspaceSnapshot, "type"> & { type?: WorkspaceSnapshot["type"] };
+        const history = (await getPersisted<RawSnapshot[]>(store, HISTORY_KEY, []))
+          .filter((h) => (h.type ?? "workbench") === "workbench")
+          .map((h): WorkspaceSnapshot => ({ ...h, type: "workbench" }));
+        const savedActiveId = await getPersisted<string | undefined>(store, ACTIVE_KEY, undefined);
 
-      set({ workspaces: cached, history, layouts, restorable, loaded: true });
-      if (savedActiveId && cached.some((w) => w.id === savedActiveId)) get().open(savedActiveId);
+        const savedSessions =
+          (await store.get<Record<string, RestorableLayout>>(SAVED_KEY)) ??
+          deriveLegacyBlueprints(await store.get<Record<string, WorkspaceLayout>>(LAYOUTS_KEY));
+
+        const layouts: Record<string, WorkspaceLayout> = {};
+        const restorable: Record<string, RestorableLayout> = {};
+        for (const [id, raw] of Object.entries(savedSessions)) {
+          if (cached.some((w) => w.id === id)) {
+            const bp = migrateBlueprint(raw as RestorableLayout);
+            restorable[id] = bp;
+            layouts[id] = { root: null, activeSessionId: "" };
+          }
+        }
+
+        set({ workspaces: cached, history, layouts, restorable, loaded: true });
+        if (savedActiveId && cached.some((w) => w.id === savedActiveId)) get().open(savedActiveId);
+      } catch (err) {
+        console.error("Failed to load workspaces", err);
+        set({ loadError: parseError(err), loaded: false });
+      }
     },
 
     create: async ({ name, folder, folders, agentId, remoteHost, projectId, env, setup, run, launchDefaults }) => {

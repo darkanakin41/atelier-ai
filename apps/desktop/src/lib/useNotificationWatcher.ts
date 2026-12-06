@@ -142,7 +142,7 @@ function buildMessage(
   const label = session?.name ?? (sessions.length > 1 ? `#${String(idx + 1).padStart(2, "0")}` : "");
   const workspaceName = ws?.name ?? "Workspace";
   const status =
-    t.status === "blocked" ? "Needs your input" : t.status === "done" ? "Finished" : "Exited";
+    t.status === "blocked" ? "Needs you" : t.status === "done" ? "Finished" : "Exited";
   const title = workspaceName;
   const body = label ? `${label} — ${status}` : status;
   return { title, body, workspaceName, label, status };

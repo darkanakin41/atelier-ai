@@ -235,6 +235,10 @@ export type State = {
   windowFocused: boolean;
   setWindowFocused: (focused: boolean) => void;
   loaded: boolean;
+  // Set when the initial workspace/project load fails outright, so the app
+  // can show a recovery screen instead of spinning forever. Cleared at the
+  // start of every load() attempt (Retry).
+  loadError: string | null;
   previewDetections: Record<string, string>;
   // The active preview URL per workspace (#224) — replaces the old
   // pane-tree "preview" Session kind (no PTY, no layout leaf involved).

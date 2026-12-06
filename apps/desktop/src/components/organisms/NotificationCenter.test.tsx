@@ -23,7 +23,14 @@ vi.mock("@/store/notifications", () => ({
     (sel: (s: typeof mockNotifications.state) => unknown) => sel(mockNotifications.state),
     { getState: () => mockNotifications.state },
   ),
-  useUnreadNotificationCount: () => mockNotifications.state.events.filter((e) => !e.read).length,
+  useUnreadNotificationCount: () =>
+    new Set(
+      mockNotifications.state.events
+        .filter((e) => !e.read)
+        .map((e) => (e.paneId ? `${e.workspaceId}:${e.paneId}` : e.id)),
+    ).size,
+  countUnread: (events: NotificationEvent[]) =>
+    new Set(events.filter((e) => !e.read).map((e) => (e.paneId ? `${e.workspaceId}:${e.paneId}` : e.id))).size,
   isEventUnread: (e: NotificationEvent) => !e.read,
   isEventStale: (e: NotificationEvent) => e.type === "stale-marker",
 }));
@@ -87,15 +94,27 @@ function openPanel() {
 
 describe("NotificationCenter", () => {
   it("shows an unread-count badge on the bell", () => {
-    mockNotifications.state.events = [makeEvent({ id: "e1", read: false }), makeEvent({ id: "e2", read: false })];
+    mockNotifications.state.events = [
+      makeEvent({ id: "e1", paneId: "s1", read: false }),
+      makeEvent({ id: "e2", paneId: "s2", read: false }),
+    ];
     render(<NotificationCenter />);
-    expect(screen.getByLabelText("2 unread notifications")).toBeInTheDocument();
+    expect(screen.getByLabelText("2 unread sessions")).toBeInTheDocument();
+  });
+
+  it("coalesces multiple unread events from one session into one badge count", () => {
+    mockNotifications.state.events = [
+      makeEvent({ id: "e1", paneId: "s1", type: "blocked", read: false }),
+      makeEvent({ id: "e2", paneId: "s1", type: "done", read: false }),
+    ];
+    render(<NotificationCenter />);
+    expect(screen.getByLabelText("1 unread session")).toBeInTheDocument();
   });
 
   it("hides the badge when there are no unread events", () => {
     mockNotifications.state.events = [makeEvent({ id: "e1", read: true })];
     render(<NotificationCenter />);
-    expect(screen.queryByLabelText(/unread notifications/)).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/unread sessions/)).not.toBeInTheDocument();
   });
 
   it("groups events under their workspace name, newest first within the group", () => {
@@ -223,12 +242,52 @@ describe("NotificationCenter", () => {
     expect(mockNotifications.state.clear).toHaveBeenCalledTimes(1);
     expect(mockToast).toHaveBeenCalledWith(
       "Notifications cleared",
-      expect.objectContaining({ action: expect.objectContaining({ label: "Undo" }) }),
+      expect.objectContaining({ action: expect.objectContaining({ label: "Undo" }), duration: 8000 }),
     );
 
     const [, options] = mockToast.mock.calls[0];
     options.action.onClick();
     expect(mockNotifications.state.restore).toHaveBeenCalledWith(cleared);
+  });
+
+  it("marks every notification read from the Mark all read action", () => {
+    mockNotifications.state.events = [makeEvent({ id: "e1", read: false })];
+    render(<NotificationCenter />);
+    openPanel();
+    fireEvent.click(screen.getByRole("button", { name: "Mark all read" }));
+    expect(mockNotifications.state.markAllRead).toHaveBeenCalledTimes(1);
+  });
+
+  it("hides Mark all read when nothing is unread", () => {
+    mockNotifications.state.events = [makeEvent({ id: "e1", read: true })];
+    render(<NotificationCenter />);
+    openPanel();
+    expect(screen.queryByRole("button", { name: "Mark all read" })).not.toBeInTheDocument();
+  });
+
+  it("renders one dot + word per row and does not repeat the group's workspace name", () => {
+    mockNotifications.state.events = [
+      makeEvent({ id: "e1", workspaceId: "w1", paneId: "s1", type: "blocked", message: "Atelier AI — agent — Needs you" }),
+    ];
+    render(<NotificationCenter />);
+    openPanel();
+    const row = screen.getByText("agent").closest("button")!;
+    expect(row).toHaveTextContent("Needs you");
+    expect(row).toHaveTextContent("Unread");
+    expect(row).not.toHaveTextContent("Atelier AI");
+  });
+
+  it("announces needs-approval in a polite region even before the panel opens", () => {
+    mockNotifications.state.events = [makeEvent({ id: "e1", paneId: "s1", type: "blocked", read: false })];
+    render(<NotificationCenter />);
+    expect(screen.getByRole("status")).toHaveTextContent("1 needs approval");
+  });
+
+  it("moves focus to the panel heading when it opens", () => {
+    mockNotifications.state.events = [makeEvent({ id: "e1" })];
+    render(<NotificationCenter />);
+    openPanel();
+    expect(screen.getByRole("heading", { name: "Notifications" })).toHaveFocus();
   });
 
   it("strikes through a stale row whose session has left the status that produced it", () => {
