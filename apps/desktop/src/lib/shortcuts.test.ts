@@ -5,6 +5,7 @@ import {
   chordFromEvent,
   chordTokens,
   formatChord,
+  filterShortcutGroups,
   getShortcut,
   isAltGr,
   isCharacterKey,
@@ -200,6 +201,34 @@ describe("registry", () => {
     expect(groups.map((g) => g.scope)).toEqual(SHORTCUT_SCOPES.map((s) => s.scope));
     expect(groups.flatMap((g) => g.shortcuts)).toHaveLength(SHORTCUTS.length);
     expect(groups.find((g) => g.scope === "sidebar")!.shortcuts.map((s) => s.id)).toContain("sidebar-navigate");
+  });
+});
+
+describe("filterShortcutGroups", () => {
+  const groups = shortcutsByScope();
+
+  it("returns the full reference for an empty query", () => {
+    expect(filterShortcutGroups(groups, "   ")).toBe(groups);
+  });
+
+  it("matches labels, ids, scopes and rendered chords", () => {
+    const byLabel = filterShortcutGroups(groups, "command palette");
+    expect(byLabel.flatMap((g) => g.shortcuts).map((s) => s.id)).toEqual(["command-palette"]);
+
+    const byId = filterShortcutGroups(groups, "focus-cycle");
+    expect(byId.flatMap((g) => g.shortcuts).map((s) => s.id)).toEqual(["focus-cycle"]);
+
+    const byChord = filterShortcutGroups(groups, "ctrl+shift+e");
+    expect(byChord.flatMap((g) => g.shortcuts).map((s) => s.id)).toContain("focus-sidebar");
+  });
+
+  it("drops groups with no matching shortcuts", () => {
+    const result = filterShortcutGroups(groups, "visual selection");
+    expect(result.map((g) => g.scope)).toEqual(["copy"]);
+  });
+
+  it("returns nothing for an unmatched query", () => {
+    expect(filterShortcutGroups(groups, "zzzz")).toEqual([]);
   });
 });
 

@@ -93,6 +93,35 @@ describe("useGlobalShortcuts", () => {
     expect(options.setShortcutsOpen).toHaveBeenCalledWith(true);
   });
 
+  it("moves focus to the workspace list with F6 from outside the terminal", () => {
+    const { result } = render();
+    const listener = vi.fn();
+    window.addEventListener("focus-sidebar", listener);
+    try {
+      expect(result.current(keydown({ key: "F6" }))).toBe(true);
+      expect(listener).toHaveBeenCalledOnce();
+    } finally {
+      window.removeEventListener("focus-sidebar", listener);
+    }
+  });
+
+  it("returns focus to the active terminal with F6 from the workspace list", () => {
+    mockStore.layouts = { ws1: { activeSessionId: "s1", root: undefined } };
+    const nav = document.createElement("nav");
+    nav.setAttribute("aria-label", "Workspaces");
+    const button = document.createElement("button");
+    nav.appendChild(button);
+    document.body.appendChild(nav);
+    button.focus();
+    try {
+      const { result } = render();
+      expect(result.current(keydown({ key: "F6" }))).toBe(true);
+      expect(paneFocusApi.focusActivePane).toHaveBeenCalledWith("s1");
+    } finally {
+      nav.remove();
+    }
+  });
+
   it.each([
     ["Ctrl+Shift+P", { key: "P", ctrlKey: true, shiftKey: true }],
     ["Ctrl+K", { key: "k", ctrlKey: true }],

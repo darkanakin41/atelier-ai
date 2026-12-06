@@ -857,7 +857,7 @@ describe("header — needs-you chip", () => {
     const queue = screen.getByTestId("attention-queue");
     fireEvent.click(within(queue).getByRole("button", { name: /^Snooze/ }));
     expect(useAttentionSnooze.getState().snoozedCount()).toBe(1);
-    expect(screen.getByText(/All clear for now — 1 snoozed/)).toBeInTheDocument();
+    expect(screen.getAllByText(/1 blocked · snoozed/).length).toBeGreaterThan(0);
   });
 
   it("hands a blocked session off to a new pane with a brief", () => {
@@ -1126,22 +1126,21 @@ describe("resize mode", () => {
     expect(paneFocusApi.focusActivePane).toHaveBeenCalledWith("s1");
   });
 
-  it("does not leak the window focus listener when unmounted before onFocusChanged resolves", async () => {
+  it("focuses the active pane once on launch and not again when the window regains focus", async () => {
     mockStore.workspaces = [WORKBENCH];
     mockStore.activeId = WORKBENCH.id;
     mockStore.layouts = { [WORKBENCH.id]: { ...LAYOUT, activeSessionId: "s1" } };
-    const unlisten = vi.fn();
-    let resolveFocus!: (fn: () => void) => void;
-    winApi.onFocusChanged.mockImplementationOnce(
-      () => new Promise<() => void>((resolve) => { resolveFocus = resolve; }),
-    );
+    renderApp();
+    await waitFor(() => expect(paneFocusApi.focusActivePane).toHaveBeenCalledWith("s1"));
 
-    const { unmount } = renderApp();
-    unmount();
-    resolveFocus(unlisten);
-    await act(async () => { await Promise.resolve(); });
+    paneFocusApi.focusActivePane.mockClear();
+    for (const [callback] of winApi.onFocusChanged.mock.calls as unknown as Array<
+      [(event: { payload: boolean }) => void]
+    >) {
+      act(() => callback({ payload: true }));
+    }
 
-    expect(unlisten).toHaveBeenCalledOnce();
+    expect(paneFocusApi.focusActivePane).not.toHaveBeenCalled();
   });
 });
 
@@ -2599,6 +2598,7 @@ describe("navbar — Settings and version buttons", () => {
     fireEvent.click(within(queue).getByRole("button", { name: /^Approve once/ }));
     fireEvent.click(within(queue).getByRole("button", { name: "Confirm" }));
     await waitFor(() => expect(writer).toHaveBeenCalledWith("1\r"));
+    expect(useSettings.getState().layout.mainView).toEqual({ kind: "attention" });
     unregister();
   });
 

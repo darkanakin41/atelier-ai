@@ -1,5 +1,6 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import {
+  ArrowLeft,
   ArrowRight,
   Ban,
   BellOff,
@@ -14,14 +15,17 @@ import {
   X,
   Zap,
 } from "lucide-react";
-import type { LucideIcon } from "lucide-react";
 import { Chip } from "@/components/atoms/Chip";
 import { Eyebrow } from "@/components/atoms/Eyebrow";
 import { IconButton } from "@/components/atoms/IconButton";
-import { Kbd } from "@/components/atoms/Kbd";
 import { StatusDot } from "@/components/atoms/StatusDot";
 import { TruncatedText } from "@/components/atoms/TruncatedText";
+import { AttentionDecideRail } from "@/components/molecules/AttentionDecideRail";
+import { AttentionLaterTray, type SnoozedAttentionEntry } from "@/components/molecules/AttentionLaterTray";
+import { formatKeystroke, type AttentionActionDescriptor } from "@/lib/attentionActions";
+import { attentionQueueKeyAction } from "@/lib/attentionKeyAction";
 import { cn } from "@/lib/utils";
+import { useMediaQuery } from "@/lib/useMediaQuery";
 import {
   formatWaiting,
   matchesAttentionFilter,
@@ -42,9 +46,12 @@ type Props = {
   onMute?: (item: AttentionQueueItem) => void;
   onApprove?: (item: AttentionQueueItem, keystroke: string) => void;
   onDeny?: (item: AttentionQueueItem) => void;
-  onSnooze?: (item: AttentionQueueItem) => void;
+  onSnooze?: (item: AttentionQueueItem, minutes?: number) => void;
+  onReturn?: (item: AttentionQueueItem) => void;
   onHandoff?: (item: AttentionQueueItem) => void;
   onReview?: (item: AttentionQueueItem) => void;
+  snoozed?: SnoozedAttentionEntry[];
+  now?: number;
   stats?: AttentionQueueStats;
 };
 
@@ -57,33 +64,6 @@ const FILTERS: { id: AttentionQueueFilter; label: string }[] = [
 
 const DEFAULT_OPTIONS = ["Approve once", "Always allow", "Deny"];
 
-const ACTION_BASE =
-  "flex h-8 w-full items-center gap-2 rounded-md border px-2 font-mono text-xs transition-colors disabled:cursor-not-allowed disabled:opacity-40";
-
-type ActionDescriptor = {
-  key: string;
-  label: string;
-  hint: string;
-  meta?: string;
-  icon: LucideIcon;
-  onClick?: () => void;
-  disabled?: boolean;
-  primary?: boolean;
-};
-
-function actionClass(primary?: boolean): string {
-  return cn(
-    ACTION_BASE,
-    primary
-      ? "border-signal-amber/40 bg-signal-amber/15 text-signal-amber hover:bg-signal-amber/25"
-      : "border-border text-muted-foreground hover:bg-surface-1 hover:text-foreground",
-  );
-}
-
-function formatKeystroke(keystroke: string): string {
-  return keystroke.replace(/\r/g, "↵");
-}
-
 export function AttentionQueue({
   items,
   selectedIndex,
@@ -95,20 +75,35 @@ export function AttentionQueue({
   onApprove,
   onDeny,
   onSnooze,
+  onReturn,
   onHandoff,
   onReview,
+  snoozed = [],
+  now,
   stats,
 }: Props) {
   const [filter, setFilter] = useState<AttentionQueueFilter>("all");
   const [pendingApproval, setPendingApproval] = useState<{ sessionId: string; keystroke: string } | null>(null);
+  const [decided, setDecided] = useState<Set<string>>(() => new Set());
+  const [detailOpen, setDetailOpen] = useState(false);
+  const narrow = useMediaQuery("(max-width: 1100px)");
 
   const visibleRows = useMemo(
     () =>
       items
         .map((item, index) => ({ item, index }))
+        .filter(({ item }) => !decided.has(item.sessionId))
         .filter(({ item }) => matchesAttentionFilter(item, filter)),
-    [items, filter],
+    [items, filter, decided],
   );
+
+  const markDecided = useCallback((sessionId: string) => {
+    setDecided((previous) => {
+      const next = new Set(previous);
+      next.add(sessionId);
+      return next;
+    });
+  }, []);
 
   const visibleSelectedIndex = visibleRows.findIndex((row) => row.index === selectedIndex);
   const activeVisibleIndex = visibleSelectedIndex >= 0 ? visibleSelectedIndex : 0;
@@ -136,21 +131,40 @@ export function AttentionQueue({
     setPendingApproval(null);
   }, [active?.sessionId]);
 
-  const requestApproval = () => {
+  useEffect(() => {
+    if (!narrow) setDetailOpen(false);
+  }, [narrow]);
+
+  const requestApproval = useCallback(() => {
     if (!active || !approveKeystroke) return;
     setPendingApproval({ sessionId: active.sessionId, keystroke: approveKeystroke });
-  };
+  }, [active, approveKeystroke]);
 
-  const confirmApproval = () => {
+  const confirmApproval = useCallback(() => {
     if (!active || !approveKeystroke) return;
     onApprove?.(active, approveKeystroke);
+    markDecided(active.sessionId);
     setPendingApproval(null);
+  }, [active, approveKeystroke, onApprove, markDecided]);
+
+  const deny = useCallback(() => {
+    if (!active || !onDeny) return;
+    setPendingApproval(null);
+    markDecided(active.sessionId);
+    onDeny(active);
+  }, [active, onDeny, markDecided]);
+
+  const selectRow = (index: number) => {
+    onSelect(index);
+    if (narrow) setDetailOpen(true);
   };
 
   const blockedCount = stats?.blocked ?? items.length;
   const machineCount = stats?.machines ?? new Set(items.map((item) => item.host ?? "local")).size;
+  const snoozedCount = Math.max(snoozed.length, stats?.snoozed ?? 0);
   const position = visibleRows.length === 0 ? 0 : activeVisibleIndex + 1;
   const progress = visibleRows.length === 0 ? 0 : Math.round((position / visibleRows.length) * 100);
+  const allClear = items.length === 0 && snoozedCount === 0;
 
   useEffect(() => {
     const handler = (event: KeyboardEvent) => {
@@ -163,9 +177,22 @@ export function AttentionQueue({
       ) {
         return;
       }
-      if (event.metaKey || event.ctrlKey || event.altKey) return;
-      // Let a focused button handle its own Enter/Space activation.
-      if (event.key === "Enter" && target?.closest("button")) return;
+
+      const action = attentionQueueKeyAction({
+        key: event.key,
+        hasModifier: event.metaKey || event.ctrlKey || event.altKey,
+        onButton: !!target?.closest("button"),
+        hasActive: !!active,
+        awaitingConfirm,
+        canApprove: !!approveKeystroke,
+        canDeny: !!denyKeystroke,
+        canFlag: !!onFlag,
+        canMute: !!onMute,
+        canSnooze: !!onSnooze,
+        canHandoff: !!onHandoff,
+        canReview: !!onReview,
+      });
+      if (action.type === "ignore") return;
 
       const move = (delta: number) => {
         if (visibleRows.length === 0) return;
@@ -173,71 +200,65 @@ export function AttentionQueue({
         onSelect(visibleRows[next].index);
       };
 
-      switch (event.key) {
-        case "j":
-        case "ArrowDown":
+      switch (action.type) {
+        case "move":
           event.preventDefault();
-          move(1);
+          move(action.delta);
           break;
-        case "k":
-        case "ArrowUp":
-          event.preventDefault();
-          move(-1);
-          break;
-        case "Enter":
+        case "open":
           if (active) {
             event.preventDefault();
             onOpen(active);
           }
           break;
-        case "Escape":
+        case "close":
           event.preventDefault();
-          if (awaitingConfirm) {
-            setPendingApproval(null);
-          } else {
-            onClose();
-          }
+          onClose();
           break;
-        case "f":
+        case "cancelConfirm":
+          event.preventDefault();
+          setPendingApproval(null);
+          break;
+        case "requestApprove":
+          event.preventDefault();
+          requestApproval();
+          break;
+        case "confirmApprove":
+          event.preventDefault();
+          confirmApproval();
+          break;
+        case "deny":
+          event.preventDefault();
+          deny();
+          break;
+        case "flag":
           if (active && onFlag) {
             event.preventDefault();
             onFlag(active);
           }
           break;
-        case "v":
+        case "review":
           if (active && onReview) {
             event.preventDefault();
             onReview(active);
           }
           break;
-        case "m":
+        case "mute":
           if (active && onMute) {
             event.preventDefault();
             onMute(active);
           }
           break;
-        case "s":
+        case "snooze":
           if (active && onSnooze) {
             event.preventDefault();
             onSnooze(active);
           }
           break;
-        case "h":
+        case "handoff":
           if (active && onHandoff) {
             event.preventDefault();
             onHandoff(active);
-          }
-          break;
-        case "a":
-          if (active && approveKeystroke) {
-            event.preventDefault();
-            setPendingApproval({ sessionId: active.sessionId, keystroke: approveKeystroke });
-          }
-          break;
-        case "d":
-          if (active && denyKeystroke && onDeny) {
-            event.preventDefault();
-            onDeny(active);
           }
           break;
         default:
@@ -247,9 +268,9 @@ export function AttentionQueue({
 
     window.addEventListener("keydown", handler);
     return () => window.removeEventListener("keydown", handler);
-  }, [active, activeVisibleIndex, visibleRows, onSelect, onOpen, onClose, onFlag, onMute, onDeny, onReview, onSnooze, onHandoff, approveKeystroke, denyKeystroke, awaitingConfirm]);
+  }, [active, activeVisibleIndex, visibleRows, onSelect, onOpen, onClose, onFlag, onMute, onDeny, onReview, onSnooze, onHandoff, approveKeystroke, denyKeystroke, awaitingConfirm, requestApproval, confirmApproval, deny]);
 
-  const decideActions: ActionDescriptor[] = active
+  const decideActions: AttentionActionDescriptor[] = active
     ? [
         ...(approveKeystroke
           ? [
@@ -265,7 +286,7 @@ export function AttentionQueue({
             ]
           : []),
         ...(denyKeystroke && onDeny
-          ? [{ key: "deny", label: "Deny", hint: "D", icon: Ban, onClick: () => onDeny(active) }]
+          ? [{ key: "deny", label: "Deny", hint: "D", meta: formatKeystroke(denyKeystroke), icon: Ban, onClick: deny }]
           : []),
         { key: "open", label: "Open pane", hint: "⏎", icon: ExternalLink, onClick: () => onOpen(active), primary: !approveKeystroke },
         ...(onReview
@@ -275,7 +296,7 @@ export function AttentionQueue({
       ]
     : [];
 
-  const laterActions: ActionDescriptor[] = active
+  const laterActions: AttentionActionDescriptor[] = active
     ? [
         ...(onSnooze ? [{ key: "snooze", label: "Snooze", hint: "S", icon: Clock, onClick: () => onSnooze(active) }] : []),
         ...(onFlag ? [{ key: "flag", label: active.flagged ? "Unflag" : "Flag", hint: "F", icon: Flag, onClick: () => onFlag(active) }] : []),
@@ -283,6 +304,20 @@ export function AttentionQueue({
         ...(onMute ? [{ key: "mute", label: active.muted ? "Unmute" : "Mute", hint: "M", icon: BellOff, onClick: () => onMute(active) }] : []),
       ]
     : [];
+
+  const footerKeys = [
+    "J/K move",
+    approveKeystroke ? "A approve" : null,
+    denyKeystroke ? "D deny" : null,
+    awaitingConfirm ? "⏎ confirm" : "⏎ open",
+    "R reply",
+    onSnooze ? "S snooze" : null,
+    onFlag ? "F flag" : null,
+    onMute ? "M mute" : null,
+    onHandoff ? "H handoff" : null,
+    onReview ? "V review" : null,
+    "Esc close",
+  ].filter(Boolean);
 
   const transcript = active?.transcript?.slice(-40) ?? [];
   const files = active?.files ?? [];
@@ -292,9 +327,26 @@ export function AttentionQueue({
     ? [active.workspaceName, active.host ?? "local", active.agentLabel ?? "agent"].join(" · ")
     : "";
 
+  const decideRail = active ? (
+    <AttentionDecideRail
+      decide={decideActions}
+      later={laterActions}
+      approveKeystroke={approveKeystroke}
+      sendsKeystroke={safeKeystroke}
+      awaitingConfirm={awaitingConfirm}
+      onConfirm={confirmApproval}
+      onCancelConfirm={() => setPendingApproval(null)}
+      onSnoozeMinutes={onSnooze ? (minutes) => onSnooze(active, minutes) : undefined}
+      variant={narrow ? "sheet" : "rail"}
+    />
+  ) : null;
+
   return (
     <div className="flex h-full min-h-0 w-full flex-col bg-background text-foreground" data-testid="attention-queue">
       <header className="flex shrink-0 items-center gap-3 border-b border-border px-5 py-3">
+        {narrow && detailOpen && (
+          <IconButton icon={ArrowLeft} label="Back to queue" size="md" onClick={() => setDetailOpen(false)} />
+        )}
         <span className="flex size-8 shrink-0 items-center justify-center rounded-md border border-signal-amber/30 bg-signal-amber/10 text-signal-amber">
           <Zap className="size-4" aria-hidden="true" />
         </span>
@@ -316,7 +368,7 @@ export function AttentionQueue({
             aria-valuemin={0}
             aria-valuemax={visibleRows.length}
             aria-valuenow={position}
-            className="h-1 w-40 overflow-hidden rounded-full bg-surface-2"
+            className="hidden h-1 w-40 overflow-hidden rounded-full bg-surface-2 sm:block"
           >
             <div className="h-full rounded-full bg-signal-amber" style={{ width: `${progress}%` }} />
           </div>
@@ -324,18 +376,22 @@ export function AttentionQueue({
         </div>
       </header>
 
-      {items.length === 0 ? (
+      {allClear ? (
         <div className="flex flex-1 flex-col items-center justify-center gap-3">
           <span className="flex size-10 items-center justify-center rounded-full border border-pulse/30 bg-pulse/10">
             <StatusDot tone="pulse" size="md" label="All clear" />
           </span>
-          <p className="text-sm text-muted-foreground">
-            {stats?.snoozed ? `All clear for now — ${stats.snoozed} snoozed.` : "All clear — nothing needs you."}
-          </p>
+          <p className="text-sm text-muted-foreground">All clear — nothing needs you.</p>
         </div>
       ) : (
-        <div className="flex min-h-0 flex-1">
-          <aside className="flex w-[300px] shrink-0 flex-col border-r border-border">
+        <div className={cn("flex min-h-0 flex-1", narrow ? "flex-col" : "flex-row")}>
+          <aside
+            className={cn(
+              "flex min-h-0 flex-col border-border",
+              narrow ? "w-full flex-1 border-r-0" : "w-[300px] shrink-0 border-r",
+              narrow && detailOpen && "hidden",
+            )}
+          >
             <div className="shrink-0 border-b border-border px-3 py-3">
               <div className="flex items-baseline justify-between">
                 <Eyebrow tone="section">Blocked</Eyebrow>
@@ -349,7 +405,7 @@ export function AttentionQueue({
                     aria-pressed={filter === entry.id}
                     onClick={() => setFilter(entry.id)}
                     className={cn(
-                      "h-6 rounded-full border px-2 font-mono text-micro transition-colors",
+                      "h-7 rounded-full border px-2.5 font-mono text-micro transition-colors",
                       filter === entry.id
                         ? "border-signal-amber/40 bg-signal-amber/10 text-signal-amber"
                         : "border-border text-subtle-foreground hover:bg-surface-1 hover:text-foreground",
@@ -363,7 +419,11 @@ export function AttentionQueue({
 
             <div className="min-h-0 flex-1 overflow-y-auto py-1">
               {visibleRows.length === 0 ? (
-                <p className="px-3 py-6 font-mono text-xs text-subtle-foreground">No sessions match this filter.</p>
+                <p className="px-3 py-6 font-mono text-xs text-subtle-foreground">
+                  {items.length === 0 && snoozedCount > 0
+                    ? `${snoozedCount} blocked · snoozed`
+                    : "No sessions match this filter."}
+                </p>
               ) : (
                 visibleRows.map(({ item, index }) => {
                   const selected = item === active;
@@ -373,7 +433,7 @@ export function AttentionQueue({
                       type="button"
                       aria-current={selected ? "true" : undefined}
                       data-selected={selected ? "true" : undefined}
-                      onClick={() => onSelect(index)}
+                      onClick={() => selectRow(index)}
                       className={cn(
                         "flex w-full flex-col gap-1 border-l-2 px-3 py-2 text-left transition-colors",
                         selected
@@ -400,15 +460,21 @@ export function AttentionQueue({
               )}
             </div>
 
-            <div className="shrink-0 border-t border-border px-3 py-3">
-              <Eyebrow tone="section">Snoozed</Eyebrow>
-              <p className="mt-1 font-mono text-micro text-subtle-foreground">
-                {stats?.snoozed ? `${stats.snoozed} snoozed for later` : "Nothing snoozed"}
-              </p>
-            </div>
+            <AttentionLaterTray
+              entries={snoozed}
+              now={now ?? 0}
+              onReturn={onReturn ?? (() => {})}
+              onSnooze={onSnooze ?? (() => {})}
+            />
           </aside>
 
-          <section aria-label="Selected session" className="min-w-0 flex-1 overflow-y-auto">
+          <section
+            aria-label="Selected session"
+            className={cn(
+              "min-h-0 flex-1 overflow-y-auto",
+              narrow && !detailOpen && "hidden",
+            )}
+          >
             {active ? (
               <>
                 <div className="border-b border-border px-6 py-4">
@@ -474,7 +540,7 @@ export function AttentionQueue({
                     </div>
                   </section>
 
-                  <div className="grid grid-cols-2 gap-4">
+                  <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
                     <section className="min-w-0 rounded-lg border border-border bg-surface-1 p-3">
                       <div className="flex items-center justify-between gap-2">
                         <Eyebrow tone="console">Last 40 lines</Eyebrow>
@@ -532,105 +598,43 @@ export function AttentionQueue({
                 </div>
               </>
             ) : (
-              <div className="flex flex-1 items-center justify-center p-8">
-                <p className="font-mono text-xs text-subtle-foreground">No sessions match this filter.</p>
+              <div className="flex flex-1 flex-col items-center justify-center gap-2 p-8 text-center">
+                {snoozedCount > 0 && items.length === 0 ? (
+                  <>
+                    <StatusDot tone="amber" size="md" label="Snoozed" />
+                    <p className="text-sm text-foreground">{snoozedCount} blocked · snoozed</p>
+                    <p className="font-mono text-micro text-subtle-foreground">
+                      They will return to the queue when the snooze ends.
+                    </p>
+                  </>
+                ) : (
+                  <p className="font-mono text-xs text-subtle-foreground">No sessions match this filter.</p>
+                )}
               </div>
             )}
           </section>
 
-          <aside className="flex w-[286px] shrink-0 flex-col gap-4 overflow-y-auto border-l border-border p-4">
-            <section>
-              <Eyebrow tone="section">Decide</Eyebrow>
-              {safeKeystroke && (
-                <p className="mt-2 font-mono text-micro text-subtle-foreground">
-                  Sends {formatKeystroke(safeKeystroke)} to the pane
-                </p>
-              )}
-              <div className="mt-2 space-y-1">
-                {decideActions.map((action) => {
-                  const Icon = action.icon;
-                  return (
-                    <button
-                      key={action.key}
-                      type="button"
-                      onClick={action.onClick}
-                      disabled={action.disabled}
-                      className={actionClass(action.primary)}
-                    >
-                      <Icon className="size-3.5 shrink-0" aria-hidden="true" />
-                      <span className="min-w-0 flex-1 truncate text-left">{action.label}</span>
-                      {action.meta && (
-                        <span className="shrink-0 font-mono text-micro text-subtle-foreground">{action.meta}</span>
-                      )}
-                      <Kbd>{action.hint}</Kbd>
-                    </button>
-                  );
-                })}
-              </div>
+          {!narrow && (
+            <aside className="flex w-[286px] shrink-0 flex-col overflow-y-auto border-l border-border p-4">
+              {decideRail}
+            </aside>
+          )}
 
-              {awaitingConfirm && approveKeystroke && (
-                <div
-                  role="group"
-                  aria-label="Confirm approval"
-                  className="mt-2 rounded-md border border-signal-amber/40 bg-signal-amber/10 p-2.5"
-                >
-                  <p className="font-mono text-micro text-signal-amber">
-                    Send {formatKeystroke(approveKeystroke)} to the pane?
-                  </p>
-                  <div className="mt-2 flex gap-1.5">
-                    <button
-                      type="button"
-                      onClick={confirmApproval}
-                      className="h-7 flex-1 rounded-md border border-signal-amber/40 bg-signal-amber/20 font-mono text-micro text-signal-amber hover:bg-signal-amber/30"
-                    >
-                      Confirm
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setPendingApproval(null)}
-                      className="h-7 flex-1 rounded-md border border-border font-mono text-micro text-muted-foreground hover:bg-surface-1 hover:text-foreground"
-                    >
-                      Cancel
-                    </button>
-                  </div>
-                </div>
-              )}
-            </section>
-
-            <section>
-              <Eyebrow tone="section">Later</Eyebrow>
-              <div className="mt-2 space-y-1">
-                {laterActions.map((action) => {
-                  const Icon = action.icon;
-                  return (
-                    <button
-                      key={action.key}
-                      type="button"
-                      onClick={action.onClick}
-                      disabled={action.disabled}
-                      className={actionClass(false)}
-                    >
-                      <Icon className="size-3.5 shrink-0" aria-hidden="true" />
-                      <span className="min-w-0 flex-1 truncate text-left">{action.label}</span>
-                      <Kbd>{action.hint}</Kbd>
-                    </button>
-                  );
-                })}
-              </div>
-            </section>
-          </aside>
+          {narrow && detailOpen && (
+            <div className="max-h-[45vh] shrink-0 overflow-y-auto border-t border-border bg-surface-1 pt-3">
+              {decideRail}
+            </div>
+          )}
         </div>
       )}
 
       <footer className="flex min-h-8 shrink-0 flex-wrap items-center gap-x-4 gap-y-1 border-t border-border bg-surface-1 px-5 py-1 font-mono text-micro text-subtle-foreground">
         <span>
-          {blockedCount} blocked · {machineCount} machines
+          {blockedCount} blocked
+          {snoozedCount > 0 ? ` · ${snoozedCount} snoozed` : ""} · {machineCount} machines
         </span>
         {stats?.approvedToday !== undefined && <span>{stats.approvedToday} approved today</span>}
-        {stats?.snoozed !== undefined && <span>{stats.snoozed} snoozed</span>}
-        <span className="ml-auto hidden sm:inline">
-          J/K move · ⏎ open{approveKeystroke ? " · A approve" : ""} · S snooze · F flag · M mute · Esc close
-        </span>
+        <span className="ml-auto hidden md:inline">{footerKeys.join(" · ")}</span>
       </footer>
     </div>
   );

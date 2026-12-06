@@ -138,6 +138,16 @@ export function useGlobalShortcuts({
         window.dispatchEvent(new Event("focus-sidebar"));
         return true;
       }
+      if (is("focus-cycle")) {
+        const inSidebar = document.activeElement?.closest('nav[aria-label="Workspaces"]');
+        if (inSidebar && canLaunchHere && sid) {
+          focusActivePane(sid);
+          return true;
+        }
+        if (overlayOwnsKeyboard()) return false;
+        window.dispatchEvent(new Event("focus-sidebar"));
+        return true;
+      }
       const index = workspaceIndexFromEvent(e);
       if (index !== null) {
         const { workspaces, layouts } = useWorkspaces.getState();

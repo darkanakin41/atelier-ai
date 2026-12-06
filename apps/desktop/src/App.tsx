@@ -59,13 +59,15 @@ import { useAppBootstrap } from "@/lib/useAppBootstrap";
 import { useGlobalShortcuts } from "@/lib/useGlobalShortcuts";
 import { buildAttentionQueueItems } from "@/lib/attentionQueueData";
 import { buildAttentionHandoffPrompt } from "@/lib/attentionHandoff";
-import { attentionKey, useAttentionSnooze } from "@/store/attentionSnooze";
+import { attentionKey, isSnoozeActive, DEFAULT_ATTENTION_SNOOZE_MINUTES, useAttentionSnooze } from "@/store/attentionSnooze";
 import { jumpAndFocusSession } from "@/lib/jumpAndFocusSession";
 import type { AttentionQueueItem } from "@/lib/attentionQueue";
 import { useWorkspaceGitSummary } from "@/store/workspaceGitSummary";
 import { readTerminalTranscript, sendTerminalInput } from "@/lib/terminalBufferRegistry";
 import { attentionApproval } from "@/lib/attentionApproval";
 import { withShortcut } from "@/lib/shortcuts";
+import { writePtyAwaited } from "@/lib/SessionManager";
+import { ptyIdFor } from "@/lib/workspaceTypes";
 import { useTrayLifecycle } from "@/lib/useTrayLifecycle";
 import { useTraySync } from "@/lib/useTraySync";
 import { CHANGELOG_ENTRIES } from "@/lib/changelog";
@@ -221,7 +223,19 @@ function App() {
   const [attentionIndex, setAttentionIndex] = useState(0);
   const [attentionClock, setAttentionClock] = useState(() => Date.now());
   const snoozedUntil = useAttentionSnooze((s) => s.snoozedUntil);
+  const snoozedCapturedAt = useAttentionSnooze((s) => s.snoozedCapturedAt);
   const snoozeAttention = useAttentionSnooze((s) => s.snooze);
+  const clearAttentionSnooze = useAttentionSnooze((s) => s.clear);
+
+  const attentionCapturedAt = useCallback(
+    (workspaceId: string, sessionId: string) => {
+      const root = layouts[workspaceId]?.root;
+      if (!root) return undefined;
+      return collectLeaves(root).find((leaf) => leaf.session.sessionId === sessionId)?.session.attention
+        ?.capturedAt;
+    },
+    [layouts],
+  );
 
   const allAttentionItems = useMemo(
     () =>
@@ -232,18 +246,34 @@ function App() {
       }),
     [workspaces, layouts, allProjects, allStatsById, gitByWorkspace, attentionClock],
   );
+  const snoozedAttentionItems = useMemo(
+    () =>
+      allAttentionItems
+        .flatMap((item) => {
+          const key = attentionKey(item.workspaceId, item.sessionId);
+          const active = isSnoozeActive({
+            until: snoozedUntil[key],
+            snoozedCapturedAt: snoozedCapturedAt[key],
+            capturedAt: attentionCapturedAt(item.workspaceId, item.sessionId),
+            now: attentionClock,
+          });
+          return active ? [{ item, until: snoozedUntil[key] }] : [];
+        })
+        .sort((a, b) => a.until - b.until),
+    [allAttentionItems, snoozedUntil, snoozedCapturedAt, attentionClock, attentionCapturedAt],
+  );
+  const snoozedAttentionKeys = useMemo(
+    () => new Set(snoozedAttentionItems.map(({ item }) => attentionKey(item.workspaceId, item.sessionId))),
+    [snoozedAttentionItems],
+  );
   const attentionItems = useMemo(
     () =>
-      allAttentionItems.filter((item) => {
-        const until = snoozedUntil[attentionKey(item.workspaceId, item.sessionId)];
-        return until === undefined || until <= attentionClock;
-      }),
-    [allAttentionItems, snoozedUntil, attentionClock],
+      allAttentionItems.filter(
+        (item) => !snoozedAttentionKeys.has(attentionKey(item.workspaceId, item.sessionId)),
+      ),
+    [allAttentionItems, snoozedAttentionKeys],
   );
-  const snoozedAttentionCount = useMemo(
-    () => Object.values(snoozedUntil).filter((until) => until > attentionClock).length,
-    [snoozedUntil, attentionClock],
-  );
+  const snoozedAttentionCount = snoozedAttentionItems.length;
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [newWorkspaceOpen, setNewWorkspaceOpen] = useState(false);
   const layout = useSettings((s) => s.layout);
@@ -420,7 +450,6 @@ function App() {
     toast("Handed off to a new pane", { description: `${item.sessionName} · the brief is preloaded.` });
   }, [addSession, handleOpenWorkspace]);
   const sendAttentionKeystroke = useCallback((item: AttentionQueueItem, keystroke: string) => {
-    handleOpenWorkspace(item.workspaceId);
     let attempts = 0;
     const trySend = () => {
       const layout = useWorkspaces.getState().layouts[item.workspaceId];
@@ -431,15 +460,43 @@ function App() {
         toast("Prompt already resolved", { description: "Nothing was sent to the pane." });
         return;
       }
-      if (sendTerminalInput(item.sessionId, keystroke)) {
-        toast("Sent to the pane", { description: `${item.sessionName} · ${keystroke.trim() || "Enter"}` });
-        return;
-      }
-      if (++attempts < 20) window.setTimeout(trySend, 100);
-      else toast.error("Couldn't reach the pane", { description: "Open the workspace and approve there." });
+      const sent = sendTerminalInput(item.sessionId, keystroke)
+        ? Promise.resolve()
+        : writePtyAwaited(ptyIdFor(session), keystroke);
+      sent
+        .then(() => {
+          toast("Sent to the pane", { description: `${item.sessionName} · ${keystroke.trim() || "Enter"}` });
+          setAttentionIndex((index) => index + 1);
+        })
+        .catch(() => {
+          if (++attempts < 20) window.setTimeout(trySend, 100);
+          else toast.error("Couldn't reach the pane", { description: "Open the workspace and approve there." });
+        });
     };
     window.setTimeout(trySend, 100);
-  }, [handleOpenWorkspace]);
+  }, []);
+  const snoozeAttentionItem = useCallback(
+    (item: AttentionQueueItem, minutes = DEFAULT_ATTENTION_SNOOZE_MINUTES) => {
+      snoozeAttention(item.workspaceId, item.sessionId, minutes, {
+        capturedAt: attentionCapturedAt(item.workspaceId, item.sessionId),
+      });
+      toast(`Snoozed for ${minutes} minutes`, {
+        description: `${item.sessionName} will return to the queue.`,
+        action: {
+          label: "Undo",
+          onClick: () => clearAttentionSnooze(item.workspaceId, item.sessionId),
+        },
+      });
+    },
+    [snoozeAttention, attentionCapturedAt, clearAttentionSnooze],
+  );
+  const returnAttentionItem = useCallback(
+    (item: AttentionQueueItem) => {
+      clearAttentionSnooze(item.workspaceId, item.sessionId);
+      toast("Returned to the queue", { description: item.sessionName });
+    },
+    [clearAttentionSnooze],
+  );
   // Jumping to a blocked session focuses it in its workspace, but that
   // workspace stays hidden behind the Dashboard/Settings/Project overlay
   // unless the jump also returns to the workspace view.
@@ -636,33 +693,18 @@ function App() {
     openPanelTab,
   });
 
-  // Restore terminal focus whenever the active workspace or active session changes.
-  // Workspaces switch via CSS visibility (not unmount), so xterm loses focus silently.
-  // Also re-focus when the native window regains focus (alt-tab, OS-level switch).
-  // window.addEventListener("focus") is unreliable in WebView2 — use the Tauri API instead.
-  // Skipped outside the workspace view (e.g. the Dashboard overlay) — the active
-  // workspace's terminal stays mounted behind it, but shouldn't steal focus.
+  // Focus the active terminal once, the first time a workspace session is
+  // ready — and only when nothing else already has focus. Launch/refocus must
+  // not steal focus afterwards: the terminal is a role="application" keyboard
+  // trap, so a user reaching the sidebar or palette has to get there first.
+  // F6 moves focus out of (and back into) the terminal.
+  const didInitialTerminalFocus = useRef(false);
   useEffect(() => {
+    if (didInitialTerminalFocus.current) return;
     if (!activeId || !activeSessionId || !isWorkspaceView) return;
-
-    const focusActiveTerminal = () => {
-      focusActivePane(activeSessionId);
-    };
-
-    focusActiveTerminal();
-
-    let unlisten: (() => void) | undefined;
-    let disposed = false;
-    getCurrentWindow()
-      .onFocusChanged(({ payload: focused }) => { if (focused) focusActiveTerminal(); })
-      .then((fn) => {
-        unlisten = fn;
-        // Cleanup may run before this registration promise resolves; invoke the
-        // freshly-resolved unlisten immediately so no listener leaks.
-        if (disposed) fn();
-      });
-
-    return () => { disposed = true; unlisten?.(); };
+    didInitialTerminalFocus.current = true;
+    if (document.activeElement && document.activeElement !== document.body) return;
+    focusActivePane(activeSessionId);
   }, [activeId, activeSessionId, isWorkspaceView]);
 
   // Keep the native window title in sync with whatever's currently shown —
@@ -1105,10 +1147,10 @@ function App() {
                         if (verdict?.kind === "deny") sendAttentionKeystroke(item, verdict.keystroke);
                       }}
                       onHandoff={handoffAttentionItem}
-                      onSnooze={(item) => {
-                        snoozeAttention(item.workspaceId, item.sessionId, 30);
-                        toast("Snoozed for 30 minutes", { description: `${item.sessionName} will return to the queue.` });
-                      }}
+                      onSnooze={snoozeAttentionItem}
+                      onReturn={returnAttentionItem}
+                      snoozed={snoozedAttentionItems}
+                      now={attentionClock}
                       onClose={() => {
                         closeMainView();
                         focusActiveTerminalIfWorkspace(true);
