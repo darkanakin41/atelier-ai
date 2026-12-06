@@ -1,6 +1,5 @@
 import { RotateCcw } from "lucide-react";
-import { Label } from "@/components/ui/label";
-import { Eyebrow } from "@/components/atoms/Eyebrow";
+import { FieldLabel } from "@/components/atoms/FieldLabel";
 import { IconButton } from "@/components/atoms/IconButton";
 import { ModifiedBadge } from "@/components/atoms/ModifiedBadge";
 
@@ -35,13 +34,13 @@ export function FormRow({ label, htmlFor, groupLabel, helper, modified, onReset,
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-2">
           {groupLabel ? (
-            <Eyebrow as="span" id={formRowLabelId(htmlFor)} tone="field">
+            <FieldLabel as="span" id={formRowLabelId(htmlFor)}>
               {label}
-            </Eyebrow>
+            </FieldLabel>
           ) : (
-            <Eyebrow as={Label} id={formRowLabelId(htmlFor)} htmlFor={htmlFor} tone="field">
+            <FieldLabel id={formRowLabelId(htmlFor)} htmlFor={htmlFor}>
               {label}
-            </Eyebrow>
+            </FieldLabel>
           )}
           {modified && <ModifiedBadge />}
         </div>
@@ -50,7 +49,7 @@ export function FormRow({ label, htmlFor, groupLabel, helper, modified, onReset,
         )}
       </div>
       {children}
-      {helper && <p className="font-mono text-xs text-subtle-foreground">{helper}</p>}
+      {helper && <p className="text-xs text-subtle-foreground">{helper}</p>}
     </div>
   );
 }

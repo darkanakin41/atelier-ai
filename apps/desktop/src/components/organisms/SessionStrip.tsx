@@ -111,11 +111,11 @@ export function SessionStrip({
               onFocus={() => setFocusedIndex(index)}
               onKeyDown={(event) => handleKeyDown(index, event)}
               className={cn(
-                "inline-flex h-7 shrink-0 items-center gap-1.5 rounded-sm border-b px-2 font-mono text-[11px] leading-none transition-colors",
+                "inline-flex h-7 shrink-0 items-center gap-1.5 rounded-sm border-b border-transparent px-2 font-mono text-xs leading-none transition-colors",
                 "focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary",
                 isActive
-                  ? "border-primary bg-surface-2 text-foreground"
-                  : "border-transparent text-muted-foreground hover:bg-surface-1 hover:text-foreground",
+                  ? "bg-surface-2 text-foreground"
+                  : "text-muted-foreground hover:bg-surface-1 hover:text-foreground",
                 item.status === "blocked" &&
                   (isActive ? "text-signal-amber" : "bg-signal-amber-glow/60 text-signal-amber"),
               )}

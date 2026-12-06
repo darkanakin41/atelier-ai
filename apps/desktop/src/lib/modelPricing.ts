@@ -18,18 +18,18 @@ export function tierFor(model: string): Tier | null {
   return null;
 }
 
-// Tracks --violet/--sky/--pulse/--signal-amber rather than a literal colour so
-// it follows light/dark and custom terminal themes.
+// Tracks the chart-series tokens rather than the status palette, so a trend
+// line never reads as "done" or "needs you" and follows light/dark.
 const TIER_CHART_COLOR: Record<Tier, string> = {
-  opus: "var(--violet)",
-  sonnet: "var(--sky)",
-  haiku: "var(--pulse)",
+  opus: "var(--chart-3)",
+  sonnet: "var(--chart-2)",
+  haiku: "var(--chart-1)",
 };
 
-/** Deterministic chart color per model tier (unknown → --signal-amber). */
+/** Deterministic chart color per model tier (unknown → --chart-4). */
 export function tierChartColor(model: string): string {
   const tier = tierFor(model);
-  return tier ? TIER_CHART_COLOR[tier] : "var(--signal-amber)";
+  return tier ? TIER_CHART_COLOR[tier] : "var(--chart-4)";
 }
 
 /**

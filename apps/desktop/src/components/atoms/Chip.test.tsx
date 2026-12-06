@@ -15,8 +15,23 @@ describe("Chip", () => {
 
   it("applies square shape geometry instead of pill padding", () => {
     render(<Chip shape="square">Label</Chip>);
-    expect(screen.getByText("Label")).toHaveClass("size-[15px]", "rounded-sm", "border");
+    expect(screen.getByText("Label")).toHaveClass("size-6", "rounded-sm", "border");
     expect(screen.getByText("Label")).not.toHaveClass("rounded-full");
+  });
+
+  it("gives boxed chips the 24px target minimum", () => {
+    render(<Chip>Label</Chip>);
+    expect(screen.getByText("Label")).toHaveClass("min-h-6");
+  });
+
+  it("leaves the inline text variant on its sentence line", () => {
+    render(<Chip variant="text">Label</Chip>);
+    expect(screen.getByText("Label")).not.toHaveClass("min-h-6");
+  });
+
+  it("leaves the inline text variant on its sentence line", () => {
+    render(<Chip variant="text">Label</Chip>);
+    expect(screen.getByText("Label")).not.toHaveClass("min-h-6");
   });
 
   it("still gives a square outline chip a border color, not just a border width", () => {

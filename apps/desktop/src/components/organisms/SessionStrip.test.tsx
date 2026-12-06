@@ -73,6 +73,12 @@ describe("SessionStrip", () => {
     expect(tab("s3").tabIndex).toBe(-1);
   });
 
+  it("marks the active tab with one neutral selected fill, not an accent underline", () => {
+    renderStrip();
+    expect(tab("s1")).toHaveClass("bg-surface-2");
+    expect(tab("s1")).not.toHaveClass("border-primary");
+  });
+
   it("gives the first tab the tab stop when no session is active", () => {
     renderStrip({ activeSessionId: undefined });
     expect(tab("s1").tabIndex).toBe(0);

@@ -1,7 +1,9 @@
 import { RotateCcw } from "lucide-react";
+import { FieldLabel } from "@/components/atoms/FieldLabel";
 import { IconButton } from "@/components/atoms/IconButton";
 import { ModifiedBadge } from "@/components/atoms/ModifiedBadge";
 import { Switch } from "@/components/ui/switch";
+import { cn } from "@/lib/utils";
 
 type Props = {
   id: string;
@@ -21,9 +23,12 @@ export function ToggleRow({ id, label, checked, disabled, helper, modified, onRe
     <div className="flex flex-col gap-1.5">
       <div className="flex items-center justify-between gap-3">
         <div className="flex items-center gap-2">
-          <label htmlFor={id} className={`font-mono text-xs ${disabled ? "text-subtle-foreground" : "text-foreground"}`}>
+          <FieldLabel
+            htmlFor={id}
+            className={cn(disabled && "text-subtle-foreground")}
+          >
             {label}
-          </label>
+          </FieldLabel>
           {modified && <ModifiedBadge />}
         </div>
         <div className="flex items-center gap-1">
@@ -40,7 +45,7 @@ export function ToggleRow({ id, label, checked, disabled, helper, modified, onRe
         </div>
       </div>
       {helper && (
-        <p id={`${id}-helper`} className="font-mono text-xs text-subtle-foreground">
+        <p id={`${id}-helper`} className="text-xs text-subtle-foreground">
           {helper}
         </p>
       )}
