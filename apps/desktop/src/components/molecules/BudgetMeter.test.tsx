@@ -12,14 +12,20 @@ describe("BudgetMeter", () => {
     expect(negative.container).toBeEmptyDOMElement();
   });
 
-  it("shows spend, budget and an on-track status below 70%", () => {
-    render(<BudgetMeter spent={6} budget={10} />);
+  it("shows spend, budget and a pace-aware status below 70%", () => {
+    render(<BudgetMeter spent={6} budget={10} now={new Date(2026, 11, 10).getTime()} />);
     expect(screen.getByText("Monthly budget")).toBeInTheDocument();
     expect(screen.getByText("$6.00 of $10.00")).toBeInTheDocument();
-    expect(screen.getByText("60%")).toBeInTheDocument();
-    expect(screen.getByText("On track")).toBeInTheDocument();
+    expect(screen.getByText("60% used")).toBeInTheDocument();
+    expect(screen.getByText(/ahead of pace/)).toBeInTheDocument();
     expect(screen.getByText("Resets on the 1st")).toBeInTheDocument();
     expect(screen.queryByText(/Over by/)).not.toBeInTheDocument();
+  });
+
+  it("reports spend that is under the month's linear pace", () => {
+    render(<BudgetMeter spent={2} budget={10} now={new Date(2026, 11, 25).getTime()} />);
+    expect(screen.getByText("20% used")).toBeInTheDocument();
+    expect(screen.getByText(/under pace/)).toBeInTheDocument();
   });
 
   it("shows an approaching status from 70% up to 100%", () => {

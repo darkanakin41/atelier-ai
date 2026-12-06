@@ -25,6 +25,17 @@ vi.mock("@tauri-apps/plugin-store", () => ({
   },
 }));
 
+const { mockPermissionGranted, mockRequestPermission, mockSendNotification } = vi.hoisted(() => ({
+  mockPermissionGranted: vi.fn(async () => true),
+  mockRequestPermission: vi.fn(async () => "granted"),
+  mockSendNotification: vi.fn(),
+}));
+vi.mock("@tauri-apps/plugin-notification", () => ({
+  isPermissionGranted: mockPermissionGranted,
+  requestPermission: mockRequestPermission,
+  sendNotification: mockSendNotification,
+}));
+
 const toastError = vi.hoisted(() => vi.fn());
 vi.mock("sonner", () => ({ toast: { error: toastError } }));
 
@@ -92,6 +103,7 @@ function setupSettings(
       enabled: true,
       onBlocked: true,
       onDone: true,
+      onExited: true,
       toast: true,
       system: true,
       systemOnlyWhenUnfocused: true,
@@ -119,6 +131,9 @@ beforeEach(() => {
   // `.then()` any real caller assumes it can chain.
   invoke.mockReset().mockResolvedValue(null);
   mockOpenDialog.mockReset();
+  mockPermissionGranted.mockReset().mockResolvedValue(true);
+  mockRequestPermission.mockReset().mockResolvedValue("granted");
+  mockSendNotification.mockReset();
   setupSettings(14);
   useAgentAvailability.setState({ availability: {}, checked: false });
 });
@@ -537,6 +552,7 @@ describe("SettingsScreen — modified settings reset", () => {
         enabled: false,
         onBlocked: true,
         onDone: true,
+        onExited: true,
         toast: true,
         system: true,
         systemOnlyWhenUnfocused: true,
@@ -737,6 +753,37 @@ describe("SettingsScreen notifications tab", () => {
     });
   });
 
+  it("clicking Agent exits calls update with onExited toggled", async () => {
+    const user = await openNotificationsTab();
+    await user.click(screen.getByLabelText("Agent exits"));
+    expect(mockUpdate).toHaveBeenCalledWith({
+      notifications: expect.objectContaining({ onExited: false }),
+    });
+  });
+
+  it("says the notification center is always on", async () => {
+    await openNotificationsTab();
+    expect(screen.getByText(/notification center always records/i)).toBeInTheDocument();
+  });
+
+  it("shows that OS notifications are allowed and sends a test notification", async () => {
+    const user = await openNotificationsTab();
+    expect(await screen.findByText("Allowed by your OS.")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Send test notification" }));
+    await waitFor(() => expect(mockSendNotification).toHaveBeenCalledTimes(1));
+  });
+
+  it("shows an inline notice when the OS blocks notifications", async () => {
+    mockPermissionGranted.mockResolvedValue(false);
+    mockRequestPermission.mockResolvedValue("denied");
+    const user = await openNotificationsTab();
+    expect(await screen.findByText("Blocked by your OS.")).toBeInTheDocument();
+    expect(screen.getByText(/Allow Atelier in your OS notification settings/)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Send test notification" }));
+    await waitFor(() => expect(mockRequestPermission).toHaveBeenCalled());
+    expect(mockSendNotification).not.toHaveBeenCalled();
+  });
+
   it("clicking In-app toast calls update with toast toggled", async () => {
     const user = await openNotificationsTab();
     await user.click(screen.getByLabelText("In-app toast"));
@@ -770,6 +817,7 @@ describe("SettingsScreen notifications tab", () => {
         enabled: false,
         onBlocked: true,
         onDone: true,
+        onExited: true,
         toast: true,
         system: true,
         systemOnlyWhenUnfocused: true,
@@ -793,6 +841,7 @@ describe("SettingsScreen notifications tab", () => {
         enabled: true,
         onBlocked: true,
         onDone: true,
+        onExited: true,
         toast: true,
         system: false,
         systemOnlyWhenUnfocused: true,
@@ -884,6 +933,7 @@ describe("SettingsScreen — tabs", () => {
         enabled: true,
         onBlocked: true,
         onDone: true,
+        onExited: true,
         toast: true,
         system: true,
         systemOnlyWhenUnfocused: true,

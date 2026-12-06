@@ -4,6 +4,8 @@ import {
   filterFileUsage,
   previousWindowDays,
   periodDelta,
+  budgetProjection,
+  chartScale,
   sumTotals,
   byModel,
   distinctSessions,
@@ -191,6 +193,44 @@ describe("periodDelta", () => {
 describe("emptyTotals", () => {
   it("is all zero", () => {
     expect(emptyTotals()).toEqual({ inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheCreationTokens: 0, messages: 0 });
+  });
+});
+
+describe("budgetProjection", () => {
+  it("computes month-to-date percent, full-month projection and expected pace", () => {
+    const now = new Date(2026, 11, 10, 12).getTime();
+    const result = budgetProjection(50, 100, now);
+    expect(result.pct).toBe(50);
+    expect(result.expectedPct).toBeCloseTo((10 / 31) * 100);
+    expect(result.projected).toBeCloseTo(155);
+  });
+
+  it("returns a zero percent for a zero budget without dividing by it", () => {
+    const result = budgetProjection(50, 0, Date.now());
+    expect(result.pct).toBe(0);
+    expect(result.projected).toBeGreaterThanOrEqual(50);
+  });
+});
+
+describe("chartScale", () => {
+  it("rounds the top tick up to a readable value", () => {
+    const scale = chartScale(3, 4);
+    expect(scale.max).toBeGreaterThanOrEqual(3);
+    expect(scale.ticks).toHaveLength(4);
+    expect(scale.ticks[0]).toBe(0);
+    expect(scale.ticks[scale.ticks.length - 1]).toBe(scale.max);
+  });
+
+  it("uses nice steps for large values", () => {
+    const scale = chartScale(1_000_000, 4);
+    expect(scale.max % 500_000).toBe(0);
+    expect(scale.max).toBeGreaterThanOrEqual(1_000_000);
+  });
+
+  it("never returns a zero-height scale for empty data", () => {
+    const scale = chartScale(0, 4);
+    expect(scale.max).toBeGreaterThan(0);
+    expect(scale.ticks[1]).toBeGreaterThan(0);
   });
 });
 

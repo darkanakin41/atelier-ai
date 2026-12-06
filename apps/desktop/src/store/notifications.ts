@@ -181,9 +181,27 @@ export function isEventUnread(
   return event.paneId in unreadMap ? unreadMap[event.paneId] : true;
 }
 
+// One notification per session is the unit the rest of the app counts in
+// (blocked sessions, not transitions) — a session that emitted several unread
+// events (e.g. blocked, then finished) must not inflate the bell beyond the
+// number of sessions the header and sidebar are describing. Events with no
+// resolvable pane can't be coalesced with anything, so each counts once.
+export function countUnread(
+  events: NotificationEvent[],
+  statusMap: Record<string, SessionStatus>,
+  unreadMap: Record<string, boolean>,
+): number {
+  const keys = new Set<string>();
+  for (const event of events) {
+    if (!isEventUnread(event, statusMap, unreadMap)) continue;
+    keys.add(event.paneId ? `${event.workspaceId}:${event.paneId}` : event.id);
+  }
+  return keys.size;
+}
+
 export const useUnreadNotificationCount = () => {
   const events = useNotifications((s) => s.events);
   const statusMap = useSessionStatusMap();
   const unreadMap = useSessionUnreadMap();
-  return events.reduce((n, e) => n + (isEventUnread(e, statusMap, unreadMap) ? 1 : 0), 0);
+  return countUnread(events, statusMap, unreadMap);
 };

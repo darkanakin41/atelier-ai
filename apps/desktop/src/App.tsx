@@ -31,6 +31,7 @@ import { useConfirmedPaneClose } from "@/lib/useConfirmedPaneClose";
 import { revealWorkspacePanelTab } from "@/lib/workspacePanelTab";
 import { ErrorBoundary } from "@/components/atoms/ErrorBoundary";
 import { LoadingState } from "@/components/atoms/LoadingState";
+import { BootRecovery } from "@/components/organisms/BootRecovery";
 import { Dashboard } from "@/components/organisms/Dashboard";
 import { SettingsScreen } from "@/components/organisms/SettingsScreen";
 import { ProjectScreen } from "@/components/organisms/ProjectScreen";
@@ -129,6 +130,8 @@ function App() {
   const activeId = useWorkspaces((s) => s.activeId);
   const layouts = useWorkspaces((s) => s.layouts);
   const loaded = useWorkspaces((s) => s.loaded);
+  const loadError = useWorkspaces((s) => s.loadError);
+  const loadWorkspaces = useWorkspaces((s) => s.load);
   const addSession = useWorkspaces((s) => s.addSession);
   const addTerminalSession = useWorkspaces((s) => s.addTerminalSession);
   const closeSession = useWorkspaces((s) => s.closeSession);
@@ -1119,7 +1122,11 @@ function App() {
           <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
           <div className="relative flex min-h-0 flex-1 overflow-hidden bg-background">
             {!loaded ? (
-              <LoadingState className="h-full w-full justify-center" />
+              loadError ? (
+                <BootRecovery error={loadError} onRetry={() => void loadWorkspaces()} />
+              ) : (
+                <LoadingState className="h-full w-full justify-center" />
+              )
             ) : (
               <>
                 {mainView.kind === "settings" && (

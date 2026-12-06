@@ -76,6 +76,7 @@ const FULL_SETTINGS: NotificationSettings = {
   enabled: true,
   onBlocked: true,
   onDone: true,
+  onExited: true,
   toast: true,
   system: true,
   systemOnlyWhenUnfocused: true,
@@ -143,7 +144,7 @@ describe("useNotificationWatcher", () => {
     fireTransition(state, prev);
 
     expect(toast).toHaveBeenCalledTimes(1);
-    expect(toast).toHaveBeenCalledWith("Workspace 2", expect.objectContaining({ description: "agent — Needs your input" }));
+    expect(toast).toHaveBeenCalledWith("Workspace 2", expect.objectContaining({ description: "agent — Needs you" }));
     expect(sendNotification).not.toHaveBeenCalled();
   });
 
@@ -189,7 +190,7 @@ describe("useNotificationWatcher", () => {
     const { state, prev } = makeTransition();
     fireTransition(state, prev);
 
-    expect(mockAnnounce).toHaveBeenCalledWith("Workspace 2: agent — Needs your input");
+    expect(mockAnnounce).toHaveBeenCalledWith("Workspace 2: agent — Needs you");
   });
 
   it("still announces a transition even when toast/system/sound notifications are all disabled (WCAG 4.1.3 — ungated by shouldNotify)", () => {
@@ -200,7 +201,7 @@ describe("useNotificationWatcher", () => {
     fireTransition(state, prev);
 
     expect(toast).not.toHaveBeenCalled();
-    expect(mockAnnounce).toHaveBeenCalledWith("Workspace 2: agent — Needs your input");
+    expect(mockAnnounce).toHaveBeenCalledWith("Workspace 2: agent — Needs you");
   });
 
   it("does not announce a transition on a muted workspace", () => {
@@ -238,7 +239,7 @@ describe("useNotificationWatcher", () => {
     // the first one from the live region.
     expect(mockAnnounce).toHaveBeenCalledTimes(1);
     expect(mockAnnounce).toHaveBeenCalledWith(
-      "Workspace 1: first — Needs your input · Workspace 1: second — Needs your input",
+      "Workspace 1: first — Needs you · Workspace 1: second — Needs you",
     );
   });
 
@@ -260,7 +261,7 @@ describe("useNotificationWatcher", () => {
         type: "blocked",
         workspaceId: "w2",
         paneId: "s1",
-        message: "Workspace 2 — agent — Needs your input",
+        message: "Workspace 2 — agent — Needs you",
       }),
     );
   });
@@ -384,7 +385,7 @@ describe("useNotificationWatcher", () => {
     expect(mockPush).toHaveBeenCalledWith(expect.objectContaining({ paneId: "s1" }));
     expect(mockPush).not.toHaveBeenCalledWith(expect.objectContaining({ paneId: "s2" }));
     expect(toast).toHaveBeenCalledTimes(1);
-    expect(toast).toHaveBeenCalledWith("Workspace 1", expect.objectContaining({ description: "loud — Needs your input" }));
+    expect(toast).toHaveBeenCalledWith("Workspace 1", expect.objectContaining({ description: "loud — Needs you" }));
   });
 
   it("logs a notification-center entry and toasts for a session exiting in a background (non-active) workspace", () => {

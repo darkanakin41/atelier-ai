@@ -14,7 +14,19 @@ export type UsageStatTilesProps = {
   activeSessions: number;
   workingSessions: number;
   blockedSessions: number;
+  // Machines whose fetch failed — every aggregate on these tiles excludes
+  // them, so each tile says so instead of silently under-reporting.
+  partialLabels?: string[];
 };
+
+function partialNote(labels: string[]) {
+  if (labels.length === 0) return null;
+  return (
+    <span className="font-mono text-xs text-signal-amber">
+      Partial · excludes {labels.join(", ")}
+    </span>
+  );
+}
 
 function deltaLine(pctChange: number | null) {
   if (pctChange === null) return null;
@@ -38,13 +50,19 @@ export function UsageStatTiles({
   activeSessions,
   workingSessions,
   blockedSessions,
+  partialLabels = [],
 }: UsageStatTilesProps) {
   const spendTile = (
     <StatCard
       key="spend"
       label={plan === "subscription" ? "Equivalent API value" : "Spend"}
       value={fmtCost(spend.current)}
-      footer={deltaLine(spend.pctChange)}
+      footer={
+        <div className="flex flex-col gap-1">
+          {deltaLine(spend.pctChange)}
+          {partialNote(partialLabels)}
+        </div>
+      }
     />
   );
 
@@ -57,6 +75,7 @@ export function UsageStatTiles({
         <div className="flex flex-col gap-1">
           {deltaLine(tokens.pctChange)}
           <span className="font-mono text-xs text-subtle-foreground">{Math.round(cacheHitRatePct)}% cache hits</span>
+          {partialNote(partialLabels)}
         </div>
       }
     />
@@ -75,9 +94,13 @@ export function UsageStatTiles({
               {quota.windowLabel}
               {quota.resetsText ? ` · resets ${quota.resetsText}` : ""}
             </span>
+            {partialNote(partialLabels)}
           </div>
         ) : (
-          <span className="font-mono text-xs text-subtle-foreground">No quota data</span>
+          <div className="flex flex-col gap-1">
+            <span className="font-mono text-xs text-subtle-foreground">No quota data</span>
+            {partialNote(partialLabels)}
+          </div>
         )
       }
     />
@@ -89,9 +112,12 @@ export function UsageStatTiles({
       label="Active sessions"
       value={String(activeSessions)}
       footer={
-        <span className="font-mono text-xs text-subtle-foreground">
-          {workingSessions} working · {blockedSessions} blocked
-        </span>
+        <div className="flex flex-col gap-1">
+          <span className="font-mono text-xs text-subtle-foreground">
+            {workingSessions} working · {blockedSessions} blocked
+          </span>
+          {partialNote(partialLabels)}
+        </div>
       }
     />
   );

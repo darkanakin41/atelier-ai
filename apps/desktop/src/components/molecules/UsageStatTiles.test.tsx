@@ -69,6 +69,11 @@ describe("UsageStatTiles", () => {
     expect(screen.getByText("2 working · 1 blocked")).toBeInTheDocument();
   });
 
+  it("marks every aggregate partial when a machine failed", () => {
+    render(<UsageStatTiles {...BASE} partialLabels={["vps"]} />);
+    expect(screen.getAllByText("Partial · excludes vps")).toHaveLength(4);
+  });
+
   it("labels the spend tile 'Spend' on apiCredits", () => {
     render(<UsageStatTiles {...BASE} plan="apiCredits" />);
     expect(screen.getByText("Spend")).toBeInTheDocument();

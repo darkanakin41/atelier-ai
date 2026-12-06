@@ -241,7 +241,7 @@ export const WorkspacePaneLayer = memo(function WorkspacePaneLayer({
                       toast.error(`${agentLabel} exited immediately`, {
                         description: isRemoteAgentSession
                           ? "Check the terminal for why — a failed connection, workspace path, or missing remote install can all exit this fast."
-                          : "Is `claude` installed and on PATH?",
+                          : `Is \`${agentLabel}\` installed and on PATH?`,
                         duration: 8000,
                       });
                     } else {

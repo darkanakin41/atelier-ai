@@ -416,7 +416,38 @@ describe("UsageView", () => {
     mockInvoke({ localUsage: { days: [usageDay(TODAY, "claude-sonnet-4-6", 1_000_000, "s1")], files: [] } });
     render(<UsageView onClose={onClose} />);
     expect(await screen.findByText("$3.00 of $10.00")).toBeInTheDocument();
-    expect(screen.getByText("On track")).toBeInTheDocument();
+    expect(screen.getByText("30% used")).toBeInTheDocument();
+  });
+
+  it("shows how fresh the usage data is and which machines it covers", async () => {
+    mockInvoke({ localUsage: { days: [], files: [] } });
+    render(<UsageView onClose={onClose} />);
+    await screen.findByText("No sessions ran today.");
+    expect(screen.getByTestId("usage-freshness")).toHaveTextContent(/Updated .* · this machine/);
+  });
+
+  it("marks the tiles partial when a machine fails", async () => {
+    invoke.mockImplementation((cmd: string) => {
+      if (cmd === "read_local_usage") return Promise.reject(new Error("boom"));
+      return Promise.resolve(UNAVAILABLE);
+    });
+    render(<UsageView onClose={onClose} />);
+    expect(await screen.findAllByText("Partial · excludes this machine")).toHaveLength(4);
+  });
+
+  it("names the next action when the workspace rollup is empty", async () => {
+    const onOpenWorkspace = vi.fn();
+    useWorkspaces.setState({
+      workspaces: [
+        { id: "ws-1", type: "workbench", name: "Frontend", folder: "/p", agentId: "claude", projectId: "p1", createdAt: 1, sessionCount: 0 },
+      ],
+      layouts: {},
+    });
+    mockInvoke({ localUsage: { days: [], files: [] } });
+    render(<UsageView onClose={onClose} onOpenWorkspace={onOpenWorkspace} />);
+    expect(await screen.findByText("No cost recorded in this range")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Open a workspace" }));
+    expect(onOpenWorkspace).toHaveBeenCalledWith("ws-1");
   });
 
   it("scopes the budget meter's spend to the selected machine", async () => {

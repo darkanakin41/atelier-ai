@@ -42,6 +42,7 @@ import { ThemeSelect } from "@/components/molecules/ThemeSelect";
 import { Eyebrow } from "@/components/atoms/Eyebrow";
 import { FieldLabel } from "@/components/atoms/FieldLabel";
 import { useSettings } from "@/store/settings";
+import { useNotificationPermission } from "@/lib/useNotificationPermission";
 import { SETTINGS_TABS, SETTINGS_TAB_GROUPS } from "@/lib/settingsTabs";
 import { cn } from "@/lib/utils";
 import { DEFAULT_UI_SCALE, MAX_UI_SCALE, MIN_UI_SCALE, clampUiScale } from "@/lib/uiScale";
@@ -73,6 +74,7 @@ export function SettingsScreen({
   const usageBudgetUsd = settings.usageBudgetUsd ?? 0;
   const uiScale = clampUiScale(settings.uiScale ?? DEFAULT_UI_SCALE);
   const set = (patch: Partial<typeof n>) => settings.update({ notifications: { ...n, ...patch } });
+  const notificationPermission = useNotificationPermission(activeTab === "notifications");
   const [fontSizeDraft, setFontSizeDraft] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   const headingRef = useRef<HTMLHeadingElement>(null);
@@ -389,6 +391,7 @@ export function SettingsScreen({
         <ToggleRow
           id="notif-enabled"
           label="Enable notifications"
+          helper="The notification center always records blocked, finished and exited events. These settings control how Atelier gets your attention."
           checked={n.enabled}
           modified={n.enabled !== DEFAULT_NOTIFICATIONS_ENABLED}
           onReset={() => set({ enabled: DEFAULT_NOTIFICATIONS_ENABLED })}
@@ -398,6 +401,7 @@ export function SettingsScreen({
           <Eyebrow as="legend" tone="field">Notify me when</Eyebrow>
           <ToggleRow id="notif-blocked" label="Agent is blocked" checked={n.onBlocked} disabled={!n.enabled} onChange={(v) => set({ onBlocked: v })} />
           <ToggleRow id="notif-done" label="Agent finishes a task" checked={n.onDone} disabled={!n.enabled} onChange={(v) => set({ onDone: v })} />
+          <ToggleRow id="notif-exited" label="Agent exits" checked={n.onExited} disabled={!n.enabled} onChange={(v) => set({ onExited: v })} />
         </fieldset>
         <fieldset className="m-0 flex flex-col gap-4 border-t-0 border-r-0 border-b-0 border-l border-border/40 p-0 pl-4">
           <Eyebrow as="legend" tone="field">Delivery</Eyebrow>
@@ -407,6 +411,34 @@ export function SettingsScreen({
             <ToggleRow id="notif-system-unfocused" label="Only when window unfocused" checked={n.systemOnlyWhenUnfocused} disabled={!n.enabled || !n.system} onChange={(v) => set({ systemOnlyWhenUnfocused: v })} />
           </div>
           <ToggleRow id="notif-sound" label="Play sound" checked={n.sound} disabled={!n.enabled} onChange={(v) => set({ sound: v })} />
+          <div className="flex flex-col gap-1.5">
+            <div className="flex items-center gap-2">
+              <Button
+                variant="outline"
+                size="xs"
+                onClick={() => void notificationPermission.sendTest()}
+                disabled={notificationPermission.sending || notificationPermission.state === "checking"}
+              >
+                Send test notification
+              </Button>
+              <span className="font-mono text-xs text-subtle-foreground">
+                {notificationPermission.state === "checking" && "Checking OS permission…"}
+                {notificationPermission.state === "granted" && "Allowed by your OS."}
+                {notificationPermission.state === "denied" && "Blocked by your OS."}
+                {notificationPermission.state === "unavailable" && "Permission state unavailable."}
+              </span>
+            </div>
+            {notificationPermission.state === "denied" && (
+              <p role="status" className="font-mono text-xs text-destructive">
+                System notifications are blocked. Allow Atelier in your OS notification settings to receive them.
+              </p>
+            )}
+            {notificationPermission.state === "unavailable" && (
+              <p role="status" className="font-mono text-xs text-subtle-foreground">
+                Atelier couldn&apos;t read the OS notification permission on this platform.
+              </p>
+            )}
+          </div>
         </fieldset>
       </>
     ),

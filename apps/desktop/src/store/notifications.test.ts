@@ -13,7 +13,7 @@ vi.mock("@tauri-apps/plugin-store", () => ({
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn().mockResolvedValue(undefined) }));
 vi.mock("sonner", () => ({ toast: Object.assign(vi.fn(), { dismiss: vi.fn() }) }));
 
-const { useNotifications, useUnreadNotificationCount, isEventUnread, isEventStale, buildNotificationEvent } =
+const { useNotifications, useUnreadNotificationCount, countUnread, isEventUnread, isEventStale, buildNotificationEvent } =
   await import("./notifications");
 const { useWorkspaces, sessionStatusMapOf, sessionUnreadMapOf } = await import("./workspaces");
 
@@ -208,6 +208,25 @@ describe("useUnreadNotificationCount", () => {
     useNotifications.getState().push({ type: "done", workspaceId: "w1", message: "b" });
     const { result } = renderHook(() => useUnreadNotificationCount());
     expect(result.current).toBe(2);
+  });
+
+  it("coalesces several unread events from the same session into one", () => {
+    useNotifications.getState().push({ type: "blocked", workspaceId: "w-coalesce", paneId: "ca", message: "a" });
+    useNotifications.getState().push({ type: "done", workspaceId: "w-coalesce", paneId: "ca", message: "b" });
+    useNotifications.getState().push({ type: "done", workspaceId: "w-coalesce", paneId: "cb", message: "c" });
+    const { result } = renderHook(() => useUnreadNotificationCount());
+    expect(result.current).toBe(2);
+  });
+
+  it("countUnread counts distinct sessions and keeps unaddressable events apart", () => {
+    const events = [
+      { id: "e1", type: "blocked", workspaceId: "w1", paneId: "s1", message: "a", timestamp: 1, read: false },
+      { id: "e2", type: "done", workspaceId: "w1", paneId: "s1", message: "b", timestamp: 2, read: false },
+      { id: "e3", type: "done", workspaceId: "w2", paneId: "s1", message: "c", timestamp: 3, read: false },
+      { id: "e4", type: "done", workspaceId: "w2", message: "d", timestamp: 4, read: false },
+      { id: "e5", type: "done", workspaceId: "w2", message: "e", timestamp: 5, read: true },
+    ];
+    expect(countUnread(events, {}, {})).toBe(3);
   });
 
   it("marking one event read reduces the count", () => {
