@@ -55,6 +55,7 @@ beforeEach(() => {
     notifications: DEFAULT_NOTIFICATIONS,
     defaultLaunchOptions: { model: "sonnet", planMode: false },
     telemetryEnabled: false,
+    checkUpdates: true,
     billingPlan: "apiCredits" as const,
     usageBudgetUsd: 0,
     onboardingTipsDismissed: false,
@@ -168,6 +169,7 @@ describe("useSettings.update", () => {
       previewBrowserPath: undefined,
       telemetryEnabled: false,
       lastSeenVersion: undefined,
+      checkUpdates: true,
       billingPlan: "apiCredits",
       usageBudgetUsd: 0,
       onboardingTipsDismissed: false,
@@ -322,6 +324,21 @@ describe("lastSeenVersion", () => {
     mockGet.mockResolvedValueOnce({ lastSeenVersion: "2.0.15" });
     await useSettings.getState().load();
     expect(useSettings.getState().lastSeenVersion).toBe("2.0.15");
+  });
+});
+
+describe("checkUpdates", () => {
+  it("defaults to on when nothing is saved", async () => {
+    mockGet.mockResolvedValueOnce({});
+    await useSettings.getState().load();
+    expect(useSettings.getState().checkUpdates).toBe(true);
+  });
+
+  it("persists turning it off through update()", async () => {
+    mockSet.mockResolvedValue(undefined);
+    mockSave.mockResolvedValue(undefined);
+    await useSettings.getState().update({ checkUpdates: false });
+    expect(mockSet).toHaveBeenCalledWith("settings", expect.objectContaining({ checkUpdates: false }));
   });
 });
 

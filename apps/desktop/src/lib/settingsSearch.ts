@@ -29,7 +29,7 @@ export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
   { id: "machines", tab: "machines", keywords: ["Machines", "Add host", "Import from SSH config", "accounts", "SSH hosts", "remote", "login"] },
   { id: "notifications", tab: "notifications", keywords: ["Notifications", "Enable notifications", "Agent is blocked", "Agent finishes a task", "In-app toast", "System notification", "Only when window unfocused", "Play sound"] },
   { id: "keyboard", tab: "keyboard", keywords: ["Keyboard shortcuts", "keybindings", "hotkeys"] },
-  { id: "about", tab: "about", keywords: ["About", "Current version", "changelog", "what's new", "Diagnostics", "logs"] },
+  { id: "about", tab: "about", keywords: ["About", "Current version", "changelog", "what's new", "Diagnostics", "logs", "Updates", "Check for updates"] },
 ];
 
 const SHORTCUT_GROUPS = shortcutsByScope();

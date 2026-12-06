@@ -42,6 +42,7 @@ pub mod status_integration;
 pub mod status_plugin_js;
 pub mod status_watch;
 pub mod system;
+pub mod updates;
 pub mod tray;
 pub mod run_config;
 pub mod usage;

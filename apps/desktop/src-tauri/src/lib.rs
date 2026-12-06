@@ -42,6 +42,16 @@ fn remove_orphaned_chat_store(app_data_dir: &std::path::Path) {
     let _ = std::fs::remove_file(app_data_dir.join("chat-messages.json"));
 }
 
+// Also run by the updater, which on Windows ends the process itself to start the installer, without a RunEvent::Exit.
+pub(crate) fn flush_before_exit(app_handle: &tauri::AppHandle) {
+    app_handle
+        .state::<commands::scrollback::ScrollbackLocks>()
+        .flush_all_blocking();
+    if let Some(client) = sentry::Hub::current().client() {
+        client.close(Some(std::time::Duration::from_secs(2)));
+    }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     // A re-invocation of this same binary as a hook subprocess (see
@@ -58,6 +68,7 @@ pub fn run() {
         .plugin(tauri_plugin_clipboard_manager::init())
         .plugin(tauri_plugin_http::init())
         .plugin(tauri_plugin_notification::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(|app| {
             // Sentry is opt-in (Settings → General → Privacy, @/store/settings.ts's
             // `telemetryEnabled`) — read the same settings.json the frontend
@@ -190,6 +201,8 @@ pub fn run() {
             commands::system::get_hostname,
             commands::system::is_port_listening,
             commands::system::get_app_diagnostics,
+            commands::updates::check_update,
+            commands::updates::install_update,
             commands::ssh::read_ssh_hosts,
             commands::ssh::remote_ls,
             commands::ssh::preview_ssh_forward_open,
@@ -347,12 +360,7 @@ pub fn run() {
             // scrollback writer still holding buffered-but-unflushed bytes
             // would lose them.
             if let tauri::RunEvent::Exit = event {
-                app_handle
-                    .state::<commands::scrollback::ScrollbackLocks>()
-                    .flush_all_blocking();
-                if let Some(client) = sentry::Hub::current().client() {
-                    client.close(Some(std::time::Duration::from_secs(2)));
-                }
+                flush_before_exit(app_handle);
             }
         });
 }

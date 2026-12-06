@@ -16,9 +16,20 @@ type StatusBarProps = {
   // change the flex column's child count and reflow/resize the terminal
   // area (and its live PTYs) mounted behind the overlay (#370).
   hidden?: boolean;
+  version?: string;
+  onOpenChangelog?: () => void;
 };
 
-export function StatusBar({ sessionCount, activeModel, activeIdentity, sessionStats, sessionWorking = false, hidden = false }: StatusBarProps) {
+export function StatusBar({
+  sessionCount,
+  activeModel,
+  activeIdentity,
+  sessionStats,
+  sessionWorking = false,
+  hidden = false,
+  version,
+  onOpenChangelog,
+}: StatusBarProps) {
   const modelLabel = activeModel ? `model: ${activeModel}` : null;
   return (
     <div
@@ -38,6 +49,16 @@ export function StatusBar({ sessionCount, activeModel, activeIdentity, sessionSt
         {modelLabel}
       </span>
       {sessionStats && <StatusBarSessionStats stats={sessionStats} working={sessionWorking} />}
+      {version && (
+        <button
+          type="button"
+          onClick={onOpenChangelog}
+          title="Open the changelog"
+          className="text-subtle-foreground hover:text-foreground hover:underline"
+        >
+          v{version}
+        </button>
+      )}
     </div>
   );
 }

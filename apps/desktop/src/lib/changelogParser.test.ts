@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { parseChangelog, compareVersions, deriveProjectUrl } from "./changelogParser";
+import { parseChangelog, compareVersions, deriveProjectUrl, entriesSince } from "./changelogParser";
 
 describe("parseChangelog", () => {
   it("returns an empty array when there are no entries", () => {
@@ -170,5 +170,18 @@ describe("deriveProjectUrl", () => {
 
   it("returns null for an unsafe URL scheme instead of trusting parsed file content", () => {
     expect(deriveProjectUrl("javascript:alert(1)/compare/x")).toBeNull();
+  });
+});
+
+describe("entriesSince", () => {
+  const entry = (version: string) => ({ version, compareUrl: null, date: "2026-01-01", body: "" });
+  const entries = ["2.10.0", "2.9.1", "2.9.0", "2.8.0"].map(entry);
+
+  it("keeps the versions after lastSeen up to current, newest first", () => {
+    expect(entriesSince(entries, "2.8.0", "2.9.1").map((e) => e.version)).toEqual(["2.9.1", "2.9.0"]);
+  });
+
+  it("is empty when nothing is newer than lastSeen", () => {
+    expect(entriesSince(entries, "2.10.0", "2.10.0")).toEqual([]);
   });
 });

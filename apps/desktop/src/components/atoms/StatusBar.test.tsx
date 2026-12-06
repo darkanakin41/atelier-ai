@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { render, screen, fireEvent } from "@testing-library/react";
 import { StatusBar } from "./StatusBar";
 import type { SessionStats } from "@/lib/sessionStats";
 
@@ -14,6 +14,18 @@ const stats: SessionStats = {
 };
 
 describe("StatusBar", () => {
+  it("shows the version, which opens the changelog", () => {
+    const onOpenChangelog = vi.fn();
+    render(<StatusBar sessionCount={0} version="2.43.3" onOpenChangelog={onOpenChangelog} />);
+    fireEvent.click(screen.getByRole("button", { name: "v2.43.3" }));
+    expect(onOpenChangelog).toHaveBeenCalled();
+  });
+
+  it("shows no version when none is known", () => {
+    render(<StatusBar sessionCount={0} />);
+    expect(screen.queryByRole("button")).toBeNull();
+  });
+
   it("renders '0 sessions' correctly", () => {
     render(<StatusBar sessionCount={0} />);
     expect(screen.getByText("0 sessions")).toBeDefined();

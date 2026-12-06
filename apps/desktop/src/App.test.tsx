@@ -413,6 +413,8 @@ vi.mock("@/components/organisms/ShortcutsModal", () => ({
     return <div />;
   },
 }));
+vi.mock("@/components/organisms/WhatsNewDialog", () => ({ WhatsNewDialog: () => null }));
+vi.mock("@/lib/useWhatsNew", () => ({ useWhatsNew: () => ({ open: false, entries: [], close: () => {} }) }));
 const launchApi = vi.hoisted(() => ({
   agentId: undefined as string | undefined,
   defaults: undefined as Record<string, unknown> | undefined,

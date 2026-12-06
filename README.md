@@ -41,6 +41,8 @@ pnpm build:desktop:windows
 
 Output bundles land in `apps/desktop/src-tauri/target/release/bundle/`.
 
+Releases ship from CI to [GitHub releases](https://github.com/darkanakin41/atelier-ai/releases), and installed apps update from there: see [`docs/releasing.md`](docs/releasing.md).
+
 ## Project layout
 
 pnpm monorepo:

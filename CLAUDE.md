@@ -9,6 +9,7 @@ Project documentation lives in `docs/`:
 - `docs/vision.md` — the short "what and why" (vision, problem)
 - `docs/architecture.md` — stack, monorepo layout, a "where things live" quick reference, components, PTY lifecycle, state flow, agent invocation
 - `docs/development.md` — prereqs, dev loop, gotchas, how to add agents / commands / components / plugins
+- `docs/releasing.md` — the release pipeline, in-app updates, and the updater signing key
 
 **Planning lives entirely in GitHub, not in docs.** Each version is a milestone; goals, scope, status, checklists, and open questions are issues. There is no roadmap or plan document in `docs/` — check the [milestones](https://github.com/darkanakin41/atelier-ai/milestones) for that.
 
