@@ -20,11 +20,11 @@ describe("agent capabilities", () => {
   });
 
   it("claude supports session resume", () => {
-    expect(AGENTS.claude.capabilities.supportsSessionResume).toBe(true);
+    expect(AGENTS.claude.capabilities.sessionResume).toBeDefined();
   });
 
-  it("opencode does not support session resume", () => {
-    expect(AGENTS.opencode.capabilities.supportsSessionResume).toBe(false);
+  it("opencode supports session resume", () => {
+    expect(AGENTS.opencode.capabilities.sessionResume).toBeDefined();
   });
 
   it("codex's TUI does not support the classifyScreen fallback", () => {
@@ -32,7 +32,7 @@ describe("agent capabilities", () => {
   });
 
   it("codex does not support session resume", () => {
-    expect(AGENTS.codex.capabilities.supportsSessionResume).toBe(false);
+    expect(AGENTS.codex.capabilities.sessionResume).toBeUndefined();
   });
 
   it("codex does not support model or plan-mode flags", () => {
@@ -749,8 +749,8 @@ describe("pi agent", () => {
     expect(decodeRemoteScript(result)).toContain("pi --model 'openai/gpt-5'");
   });
 
-  it("has no supportsSessionResume (Claude-only assign/resume path doesn't apply)", () => {
-    expect(AGENTS.pi.capabilities.supportsSessionResume).toBe(false);
+  it("has no sessionResume (the assign/resume path doesn't apply)", () => {
+    expect(AGENTS.pi.capabilities.sessionResume).toBeUndefined();
   });
 
   it("does not support the classifyScreen fallback (unverified TUI chrome)", () => {
@@ -810,12 +810,28 @@ describe("buildCommand claudeSession", () => {
     );
   });
 
-  it("never adds --session-id/--resume for an agent without supportsSessionResume", () => {
-    const result = buildCommand("opencode", "/p", undefined, undefined, undefined, undefined, {
+  it("never adds a session flag for an agent without sessionResume", () => {
+    const result = buildCommand("codex", "/p", undefined, undefined, undefined, undefined, {
       id: "55555555-5555-5555-5555-555555555555",
       resume: false,
     });
-    expect(result.args[3]).toBe(wrapLocal("opencode"));
+    expect(result.args[3]).toBe(wrapLocal("codex"));
+  });
+
+  it.each([false, true])("passes opencode --session with a ses_-prefixed id (resume: %s)", (resume) => {
+    const result = buildCommand("opencode", "/p", undefined, undefined, undefined, undefined, {
+      id: "55555555-5555-5555-5555-555555555555",
+      resume,
+    });
+    expect(result.args[3]).toBe(wrapLocal("opencode --session ses_55555555555555555555555555555555"));
+  });
+
+  it("quotes the formatted opencode session id on the remote (ssh) path", () => {
+    const result = buildCommand("opencode", "/srv", "host", undefined, undefined, undefined, {
+      id: "55555555-5555-5555-5555-555555555555",
+      resume: true,
+    });
+    expect(decodeRemoteScript(result)).toContain("opencode --session 'ses_55555555555555555555555555555555'");
   });
 });
 
