@@ -72,10 +72,6 @@ futures = "0.3"
 # no new crate to the dependency tree, just a direct version pin with a minimal feature set.
 image = { version = "0.25", default-features = false, features = ["png"] }
 
-[dev-dependencies]
-# A mock app runs the updater against a local server in the tests of commands/updates.rs.
-tauri = { version = "2", features = ["test"] }
-
 # Needed by lib.rs's ICoreWebView2Settings3::SetAreBrowserAcceleratorKeysEnabled call, which
 # stops WebView2 from swallowing Ctrl+F/Ctrl+P/F3 before they reach our own in-app search.
 # Versions match what tauri's "wry" feature already resolves transitively (see Cargo.lock).
