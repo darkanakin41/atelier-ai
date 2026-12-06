@@ -43,6 +43,7 @@ export const SHORTCUTS = [
   { id: "dashboard", label: "Home", scope: "global", keys: ["Ctrl+Shift+N"] },
   { id: "attention-queue", label: "Attention Queue", scope: "global", keys: ["Ctrl+Shift+A"] },
   { id: "focus-sidebar", label: "Focus workspace list", scope: "global", keys: ["Ctrl+Shift+E"] },
+  { id: "focus-cycle", label: "Move focus between terminal and workspace list (F6 again to return)", scope: "global", keys: ["F6"] },
   { id: "focus-terminal", label: "Focus active terminal (outside a terminal)", scope: "global", keys: ["Escape"] },
   { id: "show-shortcuts", label: "Show shortcuts (outside a terminal)", scope: "global", keys: ["?"] },
 
@@ -260,4 +261,27 @@ export function shortcutsByScope(): ShortcutGroup[] {
     title,
     shortcuts: SHORTCUTS.filter((s) => s.scope === scope).map((s) => getShortcut(s.id)),
   }));
+}
+
+/** Search the shortcut reference by label, scope, id or rendered chord. */
+export function filterShortcutGroups(groups: ShortcutGroup[], query: string): ShortcutGroup[] {
+  const needle = query.trim().toLowerCase();
+  if (!needle) return groups;
+  return groups
+    .map((group) => ({
+      ...group,
+      shortcuts: group.shortcuts.filter((shortcut) => {
+        const haystack = [
+          shortcut.label,
+          shortcut.id,
+          group.title,
+          ...shortcut.keys.map((chord) => formatChord(chord)),
+          ...shortcut.keys,
+        ]
+          .join(" ")
+          .toLowerCase();
+        return haystack.includes(needle);
+      }),
+    }))
+    .filter((group) => group.shortcuts.length > 0);
 }
