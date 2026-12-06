@@ -2765,9 +2765,8 @@ describe("toolbar breadcrumb", () => {
     expect(screen.queryByTestId("workspace-toolbar")).not.toBeInTheDocument();
     expect(screen.queryByText("local")).not.toBeInTheDocument();
     const breadcrumb = screen.getByRole("navigation", { name: "Breadcrumb" });
-    // The project/workspace segment collapses into the "…" menu, leaving the
-    // destination's own trail.
-    expect(within(breadcrumb).queryByText("My WB")).not.toBeInTheDocument();
+    // A short project > Settings > General trail stays fully visible.
+    expect(within(breadcrumb).getByText("My WB")).toBeInTheDocument();
     expect(within(breadcrumb).getByText("Settings")).toBeInTheDocument();
     expect(within(breadcrumb).getByText("General")).toBeInTheDocument();
   });
