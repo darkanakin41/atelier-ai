@@ -1,3 +1,30 @@
+## [2.45.0](https://github.com/darkanakin41/atelier-ai/compare/v2.44.0...v2.45.0) (2026-12-06)
+
+### Features
+
+* **desktop:** decide in place in the attention queue and escape the terminal ([3e7a0ee](https://github.com/darkanakin41/atelier-ai/commit/3e7a0ee27bd73602caba4391ec133aade9f5ff3f))
+* **desktop:** deliberate shell, Home IA and richer status bar ([0d83f31](https://github.com/darkanakin41/atelier-ai/commit/0d83f310e71b4accdac9292665bfd7e3486f1d62))
+* **desktop:** honest notification, usage and boot states ([95f34be](https://github.com/darkanakin41/atelier-ai/commit/95f34bee3e1bf5d851013c01c4d3a29629e220d1))
+* **desktop:** resume opencode sessions across relaunches ([b46b8eb](https://github.com/darkanakin41/atelier-ai/commit/b46b8eb3fbe156470ce65f246f4ae7d3151d8c9c))
+* **desktop:** review mode and shared panel headers ([e83800f](https://github.com/darkanakin41/atelier-ai/commit/e83800fe9e088edc3de303a143e0f0bf6b5b2ccf))
+* **ui:** design foundation — type ramp, UI scale, light theme, targets ([9e0b4b5](https://github.com/darkanakin41/atelier-ai/commit/9e0b4b50f8640ca9baaee0cbce931b2cee9173c0)), closes [#eeedeb](https://github.com/darkanakin41/atelier-ai/issues/eeedeb)
+
+### Bug Fixes
+
+* **desktop:** launch opencode without the removed tui subcommand ([8bb124c](https://github.com/darkanakin41/atelier-ai/commit/8bb124c6b0e8a9a554958c62077196e61c68e5d4))
+* **desktop:** use jsdom's localStorage in tests on node 25+ ([96b19ad](https://github.com/darkanakin41/atelier-ai/commit/96b19ad1503f87c9d84552a1cab9e16798a80691))
+* **ui:** polish merged breadcrumb, queue rail and approval options ([7d8e45e](https://github.com/darkanakin41/atelier-ai/commit/7d8e45ee4931d010d9dbc30098624a2574f1c93c))
+
+### Documentation
+
+* **changelog:** sync v2.44.0 [skip ci] ([d4e7b4b](https://github.com/darkanakin41/atelier-ai/commit/d4e7b4bf7fc4d2a828552f084ba1ca7656e8fb8d))
+* reflect merged shell, queue and state changes ([ab3dec3](https://github.com/darkanakin41/atelier-ai/commit/ab3dec3d565bf1ae01e1dc9b9cd3770c5ffe62ca))
+
+### Tests
+
+* **desktop:** give the diff tab tests a valid npm scripts payload ([650b205](https://github.com/darkanakin41/atelier-ai/commit/650b2052b5fc97f91fe26db028181e577e0ebb4f))
+* **ui:** expect the short project trail to stay visible ([3ad8f5c](https://github.com/darkanakin41/atelier-ai/commit/3ad8f5c18aa9d72be6bdb503334bbf2a385e297e))
+
 ## [2.44.0](https://github.com/darkanakin41/atelier-ai/compare/v2.43.3...v2.44.0) (2026-12-06)
 
 ### Features
