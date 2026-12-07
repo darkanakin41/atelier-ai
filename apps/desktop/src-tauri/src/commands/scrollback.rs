@@ -79,7 +79,7 @@ impl ScrollbackLocks {
     }
 
     // Flushes every still-open session's buffered writer, in no particular
-    // order. Called once on app shutdown (lib.rs's RunEvent::Exit) to catch
+    // order. Called once on app shutdown (lib.rs's flush_before_exit) to catch
     // any pane still running (and so still holding its writer open) when the
     // app quits — a pane whose PTY session already exited was already closed
     // via close_blocking and holds no buffer to flush.
@@ -91,9 +91,15 @@ impl ScrollbackLocks {
             .keys()
             .cloned()
             .collect();
-        for id in ids {
-            flush_blocking(self, &id);
-        }
+        // The Windows updater calls this from an async command, where tokio's
+        // blocking_lock panics; a plain thread is outside the runtime.
+        std::thread::scope(|scope| {
+            scope.spawn(|| {
+                for id in ids {
+                    flush_blocking(self, &id);
+                }
+            });
+        });
     }
 
     // Removes `id`'s entry only if nothing besides this map currently holds a
@@ -528,6 +534,25 @@ mod tests {
 
         let _ = std::fs::remove_file(&path_a);
         let _ = std::fs::remove_file(&path_b);
+    }
+
+    // The updater runs the exit flush from inside an async command on Windows,
+    // where a tokio blocking_lock panics and the installer never starts.
+    #[test]
+    fn flush_all_blocking_works_inside_the_async_runtime() {
+        let dir = std::env::temp_dir().join(format!("atelier-scrollback-test-flushasync-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("async.bin");
+        let _ = std::fs::remove_file(&path);
+        let locks = ScrollbackLocks::default();
+        append_bytes_blocking_at(&path, &locks, "id", b"hi").unwrap();
+
+        tokio::runtime::Runtime::new()
+            .unwrap()
+            .block_on(async { locks.flush_all_blocking() });
+
+        assert_eq!(std::fs::read(&path).unwrap(), b"hi");
+        let _ = std::fs::remove_file(&path);
     }
 
     // scrollback_clear's contract (verified here at the writer-slot level
