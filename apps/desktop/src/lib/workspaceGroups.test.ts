@@ -39,10 +39,18 @@ describe("groupWorkspaces", () => {
     expect(groups).toEqual([]);
   });
 
-  it("renders a group for a project with zero workspaces", () => {
+  it("does not render a group for a project with zero workspaces", () => {
+    const empty = makeProject({ id: "p1", name: "Empty" });
+    const active = makeProject({ id: "p2", name: "Active" });
+    const { groups } = groupWorkspaces([makeWs({ projectId: "p2" })], [empty, active], idle);
+    expect(groups.map((g) => g.key)).toEqual(["p2"]);
+  });
+
+  it("renders a group for an empty project again once a workspace is added to it", () => {
     const project = makeProject({ id: "p1", name: "Atelier" });
-    const { groups } = groupWorkspaces([], [project], idle);
-    expect(groups).toEqual([{ kind: "project", key: "p1", label: "Atelier", host: undefined, workspaces: [], blockedCount: 0, workingCount: 0 }]);
+    expect(groupWorkspaces([], [project], idle).groups).toEqual([]);
+    const ws = makeWs({ projectId: "p1" });
+    expect(groupWorkspaces([ws], [project], idle).groups.map((g) => g.key)).toEqual(["p1"]);
   });
 
   it("does not render an empty group for a project whose only workspaces are pinned", () => {

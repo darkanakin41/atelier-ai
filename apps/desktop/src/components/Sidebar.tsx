@@ -21,7 +21,6 @@ import { BLOCKED_BADGE_CLASSES } from "@/lib/blockedBadgeClasses";
 import { ATTENTION_BUTTON_CLASSES } from "@/lib/attentionButtonClasses";
 import { groupWorkspaces, groupRollup } from "@/lib/workspaceGroups";
 import { WorkspaceGroupHeader } from "@/components/molecules/WorkspaceGroupHeader";
-import { EmptyProjectGroup } from "@/components/molecules/EmptyProjectGroup";
 import { SegmentedControl } from "@/components/molecules/SegmentedControl";
 import { StatusDot } from "@/components/atoms/StatusDot";
 import { sessionLabel } from "@/lib/sessionLabel";
@@ -44,9 +43,6 @@ const SCOPE_LABELS: Record<WorkspaceScope, string> = { all: "All", local: "Local
 
 type SidebarProps = {
   onNewWorkspace: () => void;
-  // Opens the shared New workspace dialog pre-scoped to a project (the
-  // empty-group affordance used to redirect to the project screen instead).
-  onNewWorkspaceInProject?: (projectId: string) => void;
   onOpenWorkspace: (id: string) => void;
   // Opens a specific session inside a workspace (the session layer under the
   // active workspace's row). Optional so the sidebar still renders without it.
@@ -68,7 +64,6 @@ type SidebarProps = {
 
 export function Sidebar({
   onNewWorkspace,
-  onNewWorkspaceInProject,
   onOpenWorkspace,
   onOpenSession,
   width,
@@ -510,18 +505,7 @@ export function Sidebar({
                     toggleId={groupToggleId(group.key)}
                   />
                   {!collapsed && (
-                    group.workspaces.length === 0 ? (
-                      q ? null : (
-                        <div id={panelId}>
-                          <EmptyProjectGroup
-                            projectLabel={group.label}
-                            onNewWorkspace={() => onNewWorkspaceInProject?.(group.key)}
-                          />
-                        </div>
-                      )
-                    ) : (
-                      <ul id={panelId} className="flex flex-col">{visibleGroupWorkspaces.map((ws, i) => renderRow(ws, i))}</ul>
-                    )
+                    <ul id={panelId} className="flex flex-col">{visibleGroupWorkspaces.map((ws, i) => renderRow(ws, i))}</ul>
                   )}
                 </div>
               );

@@ -127,22 +127,6 @@ describe("Sidebar keyboard navigation (#282)", () => {
     expect(document.activeElement).toBe(toggle);
   });
 
-  it("ArrowLeft on a button that is neither a row nor the group's own toggle does not collapse the group", () => {
-    mockWorkspaces = [];
-    mockProjects = [{ id: "p1", name: "Empty Project" }];
-    render(<Sidebar {...PROPS} />);
-
-    // The empty group's "New workspace" affordance sits inside the same
-    // data-group-key container as the row list, but must not be treated as a
-    // roving-tabindex target — only rows and the group's own toggle are.
-    const newWorkspaceButton = screen.getByText("New workspace").closest("button") as HTMLElement;
-    newWorkspaceButton.focus();
-    fireEvent.keyDown(newWorkspaceButton, { key: "ArrowLeft" });
-
-    expect(screen.getByText("Empty Project")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /^Collapse / })).toBeInTheDocument();
-  });
-
   it("Space on a focused row is left to the browser's native activation, not swallowed as type-ahead", () => {
     mockWorkspaces = [makeWorkspace({ id: "ws-1", name: "Row A", projectId: "p1" })];
     render(<Sidebar {...PROPS} />);

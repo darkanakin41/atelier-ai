@@ -289,7 +289,7 @@ function App() {
   const [newWorkspaceContext, setNewWorkspaceContext] = useState<{ projectId?: string; host?: string }>({});
   const openNewWorkspace = useCallback((context: { projectId?: string; host?: string } = {}) => {
     // A global launch pre-fills the current project/machine; an explicit
-    // context (empty project group, machine card) always wins.
+    // context (machine card) always wins.
     const hasContext = context.projectId !== undefined || context.host !== undefined;
     setNewWorkspaceContext(
       hasContext ? context : { projectId: activeWorkspace?.projectId, host: activeWorkspace?.remoteHost },
@@ -1097,7 +1097,6 @@ function App() {
       <div ref={layoutRowRef} className="flex flex-1 overflow-hidden">
         <Sidebar
           onNewWorkspace={() => openNewWorkspace()}
-          onNewWorkspaceInProject={(projectId) => openNewWorkspace({ projectId })}
           onOpenWorkspace={handleOpenWorkspace}
           width={effectiveSidebarWidth}
           collapsed={sidebarCollapsed}
