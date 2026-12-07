@@ -1,3 +1,13 @@
+## [2.45.1](https://github.com/darkanakin41/atelier-ai/compare/v2.45.0...v2.45.1) (2026-12-07)
+
+### Bug Fixes
+
+* **desktop:** flush scrollback outside the async runtime before updating ([6a823f2](https://github.com/darkanakin41/atelier-ai/commit/6a823f2f68470c32a35e02f046150855a168a4a1))
+
+### Documentation
+
+* **changelog:** sync v2.45.0 [skip ci] ([531ccdf](https://github.com/darkanakin41/atelier-ai/commit/531ccdf2a556cf930144c9354359f4e1f36f5b4a))
+
 ## [2.45.0](https://github.com/darkanakin41/atelier-ai/compare/v2.44.0...v2.45.0) (2026-12-06)
 
 ### Features
