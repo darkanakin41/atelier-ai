@@ -100,7 +100,7 @@ when adding to it.
 
 ### Console windows flash on Windows during a session
 
-On Windows you may see small console windows flash open and closed while a session is running, often in bursts — most noticeably when the agent runs several git commands in a row. **This is not Atelier.** Atelier's local git status/diff run in-process via libgit2 (no subprocess — see `commands/workspace_tools.rs`), and every subprocess it *does* spawn (`ssh`, JetBrains launch) sets `CREATE_NO_WINDOW`. Modifying a watched file triggers the watcher → git refresh with no window, so the file list is not the cause.
+On Windows you may see small console windows flash open and closed while a session is running, often in bursts — most noticeably when the agent runs several git commands in a row. **This is not Atelier.** Atelier's local git status/diff run in-process via libgit2 (no subprocess — see `commands/workspace_tools.rs`), and every subprocess it *does* spawn (`ssh`) sets `CREATE_NO_WINDOW`. Modifying a watched file triggers the watcher → git refresh with no window, so the file list is not the cause.
 
 The flashes come from the **agent running inside the terminal**: Claude Code's Bash/PowerShell tool spawns child processes (e.g. `git.exe`) on Windows without `windowsHide` / `CREATE_NO_WINDOW`, so the OS allocates a visible console per invocation — hence the bursts during git-heavy steps.
 

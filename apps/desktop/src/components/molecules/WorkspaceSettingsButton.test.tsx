@@ -5,14 +5,12 @@ import type { Workspace } from "@/store/workspaces";
 import { Settings2 } from "lucide-react";
 import { renderWithTooltip } from "@/test/renderWithProviders";
 
-const { mockUpdateAgent, mockTogglePin, mockToggleMute, mockRevealPanel, mockRequestEnvEdit, mockRename, mockDeleteWorkspace } = vi.hoisted(() => ({
+const { mockUpdateAgent, mockTogglePin, mockToggleMute, mockRename, mockDeleteWorkspace } = vi.hoisted(() => ({
   mockRename: vi.fn(() => Promise.resolve()),
   mockDeleteWorkspace: vi.fn(() => Promise.resolve()),
   mockUpdateAgent: vi.fn(),
   mockTogglePin: vi.fn(),
   mockToggleMute: vi.fn(),
-  mockRevealPanel: vi.fn(),
-  mockRequestEnvEdit: vi.fn(),
 }));
 
 vi.mock("@/store/workspaces", () => ({
@@ -21,8 +19,6 @@ vi.mock("@/store/workspaces", () => ({
       updateAgent: typeof mockUpdateAgent;
       togglePin: typeof mockTogglePin;
       toggleMute: typeof mockToggleMute;
-      revealPanel: typeof mockRevealPanel;
-      requestEnvEdit: typeof mockRequestEnvEdit;
       rename: typeof mockRename;
     }) => unknown,
   ) =>
@@ -31,8 +27,6 @@ vi.mock("@/store/workspaces", () => ({
       updateAgent: mockUpdateAgent,
       togglePin: mockTogglePin,
       toggleMute: mockToggleMute,
-      revealPanel: mockRevealPanel,
-      requestEnvEdit: mockRequestEnvEdit,
     }),
 }));
 
@@ -78,7 +72,6 @@ describe("WorkspaceSettingsButton", () => {
     await user.click(screen.getByRole("button", { name: "Workspace settings" }));
 
     expect(screen.getByRole("menu")).toBeInTheDocument();
-    expect(screen.getByRole("menuitem", { name: "Environment…" })).toBeInTheDocument();
     expect(screen.getByRole("menuitem", { name: "Launch defaults…" })).toBeInTheDocument();
     expect(screen.getByRole("menuitem", { name: "Move to project…" })).toBeInTheDocument();
   });
@@ -111,19 +104,6 @@ describe("WorkspaceSettingsButton", () => {
 
     expect(mockToggleMute).toHaveBeenCalledWith("ws-1");
     expect(screen.queryByRole("menu")).not.toBeInTheDocument();
-  });
-
-  it("forwards onOpen to the underlying menu", async () => {
-    const user = userEvent.setup();
-    const onOpen = vi.fn();
-    render(
-      <WorkspaceSettingsButton workspace={makeWorkspace()} icon={Settings2} label="Workspace settings" onOpen={onOpen} />,
-    );
-
-    await user.click(screen.getByRole("button", { name: "Workspace settings" }));
-    await user.click(screen.getByRole("menuitem", { name: "Environment…" }));
-
-    expect(onOpen).toHaveBeenCalledTimes(1);
   });
 
   it("shows a tooltip with the given text when tooltip is provided", async () => {

@@ -215,7 +215,7 @@ pub async fn install(cfg: &'static JsonHookConfig, host: Option<String>, config_
         Some(host) => {
             let remote_path = remote_settings_path(cfg, config_dir.as_deref());
             let text = String::from_utf8_lossy(
-                &crate::commands::skills::ssh_run(&host, &format!("cat {remote_path} 2>/dev/null"))?,
+                &crate::commands::ssh::ssh_run(&host, &format!("cat {remote_path} 2>/dev/null"))?,
             )
             .to_string();
             let mut json = load_json(&text);
@@ -243,7 +243,7 @@ pub async fn uninstall(cfg: &'static JsonHookConfig, host: Option<String>, confi
         Some(host) => {
             let remote_path = remote_settings_path(cfg, config_dir.as_deref());
             let text = String::from_utf8_lossy(
-                &crate::commands::skills::ssh_run(&host, &format!("cat {remote_path} 2>/dev/null"))?,
+                &crate::commands::ssh::ssh_run(&host, &format!("cat {remote_path} 2>/dev/null"))?,
             )
             .to_string();
             if text.trim().is_empty() { return Ok(()); }

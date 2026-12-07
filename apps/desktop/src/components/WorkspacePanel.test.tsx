@@ -1,8 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { screen, act, fireEvent, waitFor, within } from "@testing-library/react";
+import { screen, act, fireEvent, waitFor } from "@testing-library/react";
 import { renderWithTooltip as render } from "@/test/renderWithProviders";
 import { useSettings } from "@/store/settings";
-import { decodeRemoteScript } from "@/test/decodeRemoteScript";
 import React from "react";
 
 // DiffPanel's file/hunk lists are virtualized (@tanstack/react-virtual), which
@@ -18,7 +17,6 @@ vi.mock("@tanstack/react-virtual", async () => {
 // ---------------------------------------------------------------------------
 const {
   mockWorkspaces,
-  mockUpdateLaunchDefaults,
   mockOpenFile,
   mockLayouts,
   mockLastFocusedTerminalPane,
@@ -26,14 +24,10 @@ const {
   mockOpenPreviewPane,
   mockPreviewUrls,
   mockPreviewDetections,
-  mockEnvEditRequest,
-  mockViewSkills,
-  mockLoadSkillContent,
 } = vi.hoisted(() => ({
   mockWorkspaces: {
-    current: [] as { id: string; launchDefaults?: { model?: string; accountId?: string }; env?: Record<string, string>; projectId?: string }[],
+    current: [] as { id: string }[],
   },
-  mockUpdateLaunchDefaults: vi.fn(),
   mockOpenFile: vi.fn(),
   mockLayouts: { current: {} as Record<string, { root: unknown; activeSessionId?: string }> },
   mockLastFocusedTerminalPane: { current: {} as Record<string, string> },
@@ -41,9 +35,6 @@ const {
   mockOpenPreviewPane: vi.fn(),
   mockPreviewUrls: { current: {} as Record<string, string | null> },
   mockPreviewDetections: { current: {} as Record<string, string> },
-  mockEnvEditRequest: { current: {} as Record<string, number> },
-  mockViewSkills: vi.fn(),
-  mockLoadSkillContent: vi.fn(),
 }));
 
 // ---------------------------------------------------------------------------
@@ -60,11 +51,6 @@ vi.mock("@tauri-apps/api/event", () => ({
     return Promise.resolve(() => {});
   }),
 }));
-const { mockOpenPath, mockRevealItemInDir } = vi.hoisted(() => ({
-  mockOpenPath: vi.fn(),
-  mockRevealItemInDir: vi.fn(),
-}));
-vi.mock("@tauri-apps/plugin-opener", () => ({ openPath: mockOpenPath, revealItemInDir: mockRevealItemInDir }));
 vi.mock("@tauri-apps/plugin-store", () => ({
   LazyStore: class {
     get = vi.fn();
@@ -81,9 +67,7 @@ vi.mock("@/store/workspaces", () => {
     openFile: mockOpenFile,
     previewUrls: mockPreviewUrls.current,
     previewDetections: mockPreviewDetections.current,
-    envEditRequest: mockEnvEditRequest.current,
     openPreviewPane: mockOpenPreviewPane,
-    updateLaunchDefaults: mockUpdateLaunchDefaults,
   });
   return {
     useWorkspaces: Object.assign((sel: (s: ReturnType<typeof state>) => unknown) => sel(state()), {
@@ -92,33 +76,6 @@ vi.mock("@/store/workspaces", () => {
     TERMINAL_PANE_KINDS: new Set(["agent", "terminal", "script"]),
   };
 });
-
-const mockSkillRows = [
-  { name: "pdf-tools", description: "PDF", user: undefined, project: { present: true, hash: "h2" }, badge: "local" as const },
-  { name: "evil\nrm -rf /", description: "Malicious", user: undefined, project: { present: true, hash: "h3" }, badge: "local" as const },
-  {
-    name: "capture-note",
-    description: "Save a note",
-    user: undefined,
-    project: undefined,
-    plugin: { present: true, hash: "h4", plugin: "obsidian-tools", source: "obsidian-tools (dark-tools)" },
-    badge: "plugin" as const,
-  },
-];
-
-vi.mock("@/store/skills", () => ({
-  useSkills: (sel: (s: unknown) => unknown) =>
-    sel({
-      rows: mockSkillRows,
-      status: "idle",
-      content: {},
-      view: mockViewSkills,
-      refresh: vi.fn(),
-      loadContent: mockLoadSkillContent,
-    }),
-  skillContentKey: (name: string, scope: string, folder: string, remoteHost: string | null) =>
-    `${scope}|${folder}|${remoteHost ?? ""}|${name}`,
-}));
 
 const { mockAddRecentFile } = vi.hoisted(() => ({ mockAddRecentFile: vi.fn() }));
 
@@ -138,27 +95,6 @@ vi.mock("@/components/organisms/FileExplorer", () => ({
   },
 }));
 
-vi.mock("@/components/organisms/SkillList", () => ({
-  SkillList: ({ rows, onSelect }: { rows: { name: string }[]; onSelect: (name: string) => void }) => (
-    <>
-      {rows.map((r, i) => (
-        <button key={r.name} type="button" data-testid={`select-skill-${i}`} onClick={() => onSelect(r.name)} />
-      ))}
-    </>
-  ),
-}));
-
-const { capturedSkillDetailProps } = vi.hoisted(() => ({
-  capturedSkillDetailProps: { current: null as Record<string, unknown> | null },
-}));
-
-vi.mock("@/components/organisms/SkillDetail", () => ({
-  SkillDetail: (props: Record<string, unknown>) => {
-    capturedSkillDetailProps.current = props;
-    return <div data-testid="skill-detail" />;
-  },
-}));
-
 const { capturedPreviewPaneBodyProps } = vi.hoisted(() => ({
   capturedPreviewPaneBodyProps: { current: null as Record<string, unknown> | null },
 }));
@@ -175,51 +111,6 @@ global.ResizeObserver = class ResizeObserver {
   unobserve() {}
   disconnect() {}
 };
-
-const { capturedRunPanelProps } = vi.hoisted(() => ({
-  capturedRunPanelProps: { current: null as Record<string, unknown> | null },
-}));
-
-vi.mock("@/components/organisms/WorkspaceConfigPanel", () => ({
-  WorkspaceConfigPanel: (props: Record<string, unknown>) => {
-    capturedRunPanelProps.current = props;
-    return <div data-testid="atelier-run-panel" />;
-  },
-}));
-
-const { capturedAccountPickerProps } = vi.hoisted(() => ({
-  capturedAccountPickerProps: { current: null as Record<string, unknown> | null },
-}));
-
-vi.mock("@/components/molecules/AccountPicker", () => ({
-  AccountPicker: (props: Record<string, unknown>) => {
-    capturedAccountPickerProps.current = props;
-    return <div data-testid="account-picker" />;
-  },
-}));
-
-vi.mock("@/components/molecules/ToolSection", () => ({
-  ToolSection: ({
-    label,
-    onToggle,
-    children,
-  }: { label: string; onToggle: () => void; children: React.ReactNode }) => (
-    <div>
-      <button type="button" onClick={onToggle}>
-        {label}
-      </button>
-      {children}
-    </div>
-  ),
-}));
-
-vi.mock("@/components/atoms/ToolItem", () => ({
-  ToolItem: ({ label }: { label: string }) => <div>{label}</div>,
-}));
-
-vi.mock("@/components/atoms/JetBrainsIcon", () => ({
-  JetBrainsIcon: () => <svg />,
-}));
 
 vi.mock("@/components/atoms/ErrorBoundary", () => ({
   ErrorBoundary: ({ children }: { children: React.ReactNode }) => <>{children}</>,
@@ -284,8 +175,6 @@ const DEFAULT_PROPS = {
   workspaceId: "ws-1",
   folder: "/home/user/project",
   width: 600,
-  onRunScript: vi.fn(),
-  onRunLog: vi.fn(),
 };
 
 function renderPanel(propsOverride: Partial<React.ComponentProps<typeof WorkspacePanel>> = {}) {
@@ -294,10 +183,6 @@ function renderPanel(propsOverride: Partial<React.ComponentProps<typeof Workspac
 
 beforeEach(() => {
   mockWorkspaces.current = [{ id: "ws-1" }];
-  DEFAULT_PROPS.onRunScript.mockClear();
-  DEFAULT_PROPS.onRunLog.mockClear();
-  capturedRunPanelProps.current = null;
-  capturedAccountPickerProps.current = null;
   capturedPreviewPaneBodyProps.current = null;
   capturedFileExplorerProps.current = null;
   mockOpenFile.mockClear();
@@ -328,11 +213,7 @@ beforeEach(() => {
   mockOpenPreviewPane.mockClear();
   mockPreviewUrls.current = {};
   mockPreviewDetections.current = {};
-  mockEnvEditRequest.current = {};
   mockLastFocusedTerminalPane.current = {};
-  mockOpenPath.mockClear();
-  mockRevealItemInDir.mockClear();
-  capturedSkillDetailProps.current = null;
   useSettings.setState({
     layout: {
       ...useSettings.getState().layout,
@@ -349,190 +230,6 @@ describe("WorkspacePanel landmark", () => {
   it("labels the aside landmark", () => {
     renderPanel();
     expect(screen.getByRole("complementary", { name: "Workspace tools" })).toBeInTheDocument();
-  });
-});
-
-describe("workspace config panel", () => {
-  it("renders WorkspaceConfigPanel with the workspace id and folder for a local workspace", () => {
-    renderPanel();
-    expect(screen.getByTestId("atelier-run-panel")).toBeInTheDocument();
-    expect(capturedRunPanelProps.current!.folder).toBe("/home/user/project");
-    expect(capturedRunPanelProps.current!.workspaceId).toBe("ws-1");
-  });
-
-  it("renders WorkspaceConfigPanel for a remote workspace too, passing remoteHost (#416)", () => {
-    renderPanel({ remoteHost: "myserver" });
-    expect(screen.getByTestId("atelier-run-panel")).toBeInTheDocument();
-    expect(capturedRunPanelProps.current!.remoteHost).toBe("myserver");
-  });
-
-  it("onRun forwards a local invocation to onRunScript once the OS run-config has loaded", async () => {
-    mockInvoke.mockImplementation((cmd: string) => {
-      if (cmd === "read_run_config") {
-        return Promise.resolve({ run_command: "pwsh.exe", run_args_prefix: ["-NoLogo", "-Command"] });
-      }
-      if (cmd === "list_local_accounts" || cmd === "list_remote_accounts") return Promise.resolve([]);
-      return Promise.resolve(null);
-    });
-    renderPanel();
-    await act(async () => {
-      await Promise.resolve();
-    });
-
-    const onRun = capturedRunPanelProps.current!.onRun as (label: string, command: string) => void;
-    onRun("Run", "npm run dev");
-
-    expect(DEFAULT_PROPS.onRunScript).toHaveBeenCalledWith({
-      name: "Run",
-      command: "pwsh.exe",
-      args: ["-NoLogo", "-Command", "npm run dev"],
-      cwd: "/home/user/project",
-    });
-  });
-
-  it("onRun is a no-op when the OS run-config has not loaded yet", () => {
-    renderPanel();
-    const onRun = capturedRunPanelProps.current!.onRun as (label: string, command: string) => void;
-    onRun("Run", "npm run dev");
-    expect(DEFAULT_PROPS.onRunScript).not.toHaveBeenCalled();
-  });
-
-  it("onRun tunnels through ssh and forwards workspace env for a remote workspace (#416)", () => {
-    mockWorkspaces.current = [{ id: "ws-1", env: { FOO: "bar" } }];
-    renderPanel({ remoteHost: "myserver" });
-
-    const onRun = capturedRunPanelProps.current!.onRun as (label: string, command: string) => void;
-    onRun("Run", "npm run dev");
-
-    expect(DEFAULT_PROPS.onRunScript).toHaveBeenCalledOnce();
-    const spec = DEFAULT_PROPS.onRunScript.mock.calls[0][0] as { command: string; args: string[]; stdin?: string };
-    expect(spec.command).toBe("ssh");
-    const decoded = decodeRemoteScript(spec);
-    expect(decoded).toContain("export FOO='bar'; ");
-    expect(decoded).toContain("npm run dev");
-  });
-});
-
-describe("log pane field", () => {
-  it("forwards a typed command to onRunLog wrapped with the OS run-config", async () => {
-    mockInvoke.mockImplementation((cmd: string) => {
-      if (cmd === "read_run_config") {
-        return Promise.resolve({ run_command: "pwsh.exe", run_args_prefix: ["-NoLogo", "-Command"] });
-      }
-      if (cmd === "list_local_accounts" || cmd === "list_remote_accounts") return Promise.resolve([]);
-      return Promise.resolve(null);
-    });
-    renderPanel();
-    await act(async () => {
-      await Promise.resolve();
-    });
-
-    fireEvent.change(screen.getByLabelText("Log pane command"), { target: { value: "tail -f build.log" } });
-    fireEvent.click(screen.getByText("Add log pane"));
-
-    expect(DEFAULT_PROPS.onRunLog).toHaveBeenCalledWith({
-      name: "tail -f build.log",
-      command: "pwsh.exe",
-      args: ["-NoLogo", "-Command", "tail -f build.log"],
-      cwd: "/home/user/project",
-    });
-  });
-
-  it("does not call onRunLog for a blank command", async () => {
-    renderPanel();
-    fireEvent.click(screen.getByText("Add log pane"));
-    expect(DEFAULT_PROPS.onRunLog).not.toHaveBeenCalled();
-  });
-
-  it("tunnels a log command through ssh for a remote workspace", () => {
-    renderPanel({ remoteHost: "myserver" });
-
-    fireEvent.change(screen.getByLabelText("Log pane command"), { target: { value: "tail -f build.log" } });
-    fireEvent.click(screen.getByText("Add log pane"));
-
-    expect(DEFAULT_PROPS.onRunLog).toHaveBeenCalledWith({
-      name: "tail -f build.log",
-      command: "ssh",
-      args: [
-        "-t",
-        "-o",
-        "ConnectTimeout=30",
-        "-o",
-        "StrictHostKeyChecking=accept-new",
-        "--",
-        "myserver",
-        "bash -s",
-      ],
-      cwd: undefined,
-      stdin: "cd '/home/user/project' && exec \"$SHELL\" -l -i || exit $?\ntail -f build.log\n",
-      invocation: "tail -f build.log",
-      folder: "/home/user/project",
-    });
-  });
-
-  it("hardens the log pane's ssh with host-key auto-accept and a connect timeout", () => {
-    renderPanel({ remoteHost: "myserver" });
-
-    fireEvent.change(screen.getByLabelText("Log pane command"), { target: { value: "tail -f build.log" } });
-    fireEvent.click(screen.getByText("Add log pane"));
-
-    const args = DEFAULT_PROPS.onRunLog.mock.calls[0][0].args as string[];
-    expect(args).toContain("StrictHostKeyChecking=accept-new");
-    expect(args).toContain("ConnectTimeout=30");
-  });
-
-  it("keeps a flag-like remoteHost strictly after the -- separator", () => {
-    renderPanel({ remoteHost: "-oProxyCommand=evil" });
-
-    fireEvent.change(screen.getByLabelText("Log pane command"), { target: { value: "tail -f build.log" } });
-    fireEvent.click(screen.getByText("Add log pane"));
-
-    const args = DEFAULT_PROPS.onRunLog.mock.calls[0][0].args as string[];
-    expect(args.indexOf("-oProxyCommand=evil")).toBe(args.indexOf("--") + 1);
-    expect(args.indexOf("--")).toBeGreaterThan(-1);
-  });
-});
-
-describe("account picker", () => {
-  it("renders AccountPicker for a local workspace", () => {
-    renderPanel();
-    expect(screen.getByTestId("account-picker")).toBeInTheDocument();
-    expect(capturedAccountPickerProps.current!.remoteHost).toBeUndefined();
-  });
-
-  it("renders AccountPicker for a remote workspace too — this is the fix", () => {
-    renderPanel({ remoteHost: "myserver" });
-    expect(screen.getByTestId("account-picker")).toBeInTheDocument();
-    expect(capturedAccountPickerProps.current!.remoteHost).toBe("myserver");
-  });
-
-  it("shows the current workspace's own default account, not another workspace's", () => {
-    mockWorkspaces.current = [
-      { id: "ws-1", launchDefaults: { accountId: "p-1" } },
-      { id: "ws-2", launchDefaults: { accountId: "p-2" } },
-    ];
-    renderPanel({ workspaceId: "ws-1" });
-    expect(capturedAccountPickerProps.current!.value).toBe("p-1");
-  });
-
-  it("shows no account when the workspace has none set", () => {
-    mockWorkspaces.current = [{ id: "ws-1" }];
-    renderPanel();
-    expect(capturedAccountPickerProps.current!.value).toBeUndefined();
-  });
-
-  it("saves a pick as the workspace's default account, keeping its other launch defaults", () => {
-    mockWorkspaces.current = [{ id: "ws-1", launchDefaults: { model: "opus" } }];
-    renderPanel();
-    (capturedAccountPickerProps.current!.onChange as (id: string) => void)("p-1");
-    expect(mockUpdateLaunchDefaults).toHaveBeenCalledWith("ws-1", { model: "opus", accountId: "p-1" });
-  });
-
-  it("clears the workspace default when the host default is picked", () => {
-    mockWorkspaces.current = [{ id: "ws-1", launchDefaults: { accountId: "p-1" } }];
-    renderPanel();
-    (capturedAccountPickerProps.current!.onChange as (id: string) => void)("");
-    expect(mockUpdateLaunchDefaults).toHaveBeenCalledWith("ws-1", { accountId: undefined });
   });
 });
 
@@ -593,223 +290,6 @@ describe("WorkspacePanel Files tab file open", () => {
     renderPanel();
     fireEvent.click(screen.getByRole("tab", { name: "Files" }));
     expect(capturedFileExplorerProps.current?.selectedPath).toBeUndefined();
-  });
-
-  it("passes onOpenInJetBrains, which invokes open_in_jetbrains with the given file path", async () => {
-    renderPanel();
-    fireEvent.click(screen.getByRole("tab", { name: "Files" }));
-    const onOpenInJetBrains = capturedFileExplorerProps.current?.onOpenInJetBrains as (path: string) => Promise<void>;
-
-    await onOpenInJetBrains("/home/user/project/src/App.tsx");
-
-    expect(mockInvoke).toHaveBeenCalledWith("open_in_jetbrains", {
-      target: "/home/user/project/src/App.tsx",
-      remoteHost: null,
-    });
-  });
-
-  it("the toolbar JetBrains button invokes open_in_jetbrains with the workspace root, not an event object", async () => {
-    renderPanel();
-
-    fireEvent.click(screen.getByRole("button", { name: "Open in JetBrains" }));
-
-    await Promise.resolve();
-    expect(mockInvoke).toHaveBeenCalledWith("open_in_jetbrains", {
-      target: "/home/user/project",
-      remoteHost: null,
-    });
-  });
-
-  it("shows the full launch error message, not truncated or a generic placeholder, when open_in_jetbrains fails (#488)", async () => {
-    const longMessage =
-      "JetBrains Toolbox is not installed at the configured path — checked C:\\Program Files\\JetBrains\\Toolbox\\bin\\jetbrains-toolbox.exe";
-    mockInvoke.mockImplementation((cmd: string) => {
-      if (cmd === "open_in_jetbrains") return Promise.reject(new Error(longMessage));
-      if (cmd === "read_npm_scripts") return Promise.resolve({ package_manager: "npm", scripts: [] });
-      return Promise.resolve([]);
-    });
-    renderPanel();
-
-    await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: "Open in JetBrains" }));
-      await Promise.resolve();
-    });
-
-    const alert = screen.getByText(longMessage);
-    expect(alert).toBeInTheDocument();
-    expect(alert.className).not.toMatch(/\btruncate\b/);
-  });
-
-  it("keeps the JetBrains launch error visible until dismissed, rather than auto-clearing", async () => {
-    vi.useFakeTimers();
-    try {
-      mockInvoke.mockImplementation((cmd: string) => {
-        if (cmd === "open_in_jetbrains") return Promise.reject(new Error("boom"));
-        if (cmd === "read_npm_scripts") return Promise.resolve({ package_manager: "npm", scripts: [] });
-        return Promise.resolve([]);
-      });
-      renderPanel();
-
-      await act(async () => {
-        fireEvent.click(screen.getByRole("button", { name: "Open in JetBrains" }));
-        await Promise.resolve();
-      });
-      expect(screen.getByText("boom")).toBeInTheDocument();
-
-      await act(async () => {
-        vi.advanceTimersByTime(10_000);
-      });
-      expect(screen.getByText("boom")).toBeInTheDocument();
-
-      fireEvent.click(screen.getByRole("button", { name: "Dismiss error" }));
-      expect(screen.queryByText("boom")).not.toBeInTheDocument();
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
-  it("clears a previous launch error once a retry succeeds", async () => {
-    mockInvoke.mockImplementation((cmd: string) => {
-      if (cmd === "open_in_jetbrains") return Promise.reject(new Error("boom"));
-      if (cmd === "read_npm_scripts") return Promise.resolve({ package_manager: "npm", scripts: [] });
-      return Promise.resolve([]);
-    });
-    renderPanel();
-
-    await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: "Open in JetBrains" }));
-      await Promise.resolve();
-    });
-    expect(screen.getByText("boom")).toBeInTheDocument();
-
-    mockInvoke.mockImplementation((cmd: string) => {
-      if (cmd === "open_in_jetbrains") return Promise.resolve(undefined);
-      if (cmd === "read_npm_scripts") return Promise.resolve({ package_manager: "npm", scripts: [] });
-      return Promise.resolve([]);
-    });
-    await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: "Open in JetBrains" }));
-      await Promise.resolve();
-    });
-
-    expect(screen.queryByText("boom")).not.toBeInTheDocument();
-  });
-
-  it("clears a stale launch error from a previous workspace on workspace switch (#488)", async () => {
-    mockInvoke.mockImplementation((cmd: string) => {
-      if (cmd === "open_in_jetbrains") return Promise.reject(new Error("boom"));
-      if (cmd === "read_npm_scripts") return Promise.resolve({ package_manager: "npm", scripts: [] });
-      return Promise.resolve([]);
-    });
-    const { rerender } = renderPanel();
-
-    await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: "Open in JetBrains" }));
-      await Promise.resolve();
-    });
-    expect(screen.getByText("boom")).toBeInTheDocument();
-
-    rerender(<WorkspacePanel {...DEFAULT_PROPS} workspaceId="ws-2" />);
-
-    expect(screen.queryByText("boom")).not.toBeInTheDocument();
-  });
-
-  it("does not paint a still in-flight launch's error onto a workspace switched to after it was kicked off (#488)", async () => {
-    let rejectLaunch: (e: Error) => void = () => {};
-    mockInvoke.mockImplementation((cmd: string) => {
-      if (cmd === "open_in_jetbrains") return new Promise((_resolve, reject) => { rejectLaunch = reject; });
-      if (cmd === "read_npm_scripts") return Promise.resolve({ package_manager: "npm", scripts: [] });
-      return Promise.resolve([]);
-    });
-    const { rerender } = renderPanel();
-
-    fireEvent.click(screen.getByRole("button", { name: "Open in JetBrains" }));
-    expect(mockInvoke).toHaveBeenCalledWith("open_in_jetbrains", expect.anything());
-    rerender(<WorkspacePanel {...DEFAULT_PROPS} workspaceId="ws-2" />);
-
-    await act(async () => {
-      rejectLaunch(new Error("boom"));
-      await Promise.resolve();
-    });
-
-    expect(screen.queryByText("boom")).not.toBeInTheDocument();
-  });
-
-  it("does not paint a still in-flight remote launch's success hint onto a workspace switched to after it was kicked off (#488)", async () => {
-    let resolveLaunch: () => void = () => {};
-    mockInvoke.mockImplementation((cmd: string) => {
-      if (cmd === "open_in_jetbrains") return new Promise<void>((resolve) => { resolveLaunch = resolve; });
-      if (cmd === "read_remote_npm_scripts") return Promise.resolve({ package_manager: "npm", scripts: [] });
-      return Promise.resolve([]);
-    });
-    const { rerender } = renderPanel({ remoteHost: "myserver" });
-
-    fireEvent.click(screen.getByRole("button", { name: "Open in JetBrains" }));
-    expect(mockInvoke).toHaveBeenCalledWith("open_in_jetbrains", expect.anything());
-    rerender(<WorkspacePanel {...DEFAULT_PROPS} remoteHost="myserver" workspaceId="ws-2" />);
-
-    await act(async () => {
-      resolveLaunch();
-      await Promise.resolve();
-    });
-
-    expect(screen.queryByText(/Gateway opened/)).not.toBeInTheDocument();
-  });
-
-  it("clears a stale success hint from a previous workspace on workspace switch", async () => {
-    mockInvoke.mockImplementation((cmd: string) => {
-      if (cmd === "open_in_jetbrains") return Promise.resolve(undefined);
-      if (cmd === "read_remote_npm_scripts") return Promise.resolve({ package_manager: "npm", scripts: [] });
-      return Promise.resolve([]);
-    });
-    const { rerender } = renderPanel({ remoteHost: "myserver" });
-
-    await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: "Open in JetBrains" }));
-      await Promise.resolve();
-    });
-    expect(screen.getByText(/Gateway opened/)).toBeInTheDocument();
-
-    rerender(<WorkspacePanel {...DEFAULT_PROPS} remoteHost="myserver" workspaceId="ws-2" />);
-
-    expect(screen.queryByText(/Gateway opened/)).not.toBeInTheDocument();
-  });
-
-  it("does not let a previous launch's stale hint timer clear a newer launch's hint early", async () => {
-    vi.useFakeTimers();
-    try {
-      mockInvoke.mockImplementation((cmd: string) => {
-        if (cmd === "open_in_jetbrains") return Promise.resolve(undefined);
-        if (cmd === "read_remote_npm_scripts") return Promise.resolve({ package_manager: "npm", scripts: [] });
-        return Promise.resolve([]);
-      });
-      renderPanel({ remoteHost: "myserver" });
-
-      await act(async () => {
-        fireEvent.click(screen.getByRole("button", { name: "Open in JetBrains" }));
-        await Promise.resolve();
-      });
-      expect(screen.getByText(/Gateway opened/)).toBeInTheDocument();
-
-      await act(async () => {
-        vi.advanceTimersByTime(4000);
-        fireEvent.click(screen.getByRole("button", { name: "Open in JetBrains" }));
-        await Promise.resolve();
-      });
-      expect(screen.getByText(/Gateway opened/)).toBeInTheDocument();
-
-      await act(async () => {
-        vi.advanceTimersByTime(2000); // first launch's original 6s timer would fire here
-      });
-      expect(screen.getByText(/Gateway opened/)).toBeInTheDocument();
-
-      await act(async () => {
-        vi.advanceTimersByTime(4000); // second launch's own 6s timer
-      });
-      expect(screen.queryByText(/Gateway opened/)).not.toBeInTheDocument();
-    } finally {
-      vi.useRealTimers();
-    }
   });
 
   it("passes onInsertIntoTerminal, which dispatches an insert-text event for the workspace's last-focused terminal pane", () => {
@@ -902,188 +382,9 @@ describe("WorkspacePanel Files tab file open", () => {
   });
 });
 
-describe("WorkspacePanel skills panel actions", () => {
-  function selectSkill(rowIndex = 0) {
-    renderPanel();
-    fireEvent.click(screen.getByText("Skills"));
-    fireEvent.click(screen.getByTestId(`select-skill-${rowIndex}`));
-    return capturedSkillDetailProps.current as {
-      onOpenInEditor: () => void;
-      onRevealInFolder: () => void;
-      onInsertIntoTerminal: () => void;
-      canOpenLocally: boolean;
-      scope: string;
-    };
-  }
-
-  it("passes scope 'project' and canOpenLocally true for a local workspace", () => {
-    const props = selectSkill();
-    expect(props.scope).toBe("project");
-    expect(props.canOpenLocally).toBe(true);
-  });
-
-  it("canOpenLocally is false for a remote workspace", () => {
-    renderPanel({ remoteHost: "myserver" });
-    fireEvent.click(screen.getByText("Skills"));
-    fireEvent.click(screen.getByTestId("select-skill-0"));
-    expect(capturedSkillDetailProps.current?.canOpenLocally).toBe(false);
-  });
-
-  it("calls loadContent with the derived scope, folder and remoteHost when a skill is selected", () => {
-    selectSkill();
-    expect(mockLoadSkillContent).toHaveBeenCalledWith("pdf-tools", "project", "/home/user/project", null);
-  });
-
-  it("passes scope 'plugin' and calls loadContent with 'plugin' for a plugin-only skill", () => {
-    const props = selectSkill(2); // the "capture-note" plugin row
-    expect(props.scope).toBe("plugin");
-    expect(mockLoadSkillContent).toHaveBeenCalledWith("capture-note", "plugin", "/home/user/project", null);
-  });
-
-  it("onOpenInEditor and onRevealInFolder resolve skill_path with scope 'plugin' for a plugin skill", async () => {
-    mockInvoke.mockImplementation((cmd: string) => {
-      if (cmd === "skill_path") return Promise.resolve("/home/user/.claude/plugins/cache/dark-tools/obsidian-tools/skills/capture-note");
-      if (cmd === "read_run_config") return Promise.resolve({ run_command: "sh", run_args_prefix: [] });
-      if (cmd === "read_npm_scripts") return Promise.resolve({ package_manager: "npm", scripts: [] });
-      return Promise.resolve([]);
-    });
-    const props = selectSkill(2);
-
-    props.onOpenInEditor();
-
-    await waitFor(() => expect(mockOpenPath).toHaveBeenCalledWith("/home/user/.claude/plugins/cache/dark-tools/obsidian-tools/skills/capture-note/SKILL.md"));
-    expect(mockInvoke).toHaveBeenCalledWith("skill_path", { folder: "/home/user/project", scope: "plugin", name: "capture-note" });
-
-    props.onRevealInFolder();
-    await waitFor(() => expect(mockRevealItemInDir).toHaveBeenCalledWith("/home/user/.claude/plugins/cache/dark-tools/obsidian-tools/skills/capture-note"));
-  });
-
-  it("onOpenInEditor resolves the skill path then opens SKILL.md", async () => {
-    mockInvoke.mockImplementation((cmd: string) => {
-      if (cmd === "skill_path") return Promise.resolve("/home/user/project/.claude/skills/pdf-tools");
-      if (cmd === "read_run_config") return Promise.resolve({ run_command: "sh", run_args_prefix: [] });
-      if (cmd === "read_npm_scripts") return Promise.resolve({ package_manager: "npm", scripts: [] });
-      return Promise.resolve([]);
-    });
-    const props = selectSkill();
-
-    props.onOpenInEditor();
-
-    await waitFor(() => expect(mockOpenPath).toHaveBeenCalledWith("/home/user/project/.claude/skills/pdf-tools/SKILL.md"));
-    expect(mockInvoke).toHaveBeenCalledWith("skill_path", { folder: "/home/user/project", scope: "project", name: "pdf-tools" });
-  });
-
-  it("onOpenInEditor shows an error toast when the skill path can't be resolved", async () => {
-    mockInvoke.mockImplementation((cmd: string) => {
-      if (cmd === "skill_path") return Promise.reject(new Error("not found"));
-      if (cmd === "read_run_config") return Promise.resolve({ run_command: "sh", run_args_prefix: [] });
-      if (cmd === "read_npm_scripts") return Promise.resolve({ package_manager: "npm", scripts: [] });
-      return Promise.resolve([]);
-    });
-    const props = selectSkill();
-
-    props.onOpenInEditor();
-
-    await waitFor(() => expect(mockToastError).toHaveBeenCalledWith("Couldn't open skill"));
-    expect(mockOpenPath).not.toHaveBeenCalled();
-  });
-
-  it("onRevealInFolder resolves the skill path then reveals it", async () => {
-    mockInvoke.mockImplementation((cmd: string) => {
-      if (cmd === "skill_path") return Promise.resolve("/home/user/project/.claude/skills/pdf-tools");
-      if (cmd === "read_run_config") return Promise.resolve({ run_command: "sh", run_args_prefix: [] });
-      if (cmd === "read_npm_scripts") return Promise.resolve({ package_manager: "npm", scripts: [] });
-      return Promise.resolve([]);
-    });
-    const props = selectSkill();
-
-    props.onRevealInFolder();
-
-    await waitFor(() => expect(mockRevealItemInDir).toHaveBeenCalledWith("/home/user/project/.claude/skills/pdf-tools"));
-  });
-
-  it("onRevealInFolder shows an error toast when the skill path can't be resolved", async () => {
-    mockInvoke.mockImplementation((cmd: string) => {
-      if (cmd === "skill_path") return Promise.reject(new Error("not found"));
-      if (cmd === "read_run_config") return Promise.resolve({ run_command: "sh", run_args_prefix: [] });
-      if (cmd === "read_npm_scripts") return Promise.resolve({ package_manager: "npm", scripts: [] });
-      return Promise.resolve([]);
-    });
-    const props = selectSkill();
-
-    props.onRevealInFolder();
-
-    await waitFor(() => expect(mockToastError).toHaveBeenCalledWith("Couldn't reveal skill"));
-    expect(mockRevealItemInDir).not.toHaveBeenCalled();
-  });
-
-  it("onInsertIntoTerminal dispatches the /skill-name text into the focused terminal pane", () => {
-    mockLayouts.current = {
-      "ws-1": {
-        root: { id: "leaf-1", type: "leaf", session: { sessionId: "s1", kind: "terminal" } },
-        activeSessionId: "s1",
-      },
-    };
-    mockLastFocusedTerminalPane.current = { "ws-1": "s1:0" };
-    const props = selectSkill();
-
-    const spy = vi.fn();
-    window.addEventListener("insert-text:s1", spy);
-    props.onInsertIntoTerminal();
-    window.removeEventListener("insert-text:s1", spy);
-
-    expect(spy).toHaveBeenCalledTimes(1);
-    const event = spy.mock.calls[0][0] as CustomEvent<string>;
-    expect(event.detail).toBe("/pdf-tools");
-  });
-
-  it("onInsertIntoTerminal strips control characters from an untrusted skill name before it reaches the PTY", () => {
-    mockLayouts.current = {
-      "ws-1": {
-        root: { id: "leaf-1", type: "leaf", session: { sessionId: "s1", kind: "terminal" } },
-        activeSessionId: "s1",
-      },
-    };
-    mockLastFocusedTerminalPane.current = { "ws-1": "s1:0" };
-    const props = selectSkill(1); // the "evil\nrm -rf /" row
-
-    const spy = vi.fn();
-    window.addEventListener("insert-text:s1", spy);
-    props.onInsertIntoTerminal();
-    window.removeEventListener("insert-text:s1", spy);
-
-    const event = spy.mock.calls[0][0] as CustomEvent<string>;
-    expect(event.detail).toBe("/evilrm -rf /");
-    expect(event.detail).not.toContain("\n");
-  });
-
-  it("onInsertIntoTerminal namespaces a plugin skill as /<plugin>:<name>", () => {
-    mockLayouts.current = {
-      "ws-1": {
-        root: { id: "leaf-1", type: "leaf", session: { sessionId: "s1", kind: "terminal" } },
-        activeSessionId: "s1",
-      },
-    };
-    mockLastFocusedTerminalPane.current = { "ws-1": "s1:0" };
-    const props = selectSkill(2); // the "capture-note" plugin row
-
-    const spy = vi.fn();
-    window.addEventListener("insert-text:s1", spy);
-    props.onInsertIntoTerminal();
-    window.removeEventListener("insert-text:s1", spy);
-
-    const event = spy.mock.calls[0][0] as CustomEvent<string>;
-    expect(event.detail).toBe("/obsidian-tools:capture-note");
-  });
-});
-
 describe("WorkspacePanel diff <-> file jump (issue 280)", () => {
   beforeEach(() => {
-    mockInvoke.mockImplementation((cmd: string) => {
-      if (cmd === "read_run_config") return Promise.resolve({ run_command: "sh", run_args_prefix: [] });
-      if (cmd === "read_npm_scripts") return Promise.resolve({ package_manager: "npm", scripts: [] });
-      return Promise.resolve(null);
-    });
+    mockInvoke.mockResolvedValue(null);
   });
 
   it("FileExplorer's onShowDiff switches to the Diff tab and selects that file, even though the diff was never fetched before", async () => {
@@ -1143,8 +444,6 @@ describe("WorkspacePanel diff <-> file jump (issue 280)", () => {
     const repoInfo = (repoPrefix: string) => ({ isRepo: true, branch: "main", dirtyCount: 0, worktrees: [], repoPrefix });
     const mockRepoInfo = (impl: (folder: string) => Promise<unknown>) =>
       mockInvoke.mockImplementation((cmd: string, args?: { folder?: string }) => {
-        if (cmd === "read_run_config") return Promise.resolve({ run_command: "sh", run_args_prefix: [] });
-        if (cmd === "read_npm_scripts") return Promise.resolve({ package_manager: "npm", scripts: [] });
         if (cmd === "read_git_repo_info" || cmd === "read_remote_git_repo_info") return impl(args?.folder ?? "");
         return Promise.resolve(null);
       });
@@ -1746,14 +1045,10 @@ describe("WorkspacePanel Files tab navigation", () => {
 });
 
 describe("WorkspacePanel Git panel", () => {
-  const withNpmDefaults = (overrides: (cmd: string) => Promise<unknown> | undefined) =>
+  const withInvokeDefaults = (overrides: (cmd: string) => Promise<unknown> | undefined) =>
     ((cmd: string) => {
       const override = overrides(cmd);
       if (override !== undefined) return override;
-      if (cmd === "read_run_config") return Promise.resolve({ run_command: "sh", run_args_prefix: [] });
-      if (cmd === "read_npm_scripts" || cmd === "read_remote_npm_scripts") {
-        return Promise.resolve({ package_manager: "npm", scripts: [] });
-      }
       return Promise.resolve([]);
     });
 
@@ -1764,7 +1059,7 @@ describe("WorkspacePanel Git panel", () => {
 
   it("shows the Git panel in its own tab for a repo workspace", async () => {
     mockInvoke.mockImplementation(
-      withNpmDefaults((cmd) =>
+      withInvokeDefaults((cmd) =>
         cmd === "read_git_repo_info"
           ? Promise.resolve({ isRepo: true, branch: "main", dirtyCount: 0, worktrees: [] })
           : undefined,
@@ -1779,7 +1074,7 @@ describe("WorkspacePanel Git panel", () => {
 
   it("shows a not-a-repo message in the git tab for a non-repo workspace", async () => {
     mockInvoke.mockImplementation(
-      withNpmDefaults((cmd) =>
+      withInvokeDefaults((cmd) =>
         cmd === "read_git_repo_info"
           ? Promise.resolve({ isRepo: false, branch: null, dirtyCount: 0, worktrees: [] })
           : undefined,
@@ -1794,7 +1089,7 @@ describe("WorkspacePanel Git panel", () => {
 
   it("does not show git branches for a remote workspace when the remote probe isn't mocked", async () => {
     mockInvoke.mockImplementation(
-      withNpmDefaults((cmd) =>
+      withInvokeDefaults((cmd) =>
         cmd === "read_git_repo_info"
           ? Promise.resolve({ isRepo: true, branch: "main", dirtyCount: 0, worktrees: [] })
           : undefined,
@@ -1809,7 +1104,7 @@ describe("WorkspacePanel Git panel", () => {
 
   it("hides the git tab pane via the wrapper's hidden class when another tab is active", async () => {
     mockInvoke.mockImplementation(
-      withNpmDefaults((cmd) =>
+      withInvokeDefaults((cmd) =>
         cmd === "read_git_repo_info"
           ? Promise.resolve({ isRepo: true, branch: "main", dirtyCount: 0, worktrees: [] })
           : undefined,
@@ -1820,14 +1115,14 @@ describe("WorkspacePanel Git panel", () => {
     // Git tab content is kept mounted across tab switches (same convention
     // PreviewPaneBody uses, see the preview tab tests below), so visibility
     // is asserted via the wrapper's `hidden` class, not DOM presence/absence.
-    // The default active tab is "tools", so the Git pane starts hidden.
+    // The default active tab is "files", so the Git pane starts hidden.
     const wrapper = screen.getByText("Branches").closest('[role="tabpanel"]');
     expect(wrapper).toHaveClass("hidden");
 
     fireEvent.click(screen.getByRole("tab", { name: "Git" }));
     expect(wrapper).not.toHaveClass("hidden");
 
-    fireEvent.click(screen.getByRole("tab", { name: "Run" }));
+    fireEvent.click(screen.getByRole("tab", { name: "Files" }));
     expect(wrapper).toHaveClass("hidden");
     expect(screen.getByText("Branches")).toBeInTheDocument();
   });
@@ -1848,8 +1143,6 @@ describe("WorkspacePanel diff tab", () => {
     Object.defineProperty(window, "innerWidth", { value: 1600, configurable: true });
     useSettings.setState({ layout: { ...useSettings.getState().layout, panelWidth: 430 } });
     mockInvoke.mockImplementation((cmd: string) => {
-      if (cmd === "read_run_config") return Promise.resolve({ run_command: "sh", run_args_prefix: [] });
-      if (cmd === "read_npm_scripts") return Promise.resolve({ package_manager: "npm", scripts: [] });
       if (cmd === "read_git_status") return Promise.resolve({});
       return Promise.resolve(null);
     });
@@ -1859,7 +1152,7 @@ describe("WorkspacePanel diff tab", () => {
 
     await waitFor(() => expect(useSettings.getState().layout.panelWidth).toBe(780));
 
-    fireEvent.click(screen.getByRole("tab", { name: /^run$/i }));
+    fireEvent.click(screen.getByRole("tab", { name: /^files$/i }));
     await waitFor(() => expect(useSettings.getState().layout.panelWidth).toBe(430));
   });
 
@@ -1867,8 +1160,6 @@ describe("WorkspacePanel diff tab", () => {
     Object.defineProperty(window, "innerWidth", { value: 1600, configurable: true });
     useSettings.setState({ layout: { ...useSettings.getState().layout, panelWidth: 430 } });
     mockInvoke.mockImplementation((cmd: string) => {
-      if (cmd === "read_run_config") return Promise.resolve({ run_command: "sh", run_args_prefix: [] });
-      if (cmd === "read_npm_scripts") return Promise.resolve({ package_manager: "npm", scripts: [] });
       if (cmd === "read_git_status") return Promise.resolve({});
       return Promise.resolve(null);
     });
@@ -1880,7 +1171,7 @@ describe("WorkspacePanel diff tab", () => {
     fireEvent.click(screen.getByRole("button", { name: "Exit review" }));
     await waitFor(() => expect(useSettings.getState().layout.panelWidth).toBe(430));
 
-    fireEvent.click(screen.getByRole("tab", { name: /^run$/i }));
+    fireEvent.click(screen.getByRole("tab", { name: /^files$/i }));
     fireEvent.click(screen.getByRole("tab", { name: /^diff$/i }));
     await act(async () => {
       await Promise.resolve();
@@ -1889,11 +1180,7 @@ describe("WorkspacePanel diff tab", () => {
   });
 
   it("fetches and renders the diff panel when the diff tab is selected", async () => {
-    mockInvoke.mockImplementation((cmd: string) => {
-      if (cmd === "read_run_config") return Promise.resolve({ run_command: "sh", run_args_prefix: [] });
-      if (cmd === "read_npm_scripts") return Promise.resolve({ package_manager: "npm", scripts: [] });
-      return Promise.resolve(null);
-    });
+    mockInvoke.mockResolvedValue(null);
     mockReadGitDiff.mockResolvedValue([{ path: "a.txt", status: "M", hunks: [] }]);
 
     renderPanel();
@@ -1908,11 +1195,7 @@ describe("WorkspacePanel diff tab", () => {
   });
 
   it("fetches via the remote diff reader for a remote workspace", async () => {
-    mockInvoke.mockImplementation((cmd: string) => {
-      if (cmd === "read_run_config") return Promise.resolve({ run_command: "sh", run_args_prefix: [] });
-      if (cmd === "read_npm_scripts") return Promise.resolve({ package_manager: "npm", scripts: [] });
-      return Promise.resolve(null);
-    });
+    mockInvoke.mockResolvedValue(null);
     mockReadRemoteGitDiff.mockResolvedValue([{ path: "b.txt", status: "A", hunks: [] }]);
 
     renderPanel({ remoteHost: "myserver" });
@@ -1932,11 +1215,7 @@ describe("WorkspacePanel diff tab", () => {
   });
 
   it("shows an error state instead of 'No changes.' when the diff fetch fails", async () => {
-    mockInvoke.mockImplementation((cmd: string) => {
-      if (cmd === "read_run_config") return Promise.resolve({ run_command: "sh", run_args_prefix: [] });
-      if (cmd === "read_npm_scripts") return Promise.resolve({ package_manager: "npm", scripts: [] });
-      return Promise.resolve(null);
-    });
+    mockInvoke.mockResolvedValue(null);
     mockReadGitDiff.mockRejectedValue(new Error("not a git repository"));
 
     renderPanel();
@@ -1951,11 +1230,7 @@ describe("WorkspacePanel diff tab", () => {
   });
 
   it("does not flash the loading skeleton on a repeat fetch after an already-known error", async () => {
-    mockInvoke.mockImplementation((cmd: string) => {
-      if (cmd === "read_run_config") return Promise.resolve({ run_command: "sh", run_args_prefix: [] });
-      if (cmd === "read_npm_scripts") return Promise.resolve({ package_manager: "npm", scripts: [] });
-      return Promise.resolve(null);
-    });
+    mockInvoke.mockResolvedValue(null);
     mockReadGitDiff.mockRejectedValue(new Error("not a git repository"));
 
     renderPanel();
@@ -1982,11 +1257,7 @@ describe("WorkspacePanel diff tab", () => {
   });
 
   it("keeps the last 'updated' time once a subsequent refresh fails", async () => {
-    mockInvoke.mockImplementation((cmd: string) => {
-      if (cmd === "read_run_config") return Promise.resolve({ run_command: "sh", run_args_prefix: [] });
-      if (cmd === "read_npm_scripts") return Promise.resolve({ package_manager: "npm", scripts: [] });
-      return Promise.resolve(null);
-    });
+    mockInvoke.mockResolvedValue(null);
     mockReadGitDiff.mockResolvedValueOnce([{ path: "a.txt", status: "M", hunks: [] }]);
 
     renderPanel();
@@ -2007,11 +1278,7 @@ describe("WorkspacePanel diff tab", () => {
   });
 
   it("refetches with the new scope when a scope control option is clicked", async () => {
-    mockInvoke.mockImplementation((cmd: string) => {
-      if (cmd === "read_run_config") return Promise.resolve({ run_command: "sh", run_args_prefix: [] });
-      if (cmd === "read_npm_scripts") return Promise.resolve({ package_manager: "npm", scripts: [] });
-      return Promise.resolve(null);
-    });
+    mockInvoke.mockResolvedValue(null);
     mockReadGitDiff.mockResolvedValue([{ path: "a.txt", status: "M", hunks: [] }]);
 
     renderPanel();
@@ -2030,11 +1297,7 @@ describe("WorkspacePanel diff tab", () => {
   });
 
   it("resets the scope back to 'all' when the workspace folder changes", async () => {
-    mockInvoke.mockImplementation((cmd: string) => {
-      if (cmd === "read_run_config") return Promise.resolve({ run_command: "sh", run_args_prefix: [] });
-      if (cmd === "read_npm_scripts") return Promise.resolve({ package_manager: "npm", scripts: [] });
-      return Promise.resolve(null);
-    });
+    mockInvoke.mockResolvedValue(null);
     mockReadGitDiff.mockResolvedValue([{ path: "a.txt", status: "M", hunks: [] }]);
 
     const { rerender } = renderPanel();
@@ -2059,11 +1322,7 @@ describe("WorkspacePanel diff tab", () => {
   });
 
   it("ignores a stale fetch from the previous folder that resolves after the workspace reset", async () => {
-    mockInvoke.mockImplementation((cmd: string) => {
-      if (cmd === "read_run_config") return Promise.resolve({ run_command: "sh", run_args_prefix: [] });
-      if (cmd === "read_npm_scripts") return Promise.resolve({ package_manager: "npm", scripts: [] });
-      return Promise.resolve(null);
-    });
+    mockInvoke.mockResolvedValue(null);
 
     let resolveOldFolder: (files: { path: string; status: string; hunks: never[] }[]) => void;
     const oldFolderPromise = new Promise<{ path: string; status: string; hunks: never[] }[]>((resolve) => {
@@ -2083,7 +1342,7 @@ describe("WorkspacePanel diff tab", () => {
     // is never re-issued via the tab effect, which would otherwise bump the
     // request id on its own) before switching workspaces — isolating the
     // reset effect's own invalidation of the stale in-flight request.
-    fireEvent.click(screen.getByText("Run"));
+    fireEvent.click(screen.getByRole("tab", { name: "Files" }));
     rerender(<WorkspacePanel {...DEFAULT_PROPS} folder="/home/user/other-project" />);
     await act(async () => {
       await Promise.resolve();
@@ -2107,11 +1366,7 @@ describe("WorkspacePanel diff tab", () => {
   });
 
   it("ignores a stale fetch that resolves after a newer scope's fetch already landed", async () => {
-    mockInvoke.mockImplementation((cmd: string) => {
-      if (cmd === "read_run_config") return Promise.resolve({ run_command: "sh", run_args_prefix: [] });
-      if (cmd === "read_npm_scripts") return Promise.resolve({ package_manager: "npm", scripts: [] });
-      return Promise.resolve(null);
-    });
+    mockInvoke.mockResolvedValue(null);
 
     // Every "all"-scoped call shares this single still-pending promise, and
     // every "staged"-scoped call resolves to the same fixed result — so the
@@ -2156,11 +1411,7 @@ describe("WorkspacePanel diff tab", () => {
 describe("WorkspacePanel git-changed watch", () => {
   beforeEach(() => {
     gitChangedListener.current = null;
-    mockInvoke.mockImplementation((cmd: string) => {
-      if (cmd === "read_run_config") return Promise.resolve({ run_command: "sh", run_args_prefix: [] });
-      if (cmd === "read_npm_scripts") return Promise.resolve({ package_manager: "npm", scripts: [] });
-      return Promise.resolve(null);
-    });
+    mockInvoke.mockResolvedValue(null);
     vi.useFakeTimers();
   });
 
@@ -2339,7 +1590,7 @@ describe("WorkspacePanel git-changed watch", () => {
     await act(async () => {
       await Promise.resolve();
     });
-    fireEvent.click(screen.getByText("Run"));
+    fireEvent.click(screen.getByRole("tab", { name: "Files" }));
     mockReadRemoteGitDiff.mockClear();
 
     await act(async () => {
@@ -2478,32 +1729,6 @@ describe("WorkspacePanel preview tab", () => {
     expect(wrapper).not.toHaveClass("hidden");
   });
 
-  it("switches to the config tab when envEditRequest increments for this workspace (#334)", () => {
-    const { rerender } = renderPanel();
-    fireEvent.click(screen.getByRole("tab", { name: /browser/i }));
-    expect(screen.getByRole("tab", { name: "Config" })).toHaveAttribute("aria-selected", "false");
-
-    mockEnvEditRequest.current = { "ws-1": 1 };
-    rerender(<WorkspacePanel {...DEFAULT_PROPS} />);
-    expect(screen.getByRole("tab", { name: "Config" })).toHaveAttribute("aria-selected", "true");
-  });
-
-  it("does not false-trigger a switch to config when switching to a workspace whose own envEditRequest counter happens to differ (#334)", () => {
-    mockWorkspaces.current = [{ id: "ws-1" }, { id: "ws-2" }];
-    mockEnvEditRequest.current = { "ws-1": 0, "ws-2": 3 };
-    // ws-2's own stored tab is "diff" — distinct from the "tools" fallback —
-    // so a false trigger (forcing "tools" purely because envEditRequest's
-    // value changed on switching workspaces) is observable.
-    useSettings.setState({
-      layout: { ...useSettings.getState().layout, panelActiveTabByWorkspace: { "ws-2": "diff" } },
-    });
-    const { rerender } = renderPanel({ workspaceId: "ws-1" });
-    expect(screen.getByRole("tab", { name: "Run" })).toHaveAttribute("aria-selected", "true");
-
-    rerender(<WorkspacePanel {...DEFAULT_PROPS} workspaceId="ws-2" folder="/home/user/other" />);
-    expect(screen.getByRole("tab", { name: "Diff" })).toHaveAttribute("aria-selected", "true");
-  });
-
   it("passes the workspace's preview url, detected url and remoteHost to PreviewPaneBody", () => {
     mockPreviewUrls.current = { "ws-1": "http://localhost:3000" };
     mockPreviewDetections.current = { "ws-1": "http://localhost:4000" };
@@ -2533,39 +1758,39 @@ describe("WorkspacePanel preview tab", () => {
     fireEvent.click(screen.getByRole("tab", { name: /browser/i }));
     expect(capturedPreviewPaneBodyProps.current?.isActive).toBe(true);
 
-    fireEvent.click(screen.getByRole("tab", { name: "Run" }));
+    fireEvent.click(screen.getByRole("tab", { name: "Files" }));
     expect(capturedPreviewPaneBodyProps.current?.isActive).toBe(false);
   });
 });
 
 describe("active tab scoped per workspace (#274)", () => {
-  it("defaults to the Run tab", () => {
+  it("defaults to the Files tab", () => {
     renderPanel();
-    expect(screen.getByRole("tab", { name: "Run" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("tab", { name: "Files" })).toHaveAttribute("aria-selected", "true");
   });
 
   it("remembers the tab selected for this workspace across re-renders", () => {
     const { rerender } = renderPanel();
-    fireEvent.click(screen.getByRole("tab", { name: "Files" }));
-    expect(screen.getByRole("tab", { name: "Files" })).toHaveAttribute("aria-selected", "true");
+    fireEvent.click(screen.getByRole("tab", { name: "Git" }));
+    expect(screen.getByRole("tab", { name: "Git" })).toHaveAttribute("aria-selected", "true");
 
     rerender(<WorkspacePanel {...DEFAULT_PROPS} width={300} />);
-    expect(screen.getByRole("tab", { name: "Files" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("tab", { name: "Git" })).toHaveAttribute("aria-selected", "true");
   });
 
   it("does not leak the active tab from one workspace into another", () => {
     const { rerender } = renderPanel({ workspaceId: "ws-1" });
-    fireEvent.click(screen.getByRole("tab", { name: "Files" }));
-    expect(screen.getByRole("tab", { name: "Files" })).toHaveAttribute("aria-selected", "true");
+    fireEvent.click(screen.getByRole("tab", { name: "Git" }));
+    expect(screen.getByRole("tab", { name: "Git" })).toHaveAttribute("aria-selected", "true");
 
     rerender(<WorkspacePanel {...DEFAULT_PROPS} workspaceId="ws-2" folder="/home/user/other" />);
-    expect(screen.getByRole("tab", { name: "Run" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("tab", { name: "Files" })).toHaveAttribute("aria-selected", "true");
 
     rerender(<WorkspacePanel {...DEFAULT_PROPS} workspaceId="ws-1" />);
-    expect(screen.getByRole("tab", { name: "Files" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("tab", { name: "Git" })).toHaveAttribute("aria-selected", "true");
   });
 
-  it("falls back to the Run tab when the stored value isn't a known tab id (stale/hand-edited settings.json)", () => {
+  it("falls back to the Files tab when the stored value isn't a known tab id (stale/hand-edited settings.json)", () => {
     useSettings.setState({
       layout: {
         ...useSettings.getState().layout,
@@ -2573,34 +1798,27 @@ describe("active tab scoped per workspace (#274)", () => {
       },
     });
     renderPanel();
-    expect(screen.getByRole("tab", { name: "Run" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("tab", { name: "Files" })).toHaveAttribute("aria-selected", "true");
   });
 });
 
-describe("Run/Config split (#525)", () => {
-  it("maps a persisted legacy 'tools' tab to Run", () => {
+describe("panel tabs", () => {
+  it("offers only the Files, Git, Diff and Browser tabs", () => {
+    renderPanel();
+    expect(screen.getAllByRole("tab").map((t) => t.textContent)).toEqual(["Files", "Git", "Diff", "Browser"]);
+  });
+
+  it.each(["tools", "run", "config", "skills"])("maps a persisted '%s' tab to Files", (stored) => {
     useSettings.setState({
-      layout: { ...useSettings.getState().layout, panelActiveTabByWorkspace: { "ws-1": "tools" } },
+      layout: { ...useSettings.getState().layout, panelActiveTabByWorkspace: { "ws-1": stored } },
     });
     renderPanel();
-    expect(screen.getByRole("tab", { name: "Run" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("tab", { name: "Files" })).toHaveAttribute("aria-selected", "true");
   });
 
-  it("keeps the account picker and workspace config in Config, not Run", () => {
+  it("does not render an Open in JetBrains action", () => {
     renderPanel();
-    const run = screen.getByRole("tabpanel", { name: "Run" });
-    expect(within(run).queryByTestId("account-picker")).not.toBeInTheDocument();
-    expect(within(run).getByLabelText("Log pane command")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("tab", { name: "Config" }));
-    const config = screen.getByRole("tabpanel", { name: "Config" });
-    expect(within(config).getByTestId("account-picker")).toBeInTheDocument();
-    expect(within(config).getByTestId("atelier-run-panel")).toBeInTheDocument();
-  });
-
-  it("shows the script filter even before any scripts have loaded", () => {
-    mockInvoke.mockReturnValue(new Promise(() => {}));
-    renderPanel();
-    expect(screen.getByLabelText("Filter scripts")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /jetbrains/i })).not.toBeInTheDocument();
   });
 
   it("collapses tabs to icons with labelled tooltips below the collapse width", () => {
@@ -2623,12 +1841,8 @@ describe("multi-root workspace panel (#288)", () => {
     expect(screen.getByRole("button", { name: "other-root" })).not.toHaveAttribute("aria-current");
   });
 
-  it("scopes git status, git diff and npm scripts to the selected secondary root", async () => {
-    mockInvoke.mockImplementation((cmd: string) => {
-      if (cmd === "read_run_config") return Promise.resolve({ run_command: "sh", run_args_prefix: [] });
-      if (cmd === "read_npm_scripts") return Promise.resolve({ package_manager: "npm", scripts: [] });
-      return Promise.resolve(null);
-    });
+  it("scopes git status and git diff to the selected secondary root", async () => {
+    mockInvoke.mockResolvedValue(null);
     mockReadGitDiff.mockResolvedValue([]);
     renderPanel({ folders: ["/home/user/other-root"] });
 
@@ -2670,11 +1884,9 @@ describe("multi-root workspace panel (#288)", () => {
     expect(screen.getByRole("button", { name: "other-root" })).toBeInTheDocument();
   });
 
-  it("fetches git status and npm scripts against the selected secondary root", async () => {
+  it("fetches git status against the selected secondary root", async () => {
     vi.useFakeTimers();
     mockInvoke.mockImplementation((cmd: string) => {
-      if (cmd === "read_run_config") return Promise.resolve({ run_command: "sh", run_args_prefix: [] });
-      if (cmd === "read_npm_scripts") return Promise.resolve({ package_manager: "npm", scripts: [] });
       if (cmd === "read_git_status") return Promise.resolve({});
       return Promise.resolve(null);
     });
@@ -2686,42 +1898,12 @@ describe("multi-root workspace panel (#288)", () => {
       await Promise.resolve();
     });
 
-    expect(mockInvoke).toHaveBeenCalledWith("read_npm_scripts", { folder: "/home/user/other-root" });
     expect(mockInvoke).toHaveBeenCalledWith("read_git_status", { folder: "/home/user/other-root" });
     vi.useRealTimers();
   });
 
-  it("fetches make targets against the selected secondary root once the make section is expanded", async () => {
-    mockInvoke.mockImplementation((cmd: string, args?: { folder?: string }) => {
-      if (cmd === "read_run_config") return Promise.resolve({ run_command: "sh", run_args_prefix: [] });
-      if (cmd === "read_npm_scripts") return Promise.resolve({ package_manager: "npm", scripts: [] });
-      if (cmd === "read_make_targets") {
-        return Promise.resolve(args?.folder === "/home/user/other-root" ? ["build"] : ["default-root-target"]);
-      }
-      return Promise.resolve(null);
-    });
-    renderPanel({ folders: ["/home/user/other-root"] });
-
-    fireEvent.click(screen.getByRole("button", { name: "other-root" }));
-    await act(async () => {
-      await Promise.resolve();
-    });
-
-    fireEvent.click(screen.getByRole("button", { name: "make targets" }));
-    await act(async () => {
-      await Promise.resolve();
-    });
-
-    expect(mockInvoke).toHaveBeenCalledWith("read_make_targets", { folder: "/home/user/other-root" });
-    expect(screen.getByText("build")).toBeInTheDocument();
-  });
-
   it("resets the Files/Diff tab state on a root switch, the same as on a workspace switch", async () => {
-    mockInvoke.mockImplementation((cmd: string) => {
-      if (cmd === "read_run_config") return Promise.resolve({ run_command: "sh", run_args_prefix: [] });
-      if (cmd === "read_npm_scripts") return Promise.resolve({ package_manager: "npm", scripts: [] });
-      return Promise.resolve(null);
-    });
+    mockInvoke.mockResolvedValue(null);
     mockReadGitDiff.mockResolvedValue([{ path: "a.txt", status: "M", hunks: [] }]);
     renderPanel({ folders: ["/home/user/other-root"] });
 
@@ -2742,34 +1924,5 @@ describe("multi-root workspace panel (#288)", () => {
     });
 
     expect(mockReadGitDiff).toHaveBeenCalledWith("/home/user/other-root", "all");
-  });
-
-  it("still runs the workspace's Setup/Run command in the primary folder when a secondary root is selected", async () => {
-    mockInvoke.mockImplementation((cmd: string) => {
-      if (cmd === "read_run_config") {
-        return Promise.resolve({ run_command: "pwsh.exe", run_args_prefix: ["-NoLogo", "-Command"] });
-      }
-      if (cmd === "list_local_accounts" || cmd === "list_remote_accounts") return Promise.resolve([]);
-      return Promise.resolve(null);
-    });
-    renderPanel({ folders: ["/home/user/other-root"] });
-    await act(async () => {
-      await Promise.resolve();
-    });
-
-    fireEvent.click(screen.getByRole("button", { name: "other-root" }));
-    await act(async () => {
-      await Promise.resolve();
-    });
-
-    const onRun = capturedRunPanelProps.current!.onRun as (label: string, command: string) => void;
-    onRun("Run", "npm run dev");
-
-    expect(DEFAULT_PROPS.onRunScript).toHaveBeenCalledWith({
-      name: "Run",
-      command: "pwsh.exe",
-      args: ["-NoLogo", "-Command", "npm run dev"],
-      cwd: "/home/user/project",
-    });
   });
 });

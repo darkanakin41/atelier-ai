@@ -401,6 +401,12 @@ pub fn check_ssh_output(output: &Output) -> Result<(), String> {
     Err(ssh_error_message(&stderr, output.status))
 }
 
+pub(crate) fn ssh_run(host: &str, remote_cmd: &str) -> Result<Vec<u8>, crate::AppError> {
+    let output = ssh_exec(host, remote_cmd).output().map_err(crate::AppError::io)?;
+    check_ssh_output(&output).map_err(crate::AppError::ssh)?;
+    Ok(output.stdout)
+}
+
 // ---------------------------------------------------------------------------
 // Local port forwarding — spike (#197)
 //

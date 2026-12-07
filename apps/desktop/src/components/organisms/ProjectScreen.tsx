@@ -590,7 +590,6 @@ export function ProjectScreen({ projectId, onClose, onOpenWorkspace, onLaunchWor
                     label={`${ws.name} actions`}
                     size="sm"
                     className="opacity-0 group-hover/ws-row:opacity-100 focus-visible:opacity-100"
-                    onOpen={() => onOpenWorkspace(ws.id)}
                   />
                 </li>
               );

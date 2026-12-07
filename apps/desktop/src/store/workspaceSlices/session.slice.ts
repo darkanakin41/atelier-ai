@@ -179,7 +179,6 @@ export function createSessionSlice(
   | "addSession"
   | "addTerminalSession"
   | "runScript"
-  | "addLogSession"
   | "openFile"
   | "splitPane"
   | "closeSession"
@@ -249,32 +248,6 @@ export function createSessionSlice(
       if (nextWorkspaces) void persistCache(nextWorkspaces);
       if (nextLayouts) void persistSessions(nextLayouts, get().restorable);
       else if (focusedExisting) schedulePersist(get);
-    },
-
-    addLogSession: (workspaceId, spec) => {
-      let nextLayouts: Record<string, WorkspaceLayout> | undefined;
-      let nextWorkspaces: State["workspaces"] | undefined;
-      set((s) => {
-        const layout = s.layouts[workspaceId];
-        if (!layout) return s;
-        const session: Session = {
-          ...makeSession("log"),
-          name: spec.name,
-          logCommand: spec.command,
-          logArgs: spec.args,
-          logCwd: spec.cwd,
-          logInvocation: spec.invocation,
-          logFolder: spec.folder,
-        };
-        const root = appendRootSplit(layout.root, "vertical", session, 0.3);
-        nextWorkspaces = s.workspaces.map((w) =>
-          w.id === workspaceId ? { ...w, sessionCount: sessionCountOf(root) } : w,
-        );
-        nextLayouts = { ...s.layouts, [workspaceId]: { root, activeSessionId: session.sessionId } };
-        return { workspaces: nextWorkspaces, layouts: nextLayouts };
-      });
-      if (nextWorkspaces) void persistCache(nextWorkspaces);
-      if (nextLayouts) void persistSessions(nextLayouts, get().restorable);
     },
 
     openFile: (workspaceId, file) => {

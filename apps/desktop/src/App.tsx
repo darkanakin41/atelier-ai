@@ -145,10 +145,7 @@ function App() {
   const dropSession = useWorkspaces((s) => s.dropSession);
   const openWorkspace = useWorkspaces((s) => s.open);
   const updateLaunchDefaults = useWorkspaces((s) => s.updateLaunchDefaults);
-  const runScript = useWorkspaces((s) => s.runScript);
-  const addLogSession = useWorkspaces((s) => s.addLogSession);
   const openPreviewPane = useWorkspaces((s) => s.openPreviewPane);
-  const panelRevealRequest = useWorkspaces((s) => (activeId ? s.panelRevealRequest[activeId] ?? 0 : 0));
   const stepResize = useWorkspaces((s) => s.stepResize);
   const focusAdjacentPane = useWorkspaces((s) => s.focusAdjacentPane);
   const focusNextBlockedSessionRaw = useWorkspaces((s) => s.focusNextBlockedSession);
@@ -336,18 +333,6 @@ function App() {
     if (responsive.panelFits) setPanelPeek(false);
   }, [responsive.panelFits]);
   useEffect(() => setPanelPeek(false), [activeId]);
-  // Keyed by workspace id, not just the counter value — switching activeId to
-  // a workspace whose panelRevealRequest happens to differ from the previous
-  // workspace's must not itself read as a reveal request.
-  const panelRevealRequestRef = useRef({ workspaceId: activeId, value: panelRevealRequest });
-  useEffect(() => {
-    const prev = panelRevealRequestRef.current;
-    if (prev.workspaceId === activeId && panelRevealRequest !== prev.value) {
-      if (panelFits) setPanelCollapsed(() => false);
-      else setPanelPeek(true);
-    }
-    panelRevealRequestRef.current = { workspaceId: activeId, value: panelRevealRequest };
-  }, [activeId, panelRevealRequest, panelFits, setPanelCollapsed]);
   const [fullscreenSessionId, setFullscreenSessionId] = useState<string | undefined>(undefined);
   const mainView = layout.mainView;
   useEffect(() => {
@@ -1347,8 +1332,6 @@ function App() {
                 folders={activeWorkspace.folders}
                 remoteHost={activeWorkspace.remoteHost}
                 width={panelWidth}
-                onRunScript={(spec) => { if (activeId) runScript(activeId, spec); }}
-                onRunLog={(spec) => { if (activeId) addLogSession(activeId, spec); }}
               />
             </ErrorBoundary>
           );

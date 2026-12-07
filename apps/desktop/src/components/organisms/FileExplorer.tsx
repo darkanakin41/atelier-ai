@@ -16,7 +16,6 @@ import { CONSOLE_ROW_TEXT } from "@/lib/consoleStyles";
 import { Eyebrow } from "@/components/atoms/Eyebrow";
 import { GitStatusChip } from "@/components/atoms/GitStatusChip";
 import { IconButton } from "@/components/atoms/IconButton";
-import { JetBrainsIcon } from "@/components/atoms/JetBrainsIcon";
 import { LoadingSpinner } from "@/components/atoms/LoadingSpinner";
 import { LoadingState } from "@/components/atoms/LoadingState";
 import { EmptyState } from "@/components/atoms/EmptyState";
@@ -92,7 +91,6 @@ type Props = {
   gitStatus?: Record<string, string>;
   recentFiles?: RecentFile[];
   onShowDiff?: (path: string) => void;
-  onOpenInJetBrains?: (path: string) => void;
   onInsertIntoTerminal?: (path: string) => void;
 };
 
@@ -104,7 +102,6 @@ export function FileExplorer({
   gitStatus,
   recentFiles,
   onShowDiff,
-  onOpenInJetBrains,
   onInsertIntoTerminal,
 }: Props) {
   const [childrenByPath, setChildrenByPath] = useState<Map<string, FsEntry[]>>(() => new Map());
@@ -521,15 +518,6 @@ export function FileExplorer({
         revealItemInDir(filePath).catch(() => toast.error("Couldn't reveal file"));
       },
     }]),
-    // A per-file path only means anything to a local JetBrains launch — the
-    // remote path goes through JetBrains Gateway instead, which ignores it
-    // entirely and just opens the SSH connection picker (see WorkspacePanel's
-    // toolbar button for that same action, unscoped to any file).
-    ...(onOpenInJetBrains && !remoteHost ? [{
-      label: "Open in JetBrains",
-      icon: JetBrainsIcon,
-      onClick: () => onOpenInJetBrains(filePath),
-    }] : []),
     ...(onInsertIntoTerminal ? [{
       label: "Insert into terminal",
       icon: TerminalSquare,

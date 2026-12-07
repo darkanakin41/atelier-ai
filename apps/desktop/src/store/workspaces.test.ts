@@ -518,57 +518,6 @@ describe("useWorkspaces.rename", () => {
   });
 });
 
-// --- updateConfig() ---
-
-describe("useWorkspaces.updateConfig", () => {
-  it("updates env locally without calling backend", async () => {
-    const ws = makeWs({ id: "ws-1" });
-    useWorkspaces.setState({ workspaces: [ws] } as Parameters<typeof useWorkspaces.setState>[0]);
-
-    await useWorkspaces.getState().updateConfig("ws-1", { env: { KEY: "value" } });
-
-    expect(useWorkspaces.getState().workspaces[0].env).toEqual({ KEY: "value" });
-  });
-
-  it("clears env when an empty object is passed", async () => {
-    const ws = makeWs({ id: "ws-1", env: { A: "1" } });
-    useWorkspaces.setState({ workspaces: [ws] } as Parameters<typeof useWorkspaces.setState>[0]);
-
-    await useWorkspaces.getState().updateConfig("ws-1", { env: {} });
-    expect(useWorkspaces.getState().workspaces[0].env).toBeUndefined();
-  });
-
-  it("sets setup and run commands", async () => {
-    const ws = makeWs({ id: "ws-1" });
-    useWorkspaces.setState({ workspaces: [ws] } as Parameters<typeof useWorkspaces.setState>[0]);
-
-    await useWorkspaces.getState().updateConfig("ws-1", { setup: "npm install", run: "npm run dev" });
-
-    const updated = useWorkspaces.getState().workspaces[0];
-    expect(updated.setup).toBe("npm install");
-    expect(updated.run).toBe("npm run dev");
-  });
-
-  it("clears setup and run when omitted", async () => {
-    const ws = makeWs({ id: "ws-1", setup: "npm install", run: "npm run dev" });
-    useWorkspaces.setState({ workspaces: [ws] } as Parameters<typeof useWorkspaces.setState>[0]);
-
-    await useWorkspaces.getState().updateConfig("ws-1", {});
-
-    const updated = useWorkspaces.getState().workspaces[0];
-    expect(updated.setup).toBeUndefined();
-    expect(updated.run).toBeUndefined();
-  });
-
-  it("marks the workspace as migrated", async () => {
-    const ws = makeWs({ id: "ws-1" });
-    useWorkspaces.setState({ workspaces: [ws] } as Parameters<typeof useWorkspaces.setState>[0]);
-
-    await useWorkspaces.getState().updateConfig("ws-1", {});
-    expect(useWorkspaces.getState().workspaces[0].configMigrated).toBe(true);
-  });
-});
-
 // --- togglePin() ---
 
 describe("useWorkspaces.togglePin", () => {
@@ -1243,65 +1192,6 @@ describe("tree layout actions", () => {
     vi.useRealTimers();
   });
 
-  it("addLogSession creates a log-kind leaf carrying the invocation", () => {
-    const id = seedActiveWorkspace();
-    useWorkspaces.getState().addLogSession(id, { name: "tail", command: "pwsh.exe", args: ["-Command", "tail -f build.log"], cwd: "/repo" });
-    const leaf = leavesOf(id)[0];
-    expect(leaf.session.kind).toBe("log");
-    expect(leaf.session.name).toBe("tail");
-    expect(leaf.session.logCommand).toBe("pwsh.exe");
-    expect(leaf.session.logArgs).toEqual(["-Command", "tail -f build.log"]);
-    expect(leaf.session.logCwd).toBe("/repo");
-  });
-
-  it("addLogSession carries a remote invocation/folder onto the session for later rebuilding (#422)", () => {
-    const id = seedActiveWorkspace();
-    useWorkspaces.getState().addLogSession(id, {
-      name: "tail",
-      command: "ssh",
-      args: ["-t", "host", "bash -s"],
-      cwd: undefined,
-      stdin: "export FOO='bar'; cd '/repo' && tail -f build.log\n",
-      invocation: "tail -f build.log",
-      folder: "/repo",
-    });
-    const leaf = leavesOf(id)[0];
-    expect(leaf.session.logInvocation).toBe("tail -f build.log");
-    expect(leaf.session.logFolder).toBe("/repo");
-  });
-
-  it("addLogSession splits the whole root, not the focused leaf, and focuses the new pane", () => {
-    const id = seedActiveWorkspace();
-    useWorkspaces.getState().addSession(id); // seed an existing agent pane, focused
-    useWorkspaces.getState().addLogSession(id, { name: "tail", command: "pwsh.exe", args: [], cwd: "/repo" });
-    expect(layoutOf(id).root?.type).toBe("split");
-    const leaves = leavesOf(id);
-    expect(leaves).toHaveLength(2);
-    expect(layoutOf(id).activeSessionId).toBe(leaves.find((l) => l.session.kind === "log")?.session.sessionId);
-  });
-
-  it("addLogSession always creates a new pane, even with a duplicate command", () => {
-    const id = seedActiveWorkspace();
-    useWorkspaces.getState().addLogSession(id, { name: "tail", command: "pwsh.exe", args: [], cwd: "/repo" });
-    useWorkspaces.getState().addLogSession(id, { name: "tail", command: "pwsh.exe", args: [], cwd: "/repo" });
-    expect(leavesOf(id)).toHaveLength(2);
-  });
-
-  it("addLogSession is a no-op for a workspace absent from layouts", () => {
-    seedActiveWorkspace();
-    const layoutsBefore = useWorkspaces.getState().layouts;
-    const workspacesBefore = useWorkspaces.getState().workspaces;
-
-    expect(() =>
-      useWorkspaces
-        .getState()
-        .addLogSession("nonexistent-workspace-id", { name: "tail", command: "pwsh.exe", args: [], cwd: "/repo" }),
-    ).not.toThrow();
-
-    expect(useWorkspaces.getState().layouts).toBe(layoutsBefore);
-    expect(useWorkspaces.getState().workspaces).toBe(workspacesBefore);
-  });
-
   describe("openFile", () => {
     it("creates a file-kind leaf carrying the path and name", () => {
       const id = seedActiveWorkspace();
@@ -1599,14 +1489,6 @@ describe("tree layout actions", () => {
       expect(useWorkspaces.getState().lastFocusedTerminalPane[id]).toBe(ptyIdFor({ sessionId: script }));
     });
 
-    it("addLogSession does not update the tracker (log panes are read-only)", () => {
-      const id = seedActiveWorkspace();
-      useWorkspaces.getState().addSession(id);
-      const agent = leavesOf(id)[0].session.sessionId;
-      useWorkspaces.getState().addLogSession(id, { name: "watch", command: "npm", args: ["run", "watch"], cwd: undefined });
-      expect(useWorkspaces.getState().lastFocusedTerminalPane[id]).toBe(ptyIdFor({ sessionId: agent }));
-    });
-
     it("closing a non-tracked pane leaves the tracker untouched", () => {
       const id = seedActiveWorkspace();
       useWorkspaces.getState().addSession(id);
@@ -1692,24 +1574,6 @@ describe("tree layout actions", () => {
 
       await useWorkspaces.getState().remove(id);
       expect(Object.prototype.hasOwnProperty.call(useWorkspaces.getState().previewUrls, id)).toBe(false);
-    });
-
-    it("removing a workspace clears its panel-reveal-request entry", async () => {
-      const id = seedActiveWorkspace();
-      useWorkspaces.getState().revealPanel(id);
-      expect(useWorkspaces.getState().panelRevealRequest[id]).toBeGreaterThan(0);
-
-      await useWorkspaces.getState().remove(id);
-      expect(Object.prototype.hasOwnProperty.call(useWorkspaces.getState().panelRevealRequest, id)).toBe(false);
-    });
-
-    it("removing a workspace clears its env-edit-request entry", async () => {
-      const id = seedActiveWorkspace();
-      useWorkspaces.getState().requestEnvEdit(id);
-      expect(useWorkspaces.getState().envEditRequest[id]).toBeGreaterThan(0);
-
-      await useWorkspaces.getState().remove(id);
-      expect(Object.prototype.hasOwnProperty.call(useWorkspaces.getState().envEditRequest, id)).toBe(false);
     });
 
     it("removing a workspace clears its recent-files entry", async () => {
@@ -2831,40 +2695,6 @@ describe("tree layout actions", () => {
     });
   });
 
-  describe("revealPanel", () => {
-    it("bumps panelRevealRequest[workspaceId] so the app shell can uncollapse the panel", () => {
-      const id = seedActiveWorkspace();
-      const before = useWorkspaces.getState().panelRevealRequest[id] ?? 0;
-      useWorkspaces.getState().revealPanel(id);
-      expect(useWorkspaces.getState().panelRevealRequest[id]).toBeGreaterThan(before);
-    });
-
-    it("tracks separate workspaces independently", () => {
-      const idA = seedActiveWorkspace();
-      const idB = seedActiveWorkspace();
-      useWorkspaces.getState().revealPanel(idA);
-      expect(useWorkspaces.getState().panelRevealRequest[idA]).toBe(1);
-      expect(useWorkspaces.getState().panelRevealRequest[idB] ?? 0).toBe(0);
-    });
-  });
-
-  describe("requestEnvEdit (#334)", () => {
-    it("bumps envEditRequest[workspaceId] so the config panel can enter edit mode", () => {
-      const id = seedActiveWorkspace();
-      const before = useWorkspaces.getState().envEditRequest[id] ?? 0;
-      useWorkspaces.getState().requestEnvEdit(id);
-      expect(useWorkspaces.getState().envEditRequest[id]).toBeGreaterThan(before);
-    });
-
-    it("tracks separate workspaces independently", () => {
-      const idA = seedActiveWorkspace();
-      const idB = seedActiveWorkspace();
-      useWorkspaces.getState().requestEnvEdit(idA);
-      expect(useWorkspaces.getState().envEditRequest[idA]).toBe(1);
-      expect(useWorkspaces.getState().envEditRequest[idB] ?? 0).toBe(0);
-    });
-  });
-
   describe("setAttachHoverTarget (#328)", () => {
     it("sets attachHoverPtyId to the given pty id", () => {
       useWorkspaces.getState().setAttachHoverTarget("pty-1");
@@ -2982,19 +2812,6 @@ describe("persist side effects", () => {
     expect(mockSet.mock.calls.map(([k]) => k)).toContain("saved-sessions");
     const saved = setLastCallFor("saved-sessions");
     expect(saved["ws-1"].root).toBeNull();
-  });
-
-  it("persistSessions keeps log leaves in the saved blueprint, unlike script", () => {
-    const ws = makeWs({ id: "ws-1" });
-    useWorkspaces.setState({ workspaces: [ws] } as Parameters<typeof useWorkspaces.setState>[0]);
-    useWorkspaces.getState().open("ws-1");
-    mockSet.mockClear();
-
-    useWorkspaces.getState().addLogSession("ws-1", { name: "tail", command: "pwsh.exe", args: ["-Command", "tail -f build.log"], cwd: "/repo" });
-
-    expect(mockSet.mock.calls.map(([k]) => k)).toContain("saved-sessions");
-    const saved = setLastCallFor("saved-sessions");
-    expect(saved["ws-1"].root).toEqual(expect.objectContaining({ type: "leaf", kind: "log" }));
   });
 
   it("openFile persists synchronously on the new-pane path with an updated sessionCount cache", () => {

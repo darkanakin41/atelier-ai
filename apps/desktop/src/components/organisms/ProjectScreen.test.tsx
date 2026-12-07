@@ -426,8 +426,7 @@ describe("ProjectScreen", () => {
     showTab("Workspaces");
 
     await user.click(screen.getByRole("button", { name: "Main actions" }));
-    expect(await screen.findByText("Environment…")).toBeInTheDocument();
-    expect(screen.getByText("Launch defaults…")).toBeInTheDocument();
+    expect(await screen.findByText("Launch defaults…")).toBeInTheDocument();
     expect(screen.getByText("Move to project…")).toBeInTheDocument();
   });
 

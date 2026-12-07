@@ -1,5 +1,4 @@
 import type { ReactNode } from "react";
-import type { PaneCommandSpec } from "@/lib/workspaceTypes";
 import { KeyboardSensor, PointerSensor, type SensorDescriptor } from "@dnd-kit/core";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen, fireEvent, act, within, waitFor } from "@testing-library/react";
@@ -102,11 +101,7 @@ const mockStore = vi.hoisted(() => ({
   flagSession: vi.fn(),
   muteSession: vi.fn(),
   markClaudeSessionStarted: vi.fn(),
-  runScript: vi.fn(),
-  addLogSession: vi.fn(),
   openPreviewPane: vi.fn(),
-  revealPanel: vi.fn(),
-  panelRevealRequest: {} as Record<string, number>,
   focusNextBlockedSession: vi.fn(),
   focusPreviousBlockedSession: vi.fn(),
   jumpToSession: vi.fn(),
@@ -250,17 +245,8 @@ vi.mock("@/components/organisms/ProjectScreen", () => ({
     return <div data-testid="project-screen" data-project-id={props?.projectId} />;
   },
 }));
-const workspacePanelApi = vi.hoisted(() => ({
-  props: undefined as undefined | {
-    onRunScript: (spec: PaneCommandSpec) => void;
-    onRunLog: (spec: PaneCommandSpec) => void;
-  },
-}));
 vi.mock("@/components/WorkspacePanel", () => ({
-  WorkspacePanel: (props: typeof workspacePanelApi.props) => {
-    workspacePanelApi.props = props;
-    return <div data-testid="workspace-panel" />;
-  },
+  WorkspacePanel: () => <div data-testid="workspace-panel" />,
 }));
 vi.mock("@/components/atoms/ResizeHandle", () => ({ ResizeHandle: () => <div /> }));
 // null = unmeasured, which App treats as a wide window; tests set a number to
@@ -466,8 +452,6 @@ beforeEach(() => {
   toastApi.toast.error.mockReset();
   toastApi.toast.info.mockReset();
   mockStore.openPreviewPane.mockReset();
-  mockStore.revealPanel.mockReset();
-  mockStore.panelRevealRequest = {};
   mockStore.applyDerivedTitle.mockReset();
   mockStore.updateLiveCwd.mockReset();
   mockStore.markShellReady.mockReset();
@@ -486,9 +470,6 @@ beforeEach(() => {
   paneApi.commandById = {};
   paneApi.cwdById = {};
   paneApi.onCwdChangeById = {};
-  workspacePanelApi.props = undefined;
-  mockStore.runScript.mockReset();
-  mockStore.addLogSession.mockReset();
   paneApi.onShellReadyById = {};
   paneApi.onSplitById = {};
   dndApi.onDragEnd = undefined;
@@ -692,34 +673,6 @@ describe("responsive narrow-window layout", () => {
     expect(screen.getByTestId("panel-overlay")).toBeInTheDocument();
 
     resizeTo(1280, rerender);
-    expect(screen.queryByTestId("workspace-panel")).not.toBeInTheDocument();
-
-    resizeTo(600, rerender);
-    expect(screen.queryByTestId("panel-overlay")).not.toBeInTheDocument();
-  });
-
-  it("opens the overlay when a panel tab is revealed in a narrow window, without persisting the panel open", () => {
-    elementWidthApi.width = 600;
-    const { rerender } = renderWorkbench();
-    expect(screen.queryByTestId("panel-overlay")).not.toBeInTheDocument();
-
-    mockStore.panelRevealRequest = { [WORKBENCH.id]: 1 };
-    rerender(<App />);
-
-    expect(screen.getByTestId("panel-overlay")).toBeInTheDocument();
-    expect(useSettings.getState().layout.panelCollapsedByWorkspace[WORKBENCH.id]).toBeUndefined();
-  });
-
-  it("docks on a wide reveal and doesn't leave a stale peek behind for a later narrow window", () => {
-    elementWidthApi.width = 1280;
-    const { rerender } = renderWorkbench();
-
-    mockStore.panelRevealRequest = { [WORKBENCH.id]: 1 };
-    rerender(<App />);
-    expect(useSettings.getState().layout.panelCollapsedByWorkspace[WORKBENCH.id]).toBe(false);
-    expect(screen.getByTestId("workspace-panel")).toBeInTheDocument();
-
-    fireEvent.click(screen.getByRole("button", { name: "Hide panel" }));
     expect(screen.queryByTestId("workspace-panel")).not.toBeInTheDocument();
 
     resizeTo(600, rerender);
@@ -1658,22 +1611,8 @@ describe("workspace pane actions", () => {
 
     expect(await screen.findByText("Rename")).toBeInTheDocument();
     expect(screen.getByText("Delete")).toBeInTheDocument();
-    expect(screen.getByText("Environment…")).toBeInTheDocument();
     expect(screen.getByText("Launch defaults…")).toBeInTheDocument();
     expect(screen.getByText("Move to project…")).toBeInTheDocument();
-  });
-
-  it("uncollapses the side panel when panelRevealRequest bumps for the active workspace", () => {
-    mockStore.workspaces = [WORKBENCH];
-    mockStore.activeId = WORKBENCH.id;
-    mockStore.layouts = { [WORKBENCH.id]: LAYOUT };
-    const { rerender } = renderApp();
-    expect(screen.getByRole("button", { name: "Show panel" })).toBeInTheDocument();
-
-    mockStore.panelRevealRequest = { [WORKBENCH.id]: 1 };
-    rerender(<App />);
-
-    expect(screen.getByRole("button", { name: "Hide panel" })).toBeInTheDocument();
   });
 
   it("toggles the panel on Ctrl+Shift+B", () => {
@@ -1714,29 +1653,6 @@ describe("workspace pane actions", () => {
 
     expect(screen.getByRole("button", { name: "Hide panel" })).toBeInTheDocument();
     expect(useSettings.getState().layout.panelActiveTabByWorkspace[WORKBENCH.id]).toBe("files");
-  });
-
-  it("does not uncollapse the panel merely from switching to a workspace with a different panelRevealRequest count", () => {
-    const OTHER_WORKBENCH = { ...WORKBENCH, id: "ws2" };
-    mockStore.workspaces = [WORKBENCH, OTHER_WORKBENCH];
-    mockStore.activeId = WORKBENCH.id;
-    mockStore.layouts = { [WORKBENCH.id]: LAYOUT, [OTHER_WORKBENCH.id]: LAYOUT };
-    const { rerender } = renderApp();
-    expect(screen.getByRole("button", { name: "Show panel" })).toBeInTheDocument();
-
-    // Reveal the panel for the active workspace, then collapse it again.
-    mockStore.panelRevealRequest = { [WORKBENCH.id]: 1 };
-    rerender(<App />);
-    expect(screen.getByRole("button", { name: "Hide panel" })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Hide panel" }));
-    expect(screen.getByRole("button", { name: "Show panel" })).toBeInTheDocument();
-
-    // Switching to a workspace whose (unrelated) panelRevealRequest count
-    // differs from the previous workspace's must not itself uncollapse it.
-    mockStore.activeId = OTHER_WORKBENCH.id;
-    rerender(<App />);
-
-    expect(screen.getByRole("button", { name: "Show panel" })).toBeInTheDocument();
   });
 
   it("shows Start agent/New terminal session in the empty-pane-tree CTA", () => {
@@ -1913,32 +1829,6 @@ describe("file session cmd resolution", () => {
     expect(paneApi.commandById["s1"]).toBe("");
     expect(paneApi.argsById["s1"]).toEqual([]);
     expect(paneApi.cwdById["s1"]).toBeUndefined();
-  });
-});
-
-describe("WorkspacePanel onRunScript wiring", () => {
-  it("calls runScript with the active workspace id and the spec", () => {
-    mockStore.workspaces = [WORKBENCH];
-    mockStore.activeId = WORKBENCH.id;
-    mockStore.layouts = { [WORKBENCH.id]: LAYOUT };
-    renderApp();
-    fireEvent.click(screen.getByRole("button", { name: "Show panel" }));
-    const spec = { name: "dev", command: "pnpm", args: ["run", "dev"], cwd: "/repo" };
-    workspacePanelApi.props?.onRunScript(spec);
-    expect(mockStore.runScript).toHaveBeenCalledWith(WORKBENCH.id, spec);
-  });
-});
-
-describe("WorkspacePanel onRunLog wiring", () => {
-  it("calls addLogSession with the active workspace id and the spec", () => {
-    mockStore.workspaces = [WORKBENCH];
-    mockStore.activeId = WORKBENCH.id;
-    mockStore.layouts = { [WORKBENCH.id]: LAYOUT };
-    renderApp();
-    fireEvent.click(screen.getByRole("button", { name: "Show panel" }));
-    const spec = { name: "tail -f build.log", command: "pwsh.exe", args: ["-Command", "tail -f build.log"], cwd: "/repo" };
-    workspacePanelApi.props?.onRunLog(spec);
-    expect(mockStore.addLogSession).toHaveBeenCalledWith(WORKBENCH.id, spec);
   });
 });
 

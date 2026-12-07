@@ -96,8 +96,8 @@ export type Session = {
   scrollbackId?: string;
 };
 
-// The shape of a script/log invocation, shared by store/workspaces.ts's
-// runScript/addLogSession actions and WorkspacePanel.tsx's runInvocation.
+// The shape of a script invocation, shared by store/workspaces.ts's
+// runScript action and the command palette's scripts mode.
 export type PaneCommandSpec = {
   name: string;
   command: string;

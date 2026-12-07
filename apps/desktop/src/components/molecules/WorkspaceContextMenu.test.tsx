@@ -6,15 +6,12 @@ import { ContextMenu, ContextMenuTrigger } from "@/components/ui/context-menu";
 import { DropdownMenu, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import userEvent from "@testing-library/user-event";
 
-const { mockUpdateAgent, mockTogglePin, mockToggleMute, mockUpdateConfig, mockUpdateLaunchDefaults, mockSetGroupOverride, mockRevealPanel, mockRequestEnvEdit, mockLayouts } = vi.hoisted(() => ({
+const { mockUpdateAgent, mockTogglePin, mockToggleMute, mockUpdateLaunchDefaults, mockSetGroupOverride, mockLayouts } = vi.hoisted(() => ({
   mockUpdateAgent: vi.fn(),
   mockTogglePin: vi.fn(),
   mockToggleMute: vi.fn(),
-  mockUpdateConfig: vi.fn(),
   mockUpdateLaunchDefaults: vi.fn(),
   mockSetGroupOverride: vi.fn(),
-  mockRevealPanel: vi.fn(),
-  mockRequestEnvEdit: vi.fn(),
   mockLayouts: { value: {} as Record<string, { root: unknown }> },
 }));
 
@@ -24,11 +21,8 @@ vi.mock("@/store/workspaces", () => ({
       updateAgent: typeof mockUpdateAgent;
       togglePin: typeof mockTogglePin;
       toggleMute: typeof mockToggleMute;
-      updateConfig: typeof mockUpdateConfig;
       updateLaunchDefaults: typeof mockUpdateLaunchDefaults;
       setGroupOverride: typeof mockSetGroupOverride;
-      revealPanel: typeof mockRevealPanel;
-      requestEnvEdit: typeof mockRequestEnvEdit;
       workspaces: Workspace[];
       layouts: Record<string, { root: unknown }>;
     }) => unknown,
@@ -37,11 +31,8 @@ vi.mock("@/store/workspaces", () => ({
       updateAgent: mockUpdateAgent,
       togglePin: mockTogglePin,
       toggleMute: mockToggleMute,
-      updateConfig: mockUpdateConfig,
       updateLaunchDefaults: mockUpdateLaunchDefaults,
       setGroupOverride: mockSetGroupOverride,
-      revealPanel: mockRevealPanel,
-      requestEnvEdit: mockRequestEnvEdit,
       workspaces: [],
       layouts: mockLayouts.value,
     }),
@@ -80,7 +71,6 @@ function renderMenu(
   onDelete?: () => void,
   onRename?: () => void,
   workspaceOverrides: Partial<Workspace> = {},
-  onOpen?: () => void,
   extraActions?: WorkspaceMenuAction[],
 ) {
   const workspace = makeWorkspace(workspaceOverrides);
@@ -91,7 +81,6 @@ function renderMenu(
         workspace={workspace}
         onDelete={onDelete ? (e) => { e.preventDefault(); onDelete(); } : undefined}
         onRename={onRename ? (e) => { e.preventDefault(); onRename(); } : undefined}
-        onOpen={onOpen}
         extraActions={extraActions}
       />
     </ContextMenu>,
@@ -116,17 +105,14 @@ beforeEach(() => {
   mockUpdateAgent.mockClear();
   mockTogglePin.mockClear();
   mockToggleMute.mockClear();
-  mockUpdateConfig.mockClear();
   mockUpdateLaunchDefaults.mockClear();
-  mockRevealPanel.mockClear();
-  mockRequestEnvEdit.mockClear();
   useAgentAvailability.setState({ availability: {}, checked: false });
 });
 
 describe("WorkspaceContextMenu", () => {
   it("lists extra actions first and runs one on click (#528)", async () => {
     const onSelect = vi.fn();
-    renderMenu(undefined, undefined, {}, undefined, [{ label: "New terminal", icon: Plus, onSelect }]);
+    renderMenu(undefined, undefined, {}, [{ label: "New terminal", icon: Plus, onSelect }]);
     const items = await screen.findAllByRole("menuitem");
     expect(items[0]).toHaveTextContent("New terminal");
     fireEvent.click(items[0]);
@@ -260,20 +246,6 @@ describe("WorkspaceContextMenu", () => {
     expect(mockToggleMute).toHaveBeenCalledWith("ws-1");
   });
 
-  it("clicking Environment… opens the workspace, reveals the panel, and requests env edit mode on the config panel", async () => {
-    const onOpen = vi.fn();
-    renderMenu(undefined, undefined, {}, onOpen);
-    fireEvent.click(await screen.findByText("Environment…"));
-    expect(onOpen).toHaveBeenCalledOnce();
-    expect(mockRevealPanel).toHaveBeenCalledWith("ws-1");
-    expect(mockRequestEnvEdit).toHaveBeenCalledWith("ws-1");
-  });
-
-  it("shows an Environment… item for a remote workspace too (#416)", async () => {
-    renderMenu(undefined, undefined, { remoteHost: "myserver" });
-    expect(await screen.findByText("Environment…")).toBeInTheDocument();
-  });
-
   it("clicking Launch defaults… opens the launch defaults dialog", async () => {
     renderMenu();
     fireEvent.click(await screen.findByText("Launch defaults…"));
@@ -358,7 +330,6 @@ describe("WorkspaceContextMenu as a dropdown", () => {
       "Pin",
       "Mute notifications",
       "Agent",
-      "Environment…",
       "Launch defaults…",
       "Move to project…",
       "Export…",
