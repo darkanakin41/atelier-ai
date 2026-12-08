@@ -141,7 +141,7 @@ describe("WorkspacePaneLayer", () => {
     render(<WorkspacePaneLayer {...baseProps} />);
     expect(screen.getByTestId("session-strip")).toBeInTheDocument();
     const strip = screen.getByTestId("session-strip");
-    const button = screen.getByRole("button", { name: /Claude/ });
+    const button = screen.getByRole("button", { name: /^#01, Claude/ });
     fireEvent.click(button);
     expect(mockWorkspacesStore.focusSession).toHaveBeenCalledWith("ws1", "s1");
     expect(mockWorkspacesStore.applySessionEvent).toHaveBeenCalledWith("ws1", "s1", "focused");

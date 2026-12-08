@@ -370,7 +370,7 @@ const commandPaletteApi = vi.hoisted(() => ({
     sessionActionsEnabled: boolean;
     hasFocusedSession: boolean;
     onNewTerminalSession: () => void;
-    onNewAgentSession: () => void;
+    onNewAgentSession: (agentId: string) => void;
     onSplitHorizontal: () => void;
     onSplitVertical: () => void;
     onSplitHorizontalTerminal: () => void;
@@ -513,7 +513,8 @@ describe("isWorkbenchSpace — header controls visibility", () => {
     renderApp();
     const toolbar = screen.getByTestId("workspace-toolbar");
     expect(within(toolbar).getByRole("button", { name: /New terminal/i })).toBeInTheDocument();
-    expect(within(toolbar).getByRole("button", { name: /New agent session/i })).toBeInTheDocument();
+    expect(within(toolbar).getByRole("button", { name: "New Claude Code session" })).toBeInTheDocument();
+    expect(within(toolbar).getByRole("button", { name: "Choose the agent for a new session" })).toBeInTheDocument();
     expect(within(toolbar).getByRole("button", { name: /Show panel|Hide panel/i })).toBeInTheDocument();
   });
 
@@ -1319,7 +1320,7 @@ describe("isWorkbenchSpace — keyboard shortcuts", () => {
     await act(async () => {
       fireEvent.keyDown(window, { ctrlKey: true, shiftKey: true, key: "T" });
     });
-    expect(mockStore.addSession).toHaveBeenCalledWith(WORKBENCH.id);
+    expect(mockStore.addSession).toHaveBeenCalledWith(WORKBENCH.id, undefined, undefined, undefined);
   });
 
   it("calls addTerminalSession on Ctrl+Shift+S when a workbench space is active", () => {
@@ -1527,7 +1528,8 @@ describe("workspace pane actions", () => {
     renderApp();
     const toolbar = screen.getByTestId("workspace-toolbar");
     expect(within(toolbar).getByRole("button", { name: /New terminal/i })).toBeInTheDocument();
-    expect(within(toolbar).getByRole("button", { name: /New agent session/i })).toBeInTheDocument();
+    expect(within(toolbar).getByRole("button", { name: "New Claude Code session" })).toBeInTheDocument();
+    expect(within(toolbar).getByRole("button", { name: "Choose the agent for a new session" })).toBeInTheDocument();
     expect(screen.getByTestId("launch-popover")).toBeInTheDocument();
   });
 
@@ -1699,9 +1701,9 @@ describe("workspace pane actions", () => {
     commandPaletteApi.props?.onNewTerminalSession();
     expect(mockStore.addTerminalSession).toHaveBeenCalledWith(WORKBENCH.id);
     act(() => {
-      commandPaletteApi.props?.onNewAgentSession();
+      commandPaletteApi.props?.onNewAgentSession("opencode");
     });
-    await waitFor(() => expect(mockStore.addSession).toHaveBeenCalledWith(WORKBENCH.id));
+    await waitFor(() => expect(mockStore.addSession).toHaveBeenCalledWith(WORKBENCH.id, undefined, undefined, "opencode"));
     commandPaletteApi.props?.onSplitHorizontal();
     expect(mockStore.splitPane).toHaveBeenCalledWith(WORKBENCH.id, "s1", "horizontal", "agent");
     commandPaletteApi.props?.onSplitVertical();

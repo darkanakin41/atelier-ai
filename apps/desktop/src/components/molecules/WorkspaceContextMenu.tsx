@@ -88,7 +88,7 @@ export function WorkspaceContextMenu({ workspace, onRename, onDelete, kind = "co
       <Menu.Sub>
         <Menu.SubTrigger>
           <Bot className="size-3" />
-          Agent
+          Default agent
         </Menu.SubTrigger>
         <Menu.SubContent>
           <AgentPicker

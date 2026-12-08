@@ -24,6 +24,7 @@ import { ResizeHandle } from "@/components/atoms/ResizeHandle";
 import { useThemeVars } from "@/lib/useThemeVars";
 import { collectLeaves, findLeaf, resolveActiveModel } from "@/lib/paneTree";
 import { statsSessionId } from "@/lib/sessionStats";
+import { sessionAgentId } from "@/lib/sessionAgent";
 import { useSessionStats } from "@/store/sessionStats";
 import { WorkspacePaneLayer } from "@/components/organisms/WorkspacePaneLayer";
 import { computeDropZone } from "@/lib/dropZone";
@@ -46,6 +47,7 @@ import { NewWorkspaceDialog } from "@/components/organisms/NewWorkspaceDialog";
 import { NotificationCenter } from "@/components/organisms/NotificationCenter";
 import { useConfirm } from "@/lib/useConfirm";
 import { LaunchPopover } from "@/components/molecules/LaunchPopover";
+import { NewSessionSplitButton } from "@/components/molecules/NewSessionSplitButton";
 import { Breadcrumb } from "@/components/molecules/Breadcrumb";
 import { UpdateNotice } from "@/components/molecules/UpdateNotice";
 import { useUsageWarning } from "@/lib/useUsageWarning";
@@ -219,7 +221,7 @@ function App() {
   );
 
   const focusedSession = activeLayout ? findLeaf(activeLayout.root, activeLayout.activeSessionId)?.session : undefined;
-  const activeStatsId = focusedSession && activeWorkspace ? statsSessionId(focusedSession, activeWorkspace.agentId) : undefined;
+  const activeStatsId = focusedSession && activeWorkspace ? statsSessionId(focusedSession, sessionAgentId(focusedSession, activeWorkspace.agentId)) : undefined;
   const activeAccountLabel = activeStatsId ? findProfile(activeProfiles, focusedSession?.launchOptions?.accountId)?.label : undefined;
   const activeIdentity = activeAccountLabel ? `${activeAccountLabel}@${hostKeyFor(activeWorkspace?.remoteHost)}` : undefined;
   const activeSessionStats = useSessionStats((s) => (activeStatsId ? s.byId[activeStatsId] : undefined));
@@ -612,9 +614,8 @@ function App() {
   );
 
   const launchAgentSession = useCallback(
-    async (wsId: string, opts?: LaunchOptions) => {
-      if (opts) addSession(wsId, opts);
-      else addSession(wsId);
+    async (wsId: string, opts?: LaunchOptions, agentId?: AgentId) => {
+      addSession(wsId, opts, undefined, agentId);
     },
     [addSession],
   );
@@ -823,22 +824,23 @@ function App() {
     icon: FolderPlus,
     onSelect: () => openNewWorkspace(),
   };
-  const sessionActions: ToolbarAction[] = activeLayout && activeId
-    ? [
-        {
-          label: "New terminal",
-          tooltip: withShortcut("New terminal", "new-terminal-session"),
-          icon: SquareTerminal,
-          onSelect: () => addTerminalSession(activeId),
-        },
-        {
-          label: "New agent session",
-          tooltip: withShortcut("New agent session", "new-agent-session"),
-          icon: Plus,
-          onSelect: () => void launchAgentSession(activeId),
-        },
-      ]
-    : [];
+  const newTerminalAction: ToolbarAction | undefined = activeLayout && activeId
+    ? {
+        label: "New terminal",
+        tooltip: withShortcut("New terminal", "new-terminal-session"),
+        icon: SquareTerminal,
+        onSelect: () => addTerminalSession(activeId),
+      }
+    : undefined;
+  const newAgentAction: ToolbarAction | undefined = activeLayout && activeId
+    ? {
+        label: "New agent session",
+        tooltip: withShortcut("New agent session", "new-agent-session"),
+        icon: Plus,
+        onSelect: () => void launchAgentSession(activeId),
+      }
+    : undefined;
+  const sessionActions: ToolbarAction[] = newTerminalAction && newAgentAction ? [newTerminalAction, newAgentAction] : [];
   const layoutActions: ToolbarAction[] = activeLayout && activeId
     ? [
         {
@@ -947,7 +949,14 @@ function App() {
             {!narrow && !compactHeader && (
               <>
                 {renderToolbarAction(newWorkspaceAction)}
-                {sessionActions.map(renderToolbarAction)}
+                {newTerminalAction && renderToolbarAction(newTerminalAction)}
+                {activeId && activeLayout && (
+                  <NewSessionSplitButton
+                    size="lg"
+                    defaultAgentId={toolbarWorkspace.agentId}
+                    onNewSession={(agentId) => void launchAgentSession(activeId, undefined, agentId)}
+                  />
+                )}
                 {activeId && activeLayout && (
                   <LaunchPopover
                     agentId={toolbarWorkspace.agentId}
@@ -1384,7 +1393,7 @@ function App() {
         hasFocusedSession={!!activeSessionId}
         activeWorkspace={activeWorkspace}
         onNewTerminalSession={withActiveWorkspace(addTerminalSession)}
-        onNewAgentSession={withActiveWorkspace((id) => void launchAgentSession(id))}
+        onNewAgentSession={(agentId) => { if (activeId) void launchAgentSession(activeId, undefined, agentId); }}
         onSplitHorizontal={withFocusedSession((wsId, sessionId) => splitPane(wsId, sessionId, "horizontal", "agent"))}
         onSplitVertical={withFocusedSession((wsId, sessionId) => splitPane(wsId, sessionId, "vertical", "agent"))}
         onSplitHorizontalTerminal={withFocusedSession((wsId, sessionId) => splitPane(wsId, sessionId, "horizontal", "terminal"))}

@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import type { WorkspaceLayout, SplitNode, LeafNode } from "@/lib/workspaceTypes";
-import { toBlueprint, rehydrate, migrateBlueprint, type RestorableLayout } from "@/lib/sessionRestore";
+import { toBlueprint, rehydrate, migrateBlueprint, assignPaneAgents, type RestorableLayout } from "@/lib/sessionRestore";
 import { makeLeaf, collectLeaves } from "@/lib/paneTree";
 
 function leaf(id: string, kind: "agent" | "terminal" = "agent", name?: string): LeafNode {
@@ -288,5 +288,39 @@ describe("sessionRestore tree blueprints", () => {
 
     expect((root as LeafNode).session.logInvocation).toBe("tail -f build.log");
     expect((root as LeafNode).session.logFolder).toBe("/repo");
+  });
+
+  it("round-trips a pane's own agentId through blueprint + rehydrate", () => {
+    const layout: WorkspaceLayout = {
+      root: makeLeaf({ sessionId: "s1", kind: "agent", status: "working", agentId: "opencode" }),
+      activeSessionId: "s1",
+    };
+    const back = rehydrate(toBlueprint(layout));
+    expect(collectLeaves(back.root)[0].session.agentId).toBe("opencode");
+  });
+});
+
+describe("assignPaneAgents", () => {
+  it("gives agent panes saved before per-pane agents the workspace's agent", () => {
+    const bp: RestorableLayout = {
+      root: {
+        type: "split", direction: "horizontal", sizes: [0.5, 0.5],
+        children: [{ type: "leaf", kind: "agent" }, { type: "leaf", kind: "terminal" }],
+      },
+      activeIndex: 0,
+    };
+    const leaves = collectLeaves(rehydrate(assignPaneAgents(bp, "codex")).root);
+    expect(leaves[0].session.agentId).toBe("codex");
+    expect(leaves[1].session.agentId).toBeUndefined();
+  });
+
+  it("keeps the agent a pane already has", () => {
+    const bp: RestorableLayout = { root: { type: "leaf", kind: "agent", agentId: "opencode" }, activeIndex: 0 };
+    expect(assignPaneAgents(bp, "claude")).toEqual(bp);
+  });
+
+  it("passes an empty blueprint through", () => {
+    const bp: RestorableLayout = { root: null, activeIndex: -1 };
+    expect(assignPaneAgents(bp, "claude")).toEqual(bp);
   });
 });

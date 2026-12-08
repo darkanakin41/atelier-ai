@@ -1,11 +1,13 @@
 import { buildCommand, buildTerminalCommand, type AgentId, type CommandSpec } from "@/lib/agents";
 import { buildScriptInvocation } from "@/lib/buildScriptInvocation";
 import { resolveClaudeSessionArg } from "@/lib/claudeSession";
+import { sessionAgentId } from "@/lib/sessionAgent";
 import { isMultiRoot } from "@/lib/multiRootContext";
 import { remoteRootPidFilePath } from "@/lib/statusFile";
 import { ptyIdFor, type Session } from "@/lib/workspaceTypes";
 
 type WorkspaceCommandContext = {
+  // The default agent, for an agent pane saved without its own.
   agentId: AgentId;
   folder: string;
   remoteHost?: string;
@@ -91,7 +93,7 @@ export function resolveSessionCommand(
     }
     case "agent":
       return buildCommand(
-        ws.agentId,
+        sessionAgentId(session, ws.agentId),
         ws.folder,
         ws.remoteHost,
         remoteStatus,

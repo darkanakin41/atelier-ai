@@ -57,7 +57,8 @@ import { confirmAndExportWorkspace } from "@/lib/exportWorkspace";
 import { useConfirm } from "@/lib/useConfirm";
 import { SETTINGS_TABS } from "@/lib/settingsTabs";
 import { reopenSnapshot } from "@/lib/useRecentHistory";
-import type { AgentId } from "@/lib/agents";
+import { AGENTS, type AgentId } from "@/lib/agents";
+import { useAgentAvailability, availableAgentIds } from "@/store/agentAvailability";
 import { PREFIX_MODES, type PrefixMode } from "@/lib/commandPalettePrefixModes";
 import { NEW_WORKSPACE_LABEL } from "@/lib/openFolderWorkspace";
 import type { LucideIcon } from "lucide-react";
@@ -80,7 +81,7 @@ type Props = {
   hasFocusedSession: boolean;
   activeWorkspace?: Workspace;
   onNewTerminalSession: () => void;
-  onNewAgentSession: () => void;
+  onNewAgentSession: (agentId: AgentId) => void;
   onSplitHorizontal: () => void;
   onSplitVertical: () => void;
   onSplitHorizontalTerminal: () => void;
@@ -176,6 +177,7 @@ export function CommandPalette({
   const jumpToSession = useWorkspaces((s) => s.jumpToSession);
   const togglePin = useWorkspaces((s) => s.togglePin);
   const toggleMute = useWorkspaces((s) => s.toggleMute);
+  const agentAvailability = useAgentAvailability((s) => s.availability);
   const runScript = useWorkspaces((s) => s.runScript);
   const openFile = useWorkspaces((s) => s.openFile);
   const openPreviewPane = useWorkspaces((s) => s.openPreviewPane);
@@ -567,6 +569,11 @@ export function CommandPalette({
       ]
     : [];
 
+  const defaultAgentId = activeWorkspace?.agentId;
+  const newAgentSessionIds = availableAgentIds(agentAvailability).sort(
+    (a, b) => Number(b === defaultAgentId) - Number(a === defaultAgentId),
+  );
+
   const settingsActions: ActionItem[] = SETTINGS_TABS.map((tab) =>
     mkAction(`settings-${tab.id}`, `Settings: ${tab.label}`, "", tab.icon, () => onOpenSettings(tab.id)),
   );
@@ -582,7 +589,15 @@ export function CommandPalette({
     ...(sessionActionsEnabled
       ? [
           mkAction("new-terminal", "New terminal", shortcutHint("new-terminal-session"), SquareTerminal, onNewTerminalSession),
-          mkAction("new-agent-session", "New agent session", shortcutHint("new-agent-session"), Bot, onNewAgentSession),
+          ...newAgentSessionIds.map((id) =>
+            mkAction(
+              `new-agent-session-${id}`,
+              `New ${AGENTS[id].label} session`,
+              id === activeWorkspace?.agentId ? shortcutHint("new-agent-session") : "",
+              Bot,
+              () => onNewAgentSession(id),
+            ),
+          ),
         ]
       : []),
     ...(sessionActionsEnabled && hasFocusedSession

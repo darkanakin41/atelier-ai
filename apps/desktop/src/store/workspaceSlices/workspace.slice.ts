@@ -6,7 +6,7 @@ import { addAndPersist } from "@/lib/addAndPersist";
 import { useRecentFiles } from "../recentFiles";
 import { useSettings } from "../settings";
 import { collectLeaves, findLeaf, replaceSession } from "@/lib/paneTree";
-import { rehydrate, migrateBlueprint, type RestorableLayout } from "@/lib/sessionRestore";
+import { rehydrate, migrateBlueprint, assignPaneAgents, type RestorableLayout } from "@/lib/sessionRestore";
 import { ptyIdFor } from "@/lib/workspaceTypes";
 import { teardownPtySession } from "@/lib/ptySessionTeardown";
 import type { Workspace, WorkspaceLayout, WorkspaceSnapshot, State } from "./state";
@@ -112,8 +112,9 @@ export function createWorkspaceSlice(
         const layouts: Record<string, WorkspaceLayout> = {};
         const restorable: Record<string, RestorableLayout> = {};
         for (const [id, raw] of Object.entries(savedSessions)) {
-          if (cached.some((w) => w.id === id)) {
-            const bp = migrateBlueprint(raw as RestorableLayout);
+          const ws = cached.find((w) => w.id === id);
+          if (ws) {
+            const bp = assignPaneAgents(migrateBlueprint(raw as RestorableLayout), ws.agentId);
             restorable[id] = bp;
             layouts[id] = { root: null, activeSessionId: "" };
           }

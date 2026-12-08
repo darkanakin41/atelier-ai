@@ -224,7 +224,7 @@ describe("useWorkspaces.load", () => {
     });
     await useWorkspaces.getState().load();
     const s = useWorkspaces.getState();
-    expect(s.restorable.w1).toEqual({ root: { type: "leaf", kind: "agent", name: "build" }, activeIndex: 0 });
+    expect(s.restorable.w1).toEqual({ root: { type: "leaf", kind: "agent", name: "build", agentId: "claude" }, activeIndex: 0 });
     expect(s.layouts.w1.root).toBeNull();
     expect(s.layouts.w1.activeSessionId).toBe("");
   });
@@ -259,7 +259,7 @@ describe("useWorkspaces.load", () => {
     });
     await useWorkspaces.getState().load();
     expect(useWorkspaces.getState().restorable.w1).toEqual({
-      root: { type: "leaf", kind: "agent", name: "build" },
+      root: { type: "leaf", kind: "agent", name: "build", agentId: "claude" },
       activeIndex: 0,
     });
   });
@@ -875,8 +875,67 @@ describe("useWorkspaces.open rehydrate", () => {
     expect(afterSecond.restorable.w1).toBeUndefined();
   });
 
+  it("gives panes saved before per-pane agents their workspace's agent", async () => {
+    seedStore({
+      workspaces: [{ id: "w1", name: "W1", folder: "/w1", agentId: "opencode", projectId: "p1", createdAt: 1, sessionCount: 0 }],
+      "saved-sessions": {
+        w1: {
+          root: {
+            type: "split", direction: "horizontal", sizes: [0.5, 0.5],
+            children: [
+              { type: "leaf", kind: "agent" },
+              { type: "leaf", kind: "terminal" },
+            ],
+          },
+          activeIndex: 0,
+        },
+      },
+    });
+    await useWorkspaces.getState().load();
+    useWorkspaces.getState().open("w1");
+    const leaves = collectLeaves(useWorkspaces.getState().layouts.w1.root);
+    expect(leaves[0].session.agentId).toBe("opencode");
+    expect(leaves[1].session.agentId).toBeUndefined();
+  });
+
+  it("migrates an un-opened workspace's panes at load, so a later default change does not re-route them", async () => {
+    seedStore({
+      workspaces: [{ id: "w1", name: "W1", folder: "/w1", agentId: "claude", projectId: "p1", createdAt: 1, sessionCount: 0 }],
+      "saved-sessions": { w1: { root: { type: "leaf", kind: "agent" }, activeIndex: 0 } },
+    });
+    await useWorkspaces.getState().load();
+    await useWorkspaces.getState().updateAgent("w1", "opencode");
+    useWorkspaces.getState().open("w1");
+    expect(collectLeaves(useWorkspaces.getState().layouts.w1.root)[0].session.agentId).toBe("claude");
+  });
+
+  it("restores a Claude pane and an OpenCode pane side by side in one workspace", async () => {
+    seedStore({
+      workspaces: [{ id: "w1", name: "W1", folder: "/w1", agentId: "claude", projectId: "p1", createdAt: 1, sessionCount: 0 }],
+      "saved-sessions": {
+        w1: {
+          root: {
+            type: "split", direction: "horizontal", sizes: [0.5, 0.5],
+            children: [
+              { type: "leaf", kind: "agent", agentId: "claude", claudeSessionId: "c-1", claudeSessionStarted: true },
+              { type: "leaf", kind: "agent", agentId: "opencode", claudeSessionId: "o-1", claudeSessionStarted: true },
+            ],
+          },
+          activeIndex: 0,
+        },
+      },
+    });
+    await useWorkspaces.getState().load();
+    useWorkspaces.getState().open("w1");
+    const sessions = collectLeaves(useWorkspaces.getState().layouts.w1.root).map((l) => l.session);
+    expect(sessions.map((s) => [s.agentId, s.claudeSessionId, s.claudeSessionStarted])).toEqual([
+      ["claude", "c-1", true],
+      ["opencode", "o-1", true],
+    ]);
+  });
+
   it("persistSessions keeps an un-opened workspace's blueprint intact", async () => {
-    const w2Blueprint = { root: { type: "leaf", kind: "agent", name: "keep" }, activeIndex: 0 };
+    const w2Blueprint = { root: { type: "leaf", kind: "agent", name: "keep", agentId: "claude" }, activeIndex: 0 };
     seedStore({
       workspaces: [
         { id: "w1", name: "W1", folder: "/w1", agentId: "claude", createdAt: 1, sessionCount: 0 },
@@ -1096,6 +1155,58 @@ describe("tree layout actions", () => {
     const leaves = leavesOf(id);
     expect(leaves).toHaveLength(2);
     expect(leaves.some((l) => l.session.kind === "terminal")).toBe(true);
+  });
+
+  it("addSession gives a new agent pane the workspace's default agent", () => {
+    const id = seedActiveWorkspace();
+    useWorkspaces.getState().addSession(id);
+    expect(leavesOf(id)[0].session.agentId).toBe("claude");
+  });
+
+  it("addSession opens an agent other than the default when one is picked", () => {
+    const id = seedActiveWorkspace();
+    useWorkspaces.getState().addSession(id);
+    useWorkspaces.getState().addSession(id, undefined, undefined, "opencode");
+    expect(leavesOf(id).map((l) => l.session.agentId)).toEqual(["claude", "opencode"]);
+  });
+
+  it("addTerminalSession carries no agent", () => {
+    const id = seedActiveWorkspace();
+    useWorkspaces.getState().addTerminalSession(id);
+    expect(leavesOf(id)[0].session.agentId).toBeUndefined();
+  });
+
+  it("splitPane gives the new agent pane the agent of the pane it splits", () => {
+    const id = seedActiveWorkspace();
+    useWorkspaces.getState().addSession(id, undefined, undefined, "opencode");
+    const first = leavesOf(id)[0].session.sessionId;
+    useWorkspaces.getState().splitPane(id, first, "horizontal", "agent");
+    expect(leavesOf(id).map((l) => l.session.agentId)).toEqual(["opencode", "opencode"]);
+  });
+
+  it("splitPane off a terminal pane falls back to the workspace's default agent", () => {
+    const id = seedActiveWorkspace();
+    useWorkspaces.getState().addTerminalSession(id);
+    const first = leavesOf(id)[0].session.sessionId;
+    useWorkspaces.getState().splitPane(id, first, "horizontal", "agent");
+    expect(leavesOf(id)[1].session.agentId).toBe("claude");
+  });
+
+  it("persists each pane's agent in the restore blueprint", () => {
+    const id = seedActiveWorkspace();
+    useWorkspaces.getState().addSession(id);
+    useWorkspaces.getState().addSession(id, undefined, undefined, "opencode");
+    const saved = lastSavedSessions()[id];
+    expect(saved.root.children.map((c: { agentId?: string }) => c.agentId)).toEqual(["claude", "opencode"]);
+  });
+
+  it("changing the workspace's default agent leaves existing panes on their agent", async () => {
+    const id = seedActiveWorkspace();
+    useWorkspaces.getState().addSession(id);
+    await useWorkspaces.getState().updateAgent(id, "opencode");
+    expect(leavesOf(id)[0].session.agentId).toBe("claude");
+    useWorkspaces.getState().addSession(id);
+    expect(leavesOf(id)[1].session.agentId).toBe("opencode");
   });
 
   it("runScript creates a script-kind leaf carrying the invocation", () => {
@@ -3077,7 +3188,7 @@ describe("persist side effects", () => {
   });
 
   it("remove on a never-opened workspace prunes it from saved-sessions while writing the survivor verbatim", async () => {
-    const w2Blueprint = { root: { type: "leaf", kind: "agent", name: "keep" }, activeIndex: 0 };
+    const w2Blueprint = { root: { type: "leaf", kind: "agent", name: "keep", agentId: "claude" }, activeIndex: 0 };
     seedStore({
       workspaces: [
         { id: "w1", name: "W1", folder: "/w1", agentId: "claude", createdAt: 1, sessionCount: 0 },

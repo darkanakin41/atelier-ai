@@ -195,8 +195,8 @@ describe("WorkspaceContextMenu", () => {
 
   it("lists every AGENTS entry as a selectable option, including opencode", async () => {
     renderMenu();
-    // Open the Agent submenu to reveal agent options
-    fireEvent.click(await screen.findByText("Agent"));
+    // Open the Default agent submenu to reveal agent options
+    fireEvent.click(await screen.findByText("Default agent"));
     expect(await screen.findByText("Claude Code")).toBeInTheDocument();
     expect(screen.getByText("OpenCode")).toBeInTheDocument();
   });
@@ -204,7 +204,7 @@ describe("WorkspaceContextMenu", () => {
   it("grays out an agent whose binary isn't installed", async () => {
     useAgentAvailability.setState({ availability: { claude: true, opencode: false }, checked: true });
     renderMenu();
-    fireEvent.click(await screen.findByText("Agent"));
+    fireEvent.click(await screen.findByText("Default agent"));
     const opencodeItem = await screen.findByText("OpenCode (not installed)");
     expect(opencodeItem.closest("[role='menuitem']")).toHaveAttribute("aria-disabled", "true");
     const claudeItem = screen.getByText("Claude Code");
@@ -214,7 +214,7 @@ describe("WorkspaceContextMenu", () => {
   it("clicking a grayed-out agent does not call updateAgent", async () => {
     useAgentAvailability.setState({ availability: { claude: true, opencode: false }, checked: true });
     renderMenu();
-    fireEvent.click(await screen.findByText("Agent"));
+    fireEvent.click(await screen.findByText("Default agent"));
     const opencodeItem = await screen.findByText("OpenCode (not installed)");
     fireEvent.click(opencodeItem);
     expect(mockUpdateAgent).not.toHaveBeenCalled();
@@ -329,7 +329,7 @@ describe("WorkspaceContextMenu as a dropdown", () => {
     expect(screen.getAllByRole("menuitem").map((el) => el.textContent)).toEqual([
       "Pin",
       "Mute notifications",
-      "Agent",
+      "Default agent",
       "Launch defaults…",
       "Move to project…",
       "Export…",
@@ -365,9 +365,9 @@ describe("WorkspaceContextMenu as a dropdown", () => {
     expect(onDelete).toHaveBeenCalledOnce();
   });
 
-  it("selects an agent from the Agent submenu", async () => {
+  it("selects an agent from the Default agent submenu", async () => {
     const user = await openDropdown();
-    screen.getByRole("menuitem", { name: "Agent" }).focus();
+    screen.getByRole("menuitem", { name: "Default agent" }).focus();
     await user.keyboard("{ArrowRight}");
     await user.click(await screen.findByRole("menuitem", { name: "OpenCode" }));
     expect(mockUpdateAgent).toHaveBeenCalledWith("ws-1", "opencode");

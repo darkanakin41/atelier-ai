@@ -12,7 +12,8 @@ import { sessionLabel } from "@/lib/sessionLabel";
 import { collectLeaves } from "@/lib/paneTree";
 import { deriveSessionTitle } from "@/lib/sessionTitle";
 import { remoteStatusFilePath, remoteRootPidFilePath } from "@/lib/statusFile";
-import { AGENTS, type LaunchOptions } from "@/lib/agents";
+import { AGENTS, type AgentId, type LaunchOptions } from "@/lib/agents";
+import { sessionAgentId } from "@/lib/sessionAgent";
 import { resolveSessionCommand, supportsRemoteBackgroundShellDetection } from "@/lib/resolveSessionCommand";
 import { useMultiRootContext } from "@/lib/useMultiRootContext";
 import { shouldMarkClaudeSessionStarted } from "@/lib/claudeSession";
@@ -27,6 +28,10 @@ import { useSettings } from "@/store/settings";
 import { useSessionStats } from "@/store/sessionStats";
 import { statsSessionId, summarizeSessionStats } from "@/lib/sessionStats";
 
+function agentLabelOf(id: AgentId): string {
+  return AGENTS[id]?.label ?? "Agent";
+}
+
 type Props = {
   wsId: string;
   ws: Workspace;
@@ -36,7 +41,7 @@ type Props = {
   setFullscreenSessionId: Dispatch<SetStateAction<string | undefined>>;
   sensors: Parameters<typeof DndContext>[0]["sensors"];
   handleDragEnd: (event: DragEndEvent) => void;
-  launchAgentSession: (wsId: string, opts?: LaunchOptions) => Promise<void>;
+  launchAgentSession: (wsId: string, opts?: LaunchOptions, agentId?: AgentId) => Promise<void>;
   handleShortcut: (e: KeyboardEvent) => boolean;
   onOpenAttentionQueue?: () => void;
 };
@@ -92,14 +97,15 @@ export const WorkspacePaneLayer = memo(function WorkspacePaneLayer({
     };
   }, [effectiveEnv]);
   const combinedContext = useMultiRootContext(ws.folder, ws.folders);
-  const agentLabel = AGENTS[ws.agentId]?.label ?? "Agent";
+  const defaultAgentLabel = agentLabelOf(ws.agentId);
 
   const leaves = useMemo(() => collectLeaves(layout.root), [layout.root]);
   const stripItems = useMemo<SessionStripItem[]>(
     () =>
       leaves.map((leaf, index) => {
         const session = leaf.session;
-        const statsId = statsSessionId(session, ws.agentId);
+        const agentId = sessionAgentId(session, ws.agentId);
+        const statsId = statsSessionId(session, agentId);
         const stats = statsId ? statsById[statsId] : null;
         const summary = stats ? summarizeSessionStats(stats, Date.now(), session.status === "working") : null;
         return {
@@ -107,13 +113,13 @@ export const WorkspacePaneLayer = memo(function WorkspacePaneLayer({
           label: sessionLabel(session, index),
           kind: session.kind,
           status: session.status,
-          agentLabel,
+          agentLabel: agentLabelOf(agentId),
           contextPercent: summary?.context?.pct,
           flagged: session.flagged,
           unread: session.unread,
         };
       }),
-    [leaves, ws.agentId, agentLabel, statsById],
+    [leaves, ws.agentId, statsById],
   );
   const blockedCount = stripItems.filter((item) => item.status === "blocked").length;
 
@@ -140,7 +146,8 @@ export const WorkspacePaneLayer = memo(function WorkspacePaneLayer({
               focusSession(wsId, sessionId);
               applySessionEvent(wsId, sessionId, "focused");
             }}
-            onNewAgent={isActiveWs ? () => void launchAgentSession(wsId) : undefined}
+            onNewAgent={isActiveWs ? (agentId) => void launchAgentSession(wsId, undefined, agentId) : undefined}
+            defaultAgentId={ws.agentId}
             onNewTerminal={isActiveWs ? () => addTerminalSession(wsId) : undefined}
             onOpenQueue={onOpenAttentionQueue}
             attentionCount={blockedCount}
@@ -149,7 +156,7 @@ export const WorkspacePaneLayer = memo(function WorkspacePaneLayer({
         {!layout.root ? (
           <div className="flex h-full w-full flex-col items-center justify-center gap-4">
             <p className="font-mono text-xs tracking-widest text-subtle-foreground uppercase">
-              {`Ready. Start ${agentLabel} in ${basename(ws.folder)}.`}
+              {`Ready. Start ${defaultAgentLabel} in ${basename(ws.folder)}.`}
             </p>
             <div className="flex items-center gap-2">
               <Button size="sm" onClick={() => void launchAgentSession(wsId)}>
@@ -171,6 +178,8 @@ export const WorkspacePaneLayer = memo(function WorkspacePaneLayer({
               const index = leaves.indexOf(leaf);
               const ptyId = ptyIdFor(session);
               const isAgentSession = session.kind === "agent";
+              const agentId = sessionAgentId(session, ws.agentId);
+              const agentLabel = agentLabelOf(agentId);
               const isRemoteAgentSession = isAgentSession && !!ws.remoteHost;
               const remoteStatus = isRemoteAgentSession ? remoteStatusFilePath(ptyId) : undefined;
               // Unlike remoteStatus (agent-only), background-shell detection
@@ -183,7 +192,7 @@ export const WorkspacePaneLayer = memo(function WorkspacePaneLayer({
                   : undefined;
               // CLAUDE_CONFIG_DIR is Claude Code's own variable — other agents ignore it.
               const claudeConfigDir =
-                isAgentSession && ws.agentId === "claude"
+                isAgentSession && agentId === "claude"
                   ? findProfile(profiles, session.launchOptions?.accountId)?.configDir
                   : undefined;
               const env = envFor(claudeConfigDir);
@@ -200,7 +209,7 @@ export const WorkspacePaneLayer = memo(function WorkspacePaneLayer({
                   args={cmd.args}
                   cwd={cmd.cwd}
                   stdin={cmd.stdin}
-                  agentId={ws.agentId}
+                  agentId={agentId}
                   remoteHost={ws.remoteHost}
                   statusPath={remoteStatus}
                   rootPidPath={remoteRootPid}
@@ -271,7 +280,7 @@ export const WorkspacePaneLayer = memo(function WorkspacePaneLayer({
                     // sessionResume, leaving claudeSessionStarted dead state.
                     const marksClaude = shouldMarkClaudeSessionStarted(session);
                     const marksAgent =
-                      !!AGENTS[ws.agentId]?.capabilities.discoverSessionFlag &&
+                      !!AGENTS[agentId]?.capabilities.discoverSessionFlag &&
                       shouldMarkAgentSessionStarted(session);
                     if (!marksClaude && !marksAgent) return undefined;
                     return () => {

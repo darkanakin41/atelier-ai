@@ -6,6 +6,7 @@ import { sortAttentionItems } from "@/lib/attentionQueue";
 import { collectLeaves } from "@/lib/paneTree";
 import { sessionLabel } from "@/lib/sessionLabel";
 import { AGENTS } from "@/lib/agents";
+import { sessionAgentId } from "@/lib/sessionAgent";
 import { summarizeSessionStats, statsSessionId, fmtSessionCost, type SessionStats } from "@/lib/sessionStats";
 import type { WorkspaceGitSummary } from "@/store/workspaceGitSummary";
 
@@ -44,7 +45,8 @@ export function buildAttentionQueueItems(
       const session = leaf.session as SessionWithAttention;
       if (session.status !== "blocked") return;
       const attention = session.attention;
-      const statsId = statsSessionId(session, ws.agentId);
+      const agentId = sessionAgentId(session, ws.agentId);
+      const statsId = statsSessionId(session, agentId);
       const stats = statsId ? extras.statsById?.[statsId] : null;
       const summary = stats ? summarizeSessionStats(stats, now, false) : null;
       const git = extras.gitByWorkspace?.[ws.id];
@@ -54,7 +56,7 @@ export function buildAttentionQueueItems(
         workspaceName: ws.name,
         projectName: projectNames.get(ws.projectId),
         host: ws.remoteHost,
-        agentLabel: AGENTS[ws.agentId]?.label ?? ws.agentId,
+        agentLabel: AGENTS[agentId]?.label ?? agentId,
         sessionName: sessionLabel(session, index),
         waitingMs: attention ? Math.max(0, now - attention.capturedAt) : 0,
         tool: attention?.tool,

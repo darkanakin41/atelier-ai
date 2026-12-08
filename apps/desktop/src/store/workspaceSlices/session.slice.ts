@@ -1,5 +1,5 @@
 import type { StoreApi } from "zustand";
-import { resolveLaunchOptions, type LaunchOptions } from "@/lib/agents";
+import { resolveLaunchOptions, type AgentId, type LaunchOptions } from "@/lib/agents";
 import { resolveInheritedLaunchDefaults } from "@/lib/resolveInheritedConfig";
 import { useSettings } from "../settings";
 import { useProjects } from "../projects";
@@ -24,12 +24,14 @@ function makeSession(
   kind: Session["kind"] = "agent",
   launchOptions?: LaunchOptions,
   initialPrompt?: string,
+  agentId?: AgentId,
 ): Session {
   return {
     sessionId: crypto.randomUUID(),
     kind,
     status: kind === "file" ? "idle" : "working",
     launchOptions,
+    agentId: kind === "agent" ? agentId : undefined,
     initialPrompt,
     claudeSessionId: kind === "agent" ? crypto.randomUUID() : undefined,
     scrollbackId: crypto.randomUUID(),
@@ -115,6 +117,7 @@ function markSessionFlagOnce(
 // Shared by addSessionOfKind and splitPane: both create a session, resolve its
 // launch options from the workspace's defaults, and splice it into the layout —
 // they differ only in which pane they split off (resolveAnchor) and the direction.
+// Without an explicit agent, a split agent pane runs the agent of the pane it splits.
 function spawnSession(
   set: StoreApi<State>["setState"],
   get: StoreApi<State>["getState"],
@@ -124,6 +127,7 @@ function spawnSession(
   kind: Session["kind"],
   override?: LaunchOptions,
   initialPrompt?: string,
+  agentId?: AgentId,
 ) {
   let nextLayouts: Record<string, WorkspaceLayout> | undefined;
   let nextWorkspaces: State["workspaces"] | undefined;
@@ -131,6 +135,7 @@ function spawnSession(
     const layout = s.layouts[workspaceId];
     if (!layout) return s;
     const ws = s.workspaces.find((w) => w.id === workspaceId);
+    const anchor = findLeaf(layout.root, resolveAnchor(layout))?.session;
     const project = ws ? useProjects.getState().projects.find((p) => p.id === ws.projectId) : undefined;
     const effectiveDefaults = resolveInheritedLaunchDefaults(
       useSettings.getState().defaultLaunchOptions,
@@ -138,7 +143,8 @@ function spawnSession(
       ws?.launchDefaults,
     );
     const launchOptions = kind === "agent" ? resolveLaunchOptions(effectiveDefaults, override) : undefined;
-    const session = makeSession(kind, launchOptions, initialPrompt);
+    const sessionAgent = agentId ?? anchor?.agentId ?? ws?.agentId;
+    const session = makeSession(kind, launchOptions, initialPrompt, sessionAgent);
     const root: PaneNode = splitOrSeed(layout, resolveAnchor(layout), direction, session);
     nextWorkspaces = s.workspaces.map((w) =>
       w.id === workspaceId ? { ...w, sessionCount: sessionCountOf(root) } : w,
@@ -158,6 +164,7 @@ function addSessionOfKind(
   kind: Session["kind"],
   override?: LaunchOptions,
   initialPrompt?: string,
+  agentId?: AgentId,
 ) {
   // addSessionOfKind is only ever called with "agent" (addSession) or
   // "terminal" (addTerminalSession) — both split horizontally. A horizontal
@@ -165,7 +172,9 @@ function addSessionOfKind(
   // the Claude Code TUI runs out of first) don't shrink as panes accumulate.
   // See #235.
   const direction: SplitDirection = "horizontal";
-  spawnSession(set, get, workspaceId, (layout) => layout.activeSessionId, direction, kind, override, initialPrompt);
+  // A new session opens the workspace's default agent, not the focused pane's.
+  const sessionAgent = agentId ?? get().workspaces.find((w) => w.id === workspaceId)?.agentId;
+  spawnSession(set, get, workspaceId, (layout) => layout.activeSessionId, direction, kind, override, initialPrompt, sessionAgent);
 }
 
 export function createSessionSlice(
@@ -206,8 +215,8 @@ export function createSessionSlice(
     restorable: {},
     lastFocusedTerminalPane: {},
 
-    addSession: (workspaceId, override, initialPrompt) =>
-      addSessionOfKind(set, get, workspaceId, "agent", override, initialPrompt),
+    addSession: (workspaceId, override, initialPrompt, agentId) =>
+      addSessionOfKind(set, get, workspaceId, "agent", override, initialPrompt, agentId),
 
     addTerminalSession: (workspaceId) => addSessionOfKind(set, get, workspaceId, "terminal"),
 

@@ -150,20 +150,20 @@ describe("SessionStrip", () => {
     const onNewAgent = vi.fn();
     const onNewTerminal = vi.fn();
     const onToggleFullscreen = vi.fn();
-    renderStrip({ onNewAgent, onNewTerminal, onToggleFullscreen });
+    renderStrip({ onNewAgent, defaultAgentId: "claude", onNewTerminal, onToggleFullscreen });
 
-    fireEvent.click(screen.getByRole("button", { name: "New agent session" }));
+    fireEvent.click(screen.getByRole("button", { name: "New Claude Code session" }));
     fireEvent.click(screen.getByRole("button", { name: "New terminal" }));
     fireEvent.click(screen.getByRole("button", { name: "Toggle fullscreen" }));
 
-    expect(onNewAgent).toHaveBeenCalledTimes(1);
+    expect(onNewAgent).toHaveBeenCalledWith("claude");
     expect(onNewTerminal).toHaveBeenCalledTimes(1);
     expect(onToggleFullscreen).toHaveBeenCalledTimes(1);
   });
 
   it("omits the new-session actions when their handlers are absent", () => {
     renderStrip();
-    expect(screen.queryByRole("button", { name: "New agent session" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^New .* session$/ })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "New terminal" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Toggle fullscreen" })).not.toBeInTheDocument();
   });
