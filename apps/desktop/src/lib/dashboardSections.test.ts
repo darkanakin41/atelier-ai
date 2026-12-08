@@ -1,13 +1,6 @@
 import { describe, it, expect } from "vitest";
-import {
-  collectBlockedRows,
-  collectRunningWorkspaces,
-  collectRecentWorkspaces,
-  formatWaitingMs,
-  sortProjectsByActivity,
-} from "./dashboardSections";
+import { collectBlockedRows, collectRunningWorkspaces } from "./dashboardSections";
 import type { Workspace, WorkspaceLayout } from "@/store/workspaces";
-import type { Project } from "@/store/projects";
 import type { Session } from "@/lib/workspaceTypes";
 
 function makeWorkspace(overrides: Partial<Workspace> = {}): Workspace {
@@ -20,17 +13,6 @@ function makeWorkspace(overrides: Partial<Workspace> = {}): Workspace {
     projectId: "p1",
     createdAt: 1000,
     sessionCount: 0,
-    ...overrides,
-  };
-}
-
-function makeProject(overrides: Partial<Project> = {}): Project {
-  return {
-    id: "p1",
-    name: "My project",
-    folders: [],
-    defaultAgentId: "claude",
-    createdAt: 500,
     ...overrides,
   };
 }
@@ -212,91 +194,5 @@ describe("collectRunningWorkspaces", () => {
     const rows = collectRunningWorkspaces([ws], layouts);
 
     expect(rows).toEqual([{ workspace: ws, sessionCount: 1, status: "working" }]);
-  });
-});
-
-describe("collectRecentWorkspaces", () => {
-  it("keeps only workspaces with no live pane, most-recently-opened first, capped to the limit", () => {
-    const running = makeWorkspace({ id: "ws1", lastOpenedAt: 500 });
-    const recentIdle = makeWorkspace({ id: "ws2", lastOpenedAt: 300 });
-    const olderIdle = makeWorkspace({ id: "ws3", lastOpenedAt: 100 });
-    const layouts: Record<string, WorkspaceLayout> = {
-      ws1: { root: leaf(makeSession({ sessionId: "s1" })), activeSessionId: "s1" },
-      ws2: { root: null, activeSessionId: "" },
-      ws3: { root: null, activeSessionId: "" },
-    };
-
-    const rows = collectRecentWorkspaces([running, recentIdle, olderIdle], layouts, 1);
-
-    expect(rows.map((w) => w.id)).toEqual(["ws2"]);
-  });
-
-  it("treats a missing layout as no live pane", () => {
-    const ws = makeWorkspace({ id: "ws1" });
-    expect(collectRecentWorkspaces([ws], {}, 5).map((w) => w.id)).toEqual(["ws1"]);
-  });
-
-  it("includes a workspace whose only pane has exited", () => {
-    const ws = makeWorkspace({ id: "ws1" });
-    const layouts: Record<string, WorkspaceLayout> = {
-      ws1: { root: leaf(makeSession({ sessionId: "s1", status: "exited" })), activeSessionId: "s1" },
-    };
-
-    expect(collectRecentWorkspaces([ws], layouts, 5).map((w) => w.id)).toEqual(["ws1"]);
-  });
-
-  it("excludes a blocked workspace", () => {
-    const ws = makeWorkspace({ id: "ws1" });
-    const layouts: Record<string, WorkspaceLayout> = {
-      ws1: { root: leaf(makeSession({ sessionId: "s1", status: "blocked" })), activeSessionId: "s1" },
-    };
-
-    expect(collectRecentWorkspaces([ws], layouts, 5)).toEqual([]);
-  });
-});
-
-describe("sortProjectsByActivity", () => {
-  it("sorts by the most recent lastOpenedAt among a project's workspaces", () => {
-    const p1 = makeProject({ id: "p1", createdAt: 1 });
-    const p2 = makeProject({ id: "p2", createdAt: 2 });
-    const ws1 = makeWorkspace({ id: "ws1", projectId: "p1", lastOpenedAt: 50 });
-    const ws2 = makeWorkspace({ id: "ws2", projectId: "p2", lastOpenedAt: 900 });
-
-    expect(sortProjectsByActivity([p1, p2], [ws1, ws2]).map((p) => p.id)).toEqual(["p2", "p1"]);
-  });
-
-  it("falls back to the project's own createdAt when it has no workspaces", () => {
-    const older = makeProject({ id: "p1", createdAt: 10 });
-    const newer = makeProject({ id: "p2", createdAt: 20 });
-
-    expect(sortProjectsByActivity([older, newer], []).map((p) => p.id)).toEqual(["p2", "p1"]);
-  });
-
-  it("ranks a freshly created project with never-opened workspaces by its createdAt, not below an old empty project", () => {
-    const freshWithWorkspaces = makeProject({ id: "p1", createdAt: 999 });
-    const oldEmpty = makeProject({ id: "p2", createdAt: 1 });
-    const neverOpened = makeWorkspace({ id: "ws1", projectId: "p1" });
-
-    expect(sortProjectsByActivity([freshWithWorkspaces, oldEmpty], [neverOpened]).map((p) => p.id)).toEqual([
-      "p1",
-      "p2",
-    ]);
-  });
-
-  it("prefers a workspace's real lastOpenedAt over the project's createdAt when it's more recent", () => {
-    const p1 = makeProject({ id: "p1", createdAt: 1 });
-    const p2 = makeProject({ id: "p2", createdAt: 999 });
-    const openedRecently = makeWorkspace({ id: "ws1", projectId: "p1", lastOpenedAt: 5000 });
-
-    expect(sortProjectsByActivity([p1, p2], [openedRecently]).map((p) => p.id)).toEqual(["p1", "p2"]);
-  });
-});
-
-describe("formatWaitingMs", () => {
-  it("uses a compact 'm'/'h'/'d' label", () => {
-    expect(formatWaitingMs(30_000)).toBe("<1m");
-    expect(formatWaitingMs(6 * 60_000)).toBe("6m");
-    expect(formatWaitingMs(2 * 60 * 60_000)).toBe("2h");
-    expect(formatWaitingMs(3 * 24 * 60 * 60_000)).toBe("3d");
   });
 });

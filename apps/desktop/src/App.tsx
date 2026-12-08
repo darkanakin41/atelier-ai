@@ -70,11 +70,10 @@ import { attentionKey, isSnoozeActive, DEFAULT_ATTENTION_SNOOZE_MINUTES, useAtte
 import { jumpAndFocusSession } from "@/lib/jumpAndFocusSession";
 import type { AttentionQueueItem } from "@/lib/attentionQueue";
 import { useWorkspaceGitSummary } from "@/store/workspaceGitSummary";
-import { readTerminalTranscript, sendTerminalInput } from "@/lib/terminalBufferRegistry";
+import { readTerminalTranscript } from "@/lib/terminalBufferRegistry";
+import { sendToSession } from "@/lib/sendToSession";
 import { attentionApproval } from "@/lib/attentionApproval";
 import { withShortcut } from "@/lib/shortcuts";
-import { writePtyAwaited } from "@/lib/SessionManager";
-import { ptyIdFor } from "@/lib/workspaceTypes";
 import { useTrayLifecycle } from "@/lib/useTrayLifecycle";
 import { useTraySync } from "@/lib/useTraySync";
 import { CHANGELOG_ENTRIES } from "@/lib/changelog";
@@ -427,6 +426,14 @@ function App() {
     setAttentionIndex(0);
     setMainView({ kind: "attention" });
   }, [setMainView]);
+  const openAttentionQueueAt = useCallback(
+    (workspaceId: string, sessionId: string) => {
+      const index = attentionItems.findIndex((item) => item.workspaceId === workspaceId && item.sessionId === sessionId);
+      setAttentionIndex(Math.max(0, index));
+      setMainView({ kind: "attention" });
+    },
+    [attentionItems, setMainView],
+  );
   const openMachines = useCallback(() => {
     setMainView({ kind: "machines" });
   }, [setMainView]);
@@ -475,10 +482,7 @@ function App() {
         toast("Prompt already resolved", { description: "Nothing was sent to the pane." });
         return;
       }
-      const sent = sendTerminalInput(item.sessionId, keystroke)
-        ? Promise.resolve()
-        : writePtyAwaited(ptyIdFor(session), keystroke);
-      sent
+      sendToSession(session, keystroke)
         .then(() => {
           toast("Sent to the pane", { description: `${item.sessionName} · ${keystroke.trim() || "Enter"}` });
           setAttentionIndex((index) => index + 1);
@@ -1172,6 +1176,7 @@ function App() {
                       onNewWorkspace={() => openNewWorkspace()}
                       onOpenMachines={openMachines}
                       onOpenAttentionQueue={openAttentionQueue}
+                      onAnswerSession={openAttentionQueueAt}
                       onFocusSidebar={focusSidebar}
                     />
                   </div>

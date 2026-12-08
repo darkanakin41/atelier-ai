@@ -1,0 +1,59 @@
+import { describe, it, expect, vi, beforeEach } from "vitest";
+import { renderHook, waitFor, act } from "@testing-library/react";
+
+const invoke = vi.hoisted(() => vi.fn());
+vi.mock("@tauri-apps/api/core", () => ({ invoke }));
+
+import { useMachineReachability, unreachableReason } from "./useMachineReachability";
+
+beforeEach(() => {
+  invoke.mockReset();
+});
+
+describe("unreachableReason", () => {
+  it("keeps the first line of an SSH error", () => {
+    expect(unreachableReason(new Error("ssh: connect to host nas port 22: Connection refused\nmore"))).toBe(
+      "ssh: connect to host nas port 22: Connection refused",
+    );
+    expect(unreachableReason("plain string")).toBe("plain string");
+  });
+
+  it("names a timeout and an empty error", () => {
+    expect(unreachableReason(new Error("timeout"))).toBe("SSH timed out");
+    expect(unreachableReason("")).toBe("SSH failed");
+  });
+});
+
+describe("useMachineReachability", () => {
+  it("probes each host and reports the ones that fail", async () => {
+    invoke.mockImplementation((_cmd: string, args: { host: string }) =>
+      args.host === "nas" ? Promise.reject("Connection timed out") : Promise.resolve({ status: "ok" }),
+    );
+
+    const { result } = renderHook(() => useMachineReachability(["forge", "nas"]));
+
+    await waitFor(() => expect(result.current.unreachable).toEqual([{ host: "nas", reason: "Connection timed out" }]));
+    expect(invoke).toHaveBeenCalledWith("read_remote_claude_account", { host: "forge", configDir: null });
+  });
+
+  it("clears a host once a retry succeeds", async () => {
+    invoke.mockRejectedValueOnce("down");
+    const { result } = renderHook(() => useMachineReachability(["nas"]));
+    await waitFor(() => expect(result.current.unreachable).toHaveLength(1));
+
+    invoke.mockResolvedValueOnce({ status: "ok" });
+    act(() => result.current.retry("nas"));
+
+    await waitFor(() => expect(result.current.unreachable).toEqual([]));
+  });
+
+  it("ignores a probe that settles after unmount", async () => {
+    let reject: (reason: string) => void = () => {};
+    invoke.mockReturnValueOnce(new Promise((_, r) => (reject = r)));
+    const { unmount } = renderHook(() => useMachineReachability(["nas"]));
+    unmount();
+    reject("late");
+    await Promise.resolve();
+    expect(invoke).toHaveBeenCalledTimes(1);
+  });
+});
