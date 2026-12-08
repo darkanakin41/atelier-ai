@@ -31,7 +31,7 @@ fn truncate(s: &str, max: usize) -> String {
 fn render_tool_target(tool_name: &str, tool_input: &serde_json::Value) -> Option<String> {
     let field = match tool_name {
         "Artifact" => "url",
-        "Task" | "Monitor" => "description",
+        "Task" | "Agent" | "Monitor" => "description",
         // Absent on a `stop: true` call (the tool's own docs say to omit
         // every other field then), which is fine: that call's line carries
         // no target anyway (see build_post_tool_status_lines).
@@ -62,7 +62,7 @@ fn status_line(ts: u128, event: &str, tool_name: &str, target: &Option<String>) 
 /// activity or schedule signal produce one; every other tool call (and bad
 /// JSON, or no tool_name) produces nothing.
 ///
-/// A `Task` dispatch (a subagent) writes "subagent_start" — a count of
+/// A `Task` dispatch (a subagent; Claude Code now names the tool `Agent`, both are accepted) writes "subagent_start" — a count of
 /// outstanding subagents for the "subagent_done" line SubagentStop writes
 /// (see status_integration.rs), not a correlated start/stop pair (neither
 /// line carries an id). A `Workflow` dispatch writes "workflow_start" — its
@@ -127,7 +127,7 @@ fn build_status_lines(stdin: &str) -> Vec<String> {
     let Ok(payload) = serde_json::from_str::<ToolHookPayload>(stdin) else { return vec![] };
     let Some(tool_name) = payload.tool_name else { return vec![] };
     let event = match tool_name.as_str() {
-        "Task" => "subagent_start",
+        "Task" | "Agent" => "subagent_start",
         "Workflow" => "workflow_start",
         "Monitor" => "monitor_start",
         "Artifact" if artifact_action(&payload.tool_input) == Some("watch") => "watch_start",
@@ -317,6 +317,17 @@ mod tests {
         let subagent = parse_line(&lines[0]);
         assert_eq!(subagent["event"], "subagent_start");
         assert_eq!(subagent["tool_name"], "Task");
+        assert_eq!(subagent["tool_target"], "refactor X");
+    }
+
+    #[test]
+    fn build_status_lines_agent_dispatch_writes_subagent_start() {
+        let stdin = json!({ "tool_name": "Agent", "tool_input": { "description": "refactor X" } }).to_string();
+        let lines = build_status_lines(&stdin);
+        assert_eq!(lines.len(), 1);
+        let subagent = parse_line(&lines[0]);
+        assert_eq!(subagent["event"], "subagent_start");
+        assert_eq!(subagent["tool_name"], "Agent");
         assert_eq!(subagent["tool_target"], "refactor X");
     }
 
