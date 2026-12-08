@@ -201,9 +201,10 @@ function isCredentialName(name: string): boolean {
   );
 }
 
-// \s and Rust's char::is_whitespace disagree on U+0085 and U+FEFF; counting
-// both keeps the split and the trims the same as is_command_space in
-// commands/connectors.rs.
+// The spaces trimmed or split on inside one argument, wider than the shell's
+// separators so that --token<NBSP>tok still reads as a flag and its value. \s
+// and Rust's char::is_whitespace disagree on U+0085 and U+FEFF; counting both
+// keeps the trims the same as is_command_space in commands/connectors.rs.
 const COMMAND_SPACE = /[\s\u0085]/;
 const LEADING_SPACES = /^[\s\u0085]+/;
 const TRAILING_SPACES = /[\s\u0085]+$/;
@@ -357,16 +358,17 @@ const ANSI_C_ESCAPES = new Map([
 ]);
 
 // The character an escape inside $'...' stands for, and how many characters
-// it takes after the backslash. Unknown escapes stay as written.
+// it takes after the backslash. Unknown escapes stay as written, and a code
+// point no Rust char can hold reads as U+FFFD.
 function ansiCEscape(after: string[]): [string, number] | null {
   const first = after[0];
   if (first === undefined) return null;
   const simple = ANSI_C_ESCAPES.get(first);
   if (simple !== undefined) return [simple, 1];
-  const hex = first === "x" || first === "u";
+  const hex = first === "x" || first === "u" || first === "U";
   if (!hex && !/[0-7]/.test(first)) return null;
   const digit = hex ? /[0-9a-fA-F]/ : /[0-7]/;
-  const max = first === "x" ? 2 : first === "u" ? 4 : 3;
+  const max = first === "x" ? 2 : first === "u" ? 4 : first === "U" ? 8 : 3;
   const skip = hex ? 1 : 0;
   let digits = "";
   for (const c of after.slice(skip)) {
@@ -375,14 +377,15 @@ function ansiCEscape(after: string[]): [string, number] | null {
   }
   if (!digits) return null;
   const code = parseInt(digits, hex ? 16 : 8);
-  const char = code >= 0xd800 && code <= 0xdfff ? "\ufffd" : String.fromCodePoint(code);
+  const char = (code >= 0xd800 && code <= 0xdfff) || code > 0x10ffff ? "\ufffd" : String.fromCodePoint(code);
   return [char, skip + digits.length];
 }
 
-// Splits a command into arguments as a shell does, without expanding $:
-// whitespace outside quotes separates arguments, '...' is literal, "..." takes
-// the escapes \", \\, \$ and \`, $'...' takes \\, \', \", \n, \t, \r, \xHH,
-// \uHHHH and octal \NNN, a backslash outside quotes escapes the next
+// Splits a command into arguments as a shell does, without expanding $: a
+// space, tab or newline outside quotes separates arguments (other Unicode
+// spaces, as for bash, stay inside one), '...' is literal, "..." and $"..."
+// take the escapes \", \\, \$ and \`, $'...' takes \\, \', \", \n, \t, \r,
+// \xHH, \uHHHH, \UHHHHHHHH and octal \NNN, a backslash outside quotes escapes the next
 // character, a backslash before a line break (outside quotes or in "...")
 // joins the lines, and parts written side by side make one argument. An
 // unterminated quote runs to the end of the command.
@@ -409,7 +412,15 @@ function splitCommand(command: string): CommandArg[] {
       continue;
     }
     const opens: [Quote, number] | null =
-      quote !== null ? null : c === "'" || c === '"' ? [c, 1] : c === "$" && next === "'" ? ["$'", 2] : null;
+      quote !== null
+        ? null
+        : c === "'" || c === '"'
+          ? [c, 1]
+          : c === "$" && next === "'"
+            ? ["$'", 2]
+            : c === "$" && next === '"'
+              ? ['"', 2]
+              : null;
     if (opens !== null) {
       quote = opens[0];
       run++;
@@ -423,7 +434,7 @@ function splitCommand(command: string): CommandArg[] {
       k++;
       continue;
     }
-    if (quote === null && COMMAND_SPACE.test(c)) {
+    if (quote === null && (c === " " || c === "\t" || c === "\n")) {
       if (arg !== null) args.push(arg);
       arg = null;
       k++;
@@ -432,7 +443,7 @@ function splitCommand(command: string): CommandArg[] {
     let escaped: [string, number] | null = null;
     if (c === "\\" && next !== undefined && quote === null) escaped = [next, 1];
     if (c === "\\" && next !== undefined && quote === '"' && ['"', "\\", "$", "`"].includes(next)) escaped = [next, 1];
-    if (c === "\\" && quote === "$'") escaped = ansiCEscape(chars.slice(k + 1, k + 6));
+    if (c === "\\" && quote === "$'") escaped = ansiCEscape(chars.slice(k + 1, k + 10));
     const [value, len] = escaped === null ? [c, 1] : [escaped[0], 1 + escaped[1]];
     const end = k + len < chars.length ? positions[k + len] : command.length;
     arg ??= { value: "", chars: [], flag: false };
@@ -472,9 +483,9 @@ function commandHeaderSecret(header: string): Span[] {
 // --header, -H or -sH in the next argument or in the same one is masked
 // whatever its name, and an unquoted space may have split its value
 // (`--header Authorization: Bearer tok`), so every argument after it is
-// masked whole up to the next flag (CommandArg.flag). An argument masked
-// whole as a credential's value, such as the "-H" of --token "-H", is no
-// header flag.
+// masked whole up to the next flag (CommandArg.flag). Failing closed, a
+// header flag starts the run even when it was masked whole as a credential's
+// value (--no-token "-H" "Authorization: tok"), and then keeps its whole mask.
 function commandSecrets(args: CommandArg[]): Span[][] {
   const secrets = argsSecrets(args.map((arg) => [arg.value, arg.flag]));
   let headerNext = false;
@@ -487,11 +498,11 @@ function commandSecrets(args: CommandArg[]): Span[][] {
       secrets[n] = commandHeaderSecret(arg.value);
     } else if (!arg.flag && inHeader) {
       secrets[n] = [[0, arg.value.length]];
-    } else if (arg.flag || !whole) {
+    } else {
       headerNext = isCommandHeaderFlag(arg.value);
       const attached = attachedCommandHeader(arg.value);
       inHeader = attached !== null;
-      if (attached !== null) secrets[n] = shifted(commandHeaderSecret(attached[1]), attached[0]);
+      if (attached !== null && !whole) secrets[n] = shifted(commandHeaderSecret(attached[1]), attached[0]);
     }
   });
   return secrets;

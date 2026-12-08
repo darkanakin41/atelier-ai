@@ -144,7 +144,8 @@ struct Restore {
     name: String,
     invocation: Invocation,
     /// The step's secrets, plus the credentials found in the entry's
-    /// command, arguments and URL, which its command and output may show.
+    /// command, arguments and URL, and those of the command as it spells
+    /// them (`a"b` for `ab`), which its command and output may show.
     redacted: Vec<String>,
     /// Found credentials too short to mask inside other words: the `x` of
     /// `TOKEN=x` would garble "already exists".
@@ -699,8 +700,8 @@ fn backed_up_definition(name: &str, entry: &Value) -> Option<ConnectorDefinition
 /// command, arguments or URL, is refused before anything runs.
 fn restore_for(step: &ConnectorSyncStep, entry: Value, plan: Plan, redacted: &[String]) -> Result<Restore, String> {
     let name = &step.connector.name;
-    let mut credentials = Vec::new();
-    mask_command_into(entry.get("command").and_then(Value::as_str).unwrap_or_default(), &mut credentials);
+    let (mut credentials, mut written) = (Vec::new(), Vec::new());
+    mask_command_into(entry.get("command").and_then(Value::as_str).unwrap_or_default(), &mut credentials, &mut written);
     mask_args_into(&json_strings(entry.get("args")), &mut credentials);
     mask_url_into(entry.get("url").and_then(Value::as_str).unwrap_or_default(), &mut credentials);
     let invocation = match plan {
@@ -727,7 +728,7 @@ fn restore_for(step: &ConnectorSyncStep, entry: Value, plan: Plan, redacted: &[S
     Ok(Restore {
         name: name.clone(),
         invocation,
-        redacted: redaction_list(redacted.iter().cloned().chain(credentials), []),
+        redacted: redaction_list(redacted.iter().cloned().chain(credentials).chain(written), []),
         whole_words,
     })
 }
@@ -892,8 +893,10 @@ fn mask_url(value: &str) -> String {
     mask_url_into(value, &mut Vec::new())
 }
 
-/// Rust and JavaScript disagree on two whitespace characters; counting both
-/// keeps the split and the trims the same as in lib/connectors.ts.
+/// The spaces trimmed or split on inside one argument, wider than the
+/// shell's separators so that `--token<NBSP>tok` still reads as a flag and
+/// its value. Rust and JavaScript disagree on two whitespace characters;
+/// counting both keeps the trims the same as in lib/connectors.ts.
 fn is_command_space(c: char) -> bool {
     c.is_whitespace() || c == '\u{feff}'
 }
@@ -1034,7 +1037,8 @@ enum Quote {
 }
 
 /// The character an escape inside `$'...'` stands for, and how many
-/// characters it takes after the backslash. Unknown escapes stay as written.
+/// characters it takes after the backslash. Unknown escapes stay as written,
+/// and a code point no `char` can hold reads as U+FFFD.
 fn ansi_c_escape(after: &[(usize, char)]) -> Option<(char, usize)> {
     let first = after.first()?.1;
     let simple = match first {
@@ -1050,6 +1054,7 @@ fn ansi_c_escape(after: &[(usize, char)]) -> Option<(char, usize)> {
     let (radix, max, skip) = match first {
         'x' => (16, 2, 1),
         'u' => (16, 4, 1),
+        'U' => (16, 8, 1),
         '0'..='7' => (8, 3, 0),
         _ => return None,
     };
@@ -1059,9 +1064,11 @@ fn ansi_c_escape(after: &[(usize, char)]) -> Option<(char, usize)> {
 }
 
 /// Splits a command into arguments as a shell does, without expanding `$`:
-/// whitespace outside quotes separates arguments, `'...'` is literal,
-/// `"..."` takes the escapes `\"`, `\\`, `\$` and `` \` ``, `$'...'` takes
-/// `\\`, `\'`, `\"`, `\n`, `\t`, `\r`, `\xHH`, `\uHHHH` and octal `\NNN`, a
+/// a space, tab or newline outside quotes separates arguments (other
+/// Unicode spaces, as for bash, stay inside one), `'...'` is literal,
+/// `"..."` and `$"..."` take the escapes `\"`, `\\`, `\$` and `` \` ``,
+/// `$'...'` takes `\\`, `\'`, `\"`, `\n`, `\t`, `\r`, `\xHH`, `\uHHHH`,
+/// `\UHHHHHHHH` and octal `\NNN`, a
 /// backslash outside quotes escapes the next character, a backslash before
 /// a line break (outside quotes or in `"..."`) joins the lines, and parts
 /// written side by side make one argument. An unterminated quote runs to the
@@ -1088,6 +1095,7 @@ fn split_command(command: &str) -> Vec<CommandArg> {
             (None, '\'', _) => Some((Quote::Single, 1)),
             (None, '"', _) => Some((Quote::Double, 1)),
             (None, '$', Some('\'')) => Some((Quote::AnsiC, 2)),
+            (None, '$', Some('"')) => Some((Quote::Double, 2)),
             _ => None,
         };
         if let Some((opened, len)) = opens {
@@ -1104,7 +1112,7 @@ fn split_command(command: &str) -> Vec<CommandArg> {
             k += 1;
             continue;
         }
-        if quote.is_none() && is_command_space(c) {
+        if quote.is_none() && matches!(c, ' ' | '\t' | '\n') {
             args.extend(arg.take());
             k += 1;
             continue;
@@ -1157,9 +1165,10 @@ fn command_header_secret(header: &str) -> Option<Range<usize>> {
 /// `--header`, `-H` or `-sH` in the next argument or in the same one is
 /// masked whatever its name, and an unquoted space may have split its value
 /// (`--header Authorization: Bearer tok`), so every argument after it is
-/// masked whole up to the next flag (`CommandArg::flag`). An argument masked
-/// whole as a credential's value, such as the `"-H"` of `--token "-H"`, is
-/// no header flag.
+/// masked whole up to the next flag (`CommandArg::flag`). Failing closed,
+/// a header flag starts the run even when it was masked whole as a
+/// credential's value (`--no-token "-H" "Authorization: tok"`), and then
+/// keeps its whole mask.
 fn command_secrets(args: &[CommandArg]) -> Vec<Vec<Range<usize>>> {
     let mut secrets = args_secrets(args.iter().map(|arg| (arg.value.as_str(), arg.flag)));
     let (mut header_next, mut in_header) = (false, false);
@@ -1170,11 +1179,11 @@ fn command_secrets(args: &[CommandArg]) -> Vec<Vec<Range<usize>>> {
             *secrets = command_header_secret(value).into_iter().collect();
         } else if !arg.flag && in_header {
             *secrets = vec![0..value.len()];
-        } else if arg.flag || *secrets != [0..value.len()] {
+        } else {
             header_next = is_command_header_flag(value);
             let attached = attached_command_header(value);
             in_header = attached.is_some();
-            if let Some((at, header)) = attached {
+            if let Some((at, header)) = attached.filter(|_| *secrets != [0..value.len()]) {
                 *secrets = shifted(command_header_secret(header), at);
             }
         }
@@ -1189,9 +1198,10 @@ fn command_secrets(args: &[CommandArg]) -> Vec<Vec<Range<usize>>> {
 /// once per quoted or unquoted run it was written in, so `"a"b` masks as
 /// `"••••"••••`, and an empty one (the userinfo of `https://@h`) gets the
 /// mask where it stands, as in `mask_args`. Each non-empty masked value is
-/// added to `found` as the server would receive it. `maskCommand` in
+/// added to `found` as the server would receive it, and to `written` as the
+/// command spells it when that differs (`a"b` for `ab`). `maskCommand` in
 /// lib/connectors.ts does the same.
-fn mask_command_into(command: &str, found: &mut Vec<String>) -> String {
+fn mask_command_into(command: &str, found: &mut Vec<String>, written: &mut Vec<String>) -> String {
     let args = split_command(command);
     let mut spans: Vec<Range<usize>> = Vec::new();
     for (arg, secrets) in args.iter().zip(command_secrets(&args)) {
@@ -1205,7 +1215,9 @@ fn mask_command_into(command: &str, found: &mut Vec<String>) -> String {
                 spans.extend(at.map(|at| at..at));
                 continue;
             }
-            found.push(arg.value[secret.clone()].to_string());
+            let value = &arg.value[secret.clone()];
+            found.push(value.to_string());
+            let source_start = arg.chars[k].source.start;
             let mut run = None;
             while let Some(c) = arg.chars.get(k).filter(|c| c.at < secret.end) {
                 match spans.last_mut() {
@@ -1215,13 +1227,17 @@ fn mask_command_into(command: &str, found: &mut Vec<String>) -> String {
                 run = Some(c.run);
                 k += 1;
             }
+            let source = &command[source_start..arg.chars[k - 1].source.end];
+            if source != value {
+                written.push(source.to_string());
+            }
         }
     }
     masked(command, &spans)
 }
 
 fn mask_command(command: &str) -> String {
-    mask_command_into(command, &mut Vec::new())
+    mask_command_into(command, &mut Vec::new(), &mut Vec::new())
 }
 
 fn mask_args(args: &[String]) -> Vec<String> {
@@ -2006,6 +2022,12 @@ mod tests {
             json!({ "command": "node --token $'k-12345'" }),
             json!({ "command": "node --header \"Authorization:\u{feff}k-12345\"" }),
             json!({ "command": "node --header \"Authorization:\u{85}k-12345\"" }),
+            json!({ "command": "node --no-token \"-H\" \"Authorization: Bearer k-12345\"" }),
+            json!({ "command": "node --no-token \"--header\" Authorization: Bearer k-12345" }),
+            json!({ "command": "node $'\\U0000002d-token' k-12345" }),
+            json!({ "command": "node $'--to\\U0000006ben' k-12345" }),
+            json!({ "command": "node $\"--token\" k-12345" }),
+            json!({ "command": "node --token a\u{a0}k-12345" }),
         ] {
             let err = legacy_replace(old.clone()).unwrap_err();
             assert!(err.contains("has a credential in its command, arguments or URL"), "{old}");
@@ -2110,6 +2132,7 @@ mod tests {
         mask_command_into(
             "TOKEN=\"k\\\"4\"\\ x node --header Authorization:\"k-1\" -H X-Trace: 'k-2' -H'k-3' --token \"\" s",
             &mut found,
+            &mut Vec::new(),
         );
         assert_eq!(found, vec!["k\"4 x", "k-1", "k-2", "k-3"]);
     }
@@ -2117,8 +2140,30 @@ mod tests {
     #[test]
     fn a_command_credential_is_found_without_line_joins_or_ansi_c_quoting() {
         let mut found = Vec::new();
-        mask_command_into("node --token=\\\ntok --api-key $'t\\x6fk' --header \"X: \\\r\nv\" --verbose https://@h", &mut found);
+        mask_command_into("node --token=\\\ntok --api-key $'t\\x6fk' --header \"X: \\\r\nv\" --verbose https://@h", &mut found, &mut Vec::new());
         assert_eq!(found, vec!["tok", "tok", "v"]);
+    }
+
+    #[test]
+    fn a_command_credential_is_redacted_as_the_command_spells_it_too() {
+        let (accounts, _) = add_json_replace(json!({ "command": "TOKEN=\"k-1\"2345 node --token $'k\\x2d6789'" }));
+        let redacted = &accounts[0].restore.as_ref().unwrap().redacted;
+        for value in ["k-12345", "k-1\"2345", "k-6789", "k\\x2d6789"] {
+            assert!(redacted.contains(&value.to_string()), "{value} {redacted:?}");
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_restore_output_masks_a_command_credential_as_written() {
+        let (accounts, secrets) = add_json_replace(json!({ "command": "node --token $'k\\x2d6789'" }));
+        let process = steps(|call| match call {
+            2 => sh("cat >/dev/null; exit 1"),
+            3 => sh("cat >/dev/null; printf '%s\\n' 'ran k\\x2d6789'"),
+            _ => sh("cat >/dev/null"),
+        });
+        let output = run_accounts(&accounts, &secrets, &process, None, Duration::ZERO, |_| {}).outcome.output().to_string();
+        assert!(output.contains("ran ••••"), "{output}");
     }
 
     #[test]

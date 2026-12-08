@@ -506,43 +506,50 @@ MCP connectors (`src/commands/connectors.rs`, `src/commands/connector_secrets.rs
   the next argument is a credential's value, so `"--name mykey" srv`
   keeps `srv`.
   The command is split into arguments as a shell would (`split_command`),
-  without running one: whitespace outside quotes (space, tab, newline and
-  the other Unicode spaces, the same set as for every trim in masking)
-  separates arguments; `'...'` is literal; `"..."` takes the escapes
-  `\"`, `\\`, `\$` and `` \` ``; `$'...'` takes `\\`, `\'`, `\"`, `\n`,
-  `\t`, `\r`, `\xHH`, `\uHHHH` and octal `\NNN`, and keeps any other
-  escape as written; a backslash outside quotes escapes the next
-  character; a backslash before a line break, outside quotes or in
-  `"..."`, joins the two lines; and parts written side by side make one
-  argument (`TOKEN="a b"` is one argument, `--token\ tok` too). An
-  unterminated quote runs to the end of the command, so what follows it
-  stays inside it. Each argument is then masked with the `args` rules,
-  so `TOKEN=x node` hides `x`, `node $'--token' tok` hides `tok`, and
-  `node --token\ tok` hides `tok`. After a credential-named flag, the
-  next argument is its value even when it starts with a `-` that a quote
-  or backslash protects (`--token "-abc"`, `--token \-abc`); an
-  unprotected `-abc` is a flag and is kept. On top of those, a header in
-  a command fails closed, whatever its name: the argument after
-  `--header`, `-H` or short flags ending in `H` (`-sH`, `-vsH`), and the
-  header attached to `--header=`, `-H=` or `-H` or written after one of
-  those flags and a space in the same argument (anything attached to `-H`
-  counts, such as `-Htok` or `-Hlocalhost:8080`), is masked after its
-  first colon and the spaces after it, or whole when it has no colon. An
+  without running one: a space, tab or newline outside quotes separates
+  arguments, as for bash, so `--token a<NBSP>b` passes `a<NBSP>b` whole
+  (inside an argument, every trim and the split of a `--flag value`
+  written as one argument use all Unicode spaces); `'...'` is literal;
+  `"..."` and `$"..."` take the escapes `\"`, `\\`, `\$` and `` \` ``;
+  `$'...'` takes `\\`, `\'`, `\"`, `\n`, `\t`, `\r`, `\xHH`, `\uHHHH`,
+  `\UHHHHHHHH` and octal `\NNN` (a code point past U+10FFFF or a surrogate
+  reads as U+FFFD), and keeps any other escape as written; a backslash
+  outside quotes escapes the next character; a backslash before a line
+  break, outside quotes or in `"..."`, joins the two lines; and parts
+  written side by side make one argument (`TOKEN="a b"` is one argument,
+  `--token\ tok` too). An unterminated quote runs to the end of the
+  command, so what follows it stays inside it. Each argument is then
+  masked with the `args` rules, so `TOKEN=x node` hides `x`,
+  `node $'--token' tok` hides `tok`, and `node --token\ tok` hides `tok`.
+  After a credential-named flag, the next argument is its value even when
+  it starts with a `-` that a quote or backslash protects
+  (`--token "-abc"`, `--token \-abc`); an unprotected `-abc` is a flag and
+  is kept. On top of those, a header in a command fails closed, whatever
+  its name: the argument after `--header`, `-H` or short flags ending in
+  `H` (`-sH`, `-vsH`), and the header attached to `--header=`, `-H=` or
+  `-H` or written after one of those flags and a space in the same
+  argument (anything attached to `-H` counts, such as `-Htok` or
+  `-Hlocalhost:8080`), is masked after its first colon and the spaces
+  after it, or whole when it has no colon. An
   unquoted space may have split the header's value (`--header
   Authorization: Bearer tok`), so every argument after it is masked whole
   up to the next flag: an argument that starts with a `-` no quote or
   backslash protects. A quoted `-` never ends it, so `--header
-  Authorization: Bearer "-tok"` masks `-tok`. An argument masked whole as
-  a credential's value is no header flag, so `--token "-H" srv` keeps
-  `srv`. Failing closed, a `-H` that is no credential, such as
-  `-H 127.0.0.1`, is masked too, and blocks a Legacy restore. The output
-  keeps the command as written, quotes, escapes, line joins and whitespace
-  included, and replaces each masked value by `••••` once per quoted or
+  Authorization: Bearer "-tok"` masks `-tok`. A header flag starts the
+  run even when it is masked whole as a credential's value, since a
+  credential-named flag may take no value (`--no-token "-H"
+  "Authorization: tok"`), so `--token "-H" srv` masks `srv` too. Failing
+  closed, a `-H` that is no credential, such as `-H 127.0.0.1`, is masked
+  too, and blocks a Legacy restore. The output keeps the command as
+  written, quotes, escapes, line joins and whitespace included, and
+  replaces each masked value by `••••` once per quoted or
   unquoted run it was written in: `TOKEN="a"b` shows as
   `TOKEN="••••"••••`. Each non-empty masked value, as the server receives
   it (unquoted, unescaped), counts as a credential for the Legacy restore
-  refusal below and is masked in the restore output. No expansion runs:
-  `$VAR`, `$(...)` and backticks are kept as written, so a credential
+  refusal below and is masked in the restore output. Where the command
+  spells it otherwise (`a"b` for `"a"b`, `t\x6fk` for `$'t\x6fk'`), the
+  restore also masks it as spelled, wherever it appears. No expansion
+  runs: `$VAR`, `$(...)` and backticks are kept as written, so a credential
   that only an expansion produces is not seen. The header rule that
   ignores the name applies to the command only; `args` keep the
   credential-named header rule above.
