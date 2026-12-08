@@ -214,7 +214,14 @@ type Span = [number, number];
 
 // Where the userinfo and every query value of a URL sit; anything else is kept
 // as written, so the masked result compares equal with the one Rust returns.
+// Leading control characters and spaces are skipped, as a URL parser does, so
+// \rhttps://u:p@h is still a URL.
 function urlSecrets(value: string): Span[] {
+  const url = value.replace(/^[\x00-\x20]+/, "");
+  return shifted(trimmedUrlSecrets(url), value.length - url.length);
+}
+
+function trimmedUrlSecrets(value: string): Span[] {
   if (!/^[A-Za-z][A-Za-z0-9+.-]*:\/\//.test(value)) return [];
   const start = value.indexOf("://") + 3;
   const found = value.slice(start).search(/[/?#]/);
@@ -355,6 +362,13 @@ const ANSI_C_ESCAPES = new Map([
   ["n", "\n"],
   ["t", "\t"],
   ["r", "\r"],
+  ["a", "\x07"],
+  ["b", "\b"],
+  ["e", "\x1b"],
+  ["E", "\x1b"],
+  ["f", "\f"],
+  ["v", "\v"],
+  ["?", "?"],
 ]);
 
 // The character an escape inside $'...' stands for, and how many characters
@@ -365,6 +379,11 @@ function ansiCEscape(after: string[]): [string, number] | null {
   if (first === undefined) return null;
   const simple = ANSI_C_ESCAPES.get(first);
   if (simple !== undefined) return [simple, 1];
+  if (first === "c") {
+    const control = after[1];
+    if (control === undefined || control.charCodeAt(0) >= 0x80) return null;
+    return [String.fromCharCode(control === "?" ? 0x7f : control.toUpperCase().charCodeAt(0) & 0x1f), 2];
+  }
   const hex = first === "x" || first === "u" || first === "U";
   if (!hex && !/[0-7]/.test(first)) return null;
   const digit = hex ? /[0-9a-fA-F]/ : /[0-7]/;
@@ -384,11 +403,12 @@ function ansiCEscape(after: string[]): [string, number] | null {
 // Splits a command into arguments as a shell does, without expanding $: a
 // space, tab or newline outside quotes separates arguments (other Unicode
 // spaces, as for bash, stay inside one), '...' is literal, "..." and $"..."
-// take the escapes \", \\, \$ and \`, $'...' takes \\, \', \", \n, \t, \r,
-// \xHH, \uHHHH, \UHHHHHHHH and octal \NNN, a backslash outside quotes escapes the next
-// character, a backslash before a line break (outside quotes or in "...")
-// joins the lines, and parts written side by side make one argument. An
-// unterminated quote runs to the end of the command.
+// take the escapes \", \\, \$ and \`, $'...' takes bash's escapes (\n, \t, \e,
+// \cX, \xHH, \uHHHH, \UHHHHHHHH, octal \NNN and the others of ansiCEscape), a
+// backslash outside quotes escapes the next character, a backslash before a
+// line break (outside quotes or in "...") joins the lines, and parts written
+// side by side make one argument. An unterminated quote runs to the end of
+// the command.
 function splitCommand(command: string): CommandArg[] {
   const positions: number[] = [];
   const chars: string[] = [];

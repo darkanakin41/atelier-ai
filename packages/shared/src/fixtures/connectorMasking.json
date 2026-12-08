@@ -40,7 +40,9 @@
     { "in": ["--header", "Authorization:\ufefftok"], "out": ["--header", "Authorization:\ufeff••••"] },
     { "in": ["--header", "Authorization\u0085: tok"], "out": ["--header", "Authorization\u0085: ••••"] },
     { "in": ["https://@h"], "out": ["https://••••@h"] },
-    { "in": ["--name mykey", "srv"], "out": ["--name mykey", "srv"] }
+    { "in": ["--name mykey", "srv"], "out": ["--name mykey", "srv"] },
+    { "in": ["\fhttps://u:p@h/mcp"], "out": ["\fhttps://••••@h/mcp"] },
+    { "in": [" https://u:p@h"], "out": [" https://••••@h"] }
   ],
   "urls": [
     { "in": "https://mcp.sentry.dev/mcp", "out": "https://mcp.sentry.dev/mcp" },
@@ -53,6 +55,7 @@
     { "in": "https://a.dev/p@th?x=1", "out": "https://a.dev/p@th?x=••••" },
     { "in": "https://a.dev/mcp?token=••••", "out": "https://a.dev/mcp?token=••••" },
     { "in": "not a url", "out": "not a url" },
+    { "in": "\u0001https://u:p@h", "out": "\u0001https://••••@h" },
     { "in": "", "out": "" }
   ],
   "commands": [
@@ -165,6 +168,14 @@
     { "in": "node --token a\u3000b", "out": "node --token ••••" },
     { "in": "node --token\u0085tok", "out": "node --token\u0085••••" },
     { "in": "node --token tok\r", "out": "node --token ••••" },
+    { "in": "node \rhttps://u:p@h/?a=1", "out": "node \rhttps://••••@h/?a=••••" },
+    { "in": "node \"\u000bhttps://u:p@h/mcp\"", "out": "node \"\u000bhttps://••••@h/mcp\"" },
+    { "in": "node --url=\fhttps://u:p@h", "out": "node --url=\fhttps://••••@h" },
+    { "in": "node $'\\e'https://u:p@h", "out": "node $'\\e'https://••••@h" },
+    { "in": "node $'\\cK'https://u:p@h", "out": "node $'\\cK'https://••••@h" },
+    { "in": "node $'\\v\\f\\a\\b\\E'https://u:p@h", "out": "node $'\\v\\f\\a\\b\\E'https://••••@h" },
+    { "in": "node $'\\x0bhttps://u:p@h'", "out": "node $'\\x0bhttps://••••@h'" },
+    { "in": "node $'\\?'https://u:p@h", "out": "node $'\\?'https://u:p@h" },
     { "in": "", "out": "" }
   ]
 }

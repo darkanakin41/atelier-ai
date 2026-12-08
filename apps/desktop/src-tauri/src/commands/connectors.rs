@@ -144,8 +144,9 @@ struct Restore {
     name: String,
     invocation: Invocation,
     /// The step's secrets, plus the credentials found in the entry's
-    /// command, arguments and URL, and those of the command as it spells
-    /// them (`a"b` for `ab`), which its command and output may show.
+    /// command, arguments and URL, those of the command as it spells them
+    /// (`a"b` for `ab`), and each line of one that spans lines, as output
+    /// is masked line by line; all of which its command and output may show.
     redacted: Vec<String>,
     /// Found credentials too short to mask inside other words: the `x` of
     /// `TOKEN=x` would garble "already exists".
@@ -723,12 +724,18 @@ fn restore_for(step: &ConnectorSyncStep, entry: Value, plan: Plan, redacted: &[S
             add_invocation(&def, Plan::Legacy, &HashMap::new())
         }
     };
+    let lines: Vec<String> = credentials
+        .iter()
+        .chain(&written)
+        .filter(|value| value.contains('\n'))
+        .flat_map(|value| value.lines().filter(|line| !line.is_empty()).map(str::to_string))
+        .collect();
     let (whole_words, credentials): (Vec<String>, Vec<String>) =
-        credentials.into_iter().partition(|c| c.chars().count() < MIN_BACKED_UP_LEN);
+        credentials.into_iter().chain(written).chain(lines).partition(|c| c.chars().count() < MIN_BACKED_UP_LEN);
     Ok(Restore {
         name: name.clone(),
         invocation,
-        redacted: redaction_list(redacted.iter().cloned().chain(credentials).chain(written), []),
+        redacted: redaction_list(redacted.iter().cloned().chain(credentials), []),
         whole_words,
     })
 }
@@ -839,7 +846,14 @@ fn is_url_like(value: &str) -> bool {
 
 /// Where the userinfo and every query value of a URL sit; anything else is
 /// kept as written, so the masked result compares equal across languages.
+/// Leading control characters and spaces are skipped, as a URL parser does,
+/// so `\rhttps://u:p@h` is still a URL.
 fn url_secrets(value: &str) -> Vec<Range<usize>> {
+    let url = value.trim_start_matches(|c: char| c <= ' ');
+    shifted(trimmed_url_secrets(url), value.len() - url.len())
+}
+
+fn trimmed_url_secrets(value: &str) -> Vec<Range<usize>> {
     if !is_url_like(value) {
         return Vec::new();
     }
@@ -1046,10 +1060,21 @@ fn ansi_c_escape(after: &[(usize, char)]) -> Option<(char, usize)> {
         'n' => Some('\n'),
         't' => Some('\t'),
         'r' => Some('\r'),
+        'a' => Some('\u{7}'),
+        'b' => Some('\u{8}'),
+        'e' | 'E' => Some('\u{1b}'),
+        'f' => Some('\u{c}'),
+        'v' => Some('\u{b}'),
+        '?' => Some('?'),
         _ => None,
     };
     if let Some(c) = simple {
         return Some((c, 1));
+    }
+    if first == 'c' {
+        let control = after.get(1).map(|(_, c)| *c).filter(char::is_ascii)?;
+        let code = if control == '?' { 0x7f } else { control.to_ascii_uppercase() as u8 & 0x1f };
+        return Some((char::from(code), 2));
     }
     let (radix, max, skip) = match first {
         'x' => (16, 2, 1),
@@ -1067,12 +1092,12 @@ fn ansi_c_escape(after: &[(usize, char)]) -> Option<(char, usize)> {
 /// a space, tab or newline outside quotes separates arguments (other
 /// Unicode spaces, as for bash, stay inside one), `'...'` is literal,
 /// `"..."` and `$"..."` take the escapes `\"`, `\\`, `\$` and `` \` ``,
-/// `$'...'` takes `\\`, `\'`, `\"`, `\n`, `\t`, `\r`, `\xHH`, `\uHHHH`,
-/// `\UHHHHHHHH` and octal `\NNN`, a
-/// backslash outside quotes escapes the next character, a backslash before
-/// a line break (outside quotes or in `"..."`) joins the lines, and parts
-/// written side by side make one argument. An unterminated quote runs to the
-/// end of the command.
+/// `$'...'` takes bash's escapes (`\n`, `\t`, `\e`, `\cX`, `\xHH`,
+/// `\uHHHH`, `\UHHHHHHHH`, octal `\NNN` and the others of
+/// `ansi_c_escape`), a backslash outside quotes escapes the next character,
+/// a backslash before a line break (outside quotes or in `"..."`) joins the
+/// lines, and parts written side by side make one argument. An
+/// unterminated quote runs to the end of the command.
 fn split_command(command: &str) -> Vec<CommandArg> {
     let chars: Vec<(usize, char)> = command.char_indices().collect();
     let char_at = |k: usize| chars.get(k).map(|(_, c)| *c);
@@ -2028,6 +2053,10 @@ mod tests {
             json!({ "command": "node $'--to\\U0000006ben' k-12345" }),
             json!({ "command": "node $\"--token\" k-12345" }),
             json!({ "command": "node --token a\u{a0}k-12345" }),
+            json!({ "command": "node \rhttps://u:k-12345@h" }),
+            json!({ "command": "node $'\\e'https://u:k-12345@h" }),
+            json!({ "command": "npx", "args": ["\u{c}https://u:k-12345@h"] }),
+            json!({ "type": "http", "url": " https://u:k-12345@old.dev/mcp" }),
         ] {
             let err = legacy_replace(old.clone()).unwrap_err();
             assert!(err.contains("has a credential in its command, arguments or URL"), "{old}");
@@ -2151,6 +2180,38 @@ mod tests {
         for value in ["k-12345", "k-1\"2345", "k-6789", "k\\x2d6789"] {
             assert!(redacted.contains(&value.to_string()), "{value} {redacted:?}");
         }
+    }
+
+    #[test]
+    fn a_short_spelling_of_a_command_credential_is_masked_only_where_it_stands_alone() {
+        let (accounts, _) = add_json_replace(json!({ "command": "TOKEN=\"a\"b node" }));
+        let restore = accounts[0].restore.as_ref().unwrap();
+        assert!(restore.whole_words.contains(&"a\"b".to_string()), "{restore:?}");
+        assert!(!restore.redacted.contains(&"a\"b".to_string()), "{restore:?}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_restore_output_masks_each_line_of_a_credential_that_spans_lines() {
+        let (accounts, secrets) = add_json_replace(json!({ "command": "node --header 'X: k-12345\\\nk-67890'" }));
+        let redacted = &accounts[0].restore.as_ref().unwrap().redacted;
+        for line in ["k-12345\\", "k-67890"] {
+            assert!(redacted.contains(&line.to_string()), "{line} {redacted:?}");
+        }
+        let process = steps(|call| match call {
+            2 => sh("cat >/dev/null; exit 1"),
+            3 => sh("cat >/dev/null; printf '%s\\n' 'sent k-12345\\' 'then k-67890'"),
+            _ => sh("cat >/dev/null"),
+        });
+        let output = run_accounts(&accounts, &secrets, &process, None, Duration::ZERO, |_| {}).outcome.output().to_string();
+        assert!(output.contains("sent ••••") && output.contains("then ••••"), "{output}");
+    }
+
+    #[test]
+    fn ansi_c_quoting_decodes_bash_escapes() {
+        let mut found = Vec::new();
+        mask_command_into("node --token $'a\\a\\b\\e\\E\\f\\v\\?\\cA\\c?\\ch'", &mut found, &mut Vec::new());
+        assert_eq!(found, vec!["a\u{7}\u{8}\u{1b}\u{1b}\u{c}\u{b}?\u{1}\u{7f}\u{8}"]);
     }
 
     #[cfg(unix)]

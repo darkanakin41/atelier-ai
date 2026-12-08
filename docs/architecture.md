@@ -501,17 +501,19 @@ MCP connectors (`src/commands/connectors.rs`, `src/commands/connector_secrets.rs
   `-HName: value`, or written in the same argument as the flag
   (`"--header Name: value"`), with spaces allowed before the colon; and
   the userinfo and every query value of a URL, in an argument or in
-  `url`. An empty userinfo (`https://@h`) shows as `https://••••@h` but
-  holds no credential. Only the flag name before a space decides whether
-  the next argument is a credential's value, so `"--name mykey" srv`
-  keeps `srv`.
+  `url`, after any leading control characters and spaces, which a URL
+  parser skips too (`\rhttps://u:p@h`). An empty userinfo (`https://@h`)
+  shows as `https://••••@h` but holds no credential. Only the flag name
+  before a space decides whether the next argument is a credential's
+  value, so `"--name mykey" srv` keeps `srv`.
   The command is split into arguments as a shell would (`split_command`),
   without running one: a space, tab or newline outside quotes separates
   arguments, as for bash, so `--token a<NBSP>b` passes `a<NBSP>b` whole
   (inside an argument, every trim and the split of a `--flag value`
   written as one argument use all Unicode spaces); `'...'` is literal;
   `"..."` and `$"..."` take the escapes `\"`, `\\`, `\$` and `` \` ``;
-  `$'...'` takes `\\`, `\'`, `\"`, `\n`, `\t`, `\r`, `\xHH`, `\uHHHH`,
+  `$'...'` takes bash's escapes `\\`, `\'`, `\"`, `\?`, `\a`, `\b`, `\e`,
+  `\E`, `\f`, `\n`, `\r`, `\t`, `\v`, `\cX` (control-X), `\xHH`, `\uHHHH`,
   `\UHHHHHHHH` and octal `\NNN` (a code point past U+10FFFF or a surrogate
   reads as U+FFFD), and keeps any other escape as written; a backslash
   outside quotes escapes the next character; a backslash before a line
@@ -548,7 +550,10 @@ MCP connectors (`src/commands/connectors.rs`, `src/commands/connector_secrets.rs
   it (unquoted, unescaped), counts as a credential for the Legacy restore
   refusal below and is masked in the restore output. Where the command
   spells it otherwise (`a"b` for `"a"b`, `t\x6fk` for `$'t\x6fk'`), the
-  restore also masks it as spelled, wherever it appears. No expansion
+  restore also masks it as spelled, and since output is masked line by
+  line, it masks each line of a value that spans lines
+  (`'X: a\<NL>b'`) on its own; all of these follow the length rule of
+  the restore below. No expansion
   runs: `$VAR`, `$(...)` and backticks are kept as written, so a credential
   that only an expansion produces is not seen. The header rule that
   ignores the name applies to the command only; `args` keep the
