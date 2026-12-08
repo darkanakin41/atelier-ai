@@ -5,7 +5,7 @@ import { Input } from "@/components/ui/input";
 import { Eyebrow } from "@/components/atoms/Eyebrow";
 import { AccountRow } from "@/components/molecules/AccountRow";
 import { useConfirm } from "@/lib/useConfirm";
-import { readLocalAccount, readRemoteAccount, type ClaudeAccount } from "@/lib/claudeAccount";
+import { readAccount, type ClaudeAccount } from "@/lib/claudeAccount";
 import { configDirError, hostKeyFor } from "@/lib/claudeProfiles";
 import { useAsyncList } from "@/lib/useAsyncList";
 import { useClaudeAccounts, useHostProfiles } from "@/store/claudeAccounts";
@@ -28,7 +28,7 @@ export function ManagedAccountsSection({ host }: { host?: string }) {
     () =>
       Promise.all(
         profiles.map((p) =>
-          (host ? readRemoteAccount(host, p.configDir) : readLocalAccount(p.configDir)).catch(
+          readAccount(host, p.configDir).catch(
             (): ClaudeAccount | null => null,
           ),
         ),

@@ -22,7 +22,7 @@ describe("SETTINGS_TAB_GROUPS", () => {
     expect(SETTINGS_TAB_GROUPS.map((g) => g.label)).toEqual(["General", "System", "About"]);
     expect(SETTINGS_TAB_GROUPS.map((g) => g.tabs.map((t) => t.id))).toEqual([
       ["general", "keyboard"],
-      ["machines", "notifications"],
+      ["notifications"],
       ["about"],
     ]);
   });

@@ -77,6 +77,8 @@ export type Settings = {
   // Overrides Edge auto-detection (#224 §4) — undefined means "let Rust's
   // detect_edge_path pick the default install location".
   previewBrowserPath?: string;
+  // Where the folder picker starts when a workspace is created on this machine.
+  localWorkspaceRoot?: string;
   // Opt-in Sentry error reporting (frontend: @/lib/telemetry.ts; backend:
   // read straight from this same settings.json in src-tauri's lib.rs).
   telemetryEnabled: boolean;
@@ -151,6 +153,7 @@ function serialize(s: Settings): Settings {
     notifications: s.notifications,
     defaultLaunchOptions: s.defaultLaunchOptions,
     previewBrowserPath: s.previewBrowserPath,
+    localWorkspaceRoot: s.localWorkspaceRoot,
     telemetryEnabled: s.telemetryEnabled,
     lastSeenVersion: s.lastSeenVersion,
     checkUpdates: s.checkUpdates,

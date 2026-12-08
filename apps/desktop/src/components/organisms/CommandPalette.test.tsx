@@ -1262,7 +1262,8 @@ describe("CommandPalette", () => {
     it("shows a Settings action per settings tab", () => {
       render(<CommandPalette {...DEFAULT_PROPS} />);
       expect(screen.getByText("Settings: Notifications")).toBeInTheDocument();
-      expect(screen.getByText("Settings: Machines")).toBeInTheDocument();
+      expect(screen.getByText("Settings: Keyboard")).toBeInTheDocument();
+      expect(screen.queryByText("Settings: Machines")).not.toBeInTheDocument();
     });
 
     it("clicking a settings deep-link calls onOpenSettings with that tab id and closes", () => {

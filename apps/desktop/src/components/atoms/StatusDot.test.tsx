@@ -150,6 +150,13 @@ describe("StatusDot", () => {
     expect(el.className).not.toContain("pulse-running");
   });
 
+  it("renders a danger tone dot in the destructive colour", () => {
+    render(<StatusDot tone="danger" label="Unreachable" />);
+    const el = screen.getByRole("img", { name: "Unreachable" }) as HTMLElement;
+    expect(el.style.backgroundColor).toContain("destructive");
+    expect(el.dataset.tone).toBe("danger");
+  });
+
   it("animates a tone dot only when asked to", () => {
     const { rerender } = render(<StatusDot tone="pulse" />);
     let el = screen.getByRole("img", { name: "pulse" });

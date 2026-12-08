@@ -194,38 +194,45 @@ Filled buttons use `bg-primary-fill`, not `bg-primary`. Themes and dev mode set 
 3. Add `"something:default"` to `src-tauri/capabilities/default.json` permissions.
 4. Add the JS package: `pnpm add @tauri-apps/plugin-something`.
 
-## Settings → SSH Hosts tab
+## Machines screen
 
 Remote hosts are explicitly registered, not auto-discovered — no host is
 registered by default. `store/sshHosts.ts` (`useSshHosts`, persisted via
 `LazyStore("ssh-hosts.json")`) is the single source of truth for every host
-list in the app (Machines tab, Usage tab, the New workspace dialog's machine picker). The
-`SshHostsTab` organism manages the registry: "Add host" opens `SshHostDialog`
-for manual entry (alias/hostname/user/port/identity file, edit and remove
-supported); "Import from SSH config" opens `ImportSshHostsDialog`, which calls
-`read_ssh_hosts` to parse `~/.ssh/config` and lets the user check off which
-of the not-yet-registered hosts to import.
+list in the app (Machines screen, Usage, the New workspace dialog's machine
+picker).
 
-`SshHostDialog`'s **Test connection** runs `test_ssh_connection` (see
-architecture.md → "SSH host identity file and connection test") against the
-alias and the not-yet-saved identity file, and lists a pass/fail/skipped row
-per check with ssh's decisive error line. Saving never depends on the test
-(the host may be offline); an identity file is validated on blur and on save
-(`validate_ssh_identity_file`) and an invalid one blocks the save.
+`organisms/MachinesScreen.tsx` is a list and a detail. The list
+(`MachineList`, built by `lib/machineList.ts`'s `buildMachineEntries`) shows
+this machine first, then each host with its status dot, `user@host:port`, and
+a badge when it is unreachable or has sessions waiting. With no host it shows
+`NoRemoteMachines` (Add machine, Import from `~/.ssh/config`). "Add machine"
+opens `SshHostDialog`; "Import" opens `ImportSshHostsDialog`, which calls
+`read_ssh_hosts` and lets the user check off the not-yet-registered hosts.
 
-## Settings → Machines tab
+`MachineDetail` has five tabs:
 
-Lists this machine plus every registered SSH host (from the registry above)
-and shows each one's logged-in Claude account. The `MachineAccounts` organism
-fans detection out concurrently so a slow/dead host never blocks the list;
-the Refresh button re-runs detection (it no longer re-fetches the host list —
-that comes from the registry). Indicators: green = logged in, amber = not
-logged in, grey = Claude Code not installed, red = connection failed.
-
-Each machine card also lists that machine's Claude accounts (name + absolute
-config folder, passed to a pane as `CLAUDE_CONFIG_DIR`). Adding one only
-records it; sign in by launching a session with it. Removing one leaves the
-folder on disk. See "Claude accounts" in `architecture.md`.
+- **Overview** — reachability (from `useMachineReachability`), system and
+  agent summary (from `detect_machine_agents`), workspaces on the machine with
+  "New workspace here". An unreachable host shows the SSH cause and
+  "Retry connection".
+- **Connection** — `SshHostForm` inline (alias/hostname/user/port/identity
+  file). Its **Test connection** runs `test_ssh_connection` (see
+  architecture.md → "SSH host identity file and connection test"). Saving
+  never depends on the test; an invalid identity file blocks the save
+  (`validate_ssh_identity_file`). "Remove machine" asks for confirmation and
+  names the workspaces that lose their machine.
+- **Agents** — the installed agent CLIs with version and path, read-only.
+- **Accounts** — the machine's current Claude login and its managed Claude
+  accounts (name + absolute config folder, passed to a pane as
+  `CLAUDE_CONFIG_DIR`). Adding one only records it; sign in by launching a
+  session with it. Removing one leaves the folder on disk. See "Claude
+  accounts" in `architecture.md`.
+- **Defaults** — the default agent and the workspace root folder for new
+  workspaces on this machine. A host stores them on its `SshHost`
+  (`defaultAgentId`, `workspaceRoot`); this machine uses
+  `settings.defaultAgentId` and `settings.localWorkspaceRoot`.
+  `NewWorkspaceDialog` reads them through `lib/machineDefaults.ts`.
 
 - **Settings → Usage tab.** Per-account Claude usage (tokens / est. cost /
   sessions / model breakdown) across the same machines, grouped by account email

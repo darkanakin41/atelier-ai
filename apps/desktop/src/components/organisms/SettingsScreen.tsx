@@ -19,7 +19,6 @@ import { SettingsSectionHeader } from "@/components/molecules/SettingsSectionHea
 import { PageHeader } from "@/components/molecules/PageHeader";
 import { PreviewBrowserPathRow } from "@/components/molecules/PreviewBrowserPathRow";
 import { FormRow } from "@/components/molecules/FormRow";
-import { MachineAccounts } from "@/components/organisms/MachineAccounts";
 import { ChangelogPanel } from "@/components/organisms/ChangelogPanel";
 import { AboutDiagnostics } from "@/components/organisms/AboutDiagnostics";
 import { AboutUpdates } from "@/components/organisms/AboutUpdates";
@@ -380,11 +379,6 @@ export function SettingsScreen({
           checked={settings.telemetryEnabled}
           onChange={(v) => settings.update({ telemetryEnabled: v })}
         />
-      </>
-    ),
-    machines: (
-      <>
-        <MachineAccounts />
       </>
     ),
     notifications: (

@@ -8,15 +8,17 @@ import { RemoteFolderPicker } from "@/components/RemoteFolderPicker";
 type Props = {
   // undefined = this machine, picked with the native folder dialog.
   host?: string;
+  // Where the picker opens, e.g. the machine's workspace root. Defaults to home.
+  startPath?: string;
   folder: string;
   onChange: (folder: string) => void;
   "aria-labelledby": string;
 };
 
-export function WorkspaceFolderField({ host, folder, onChange, "aria-labelledby": labelledBy }: Props) {
+export function WorkspaceFolderField({ host, folder, startPath, onChange, "aria-labelledby": labelledBy }: Props) {
   async function pickLocal() {
     try {
-      const picked = await openFolderDialog({ directory: true, multiple: false });
+      const picked = await openFolderDialog({ directory: true, multiple: false, defaultPath: startPath });
       if (typeof picked === "string") onChange(picked);
     } catch {
       toast.error("Couldn't open folder");
@@ -36,7 +38,7 @@ export function WorkspaceFolderField({ host, folder, onChange, "aria-labelledby"
           </Button>
         </div>
       ) : host ? (
-        <RemoteFolderPicker host={host} onSelect={onChange} />
+        <RemoteFolderPicker host={host} initialPath={startPath} onSelect={onChange} />
       ) : (
         <Button variant="outline" size="sm" className="w-fit gap-1.5" onClick={() => void pickLocal()}>
           <FolderOpen className="size-3.5" />

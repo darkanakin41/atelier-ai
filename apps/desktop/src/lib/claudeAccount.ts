@@ -10,13 +10,6 @@ export type ClaudeAccount = {
   error?: string | null;
 };
 
-export type MachineRow = {
-  id: string;
-  label: string;
-  state: "pending" | "resolved";
-  account: ClaudeAccount | null;
-};
-
 // configDir: a ClaudeProfile's CLAUDE_CONFIG_DIR; omitted = the host default login.
 export function readLocalAccount(configDir?: string): Promise<ClaudeAccount> {
   return invoke<ClaudeAccount>("read_local_claude_account", { configDir: configDir ?? null });
@@ -24,6 +17,29 @@ export function readLocalAccount(configDir?: string): Promise<ClaudeAccount> {
 
 export function readRemoteAccount(host: string, configDir?: string): Promise<ClaudeAccount> {
   return invoke<ClaudeAccount>("read_remote_claude_account", { host, configDir: configDir ?? null });
+}
+
+// undefined host = this machine.
+export function readAccount(host: string | undefined, configDir?: string): Promise<ClaudeAccount> {
+  return host ? readRemoteAccount(host, configDir) : readLocalAccount(configDir);
+}
+
+export type CurrentLoginDisplay = {
+  dot: { status: "working" | "blocked" | "idle" | "exited" };
+  lines?: string[];
+  placeholder: string;
+  errorTooltip?: string;
+};
+
+// null account = the read has not answered yet.
+export function currentLoginDisplay(account: ClaudeAccount | null): CurrentLoginDisplay {
+  if (!account) return { dot: { status: "idle" }, placeholder: "Checking…" };
+  const display: CurrentLoginDisplay = { dot: { status: accountDot(account.status) }, placeholder: accountSummary(account) };
+  if (account.status === "ok") {
+    display.lines = [account.email, account.organizationName, account.displayName].filter((v): v is string => !!v);
+  }
+  if (account.status === "error" && account.error) display.errorTooltip = account.error;
+  return display;
 }
 
 export function errorAccount(message: string): ClaudeAccount {

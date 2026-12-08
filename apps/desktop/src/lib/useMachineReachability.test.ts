@@ -47,6 +47,26 @@ describe("useMachineReachability", () => {
     await waitFor(() => expect(result.current.unreachable).toEqual([]));
   });
 
+  it("records when each host last answered", async () => {
+    vi.spyOn(Date, "now").mockReturnValue(1_000);
+    invoke.mockImplementation((_cmd: string, args: { host: string }) =>
+      args.host === "nas" ? Promise.reject("down") : Promise.resolve({ status: "ok" }),
+    );
+    const { result } = renderHook(() => useMachineReachability(["forge", "nas"]));
+    await waitFor(() => expect(result.current.lastSeenAt).toEqual({ forge: 1_000 }));
+    vi.restoreAllMocks();
+  });
+
+  it("lists the hosts whose probe is in flight", async () => {
+    let resolve: (value: unknown) => void = () => {};
+    invoke.mockReturnValueOnce(new Promise((r) => (resolve = r)));
+    const { result } = renderHook(() => useMachineReachability(["nas"]));
+    await waitFor(() => expect(result.current.probing).toEqual(["nas"]));
+
+    act(() => resolve({ status: "ok" }));
+    await waitFor(() => expect(result.current.probing).toEqual([]));
+  });
+
   it("ignores a probe that settles after unmount", async () => {
     let reject: (reason: string) => void = () => {};
     invoke.mockReturnValueOnce(new Promise((_, r) => (reject = r)));

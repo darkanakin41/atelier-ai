@@ -858,20 +858,19 @@ describe("SettingsScreen notifications tab", () => {
 });
 
 describe("SettingsScreen — tabs", () => {
-  it("shows General controls by default and switches to Machines", async () => {
-    invoke.mockImplementation((cmd: string) => {
-      if (cmd === "read_local_claude_account")
-        return Promise.resolve({ status: "not_logged_in", email: null, organizationName: null, displayName: null });
-      if (cmd === "list_local_accounts" || cmd === "list_remote_accounts") return Promise.resolve([]);
-      return Promise.resolve(null);
-    });
+  it("shows General controls by default and switches to Notifications", async () => {
     const user = userEvent.setup();
     renderSettings();
 
     expect(screen.getByText("Terminal font size")).toBeInTheDocument();
 
-    await user.click(screen.getByRole("tab", { name: "Machines" }));
-    expect(await screen.findByText("This machine")).toBeInTheDocument();
+    await user.click(screen.getByRole("tab", { name: "Notifications" }));
+    expect(await screen.findByText("Enable notifications")).toBeInTheDocument();
+  });
+
+  it("has no Machines tab: machines live on their own screen", () => {
+    renderSettings();
+    expect(screen.queryByRole("tab", { name: "Machines" })).not.toBeInTheDocument();
   });
 
   it("falls back to the first tab when the persisted tab no longer exists", () => {
@@ -1033,29 +1032,6 @@ describe("SettingsScreen — grouped tab list", () => {
   });
 });
 
-describe("SettingsScreen — Machines tab", () => {
-  it("Escape closes a nested dialog without closing Settings behind it", async () => {
-    setupSettings(14);
-    invoke.mockImplementation((cmd: string) => {
-      if (cmd === "read_local_claude_account")
-        return Promise.resolve({ status: "not_logged_in", email: null, organizationName: null, displayName: null });
-      if (cmd === "list_local_accounts" || cmd === "list_remote_accounts") return Promise.resolve([]);
-      return Promise.resolve(null);
-    });
-    const onClose = vi.fn();
-    const user = userEvent.setup();
-    renderSettings(onClose, "machines");
-
-    await user.click(await screen.findByRole("button", { name: "Add host" }));
-    expect(screen.getByRole("dialog", { name: "Add host" })).toBeInTheDocument();
-
-    await user.keyboard("{Escape}");
-
-    expect(screen.queryByRole("dialog", { name: "Add host" })).not.toBeInTheDocument();
-    expect(onClose).not.toHaveBeenCalled();
-  });
-});
-
 describe("SettingsScreen — Escape with a nested Select open", () => {
   it("Escape closes an open Select without closing Settings behind it", async () => {
     const onClose = vi.fn();
@@ -1188,7 +1164,6 @@ describe("SettingsScreen — every section is findable by one of its visible lab
     ["launch-options", "Extra arguments"],
     ["usage", "Billing"],
     ["privacy", "Send crash & error reports to Sentry"],
-    ["machines", "Import from SSH config"],
     ["notifications", "Only when window unfocused"],
     ["keyboard", "Fuzzy file open"],
     ["about", "Diagnostics"],

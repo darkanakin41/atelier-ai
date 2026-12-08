@@ -434,7 +434,13 @@ function App() {
     },
     [attentionItems, setMainView],
   );
+  const [addingMachine, setAddingMachine] = useState(false);
   const openMachines = useCallback(() => {
+    setAddingMachine(false);
+    setMainView({ kind: "machines" });
+  }, [setMainView]);
+  const addMachine = useCallback(() => {
+    setAddingMachine(true);
     setMainView({ kind: "machines" });
   }, [setMainView]);
   const openCompare = useCallback(() => {
@@ -1172,7 +1178,7 @@ function App() {
                       onOpenProject={openProject}
                       onOpenFolder={(agentId) => void handleOpenFolder(agentId)}
                       onOpenRemoteFolder={(host, folder, agentId) => void handleOpenRemoteFolder(host, folder, agentId)}
-                      onAddSshHost={() => openSettings("machines")}
+                      onAddSshHost={addMachine}
                       onNewWorkspace={() => openNewWorkspace()}
                       onOpenMachines={openMachines}
                       onOpenAttentionQueue={openAttentionQueue}
@@ -1205,7 +1211,7 @@ function App() {
                     <MachinesScreen
                       onClose={leaveToPreviousView}
                       onOpenWorkspace={handleOpenWorkspace}
-                      onAddMachine={() => openSettings("machines")}
+                      startAdding={addingMachine}
                       onNewWorkspace={(host) => openNewWorkspace({ host })}
                     />
                   </div>

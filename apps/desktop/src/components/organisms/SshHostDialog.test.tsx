@@ -79,7 +79,7 @@ describe("SshHostDialog", () => {
     render(<SshHostDialog open onOpenChange={vi.fn()} />);
     expect(screen.queryByText("Alias is required")).not.toBeInTheDocument();
     expect(screen.queryByText("Hostname is required")).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Add host" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Add machine" })).toBeEnabled();
   });
 
   it("shows a field's error once it has been blurred", async () => {
@@ -94,22 +94,22 @@ describe("SshHostDialog", () => {
   it("reveals every error and disables submit after an invalid submit attempt", async () => {
     const user = userEvent.setup();
     render(<SshHostDialog open onOpenChange={vi.fn()} />);
-    await user.click(screen.getByRole("button", { name: "Add host" }));
+    await user.click(screen.getByRole("button", { name: "Add machine" }));
 
     expect(mockAddHost).not.toHaveBeenCalled();
     expect(screen.getByText("Alias is required")).toBeInTheDocument();
     expect(screen.getByText("Hostname is required")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Add host" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Add machine" })).toBeDisabled();
 
     await user.type(screen.getByLabelText("Alias"), "lab");
     await user.type(screen.getByLabelText("Hostname"), "10.0.0.2");
-    expect(screen.getByRole("button", { name: "Add host" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Add machine" })).toBeEnabled();
   });
 
   it("clears revealed errors when the dialog is closed and reopened", async () => {
     const user = userEvent.setup();
     const { rerender } = render(<SshHostDialog open onOpenChange={vi.fn()} />);
-    await user.click(screen.getByRole("button", { name: "Add host" }));
+    await user.click(screen.getByRole("button", { name: "Add machine" }));
     expect(screen.getByText("Alias is required")).toBeInTheDocument();
 
     rerender(<SshHostDialog open={false} onOpenChange={vi.fn()} />);
@@ -117,7 +117,7 @@ describe("SshHostDialog", () => {
 
     expect(screen.queryByText("Alias is required")).not.toBeInTheDocument();
     expect(screen.queryByText("Hostname is required")).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Add host" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Add machine" })).toBeEnabled();
   });
 
   it("shows an error for a duplicate alias and refuses to submit it", async () => {
@@ -128,9 +128,9 @@ describe("SshHostDialog", () => {
     await user.type(screen.getByLabelText("Hostname"), "10.0.0.2");
 
     expect(screen.getByText("Alias is already registered")).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Add host" }));
+    await user.click(screen.getByRole("button", { name: "Add machine" }));
     expect(mockAddHost).not.toHaveBeenCalled();
-    expect(screen.getByRole("button", { name: "Add host" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Add machine" })).toBeDisabled();
   });
 
   it("calls addHost with the trimmed form values on submit in add mode", async () => {
@@ -141,7 +141,7 @@ describe("SshHostDialog", () => {
     await user.type(screen.getByLabelText("Alias"), "lab");
     await user.type(screen.getByLabelText("Hostname"), "10.0.0.2");
     await user.type(screen.getByLabelText("Port"), "2222");
-    await user.click(screen.getByRole("button", { name: "Add host" }));
+    await user.click(screen.getByRole("button", { name: "Add machine" }));
 
     expect(mockAddHost).toHaveBeenCalledWith({
       alias: "lab",
@@ -200,7 +200,7 @@ describe("SshHostDialog", () => {
     await user.type(screen.getByLabelText("Alias"), "lab");
     await user.type(screen.getByLabelText("Hostname"), "10.0.0.2");
     await user.type(screen.getByLabelText("Identity file"), "  /keys/lab  ");
-    await user.click(screen.getByRole("button", { name: "Add host" }));
+    await user.click(screen.getByRole("button", { name: "Add machine" }));
 
     expect(mockValidateIdentity).toHaveBeenCalledWith("/keys/lab");
     expect(mockAddHost).toHaveBeenCalledWith(expect.objectContaining({ alias: "lab", identityFile: "/keys/lab" }));
@@ -213,7 +213,7 @@ describe("SshHostDialog", () => {
     await user.type(screen.getByLabelText("Alias"), "lab");
     await user.type(screen.getByLabelText("Hostname"), "10.0.0.2");
     await user.type(screen.getByLabelText("Identity file"), "/keys/missing");
-    await user.click(screen.getByRole("button", { name: "Add host" }));
+    await user.click(screen.getByRole("button", { name: "Add machine" }));
 
     expect(await screen.findByText("No such file: /keys/missing")).toBeInTheDocument();
     expect(mockAddHost).not.toHaveBeenCalled();
@@ -269,7 +269,7 @@ describe("SshHostDialog", () => {
     await user.click(screen.getByRole("button", { name: "Test connection" }));
     expect(await screen.findByText("me@prod: Permission denied (publickey).")).toBeInTheDocument();
 
-    await user.click(screen.getByRole("button", { name: "Add host" }));
+    await user.click(screen.getByRole("button", { name: "Add machine" }));
     expect(mockAddHost).toHaveBeenCalledWith(expect.objectContaining({ alias: "lab" }));
   });
 
@@ -326,7 +326,7 @@ describe("SshHostDialog", () => {
     await user.type(screen.getByLabelText("Alias"), "lab");
     await user.type(screen.getByLabelText("Hostname"), "10.0.0.2");
     await user.type(screen.getByLabelText("Identity file"), "   ");
-    await user.click(screen.getByRole("button", { name: "Add host" }));
+    await user.click(screen.getByRole("button", { name: "Add machine" }));
 
     expect(mockValidateIdentity).not.toHaveBeenCalled();
     expect(mockAddHost).toHaveBeenCalledWith(expect.objectContaining({ alias: "lab", identityFile: undefined }));
@@ -465,7 +465,7 @@ describe("SshHostDialog", () => {
     await user.type(screen.getByLabelText("Alias"), "lab");
     await user.type(screen.getByLabelText("Hostname"), "10.0.0.2");
     await user.type(screen.getByLabelText("User"), "me;id");
-    await user.click(screen.getByRole("button", { name: "Add host" }));
+    await user.click(screen.getByRole("button", { name: "Add machine" }));
 
     expect(screen.getByText("User can only contain letters, digits, '.', '-', '_' and '@'")).toBeInTheDocument();
     expect(mockAddHost).not.toHaveBeenCalled();

@@ -744,7 +744,7 @@ describe("ProjectScreen", () => {
     await screen.findByText("Can't reach prod.");
 
     await user.click(screen.getByRole("button", { name: "Edit host…" }));
-    expect(await screen.findByRole("dialog")).toHaveTextContent("Edit host");
+    expect(await screen.findByRole("dialog")).toHaveTextContent("Edit machine");
   });
 
   it("toasts and keeps the folder picker open when adding the remote folder fails", async () => {

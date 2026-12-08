@@ -8,8 +8,8 @@ const { mockReadLocal, mockReadRemote } = vi.hoisted(() => ({
   mockReadRemote: vi.fn(),
 }));
 vi.mock("@/lib/claudeAccount", () => ({
-  readLocalAccount: mockReadLocal,
-  readRemoteAccount: mockReadRemote,
+  readAccount: (host: string | undefined, configDir?: string) =>
+    host ? mockReadRemote(host, configDir) : mockReadLocal(configDir),
 }));
 
 // Stable like the real useHostProfiles' NO_PROFILES — a fresh [] per render

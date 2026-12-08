@@ -11,13 +11,14 @@ const SIZE_CLASS: Record<StatusDotSize, string> = {
 /** Tones for dots that don't represent a session status (a permission-needed
  * banner, a copy-mode indicator, a dev-server notice) but still want
  * StatusDot's shared sizing/markup and color-token conventions. */
-export type StatusDotTone = "pulse" | "primary" | "amber" | "muted";
+export type StatusDotTone = "pulse" | "primary" | "amber" | "muted" | "danger";
 
 const TONE_COLOR: Record<StatusDotTone, string> = {
   pulse: "var(--pulse)",
   primary: "var(--primary)",
   amber: "var(--signal-amber)",
   muted: "var(--subtle-foreground)",
+  danger: "var(--destructive)",
 };
 
 const TONE_GLOW: Record<StatusDotTone, string> = {
@@ -25,6 +26,7 @@ const TONE_GLOW: Record<StatusDotTone, string> = {
   primary: "var(--primary-glow)",
   amber: "var(--signal-amber-glow)",
   muted: "transparent",
+  danger: "transparent",
 };
 
 type SizeAndClassName = { size?: StatusDotSize; className?: string; label?: string };

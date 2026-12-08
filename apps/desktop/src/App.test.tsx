@@ -2306,10 +2306,11 @@ describe("navbar — Settings and version buttons", () => {
     expect(mockStore.addSession).not.toHaveBeenCalled();
   });
 
-  it("cold-start: the Dashboard's Add an SSH host link opens Settings on the Machines tab", () => {
+  it("cold-start: the Dashboard's Add an SSH host link opens Machines with the Add machine dialog", async () => {
     render(<App />);
     act(() => { dashboardApi.props?.onAddSshHost(); });
-    expect(screen.getByTestId("settings-screen").getAttribute("data-active-tab")).toBe("machines");
+    expect(screen.getByTestId("machines-screen")).toBeInTheDocument();
+    expect(await screen.findByRole("dialog", { name: "Add machine" })).toBeInTheDocument();
   });
 
   it("re-clicking the Settings gear while Settings is already open preserves the current tab", () => {

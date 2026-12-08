@@ -108,6 +108,10 @@ export type SshHost = {
   // ~/.ssh/config: they are then left to the config instead of passed as
   // overrides, so later config edits apply. Rows without it predate the field.
   source?: "ssh-config" | "manual";
+  // Used when a new workspace is created on this host: the preselected agent
+  // (falls back to settings.defaultAgentId) and where the folder picker starts.
+  defaultAgentId?: AgentId;
+  workspaceRoot?: string;
 };
 
 export type CommandSpec = {
