@@ -100,7 +100,7 @@ when adding to it.
 
 ### Console windows flash on Windows during a session
 
-On Windows you may see small console windows flash open and closed while a session is running, often in bursts — most noticeably when the agent runs several git commands in a row. **This is not Atelier.** Atelier's local git status/diff run in-process via libgit2 (no subprocess — see `commands/workspace_tools.rs`), and every subprocess it *does* spawn (`ssh`, JetBrains launch) sets `CREATE_NO_WINDOW`. Modifying a watched file triggers the watcher → git refresh with no window, so the file list is not the cause.
+On Windows you may see small console windows flash open and closed while a session is running, often in bursts — most noticeably when the agent runs several git commands in a row. **This is not Atelier.** Atelier's local git status/diff run in-process via libgit2 (no subprocess — see `commands/workspace_tools.rs`), and every subprocess it *does* spawn (`ssh`) sets `CREATE_NO_WINDOW`. Modifying a watched file triggers the watcher → git refresh with no window, so the file list is not the cause.
 
 The flashes come from the **agent running inside the terminal**: Claude Code's Bash/PowerShell tool spawns child processes (e.g. `git.exe`) on Windows without `windowsHide` / `CREATE_NO_WINDOW`, so the OS allocates a visible console per invocation — hence the bursts during git-heavy steps.
 
@@ -149,6 +149,8 @@ For `init`, we used `-t vite -b radix -p nova -y -f` once at scaffold time — s
 
 4. **If the new agent mints its own session id** (rather than accepting one Atelier assigns, the way Claude accepts `--session-id`), it can't use `sessionResume`/`ClaudeSessionArg` — that path only works when Atelier can dictate the id upfront. Instead, give it `discoverSessionFlag` (the flag that resumes an *existing* session by id) and a Rust command that discovers the agent's own most-recently-active session id from wherever it stores them on disk, called from `usePtySession.ts`'s async launch effect right before spawn (not from `buildCommand`, which stays synchronous). See Pi's integration for the pattern: `AGENTS.pi.capabilities.discoverSessionFlag` in `agents.ts`, `commands::pi_session::discover_pi_session` in Rust, and the discovery step in `usePtySession.ts`.
 
+5. **If Atelier should install it**, add an entry to `apps/desktop/src/lib/agentRecipes.json`: the docs link, the version rules the vendor installer supports, and per platform (`posix`, `windows`) an `install` command per rule (`{version}` is the pinned version) and an optional `update` command. Without a platform entry the agent is a manual install there; `manualCommand` is the hint shown instead. The Rust side embeds the same file (`commands/agent_sync.rs`), so the review dialog shows exactly what runs. Add the installer's binary folder to `INSTALL_DIRS` in `commands/agents.rs` when it is not on a non-login PATH.
+
 ### A new Tauri command
 
 1. Add a `#[tauri::command]` function in `src-tauri/src/lib.rs`.
@@ -194,38 +196,75 @@ Filled buttons use `bg-primary-fill`, not `bg-primary`. Themes and dev mode set 
 3. Add `"something:default"` to `src-tauri/capabilities/default.json` permissions.
 4. Add the JS package: `pnpm add @tauri-apps/plugin-something`.
 
-## Settings → SSH Hosts tab
+## Machines screen
 
 Remote hosts are explicitly registered, not auto-discovered — no host is
 registered by default. `store/sshHosts.ts` (`useSshHosts`, persisted via
 `LazyStore("ssh-hosts.json")`) is the single source of truth for every host
-list in the app (Machines tab, Usage tab, the New workspace dialog's machine picker). The
-`SshHostsTab` organism manages the registry: "Add host" opens `SshHostDialog`
-for manual entry (alias/hostname/user/port/identity file, edit and remove
-supported); "Import from SSH config" opens `ImportSshHostsDialog`, which calls
-`read_ssh_hosts` to parse `~/.ssh/config` and lets the user check off which
-of the not-yet-registered hosts to import.
+list in the app (Machines screen, Usage, the New workspace dialog's machine
+picker).
 
-`SshHostDialog`'s **Test connection** runs `test_ssh_connection` (see
-architecture.md → "SSH host identity file and connection test") against the
-alias and the not-yet-saved identity file, and lists a pass/fail/skipped row
-per check with ssh's decisive error line. Saving never depends on the test
-(the host may be offline); an identity file is validated on blur and on save
-(`validate_ssh_identity_file`) and an invalid one blocks the save.
+`organisms/MachinesScreen.tsx` is a list and a detail. The list
+(`MachineList`, built by `lib/machineList.ts`'s `buildMachineEntries`) shows
+this machine first, then each host with its status dot, `user@host:port`, and
+a badge when it is unreachable or has sessions waiting. With no host it shows
+`NoRemoteMachines` (Add machine, Import from `~/.ssh/config`). "Add machine"
+opens `SshHostDialog`; "Import" opens `ImportSshHostsDialog`, which calls
+`read_ssh_hosts` and lets the user check off the not-yet-registered hosts.
 
-## Settings → Machines tab
+The page header switches between **Machines** and **Profiles**
+(`SegmentedControl`). Profiles (`MachineProfilesView`) lists the machine
+profiles and edits the selected one in `ProfileEditor`: name, description,
+its agents, each with a version rule (Latest, Stable or Pinned) and the
+command that installs it, and its MCP connectors, picked from the connector
+catalog. "New connector…" and each row's Edit open `ConnectorDialog`, which
+edits the catalog entry and stores its secret values in the OS keychain.
+Editing a profile installs nothing. See architecture.md → "Machine profiles
+and sync" and "MCP connectors".
 
-Lists this machine plus every registered SSH host (from the registry above)
-and shows each one's logged-in Claude account. The `MachineAccounts` organism
-fans detection out concurrently so a slow/dead host never blocks the list;
-the Refresh button re-runs detection (it no longer re-fetches the host list —
-that comes from the registry). Indicators: green = logged in, amber = not
-logged in, grey = Claude Code not installed, red = connection failed.
+The `MachineDetail` header holds the machine's **Profile** select (one
+profile per machine, this machine included) and the **Sync N items** button.
+Sync opens `SyncReviewDialog`, which lists each exact command; a confirmed
+sync runs in `store/machineSync.ts` while the user keeps working elsewhere.
+The machine list shows each machine's profile and "N differ", "In sync" or
+"Syncing". The Agents and Connectors tabs each carry their count of
+differences.
 
-Each machine card also lists that machine's Claude accounts (name + absolute
-config folder, passed to a pane as `CLAUDE_CONFIG_DIR`). Adding one only
-records it; sign in by launching a session with it. Removing one leaves the
-folder on disk. See "Claude accounts" in `architecture.md`.
+`MachineDetail` has six tabs:
+
+- **Overview** — reachability (from `useMachineReachability`), system and
+  agent summary (from `detect_machine_agents`), the differences from the
+  profile (`MachineDriftCard`; during and after a sync, `SyncRunBanner` and
+  `MachineSyncRunCard`), and the workspaces on the machine with "New
+  workspace here". An unreachable host shows the SSH cause and
+  "Retry connection" instead of Sync.
+- **Connection** — `SshHostForm` inline (alias/hostname/user/port/identity
+  file). Its **Test connection** runs `test_ssh_connection` (see
+  architecture.md → "SSH host identity file and connection test"). Saving
+  never depends on the test; an invalid identity file blocks the save
+  (`validate_ssh_identity_file`). "Remove machine" asks for confirmation and
+  names the workspaces that lose their machine.
+- **Agents** — the installed agent CLIs with version and path. With a
+  profile, each row shows the profile's rule, and an installed Latest or
+  Stable agent offers **Update** (through the same review).
+- **Accounts** — the machine's current Claude login and its managed Claude
+  accounts (name + absolute config folder, passed to a pane as
+  `CLAUDE_CONFIG_DIR`). Adding one only records it; sign in by launching a
+  session with it. Removing one leaves the folder on disk. See "Claude
+  accounts" in `architecture.md`.
+- **Connectors** — `MachineConnectorsTab`: the user-scope MCP servers of
+  every Claude account on the machine (`useMachineConnectors`), one row per
+  connector (`lib/connectorRows.ts`) with its transport, command or URL,
+  where its secrets live, and its state: In sync, Missing, Differs, Needs
+  sign-in, Can't sync or Not in profile. A row offers Sync, Add to profile,
+  or Remove for a catalog connector no longer in the profile. Tests and
+  stories mock every connector command; never run them against a real
+  `~/.claude.json` or keychain.
+- **Defaults** — the default agent and the workspace root folder for new
+  workspaces on this machine. A host stores them on its `SshHost`
+  (`defaultAgentId`, `workspaceRoot`); this machine uses
+  `settings.defaultAgentId` and `settings.localWorkspaceRoot`.
+  `NewWorkspaceDialog` reads them through `lib/machineDefaults.ts`.
 
 - **Settings → Usage tab.** Per-account Claude usage (tokens / est. cost /
   sessions / model breakdown) across the same machines, grouped by account email

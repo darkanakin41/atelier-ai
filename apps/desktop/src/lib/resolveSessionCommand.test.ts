@@ -241,4 +241,22 @@ describe("resolveSessionCommand", () => {
     );
     expect(cmd).toEqual({ command: "npm", args: ["run", "dev"], cwd: "/pkg" });
   });
+
+  it("launches the pane's own agent rather than the workspace default", () => {
+    const cmd = resolveSessionCommand(ws, session({ kind: "agent", agentId: "opencode" }), undefined);
+    const last = cmd.args[cmd.args.length - 1];
+    expect(last).toContain("opencode");
+    expect(last).not.toContain("claude");
+  });
+
+  it("resumes an OpenCode pane with OpenCode's session flag in a Claude workspace", () => {
+    const cmd = resolveSessionCommand(
+      ws,
+      session({ kind: "agent", agentId: "opencode", claudeSessionId: "11111111-2222-3333-4444-555555555555", claudeSessionStarted: true }),
+      undefined,
+    );
+    const last = cmd.args[cmd.args.length - 1];
+    expect(last).toContain("--session ses_11111111222233334444555555555555");
+    expect(last).not.toContain("--resume");
+  });
 });

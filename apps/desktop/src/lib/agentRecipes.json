@@ -1,0 +1,43 @@
+{
+  "claude": {
+    "docsUrl": "https://code.claude.com/docs/en/setup",
+    "rules": ["latest", "stable", "pinned"],
+    "pinDisablesAutoUpdater": true,
+    "posix": {
+      "install": {
+        "latest": "curl -fsSL https://claude.ai/install.sh | bash",
+        "stable": "curl -fsSL https://claude.ai/install.sh | bash -s stable",
+        "pinned": "curl -fsSL https://claude.ai/install.sh | bash -s {version}"
+      },
+      "update": { "latest": "claude update" }
+    },
+    "windows": {
+      "install": {
+        "latest": "irm https://claude.ai/install.ps1 | iex",
+        "stable": "& ([scriptblock]::Create((irm https://claude.ai/install.ps1))) stable",
+        "pinned": "& ([scriptblock]::Create((irm https://claude.ai/install.ps1))) {version}"
+      },
+      "update": { "latest": "claude update" }
+    }
+  },
+  "opencode": {
+    "docsUrl": "https://opencode.ai/docs",
+    "rules": ["latest", "pinned"],
+    "posix": {
+      "install": {
+        "latest": "curl -fsSL https://opencode.ai/v2/install | bash -s -- --no-modify-path",
+        "pinned": "curl -fsSL https://opencode.ai/v2/install | bash -s -- --no-modify-path --version {version}"
+      }
+    }
+  },
+  "codex": {
+    "docsUrl": "https://github.com/openai/codex",
+    "rules": ["latest", "pinned"],
+    "manualCommand": "npm install -g @openai/codex"
+  },
+  "pi": {
+    "docsUrl": "https://github.com/badlogic/pi-mono",
+    "rules": ["latest", "pinned"],
+    "manualCommand": "npm install -g @earendil-works/pi-coding-agent"
+  }
+}

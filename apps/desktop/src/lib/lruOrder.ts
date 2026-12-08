@@ -1,7 +1,6 @@
 // Recency bookkeeping for a fixed-capacity LRU: keys are held most-recently-used
 // first, and on overflow the least-recently-used keys past the cap are evicted.
-// Shared by the skills workspace cache (store/skills.ts) and the WebGL renderer
-// pool (rendererPool.ts) so the cap-then-evict-LRU ordering lives in one place.
+// Used by the WebGL renderer pool (rendererPool.ts).
 
 // Return `order` with `key` moved to the front (most-recently-used first),
 // de-duplicated.

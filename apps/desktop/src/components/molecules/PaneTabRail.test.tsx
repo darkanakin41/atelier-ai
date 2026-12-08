@@ -29,20 +29,6 @@ describe("PaneTabRail", () => {
     expect(onSelect).toHaveBeenCalledWith("files");
   });
 
-  it("renders the utility slot", () => {
-    render(
-      <PaneTabRail tabs={[...TABS]} activeTab="run" onSelect={vi.fn()} utility={<button>util</button>} />,
-    );
-    expect(screen.getByText("util")).toBeInTheDocument();
-  });
-
-  it("renders without a utility prop", () => {
-    expect(() =>
-      render(<PaneTabRail tabs={[...TABS]} activeTab="run" onSelect={vi.fn()} />),
-    ).not.toThrow();
-    expect(screen.getByText("Run")).toBeInTheDocument();
-  });
-
   it("renders a badge when a tab has a positive count", () => {
     render(
       <PaneTabRail

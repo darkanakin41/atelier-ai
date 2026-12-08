@@ -6,8 +6,8 @@ const { openDialog, mockToastError } = vi.hoisted(() => ({ openDialog: vi.fn(), 
 vi.mock("@tauri-apps/plugin-dialog", () => ({ open: openDialog }));
 vi.mock("sonner", () => ({ toast: { error: mockToastError } }));
 vi.mock("@/components/RemoteFolderPicker", () => ({
-  RemoteFolderPicker: ({ host, onSelect }: { host: string; onSelect: (path: string) => void }) => (
-    <button type="button" onClick={() => onSelect(`~/on-${host}`)}>
+  RemoteFolderPicker: ({ host, initialPath, onSelect }: { host: string; initialPath?: string; onSelect: (path: string) => void }) => (
+    <button type="button" data-initial-path={initialPath} onClick={() => onSelect(`~/on-${host}`)}>
       remote picker
     </button>
   ),
@@ -43,6 +43,18 @@ describe("WorkspaceFolderField", () => {
     await userEvent.click(screen.getByRole("button", { name: "Choose folder…" }));
     await waitFor(() => expect(onChange).toHaveBeenCalledWith("C:/code/app"));
     expect(openDialog).toHaveBeenCalledWith({ directory: true, multiple: false });
+  });
+
+  it("opens both pickers at the machine's start path", async () => {
+    openDialog.mockResolvedValue(null);
+    renderField({ startPath: "/home/me/src" });
+    await userEvent.click(screen.getByRole("button", { name: "Choose folder…" }));
+    expect(openDialog).toHaveBeenCalledWith({ directory: true, multiple: false, defaultPath: "/home/me/src" });
+  });
+
+  it("starts the remote picker at the host's start path", () => {
+    renderField({ host: "prod", startPath: "~/work" });
+    expect(screen.getByRole("button", { name: "remote picker" })).toHaveAttribute("data-initial-path", "~/work");
   });
 
   it("ignores a cancelled native dialog", async () => {

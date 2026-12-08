@@ -1,7 +1,7 @@
 import type {
   PaneNode, Session, SplitDirection, WorkspaceLayout,
 } from "@/lib/workspaceTypes";
-import type { LaunchOptions } from "@/lib/agents";
+import type { AgentId, LaunchOptions } from "@/lib/agents";
 import { normalize } from "@/lib/paneSizes";
 import { makeLeaf, collectLeaves } from "@/lib/paneTree";
 
@@ -14,6 +14,7 @@ export type RestorableNode =
       muted?: boolean;
       handoffNote?: string;
       launchOptions?: LaunchOptions;
+      agentId?: AgentId;
       claudeSessionId?: string;
       claudeSessionStarted?: boolean;
       agentSessionStarted?: boolean;
@@ -58,6 +59,7 @@ function nodeToBlueprint(node: PaneNode): RestorableNode {
       muted: node.session.muted,
       handoffNote: node.session.handoffNote,
       launchOptions: node.session.launchOptions,
+      agentId: node.session.agentId,
       claudeSessionId: node.session.claudeSessionId,
       claudeSessionStarted: node.session.claudeSessionStarted,
       agentSessionStarted: node.session.agentSessionStarted,
@@ -97,6 +99,7 @@ function blueprintToNode(bp: RestorableNode): PaneNode {
       handoffNote: bp.handoffNote,
       epoch: 0,
       launchOptions: bp.launchOptions,
+      agentId: bp.agentId,
       // Older blueprints (saved before session-resume support was added) never
       // had a claudeSessionId — backfill one so this pane's next launch (and
       // every restart after it) actually gets a resumable Claude session.
@@ -150,4 +153,18 @@ export function migrateBlueprint(bp: RestorableLayout | LegacyRestorableLayout):
     root: { type: "split", direction, sizes: normalize(sizes, leaves.length), children: leaves },
     activeIndex,
   };
+}
+
+function assignNodeAgents(node: RestorableNode, agentId: AgentId): RestorableNode {
+  if (node.type === "split") return { ...node, children: node.children.map((c) => assignNodeAgents(c, agentId)) };
+  if (node.kind !== "agent" || node.agentId) return node;
+  return { ...node, agentId };
+}
+
+// Blueprints saved before per-pane agents carry no agentId: their agent panes
+// ran the workspace's agent, so they inherit it. Runs at load, before the
+// workspace's default can change and re-route them.
+export function assignPaneAgents(bp: RestorableLayout, agentId: AgentId): RestorableLayout {
+  if (!bp.root) return bp;
+  return { ...bp, root: assignNodeAgents(bp.root, agentId) };
 }

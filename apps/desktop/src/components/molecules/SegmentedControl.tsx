@@ -8,6 +8,7 @@ type Props<T extends string> = {
   labels?: Partial<Record<T, string>>;
   disabledOptions?: readonly T[];
   disabledReason?: string;
+  ariaLabel?: string;
 };
 
 export function SegmentedControl<T extends string>({
@@ -17,9 +18,10 @@ export function SegmentedControl<T extends string>({
   labels,
   disabledOptions,
   disabledReason,
+  ariaLabel,
 }: Props<T>) {
   return (
-    <div role="group" className="flex items-center gap-0.5 rounded-sm border border-border/60 bg-card/60 p-0.5">
+    <div role="group" aria-label={ariaLabel} className="flex items-center gap-0.5 rounded-sm border border-border/60 bg-card/60 p-0.5">
       {options.map((option) => {
         const isDisabled = disabledOptions?.includes(option) ?? false;
         const button = (

@@ -42,9 +42,10 @@ function groupRank(group: WorkspaceGroup): number {
 }
 
 // Buckets workspaces for the sidebar by their (mandatory) project. Pinned
-// workspaces float to their own list, exempt from grouping. Leaf lists keep
-// the existing sortWorkspaces order; groups sort by attention, then recency,
-// then project name.
+// workspaces float to their own list, exempt from grouping. A project with no
+// unpinned workspace gets no group; Home, the command palette and the New
+// workspace dialog still list it. Leaf lists keep the existing sortWorkspaces
+// order; groups sort by attention, then recency, then project name.
 export function groupWorkspaces(
   workspaces: Workspace[],
   projects: Project[],
@@ -64,22 +65,9 @@ export function groupWorkspaces(
     buckets.set(ws.projectId, bucket);
   }
 
-  // A project with no workspaces at all still gets a group, so a freshly
-  // created project shows up in the sidebar — but a project whose only
-  // workspaces are pinned must NOT: those workspaces already render in the
-  // pinned section, and this project has never been actually empty. Bucket
-  // keys not backed by a project (a workspace whose project was deleted)
-  // still need somewhere to render too.
-  const projectIdsWithAnyWorkspace = new Set(workspaces.map((w) => w.projectId));
-  const emptyProjectIds = projects
-    .filter((p) => !projectIdsWithAnyWorkspace.has(p.id))
-    .map((p) => p.id);
-  const keys = new Set([...emptyProjectIds, ...buckets.keys()]);
-
-  const groups: WorkspaceGroup[] = [...keys]
-    .map((projectId) => {
+  const groups: WorkspaceGroup[] = [...buckets]
+    .map(([projectId, bucket]) => {
       const project = projects.find((p) => p.id === projectId);
-      const bucket = buckets.get(projectId) ?? [];
       return {
         kind: "project" as const,
         key: projectId,

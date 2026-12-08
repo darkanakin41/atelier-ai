@@ -4,11 +4,10 @@ import { renderWithTooltip as render } from "@/test/renderWithProviders";
 import type { Workspace } from "@/store/workspaces";
 import type { LeafNode, Session } from "@/lib/workspaceTypes";
 
-const { mockOpen, leavesRef, rowProps, contextMenuProps, mockAggregateStatus, mockCountByStatus } = vi.hoisted(() => ({
+const { mockOpen, leavesRef, rowProps, mockAggregateStatus, mockCountByStatus } = vi.hoisted(() => ({
   mockOpen: vi.fn(),
   leavesRef: { value: [] as LeafNode[] },
   rowProps: [] as Array<Record<string, unknown>>,
-  contextMenuProps: [] as Array<Record<string, unknown>>,
   mockAggregateStatus: vi.fn(() => "idle" as string),
   mockCountByStatus: vi.fn((sessions: Session[], status: string) => sessions.filter((s) => s.status === status).length),
 }));
@@ -45,10 +44,7 @@ vi.mock("@/components/molecules/WorkspaceRow", () => ({
 }));
 
 vi.mock("@/components/molecules/WorkspaceContextMenu", () => ({
-  WorkspaceContextMenu: (props: Record<string, unknown>) => {
-    contextMenuProps.push(props);
-    return null;
-  },
+  WorkspaceContextMenu: () => null,
 }));
 
 vi.mock("@/components/atoms/ImportWorkspaceButton", () => ({
@@ -96,7 +92,6 @@ function makeWorkspace(overrides: Partial<Workspace> = {}): Workspace {
 
 const DEFAULT_PROPS = {
   onNewWorkspace: vi.fn(),
-  onNewWorkspaceInProject: vi.fn(),
   onOpenWorkspace: vi.fn(),
   onOpenSession: vi.fn(),
   width: 48,
@@ -128,7 +123,6 @@ beforeEach(() => {
   mockProjects = [{ id: "p1", name: "atelier-ai" }];
   leavesRef.value = [];
   rowProps.length = 0;
-  contextMenuProps.length = 0;
   DEFAULT_PROPS.onNewWorkspace.mockClear();
   DEFAULT_PROPS.onOpenWorkspace.mockClear();
   DEFAULT_PROPS.onOpenSession.mockClear();
@@ -165,13 +159,6 @@ describe("Sidebar (collapsed)", () => {
   it("labels the aside landmark", () => {
     render(<Sidebar {...DEFAULT_PROPS} />);
     expect(screen.getByRole("navigation", { name: "Projects" })).toBeInTheDocument();
-  });
-
-  it("passes an onOpen that calls onOpenWorkspace to the rail's context menu (#334)", () => {
-    mockWorkspaces = [makeWorkspace({ id: "ws-bench", name: "My Project" })];
-    render(<Sidebar {...DEFAULT_PROPS} />);
-    (contextMenuProps[0].onOpen as () => void)();
-    expect(DEFAULT_PROPS.onOpenWorkspace).toHaveBeenCalledWith("ws-bench");
   });
 });
 
@@ -716,39 +703,31 @@ describe("Sidebar (expanded) grouping", () => {
     expect(screen.getByLabelText("Filter workspaces")).toBeInTheDocument();
   });
 
-  it("renders a group for a project with zero workspaces, with a New workspace affordance", () => {
+  it("does not render a group for a project with zero workspaces", () => {
     mockProjects = [{ id: "p1", name: "Has Workspace" }, { id: "p2", name: "Empty Project" }];
     mockWorkspaces = [makeWorkspace({ id: "ws-1", projectId: "p1" })];
     render(<Sidebar {...EXPANDED_PROPS} />);
-    expect(screen.getByText("Empty Project")).toBeInTheDocument();
-    expect(screen.getByText("New workspace")).toBeInTheDocument();
+    expect(screen.getByText("Has Workspace")).toBeInTheDocument();
+    expect(screen.queryByText("Empty Project")).not.toBeInTheDocument();
   });
 
-  it("opens the New workspace dialog for the empty group's project when its affordance is clicked", () => {
+  it("renders an empty project's group as soon as a workspace is added to it", () => {
     mockProjects = [{ id: "p1", name: "Has Workspace" }, { id: "p2", name: "Empty Project" }];
     mockWorkspaces = [makeWorkspace({ id: "ws-1", projectId: "p1" })];
-    render(<Sidebar {...EXPANDED_PROPS} />);
-    fireEvent.click(screen.getByText("New workspace"));
-    expect(DEFAULT_PROPS.onNewWorkspaceInProject).toHaveBeenCalledWith("p2");
-    expect(DEFAULT_PROPS.onOpenProject).not.toHaveBeenCalled();
-  });
+    const { rerender } = render(<Sidebar {...EXPANDED_PROPS} />);
+    expect(screen.queryByText("Empty Project")).not.toBeInTheDocument();
 
-  it("hides an empty project group's New workspace affordance while filtering", () => {
-    mockProjects = [{ id: "p1", name: "Has Workspace" }, { id: "p2", name: "Empty Project" }];
-    mockWorkspaces = [makeWorkspace({ id: "ws-1", name: "Alpha", folder: "/home/me/alpha", projectId: "p1" })];
-    render(<Sidebar {...EXPANDED_PROPS} />);
-    fireEvent.change(screen.getByLabelText("Filter workspaces"), { target: { value: "alpha" } });
-
+    mockWorkspaces = [...mockWorkspaces, makeWorkspace({ id: "ws-2", projectId: "p2" })];
+    rerender(<Sidebar {...EXPANDED_PROPS} />);
     expect(screen.getByText("Empty Project")).toBeInTheDocument();
-    expect(screen.queryByText("New workspace")).not.toBeInTheDocument();
   });
 
-  it("shows a freshly created project's empty group instead of the blanket empty state, even with zero workspaces anywhere", () => {
+  it("shows the blanket empty state when projects exist but none has a workspace", () => {
     mockProjects = [{ id: "p1", name: "Brand New Project" }];
     mockWorkspaces = [];
     render(<Sidebar {...EXPANDED_PROPS} />);
-    expect(screen.getByText("Brand New Project")).toBeInTheDocument();
-    expect(screen.queryByText("No workspaces yet.")).not.toBeInTheDocument();
+    expect(screen.queryByText("Brand New Project")).not.toBeInTheDocument();
+    expect(screen.getByText("No workspaces yet.")).toBeInTheDocument();
   });
 
   it("does not render an empty group for a project whose only workspaces are pinned", () => {

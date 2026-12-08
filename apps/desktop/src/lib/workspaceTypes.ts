@@ -1,5 +1,5 @@
 import type { BackgroundSource, SessionStatus } from "@/lib/sessionStatus";
-import type { LaunchOptions } from "@/lib/agents";
+import type { AgentId, LaunchOptions } from "@/lib/agents";
 
 // The live blocked prompt Claude Code is waiting on, parsed from the terminal
 // screen so the pane can surface it inline without re-reading the buffer.
@@ -43,6 +43,9 @@ export type Session = {
   name?: string;
   epoch?: number;
   launchOptions?: LaunchOptions;
+  // The agent this pane runs (agent-kind only), persisted to the restore
+  // blueprint. The workspace's agentId is only the default for new panes.
+  agentId?: AgentId;
   // Injected on first launch only; intentionally NOT persisted to the restore blueprint.
   initialPrompt?: string;
   // The tool invocation for a script-kind pane (an npm script, a make target,
@@ -96,8 +99,8 @@ export type Session = {
   scrollbackId?: string;
 };
 
-// The shape of a script/log invocation, shared by store/workspaces.ts's
-// runScript/addLogSession actions and WorkspacePanel.tsx's runInvocation.
+// The shape of a script invocation, shared by store/workspaces.ts's
+// runScript action and the command palette's scripts mode.
 export type PaneCommandSpec = {
   name: string;
   command: string;

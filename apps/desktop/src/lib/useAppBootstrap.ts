@@ -3,6 +3,7 @@ import { useWorkspaces } from "@/store/workspaces";
 import { useSettings } from "@/store/settings";
 import { useClaudeAccounts } from "@/store/claudeAccounts";
 import { useSshHosts } from "@/store/sshHosts";
+import { useMachineProfiles } from "@/store/machineProfiles";
 import { useAgentAvailability } from "@/store/agentAvailability";
 import { useRecentFiles } from "@/store/recentFiles";
 import { useSessionMru } from "@/store/sessionMru";
@@ -16,6 +17,7 @@ export function useAppBootstrap() {
   const loadSettings = useSettings((s) => s.load);
   const loadClaudeAccounts = useClaudeAccounts((s) => s.load);
   const loadSshHosts = useSshHosts((s) => s.load);
+  const loadMachineProfiles = useMachineProfiles((s) => s.load);
   const checkAgentAvailability = useAgentAvailability((s) => s.checkAvailability);
   const loadRecentFiles = useRecentFiles((s) => s.load);
   const loadSessionMru = useSessionMru((s) => s.load);
@@ -26,6 +28,7 @@ export function useAppBootstrap() {
     loadSettings();
     loadClaudeAccounts();
     loadSshHosts();
+    loadMachineProfiles();
     loadRecentFiles();
     loadSessionMru();
     loadRemoteBrowsePaths();
@@ -40,6 +43,7 @@ export function useAppBootstrap() {
     loadSettings,
     loadClaudeAccounts,
     loadSshHosts,
+    loadMachineProfiles,
     loadRecentFiles,
     loadSessionMru,
     loadRemoteBrowsePaths,

@@ -143,6 +143,45 @@ pub fn configured_host_options(host: &str) -> HostOptions {
         .unwrap_or_default()
 }
 
+fn registered_aliases_in(hosts: &serde_json::Value) -> Vec<String> {
+    hosts
+        .as_array()
+        .map(|rows| {
+            rows.iter()
+                .filter_map(|row| row.get("alias").and_then(serde_json::Value::as_str).map(str::to_string))
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// A host sent by the webview must be one the user registered in Settings →
+/// SSH Hosts: an input guard against a wrong or stale host, so a step never
+/// reaches a machine the user no longer lists. It is not a defence against a
+/// compromised webview, which writes that registry itself. `None` is this
+/// machine.
+fn require_registered_host(aliases: &[String], host: Option<&str>) -> Result<(), String> {
+    match host {
+        Some(host) if !aliases.iter().any(|alias| alias == host) => {
+            Err(format!("{host} is not a registered SSH host"))
+        }
+        _ => Ok(()),
+    }
+}
+
+/// How a command checks the host the webview sent; tests pass their own.
+pub type HostCheck = fn(Option<&str>) -> Result<(), String>;
+
+/// [`require_registered_host`] against the current Settings → SSH Hosts
+/// registry; with no registry loaded, every remote host is refused.
+pub fn ensure_registered_host(host: Option<&str>) -> Result<(), String> {
+    let aliases = SSH_HOSTS_STORE
+        .get()
+        .and_then(|store| store.get("hosts"))
+        .map(|hosts| registered_aliases_in(&hosts))
+        .unwrap_or_default();
+    require_registered_host(&aliases, host)
+}
+
 /// `-o HostName=… -o User=… -o Port=…` for whichever fields are set, so a host
 /// whose alias isn't in `~/.ssh/config` still reaches the machine the user
 /// entered, then `-i <path> -o IdentitiesOnly=yes`, so ssh offers only that
@@ -248,6 +287,12 @@ pub fn ssh_exec_with_host_options(
 
 pub fn ssh_exec(host: &str, remote_cmd: &str) -> Command {
     ssh_exec_opts(host, remote_cmd, &[])
+}
+
+/// An ssh command that fails at once rather than prompting, for a caller
+/// with no terminal to answer an auth prompt.
+pub fn ssh_exec_batch(host: &str, remote_cmd: &str) -> Command {
+    ssh_exec_opts(host, remote_cmd, &["-o", "BatchMode=yes"])
 }
 
 /// Escape a string for embedding inside single quotes in a POSIX shell command
@@ -382,7 +427,7 @@ fn ssh_close_command(host: &str, control_path: &Path) -> Command {
 /// Format a failed ssh process's error: the trimmed stderr, or a fallback to the
 /// exit status when stderr is empty. Shared by `check_ssh_output` (buffered
 /// `Output`) and `wait_for_forward_ready` (early-exiting foreground `Child`).
-fn ssh_error_message(stderr: &str, status: impl std::fmt::Display) -> String {
+pub(crate) fn ssh_error_message(stderr: &str, status: impl std::fmt::Display) -> String {
     let stderr = stderr.trim();
     if stderr.is_empty() {
         format!("ssh exited with status {status}")
@@ -399,6 +444,12 @@ pub fn check_ssh_output(output: &Output) -> Result<(), String> {
     }
     let stderr = String::from_utf8_lossy(&output.stderr);
     Err(ssh_error_message(&stderr, output.status))
+}
+
+pub(crate) fn ssh_run(host: &str, remote_cmd: &str) -> Result<Vec<u8>, crate::AppError> {
+    let output = ssh_exec(host, remote_cmd).output().map_err(crate::AppError::io)?;
+    check_ssh_output(&output).map_err(crate::AppError::ssh)?;
+    Ok(output.stdout)
 }
 
 // ---------------------------------------------------------------------------
@@ -751,7 +802,7 @@ pub(crate) fn ssh_run_with_multiplexing_fallback(
     control_path: &Path,
 ) -> Result<Output, String> {
     if MULTIPLEXING_BROKEN.load(Ordering::Relaxed) {
-        return ssh_exec_opts(host, remote_cmd, &["-o", "BatchMode=yes"])
+        return ssh_exec_batch(host, remote_cmd)
             .output()
             .map_err(|e| e.to_string());
     }
@@ -766,7 +817,7 @@ pub(crate) fn ssh_run_with_multiplexing_fallback(
         // one-off stale file from an install where multiplexing never works.
         MULTIPLEXING_BROKEN.store(true, Ordering::Relaxed);
         let _ = std::fs::remove_file(control_path);
-        return ssh_exec_opts(host, remote_cmd, &["-o", "BatchMode=yes"])
+        return ssh_exec_batch(host, remote_cmd)
             .output()
             .map_err(|e| e.to_string());
     }
@@ -1360,6 +1411,42 @@ mod tests {
     fn ssh_exec_with_host_options_omits_them_without_any() {
         let args = args_of(&ssh_exec_with_host_options("prod", "echo hi", &[], &HostOptions::default()));
         assert!(!args.iter().any(|a| a == "-i" || a == "IdentitiesOnly=yes" || a.starts_with("HostName=")));
+    }
+
+    #[test]
+    fn registered_aliases_in_reads_each_row_alias_and_skips_malformed_rows() {
+        let hosts = serde_json::json!([{ "alias": "lab" }, { "hostname": "x" }, { "alias": 3 }, { "alias": "prod" }]);
+        assert_eq!(registered_aliases_in(&hosts), vec!["lab".to_string(), "prod".to_string()]);
+        assert!(registered_aliases_in(&serde_json::json!({ "alias": "lab" })).is_empty());
+    }
+
+    #[test]
+    fn require_registered_host_accepts_this_machine_and_registered_aliases_only() {
+        let aliases = vec!["lab".to_string(), "prod".to_string()];
+        assert!(require_registered_host(&aliases, None).is_ok());
+        assert!(require_registered_host(&[], None).is_ok());
+        assert!(require_registered_host(&aliases, Some("prod")).is_ok());
+        assert_eq!(
+            require_registered_host(&aliases, Some("evil")),
+            Err("evil is not a registered SSH host".to_string())
+        );
+        assert!(require_registered_host(&aliases, Some("Prod")).is_err());
+        assert!(require_registered_host(&[], Some("prod")).is_err());
+    }
+
+    #[test]
+    fn ensure_registered_host_without_a_registry_refuses_every_remote_host() {
+        assert!(SSH_HOSTS_STORE.get().is_none());
+        assert!(ensure_registered_host(None).is_ok());
+        assert_eq!(ensure_registered_host(Some("lab")), Err("lab is not a registered SSH host".to_string()));
+    }
+
+    #[test]
+    fn ssh_exec_batch_fails_fast_before_the_shared_options() {
+        let args = args_of(&ssh_exec_batch("lab", "echo hi"));
+        let batch = args.iter().position(|a| a == "BatchMode=yes").unwrap();
+        assert!(batch < args.iter().position(|a| a == "BatchMode=no").unwrap());
+        assert_eq!(&args[args.len() - 2..], ["lab", "echo hi"]);
     }
 
     #[test]

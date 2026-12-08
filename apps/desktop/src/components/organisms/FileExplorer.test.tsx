@@ -978,17 +978,6 @@ describe("FileExplorer", () => {
     expect(screen.queryByText("Reveal in file manager")).not.toBeInTheDocument();
   });
 
-  it("does not show 'Open in JetBrains' for a remote workspace even when onOpenInJetBrains is provided", async () => {
-    mockInvoke.mockResolvedValue(DIRS_AND_FILES);
-    const onOpenInJetBrains = vi.fn();
-    render(<FileExplorer {...DEFAULT_PROPS} remoteHost="dev.example.com" onOpenInJetBrains={onOpenInJetBrains} />);
-    await waitFor(() => expect(screen.getByText("package.json")).toBeInTheDocument());
-
-    fireEvent.contextMenu(screen.getByText("package.json").closest("button")!);
-    expect(await screen.findByText("Copy path")).toBeInTheDocument();
-    expect(screen.queryByText("Open in JetBrains")).not.toBeInTheDocument();
-  });
-
   it("shows an error toast when revealing the file fails", async () => {
     mockInvoke.mockResolvedValue(DIRS_AND_FILES);
     mockRevealItemInDir.mockRejectedValue(new Error("not supported"));
@@ -999,27 +988,6 @@ describe("FileExplorer", () => {
     fireEvent.click(await screen.findByText("Reveal in file manager"));
 
     await waitFor(() => expect(mockToastError).toHaveBeenCalledWith("Couldn't reveal file"));
-  });
-
-  it("does not show 'Open in JetBrains' when onOpenInJetBrains is not provided", async () => {
-    mockInvoke.mockResolvedValue(DIRS_AND_FILES);
-    render(<FileExplorer {...DEFAULT_PROPS} />);
-    await waitFor(() => expect(screen.getByText("package.json")).toBeInTheDocument());
-
-    fireEvent.contextMenu(screen.getByText("package.json").closest("button")!);
-    expect(screen.queryByText("Open in JetBrains")).not.toBeInTheDocument();
-  });
-
-  it("calls onOpenInJetBrains with the file's absolute path", async () => {
-    mockInvoke.mockResolvedValue(DIRS_AND_FILES);
-    const onOpenInJetBrains = vi.fn();
-    render(<FileExplorer {...DEFAULT_PROPS} onOpenInJetBrains={onOpenInJetBrains} />);
-    await waitFor(() => expect(screen.getByText("package.json")).toBeInTheDocument());
-
-    fireEvent.contextMenu(screen.getByText("package.json").closest("button")!);
-    fireEvent.click(await screen.findByText("Open in JetBrains"));
-
-    expect(onOpenInJetBrains).toHaveBeenCalledWith("/home/user/project/package.json");
   });
 
   it("does not show 'Insert into terminal' when onInsertIntoTerminal is not provided", async () => {

@@ -136,6 +136,16 @@ describe("useSessionMru.record", () => {
 });
 
 describe("useWorkspaces subscribe wiring", () => {
+  it("records the pane's own agent, not the workspace default", () => {
+    const session = makeSession({ sessionId: "s-oc", agentId: "opencode" });
+    useWorkspaces.setState({
+      workspaces: [makeWs()],
+      layouts: { "ws-1": { root: makeLeaf(session), activeSessionId: "s-oc" } },
+      activeId: "ws-1",
+    });
+    expect(useSessionMru.getState().entries[0]).toMatchObject({ sessionId: "s-oc", agentId: "opencode" });
+  });
+
   it("records an entry when the active session changes to a real session", () => {
     const session = makeSession({ sessionId: "s-1", kind: "terminal", name: "Shell" });
     useWorkspaces.setState({

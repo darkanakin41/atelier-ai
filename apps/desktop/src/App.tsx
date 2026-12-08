@@ -24,6 +24,7 @@ import { ResizeHandle } from "@/components/atoms/ResizeHandle";
 import { useThemeVars } from "@/lib/useThemeVars";
 import { collectLeaves, findLeaf, resolveActiveModel } from "@/lib/paneTree";
 import { statsSessionId } from "@/lib/sessionStats";
+import { sessionAgentId } from "@/lib/sessionAgent";
 import { useSessionStats } from "@/store/sessionStats";
 import { WorkspacePaneLayer } from "@/components/organisms/WorkspacePaneLayer";
 import { computeDropZone } from "@/lib/dropZone";
@@ -46,6 +47,7 @@ import { NewWorkspaceDialog } from "@/components/organisms/NewWorkspaceDialog";
 import { NotificationCenter } from "@/components/organisms/NotificationCenter";
 import { useConfirm } from "@/lib/useConfirm";
 import { LaunchPopover } from "@/components/molecules/LaunchPopover";
+import { NewSessionSplitButton } from "@/components/molecules/NewSessionSplitButton";
 import { Breadcrumb } from "@/components/molecules/Breadcrumb";
 import { UpdateNotice } from "@/components/molecules/UpdateNotice";
 import { useUsageWarning } from "@/lib/useUsageWarning";
@@ -68,11 +70,10 @@ import { attentionKey, isSnoozeActive, DEFAULT_ATTENTION_SNOOZE_MINUTES, useAtte
 import { jumpAndFocusSession } from "@/lib/jumpAndFocusSession";
 import type { AttentionQueueItem } from "@/lib/attentionQueue";
 import { useWorkspaceGitSummary } from "@/store/workspaceGitSummary";
-import { readTerminalTranscript, sendTerminalInput } from "@/lib/terminalBufferRegistry";
+import { readTerminalTranscript } from "@/lib/terminalBufferRegistry";
+import { sendToSession } from "@/lib/sendToSession";
 import { attentionApproval } from "@/lib/attentionApproval";
 import { withShortcut } from "@/lib/shortcuts";
-import { writePtyAwaited } from "@/lib/SessionManager";
-import { ptyIdFor } from "@/lib/workspaceTypes";
 import { useTrayLifecycle } from "@/lib/useTrayLifecycle";
 import { useTraySync } from "@/lib/useTraySync";
 import { CHANGELOG_ENTRIES } from "@/lib/changelog";
@@ -145,10 +146,7 @@ function App() {
   const dropSession = useWorkspaces((s) => s.dropSession);
   const openWorkspace = useWorkspaces((s) => s.open);
   const updateLaunchDefaults = useWorkspaces((s) => s.updateLaunchDefaults);
-  const runScript = useWorkspaces((s) => s.runScript);
-  const addLogSession = useWorkspaces((s) => s.addLogSession);
   const openPreviewPane = useWorkspaces((s) => s.openPreviewPane);
-  const panelRevealRequest = useWorkspaces((s) => (activeId ? s.panelRevealRequest[activeId] ?? 0 : 0));
   const stepResize = useWorkspaces((s) => s.stepResize);
   const focusAdjacentPane = useWorkspaces((s) => s.focusAdjacentPane);
   const focusNextBlockedSessionRaw = useWorkspaces((s) => s.focusNextBlockedSession);
@@ -222,7 +220,7 @@ function App() {
   );
 
   const focusedSession = activeLayout ? findLeaf(activeLayout.root, activeLayout.activeSessionId)?.session : undefined;
-  const activeStatsId = focusedSession && activeWorkspace ? statsSessionId(focusedSession, activeWorkspace.agentId) : undefined;
+  const activeStatsId = focusedSession && activeWorkspace ? statsSessionId(focusedSession, sessionAgentId(focusedSession, activeWorkspace.agentId)) : undefined;
   const activeAccountLabel = activeStatsId ? findProfile(activeProfiles, focusedSession?.launchOptions?.accountId)?.label : undefined;
   const activeIdentity = activeAccountLabel ? `${activeAccountLabel}@${hostKeyFor(activeWorkspace?.remoteHost)}` : undefined;
   const activeSessionStats = useSessionStats((s) => (activeStatsId ? s.byId[activeStatsId] : undefined));
@@ -289,7 +287,7 @@ function App() {
   const [newWorkspaceContext, setNewWorkspaceContext] = useState<{ projectId?: string; host?: string }>({});
   const openNewWorkspace = useCallback((context: { projectId?: string; host?: string } = {}) => {
     // A global launch pre-fills the current project/machine; an explicit
-    // context (empty project group, machine card) always wins.
+    // context (machine card) always wins.
     const hasContext = context.projectId !== undefined || context.host !== undefined;
     setNewWorkspaceContext(
       hasContext ? context : { projectId: activeWorkspace?.projectId, host: activeWorkspace?.remoteHost },
@@ -336,18 +334,6 @@ function App() {
     if (responsive.panelFits) setPanelPeek(false);
   }, [responsive.panelFits]);
   useEffect(() => setPanelPeek(false), [activeId]);
-  // Keyed by workspace id, not just the counter value — switching activeId to
-  // a workspace whose panelRevealRequest happens to differ from the previous
-  // workspace's must not itself read as a reveal request.
-  const panelRevealRequestRef = useRef({ workspaceId: activeId, value: panelRevealRequest });
-  useEffect(() => {
-    const prev = panelRevealRequestRef.current;
-    if (prev.workspaceId === activeId && panelRevealRequest !== prev.value) {
-      if (panelFits) setPanelCollapsed(() => false);
-      else setPanelPeek(true);
-    }
-    panelRevealRequestRef.current = { workspaceId: activeId, value: panelRevealRequest };
-  }, [activeId, panelRevealRequest, panelFits, setPanelCollapsed]);
   const [fullscreenSessionId, setFullscreenSessionId] = useState<string | undefined>(undefined);
   const mainView = layout.mainView;
   useEffect(() => {
@@ -440,7 +426,21 @@ function App() {
     setAttentionIndex(0);
     setMainView({ kind: "attention" });
   }, [setMainView]);
+  const openAttentionQueueAt = useCallback(
+    (workspaceId: string, sessionId: string) => {
+      const index = attentionItems.findIndex((item) => item.workspaceId === workspaceId && item.sessionId === sessionId);
+      setAttentionIndex(Math.max(0, index));
+      setMainView({ kind: "attention" });
+    },
+    [attentionItems, setMainView],
+  );
+  const [addingMachine, setAddingMachine] = useState(false);
   const openMachines = useCallback(() => {
+    setAddingMachine(false);
+    setMainView({ kind: "machines" });
+  }, [setMainView]);
+  const addMachine = useCallback(() => {
+    setAddingMachine(true);
     setMainView({ kind: "machines" });
   }, [setMainView]);
   const openCompare = useCallback(() => {
@@ -488,10 +488,7 @@ function App() {
         toast("Prompt already resolved", { description: "Nothing was sent to the pane." });
         return;
       }
-      const sent = sendTerminalInput(item.sessionId, keystroke)
-        ? Promise.resolve()
-        : writePtyAwaited(ptyIdFor(session), keystroke);
-      sent
+      sendToSession(session, keystroke)
         .then(() => {
           toast("Sent to the pane", { description: `${item.sessionName} · ${keystroke.trim() || "Enter"}` });
           setAttentionIndex((index) => index + 1);
@@ -627,9 +624,8 @@ function App() {
   );
 
   const launchAgentSession = useCallback(
-    async (wsId: string, opts?: LaunchOptions) => {
-      if (opts) addSession(wsId, opts);
-      else addSession(wsId);
+    async (wsId: string, opts?: LaunchOptions, agentId?: AgentId) => {
+      addSession(wsId, opts, undefined, agentId);
     },
     [addSession],
   );
@@ -838,22 +834,23 @@ function App() {
     icon: FolderPlus,
     onSelect: () => openNewWorkspace(),
   };
-  const sessionActions: ToolbarAction[] = activeLayout && activeId
-    ? [
-        {
-          label: "New terminal",
-          tooltip: withShortcut("New terminal", "new-terminal-session"),
-          icon: SquareTerminal,
-          onSelect: () => addTerminalSession(activeId),
-        },
-        {
-          label: "New agent session",
-          tooltip: withShortcut("New agent session", "new-agent-session"),
-          icon: Plus,
-          onSelect: () => void launchAgentSession(activeId),
-        },
-      ]
-    : [];
+  const newTerminalAction: ToolbarAction | undefined = activeLayout && activeId
+    ? {
+        label: "New terminal",
+        tooltip: withShortcut("New terminal", "new-terminal-session"),
+        icon: SquareTerminal,
+        onSelect: () => addTerminalSession(activeId),
+      }
+    : undefined;
+  const newAgentAction: ToolbarAction | undefined = activeLayout && activeId
+    ? {
+        label: "New agent session",
+        tooltip: withShortcut("New agent session", "new-agent-session"),
+        icon: Plus,
+        onSelect: () => void launchAgentSession(activeId),
+      }
+    : undefined;
+  const sessionActions: ToolbarAction[] = newTerminalAction && newAgentAction ? [newTerminalAction, newAgentAction] : [];
   const layoutActions: ToolbarAction[] = activeLayout && activeId
     ? [
         {
@@ -962,7 +959,14 @@ function App() {
             {!narrow && !compactHeader && (
               <>
                 {renderToolbarAction(newWorkspaceAction)}
-                {sessionActions.map(renderToolbarAction)}
+                {newTerminalAction && renderToolbarAction(newTerminalAction)}
+                {activeId && activeLayout && (
+                  <NewSessionSplitButton
+                    size="lg"
+                    defaultAgentId={toolbarWorkspace.agentId}
+                    onNewSession={(agentId) => void launchAgentSession(activeId, undefined, agentId)}
+                  />
+                )}
                 {activeId && activeLayout && (
                   <LaunchPopover
                     agentId={toolbarWorkspace.agentId}
@@ -1097,7 +1101,6 @@ function App() {
       <div ref={layoutRowRef} className="flex flex-1 overflow-hidden">
         <Sidebar
           onNewWorkspace={() => openNewWorkspace()}
-          onNewWorkspaceInProject={(projectId) => openNewWorkspace({ projectId })}
           onOpenWorkspace={handleOpenWorkspace}
           width={effectiveSidebarWidth}
           collapsed={sidebarCollapsed}
@@ -1175,10 +1178,11 @@ function App() {
                       onOpenProject={openProject}
                       onOpenFolder={(agentId) => void handleOpenFolder(agentId)}
                       onOpenRemoteFolder={(host, folder, agentId) => void handleOpenRemoteFolder(host, folder, agentId)}
-                      onAddSshHost={() => openSettings("machines")}
+                      onAddSshHost={addMachine}
                       onNewWorkspace={() => openNewWorkspace()}
                       onOpenMachines={openMachines}
                       onOpenAttentionQueue={openAttentionQueue}
+                      onAnswerSession={openAttentionQueueAt}
                       onFocusSidebar={focusSidebar}
                     />
                   </div>
@@ -1207,7 +1211,7 @@ function App() {
                     <MachinesScreen
                       onClose={leaveToPreviousView}
                       onOpenWorkspace={handleOpenWorkspace}
-                      onAddMachine={() => openSettings("machines")}
+                      startAdding={addingMachine}
                       onNewWorkspace={(host) => openNewWorkspace({ host })}
                     />
                   </div>
@@ -1348,8 +1352,6 @@ function App() {
                 folders={activeWorkspace.folders}
                 remoteHost={activeWorkspace.remoteHost}
                 width={panelWidth}
-                onRunScript={(spec) => { if (activeId) runScript(activeId, spec); }}
-                onRunLog={(spec) => { if (activeId) addLogSession(activeId, spec); }}
               />
             </ErrorBoundary>
           );
@@ -1402,7 +1404,7 @@ function App() {
         hasFocusedSession={!!activeSessionId}
         activeWorkspace={activeWorkspace}
         onNewTerminalSession={withActiveWorkspace(addTerminalSession)}
-        onNewAgentSession={withActiveWorkspace((id) => void launchAgentSession(id))}
+        onNewAgentSession={(agentId) => { if (activeId) void launchAgentSession(activeId, undefined, agentId); }}
         onSplitHorizontal={withFocusedSession((wsId, sessionId) => splitPane(wsId, sessionId, "horizontal", "agent"))}
         onSplitVertical={withFocusedSession((wsId, sessionId) => splitPane(wsId, sessionId, "vertical", "agent"))}
         onSplitHorizontalTerminal={withFocusedSession((wsId, sessionId) => splitPane(wsId, sessionId, "horizontal", "terminal"))}

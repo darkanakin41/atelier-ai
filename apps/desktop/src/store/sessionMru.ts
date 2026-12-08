@@ -4,6 +4,7 @@ import { getPersisted, setPersisted } from "@/lib/lazyStorePersist";
 import { boundedPrepend } from "@/lib/keyedBoundedListStore";
 import { findLeaf } from "@/lib/paneTree";
 import type { Session } from "@/lib/workspaceTypes";
+import { sessionAgentId } from "@/lib/sessionAgent";
 import { useWorkspaces } from "./workspaces";
 
 // Denormalized: a background workspace may only have a `restorable[id]`
@@ -64,7 +65,7 @@ useWorkspaces.subscribe(
       workspaceName: ws.name,
       sessionKind: leaf.session.kind,
       sessionName: leaf.session.name,
-      agentId: ws.agentId,
+      agentId: sessionAgentId(leaf.session, ws.agentId),
     });
   },
   { equalityFn: (a, b) => a[0] === b[0] && a[1] === b[1] },

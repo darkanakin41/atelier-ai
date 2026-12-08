@@ -115,6 +115,38 @@ describe("buildAttentionQueueItems", () => {
   });
 });
 
+describe("buildAttentionQueueItems per-pane agent", () => {
+  it("labels the item with the pane's own agent", () => {
+    const item = buildAttentionQueueItems(
+      [workspace()],
+      { w1: layout(session({ agentId: "opencode" })) },
+      projects,
+      NOW,
+    )[0];
+    expect(item.agentLabel).toBe("OpenCode");
+  });
+
+  it("reads no Claude stats for a non-Claude pane in a Claude workspace", () => {
+    const stats: SessionStats = {
+      startedAt: null,
+      lastPromptAt: null,
+      lastTurnDurationMs: null,
+      lastTurnEndedAt: null,
+      latestModel: "opus",
+      latestContextTokens: 120_000,
+      days: [],
+    };
+    const item = buildAttentionQueueItems(
+      [workspace()],
+      { w1: layout(session({ agentId: "opencode", claudeSessionId: "claude-1" })) },
+      projects,
+      NOW,
+      { statsById: { "claude-1": stats } },
+    )[0];
+    expect(item.contextPercent).toBeUndefined();
+  });
+});
+
 describe("buildAttentionQueueItems extras", () => {
   it("adds session stats, diff files and a transcript when supplied", () => {
     const stats: SessionStats = {

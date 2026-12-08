@@ -92,6 +92,7 @@ vi.mock("@/store/commandPalette", () => ({
 }));
 
 import { CommandPalette } from "./CommandPalette";
+import { useAgentAvailability } from "@/store/agentAvailability";
 
 const DEFAULT_PROPS = {
   open: true,
@@ -147,6 +148,7 @@ function makeSnapshot(overrides: Partial<WorkspaceSnapshot> = {}): WorkspaceSnap
 }
 
 beforeEach(() => {
+  useAgentAvailability.setState({ availability: {}, checked: false });
   mockState.workspaces = [];
   mockState.layouts = {};
   mockState.history = [];
@@ -849,16 +851,19 @@ describe("CommandPalette", () => {
   it("hides session actions when sessionActionsEnabled is false", () => {
     render(<CommandPalette {...DEFAULT_PROPS} sessionActionsEnabled={false} hasFocusedSession />);
     expect(screen.queryByText("New terminal")).not.toBeInTheDocument();
-    expect(screen.queryByText("New agent session")).not.toBeInTheDocument();
+    expect(screen.queryByText("New Claude Code session")).not.toBeInTheDocument();
     expect(screen.queryByText("Split pane right")).not.toBeInTheDocument();
     expect(screen.queryByText("Split pane down")).not.toBeInTheDocument();
     expect(screen.queryByText("Close pane")).not.toBeInTheDocument();
   });
 
-  it("shows New terminal and New agent session when sessionActionsEnabled is true", () => {
-    render(<CommandPalette {...DEFAULT_PROPS} sessionActionsEnabled hasFocusedSession={false} />);
+  it("shows New terminal and one New <agent> session per installed agent when sessionActionsEnabled is true", () => {
+    useAgentAvailability.setState({ availability: { claude: true, opencode: true, codex: false, pi: false }, checked: true });
+    render(<CommandPalette {...DEFAULT_PROPS} activeWorkspace={makeWorkspace()} sessionActionsEnabled hasFocusedSession={false} />);
     expect(screen.getByText("New terminal")).toBeInTheDocument();
-    expect(screen.getByText("New agent session")).toBeInTheDocument();
+    expect(screen.getByText("New Claude Code session")).toBeInTheDocument();
+    expect(screen.getByText("New OpenCode session")).toBeInTheDocument();
+    expect(screen.queryByText("New Codex session")).not.toBeInTheDocument();
   });
 
   it("hides split/close pane actions when there is no focused session", () => {
@@ -882,10 +887,10 @@ describe("CommandPalette", () => {
     expect(DEFAULT_PROPS.onClose).toHaveBeenCalledTimes(1);
   });
 
-  it("clicking New agent session calls onNewAgentSession and closes", () => {
-    render(<CommandPalette {...DEFAULT_PROPS} sessionActionsEnabled hasFocusedSession />);
-    fireEvent.click(screen.getByText("New agent session"));
-    expect(DEFAULT_PROPS.onNewAgentSession).toHaveBeenCalledTimes(1);
+  it("clicking a New <agent> session action opens that agent in the active workspace and closes", () => {
+    render(<CommandPalette {...DEFAULT_PROPS} activeWorkspace={makeWorkspace()} sessionActionsEnabled hasFocusedSession />);
+    fireEvent.click(screen.getByText("New OpenCode session"));
+    expect(DEFAULT_PROPS.onNewAgentSession).toHaveBeenCalledWith("opencode");
     expect(DEFAULT_PROPS.onClose).toHaveBeenCalledTimes(1);
   });
 
@@ -940,7 +945,7 @@ describe("CommandPalette", () => {
 
   it("closes the palette before invoking the selected action, so an action that opens its own dialog doesn't race the palette's close", () => {
     render(<CommandPalette {...DEFAULT_PROPS} sessionActionsEnabled hasFocusedSession />);
-    fireEvent.click(screen.getByText("New agent session"));
+    fireEvent.click(screen.getByText("New Claude Code session"));
     expect(DEFAULT_PROPS.onClose.mock.invocationCallOrder[0]).toBeLessThan(
       DEFAULT_PROPS.onNewAgentSession.mock.invocationCallOrder[0],
     );
@@ -1257,7 +1262,8 @@ describe("CommandPalette", () => {
     it("shows a Settings action per settings tab", () => {
       render(<CommandPalette {...DEFAULT_PROPS} />);
       expect(screen.getByText("Settings: Notifications")).toBeInTheDocument();
-      expect(screen.getByText("Settings: Machines")).toBeInTheDocument();
+      expect(screen.getByText("Settings: Keyboard")).toBeInTheDocument();
+      expect(screen.queryByText("Settings: Machines")).not.toBeInTheDocument();
     });
 
     it("clicking a settings deep-link calls onOpenSettings with that tab id and closes", () => {

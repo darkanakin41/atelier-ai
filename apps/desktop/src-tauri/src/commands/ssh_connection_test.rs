@@ -31,16 +31,16 @@ pub struct SshConnectionTest {
     agent: CheckOutcome,
 }
 
-struct ProbeOutput {
-    status: ExitStatus,
-    stdout: String,
-    stderr: String,
-    timed_out: bool,
+pub(crate) struct ProbeOutput {
+    pub(crate) status: ExitStatus,
+    pub(crate) stdout: String,
+    pub(crate) stderr: String,
+    pub(crate) timed_out: bool,
 }
 
 /// The agent binary is interpolated into a remote shell command, so it's
 /// limited to the characters a CLI name actually uses.
-fn is_valid_binary_name(name: &str) -> bool {
+pub(crate) fn is_valid_binary_name(name: &str) -> bool {
     !name.is_empty()
         && !name.starts_with('-')
         && name.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
@@ -86,7 +86,7 @@ fn read_pipe(pipe: Option<impl Read>) -> String {
 
 /// On timeout the child is killed but whatever it printed is kept: a hang
 /// after the SSH_OK marker means auth worked and the remote rc files stalled.
-fn run_with_timeout(mut cmd: Command, timeout: Duration) -> Result<ProbeOutput, String> {
+pub(crate) fn run_with_timeout(mut cmd: Command, timeout: Duration) -> Result<ProbeOutput, String> {
     cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
     let mut child = cmd.spawn().map_err(|e| format!("Couldn't start ssh: {e}"))?;
     let stdout = child.stdout.take();

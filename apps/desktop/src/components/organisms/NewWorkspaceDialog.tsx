@@ -19,6 +19,7 @@ import { createWorkspaceFromDraft } from "@/lib/openFolderWorkspace";
 import { useWorktreeDraft } from "@/lib/useWorktreeDraft";
 import { repoRootOf, worktreePathError } from "@/lib/worktreePath";
 import { readGitRepoInfo } from "@/lib/gitRepoInfo";
+import { machineDefaults } from "@/lib/machineDefaults";
 import { parseError } from "@/lib/error";
 import type { AgentId, LaunchOptions } from "@/lib/agents";
 
@@ -36,13 +37,15 @@ export function NewWorkspaceDialog({ open, onOpenChange, onLaunch, projectId: in
   const hosts = useSshHosts((s) => s.hosts);
   const projects = useProjects((s) => s.projects);
   const defaultAgentId = useSettings((s) => s.defaultAgentId);
+  const localWorkspaceRoot = useSettings((s) => s.localWorkspaceRoot);
   const globalLaunchDefaults = useSettings((s) => s.defaultLaunchOptions);
   const createWorkspace = useWorkspaces((s) => s.create);
   const [projectId, setProjectId] = useState<string | undefined>(initialProjectId);
   const [host, setHost] = useState<string>();
   const [folder, setFolder] = useState("");
   const [pickedAgentId, setPickedAgentId] = useState<AgentId>();
-  const agentId = pickedAgentId ?? defaultAgentId;
+  const machine = machineDefaults(host, hosts, { defaultAgentId, localWorkspaceRoot });
+  const agentId = pickedAgentId ?? machine.agentId;
   const [launchOptions, setLaunchOptions] = useState<LaunchOptions>({});
   const [launching, setLaunching] = useState(false);
   // The state alone can't stop a second click landing before the re-render.
@@ -201,6 +204,7 @@ export function NewWorkspaceDialog({ open, onOpenChange, onLaunch, projectId: in
           <WorkspaceFolderField
             host={host}
             folder={folder}
+            startPath={machine.workspaceRoot}
             onChange={setFolder}
             aria-labelledby={formRowLabelId("new-workspace-folder")}
           />

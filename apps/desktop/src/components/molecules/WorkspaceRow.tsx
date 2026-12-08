@@ -9,7 +9,7 @@ import { StatusDot } from "@/components/atoms/StatusDot";
 import { TruncatedText } from "@/components/atoms/TruncatedText";
 import { WorkspaceContextMenu } from "@/components/molecules/WorkspaceContextMenu";
 import { RemoteHostIcon } from "@/components/atoms/RemoteHostIcon";
-import { AGENTS } from "@/lib/agents";
+import { agentLabel } from "@/lib/agents";
 import { workspaceSubtitle } from "@/lib/workspaceType";
 import type { Workspace } from "@/store/workspaces";
 import { cn } from "@/lib/utils";
@@ -97,7 +97,7 @@ export function WorkspaceRow({ workspace, active, sessionCount, status, blockedC
 
   const subtitle = workspaceSubtitle(
     workspace.type,
-    AGENTS[workspace.agentId]?.label ?? workspace.agentId,
+    agentLabel(workspace.agentId),
     workspace.lastOpenedAt,
     workspace.sessionCount,
   );
@@ -189,7 +189,6 @@ export function WorkspaceRow({ workspace, active, sessionCount, status, blockedC
           workspace={workspace}
           onRename={startEdit}
           onDelete={handleDelete}
-          onOpen={onOpen}
         />
       </ContextMenu>
     </li>

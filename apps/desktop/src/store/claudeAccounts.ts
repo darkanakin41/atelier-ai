@@ -1,3 +1,4 @@
+import { useMemo } from "react";
 import { create } from "zustand";
 import { LazyStore } from "@tauri-apps/plugin-store";
 import { getPersisted, setPersisted } from "@/lib/lazyStorePersist";
@@ -44,4 +45,10 @@ export const useClaudeAccounts = create<State>((set, get) => {
 
 export function useHostProfiles(remoteHost?: string): ClaudeProfile[] {
   return useClaudeAccounts((s) => s.profiles[hostKeyFor(remoteHost)]) ?? NO_PROFILES;
+}
+
+// Every Claude account folder of a machine; "" is the default ~/.claude.
+export function useAccountDirs(remoteHost?: string): string[] {
+  const accounts = useHostProfiles(remoteHost);
+  return useMemo(() => ["", ...accounts.map((a) => a.configDir)], [accounts]);
 }

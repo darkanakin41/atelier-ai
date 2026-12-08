@@ -17,14 +17,10 @@ type Props = {
   // Wraps the button in a Tooltip showing this text — omit for a row where
   // the workspace name is already visible as plain text.
   tooltip?: string;
-  // Navigates to the workspace before the menu's "Environment…" item reveals
-  // its config panel — needed when this button sits on a row for a
-  // workspace that isn't the one currently on screen (#334).
-  onOpen?: () => void;
   extraActions?: WorkspaceMenuAction[];
 };
 
-export function WorkspaceSettingsButton({ workspace, icon, label, size = "lg", className, tooltip, onOpen, extraActions }: Props) {
+export function WorkspaceSettingsButton({ workspace, icon, label, size = "lg", className, tooltip, extraActions }: Props) {
   const [renameOpen, setRenameOpen] = useState(false);
   const deleteWorkspace = useDeleteWorkspace();
   const trigger = (
@@ -46,7 +42,6 @@ export function WorkspaceSettingsButton({ workspace, icon, label, size = "lg", c
       <WorkspaceContextMenu
         kind="dropdown"
         workspace={workspace}
-        onOpen={onOpen}
         extraActions={extraActions}
         onRename={() => setRenameOpen(true)}
         onDelete={() => void deleteWorkspace(workspace)}

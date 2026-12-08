@@ -17,7 +17,7 @@ How Atelier is wired together. Update this file whenever the structure changes.
 | Package | Path | Role |
 | --- | --- | --- |
 | `@atelier/desktop` | `apps/desktop/` | Tauri 2 + React desktop app — the only shipped app in this monorepo |
-| `@atelier/shared` | `packages/shared/` | TypeScript types + Zod schemas used by the desktop app (skill file trees, preview-grab payloads) |
+| `@atelier/shared` | `packages/shared/` | TypeScript types + Zod schemas (skill file trees, preview-grab payloads) |
 
 ## Where things live
 
@@ -95,21 +95,21 @@ There is no backend service — every store persists locally via `tauri-plugin-s
 | --- | --- |
 | `App.tsx` | Top-level shell. Loads the workspace list and settings on mount. Renders the launcher page or active workspace panes. |
 | `lib/responsiveLayout.ts` | Pure narrow-window rules `App.tsx` applies to the sidebar and workspace panel, from the measured width of the main layout row (`useElementWidth`). Below `SIDEBAR_AUTO_COLLAPSE_BELOW` (900px) the sidebar drops to its 48px rail whatever the persisted `layout.sidebarCollapsed`, and the panel docks only if `MIN_PANE_AREA_WIDTH` (500px, about the width a single agent pane needs to clear `Terminal`'s 60-column "pane too small" watermark) is still left for panes; otherwise it is hidden and its toggle opens it as an overlay over the panes. Toggling while narrow sets a session-only "peek" override instead of writing the persisted preference; a panel-tab reveal request (`revealWorkspacePanelTab`) likewise only peeks while the panel doesn't fit, and only un-collapses the saved preference when it does. A peek ends once the window is wide enough again or the workspace changes; the panel overlay also closes on Escape from inside it or a pointer-down on the panes beside it (no global Escape, so agents still get Esc), and takes focus when it opens. |
-| `components/Sidebar.tsx` | Projects list (the object tree is Project ▸ Workspace ▸ Session), active-state indicator, rename/delete, per-group blocked/running rollup. Groups sort by attention, then recency, then name. A permanent "+" in the header (and atop the collapsed rail), the empty state and an empty project group's "New workspace" all open the shared New workspace dialog scoped to that project. |
+| `components/Sidebar.tsx` | Projects list (the object tree is Project ▸ Workspace ▸ Session), active-state indicator, rename/delete, per-group blocked/running rollup. Groups sort by attention, then recency, then name. Only projects with at least one workspace get a group; empty projects stay reachable from Home, the command palette and the New workspace dialog's project picker. A permanent "+" in the header (and atop the collapsed rail) and the empty state open the shared New workspace dialog. |
 | `components/organisms/NewWorkspaceDialog.tsx` | One-screen "New workspace" dialog, opened from the sidebar "+", the title bar's workspace-toolbar folder-plus button (folded into "Workspace actions" below 900px with the other toolbar actions) and the command palette's "New workspace…" action (`new-workspace-dialog`; it replaced the palette's old project-screen "New workspace" action). All entry points share `NEW_WORKSPACE_ACTION`/`NEW_WORKSPACE_LABEL`. Top to bottom: project (native select; a context project pre-selects its machine and first folder), machine (`molecules/MachineSelect`, this machine or a registered SSH host; shown read-only when a project fixes it), folder (`molecules/WorkspaceFolderField`: the native folder dialog locally, `RemoteFolderPicker` inline for a host), an optional new worktree (`molecules/WorktreeFields` + `lib/useWorktreeDraft.ts`, the same branch/derived-path pair `GitWorktreeList`'s create form uses), agent (`AgentPicker`) and collapsed launch options (`LaunchControls`). Enter in a text field or Launch runs `lib/openFolderWorkspace.ts`'s `createWorkspaceFromDraft` (passing the chosen `projectId` when present) and hands the id plus the one-shot launch options to `App`'s `launchNewWorkspace`. See "Creating a workspace" below. |
-| `components/organisms/SettingsScreen.tsx` | Settings main view: UI scale, terminal font size, terminal scrollback + copy-on-select, screen reader mode, default agent, machine Claude-account status, SSH hosts, usage, notifications, keyboard shortcuts (readable and remappable, from `lib/shortcuts.ts`), about/changelog. Tabs come from `lib/settingsTabs.ts`; each tab is a list of sections indexed in `lib/settingsSearch.ts` (`SETTINGS_SECTIONS`, with the field labels as keywords). The search box swaps the tabs for every matching section across tabs (the Keyboard section also matches on shortcut labels/chords and then lists only those). The content column has one fixed width across tabs. |
+| `components/organisms/SettingsScreen.tsx` | Settings main view: UI scale, terminal font size, terminal scrollback + copy-on-select, screen reader mode, default agent, usage, notifications, keyboard shortcuts (readable and remappable, from `lib/shortcuts.ts`), about/changelog. Tabs come from `lib/settingsTabs.ts`; each tab is a list of sections indexed in `lib/settingsSearch.ts` (`SETTINGS_SECTIONS`, with the field labels as keywords). The search box swaps the tabs for every matching section across tabs (the Keyboard section also matches on shortcut labels/chords and then lists only those). The content column has one fixed width across tabs. |
 | `components/organisms/DashboardFirstRun.tsx` | What `Dashboard` renders while there are zero projects (with or without SSH hosts). Gates "Open a folder…" on `store/agentAvailability.ts`: a missing default agent shows `AgentInstallHint` (install command from `lib/agentInstall.ts`, copy, docs link, "Check again" via `recheck()`), and offers `AgentPicker` when another agent is installed. Import and "Add an SSH host" live under a secondary "More" menu, leaving "Open a folder…" as the single primary action. With SSH hosts it adds "Open a folder on <host>…", which uses `molecules/RemoteFolderForm` (picker whose "Use this folder" opens it, plus Cancel; shared with `ProjectScreen`'s remote add-folder) and `lib/openFolderWorkspace.ts`'s `launchRemoteFolderAsWorkspace` (toasts on failure); remote opens always use the default agent, since local availability says nothing about the host. Shows the dismissible `OnboardingTips` card until `settings.onboardingTipsDismissed`. |
 | `components/RemoteFolderPicker.tsx` | Editable path bar + directory listing via `remote_ls`. "Use this folder" commits the browsed path straight to `onSelect` (no second confirm). Listing errors are classified by `lib/remoteLsError.ts` (not found / permission denied / unreachable) from the backend's error string. |
-| `components/organisms/GitPanel.tsx` | Git Panel shell in its own dedicated workspace tab (`git`, alongside `run`/`config`/`files`/`skills`/`diff`/`preview`). Shows an `EmptyState` ("Not a git repository." plus a `git init` hint — there is no init command in the backend) when the folder isn't one, else an always-visible header with current branch, dirty count and ahead/behind chips (`AheadBehindChips`, fed by `useGitSyncStatus`, which `GitPanel` owns and hands down to `GitSyncSection` — so the chips load even while Sync is collapsed), backed by `readGitRepoInfo` (`read_git_repo_info`/`read_remote_git_repo_info`). Sections use the shared `CollapsibleSection` molecule; Sync and Branches start expanded, the rest collapsed (per-workspace persisted). `GitWorktreeList` gets `info.worktrees` as a prop. The only other reader in the panel is `WorkspacePanel`, which keeps `info.repoPrefix` (the folder's `git rev-parse --show-prefix`) to map the Diff tab's repo-root-relative paths onto the workspace folder (`diffPathToFilePath`, waiting for the prefix and dropping the mapping if the root changes first) for ctrl-click/Open file, and the Files tab's folder-relative paths onto diff rows for Show diff. The status map (`read_git_status`/`read_remote_git_status`) is keyed repo-root relative too; `WorkspacePanel` rekeys it with `folderRelativeStatus` (dropping entries outside the folder) before it feeds the Files tree's badges and Show diff entry and the Diff tab's count badge. A checkout or worktree create/remove re-reads the repo info and ahead/behind; `WorkspacePanel` bumps the `refreshToken` prop after a commit from the Diff tab to do the same. |
+| `components/organisms/GitPanel.tsx` | Git Panel shell in its own dedicated workspace tab (`git`, alongside `files`/`diff`/`preview`). Shows an `EmptyState` ("Not a git repository." plus a `git init` hint — there is no init command in the backend) when the folder isn't one, else an always-visible header with current branch, dirty count and ahead/behind chips (`AheadBehindChips`, fed by `useGitSyncStatus`, which `GitPanel` owns and hands down to `GitSyncSection` — so the chips load even while Sync is collapsed), backed by `readGitRepoInfo` (`read_git_repo_info`/`read_remote_git_repo_info`). Sections use the shared `CollapsibleSection` molecule; Sync and Branches start expanded, the rest collapsed (per-workspace persisted). `GitWorktreeList` gets `info.worktrees` as a prop. The only other reader in the panel is `WorkspacePanel`, which keeps `info.repoPrefix` (the folder's `git rev-parse --show-prefix`) to map the Diff tab's repo-root-relative paths onto the workspace folder (`diffPathToFilePath`, waiting for the prefix and dropping the mapping if the root changes first) for ctrl-click/Open file, and the Files tab's folder-relative paths onto diff rows for Show diff. The status map (`read_git_status`/`read_remote_git_status`) is keyed repo-root relative too; `WorkspacePanel` rekeys it with `folderRelativeStatus` (dropping entries outside the folder) before it feeds the Files tree's badges and Show diff entry and the Diff tab's count badge. A checkout or worktree create/remove re-reads the repo info and ahead/behind; `WorkspacePanel` bumps the `refreshToken` prop after a commit from the Diff tab to do the same. |
 | `components/organisms/GitBranchList.tsx` | Branches section of `GitPanel`: lists local + remote-tracking branches (`listGitBranches`, backed by `list_git_branches`/`list_remote_git_branches`), highlights the current branch, and checks out a clicked branch (`checkoutGitBranch`, backed by `checkout_git_branch`/`checkout_remote_git_branch`), surfacing a failed checkout (e.g. a dirty-tree conflict) via a `sonner` toast. |
 | `components/organisms/GitCommitList.tsx` | Commits section of `GitPanel`: paginated commit log for the current branch (`readGitCommitLog`, backed by `read_git_commit_log`/`read_remote_git_commit_log`, 50 commits/page), loading the next page when scrolled near the bottom (`lib/scroll.ts`'s `isScrolledNearBottom`). Clicking a commit fetches its diff (`readGitCommitDiff`, backed by `read_git_commit_diff`/`read_remote_git_commit_diff`) and swaps in `CommitDiffView`. |
 | `components/organisms/GitWorktreeList.tsx` | Worktrees section of `GitPanel`: renders the `GitWorktreeInfo[]` passed down from `GitPanel` (no fetch of its own). Create form (`molecules/WorktreeFields` + `lib/useWorktreeDraft.ts`) takes a branch and derives an editable path from it (`lib/worktreePath.ts`'s `deriveWorktreePath`, `../<repo>-<branch-slug>`, relative to the repo root from `repoPrefix`, then resolved to an absolute path), via `createGitWorktree` (`create_git_worktree`/`create_remote_git_worktree`). Each row has "Open" (open as workspace) and "Launch" (launch an agent there): both switch to an existing workspace on that folder/host, else `lib/openFolderWorkspace.ts`'s `createWorktreeWorkspace` adds the folder to the current workspace's project and creates + opens a workspace — the same helper `ProjectScreen`'s bulk worktree import uses; "Launch" also starts an agent session in it. Every row except the main worktree (`isMain`, only ever set by the remote listing — the local listing leaves the main worktree out) has a remove action gated by `useConfirm` (`remove_git_worktree`/`remove_remote_git_worktree`; a dirty worktree is refused server-side and surfaced as a toast). |
-| `components/WorkspacePanel.tsx` (tabs) | Side panel tab rail (`PaneTabRail`: lucide icon + label per tab, Left/Right/Home/End keys, wraps instead of scrolling, collapses to icon-only with tooltips below 480px). Tabs: Run (script filter, npm scripts, make targets, "Add log pane" card), Config (Claude account, `WorkspaceConfigPanel`'s env + setup/run commands), Files, Git, Skills, Diff, Browser. The old persisted `tools` id maps to `run`; "Environment…" (`envEditRequest`) jumps to Config. |
+| `components/WorkspacePanel.tsx` (tabs) | Side panel tab rail (`PaneTabRail`: lucide icon + label per tab, Left/Right/Home/End keys, wraps instead of scrolling, collapses to icon-only with tooltips below 480px). Tabs: Files (the default), Git, Diff, Browser. Any persisted tab id that is not one of these, such as a removed `tools`, `run`, `config` or `skills`, falls back to `files`. The panel has no per-workspace env, setup/run or account editor: values already stored on a workspace (`env`, `setup`, `run`, `launchDefaults.accountId`) are kept, and `env` and the account still apply at launch. |
 | `components/organisms/DiffPanel.tsx` (actions) | Per-file reviewed toggle (local to the panel, reset per commit/workspace), per-file stage toggle and Discard (confirmed via `useConfirm`; hidden for renames), plus Stage all / Unstage all (both scoped to the workspace folder, like the diff) in the file list header, and the commit box (`commit_git_changes`, which in a subfolder workspace commits only the folder's staged changes — see "Git paths when the workspace folder is a subdirectory"). The file list is keyboard-navigable (`j`/`k`, arrows, Home/End), the panel uses a geometry-preserving skeleton while loading, and line-anchored review comments and hunk selection (with a copyable selected-hunk patch) flow into the same review surface and the header can add review notes, then copy a plain-text review brief or insert it into the active agent pane via the existing `insert-text:<sessionId>` channel. Backed by `stage_all_git_changes`, `unstage_all_git_changes`, `commit_git_changes`, `discard_git_file` and their `_remote_` twins in `commands/git_commit_ops.rs`. Discard restores the file to HEAD (staged and unstaged) when HEAD holds a blob at that path, and deletes it only when git itself reports it untracked or newly added (git never reports a path beyond a symlink or inside `.git`); anything else is refused. Paths are validated (relative, no `..`, no `.git` segment), taken literally rather than as glob pathspecs, and — remotely — resolved from the repo top level, since diff paths are root-relative even when the workspace folder is a subdirectory (the remote per-file stage/unstage and untracked listing use the same root base). Before any destructive step, discard also refuses a path whose parent chain holds a symlink or junction: locally via `symlink_metadata`, remotely via `[ -L ]` on each parent plus a `realpath`-vs-`pwd -P` containment check. Per-file unstage resets the index entry from HEAD's tree directly, so bracketed paths are never glob-matched. These remote git scripts run under `bash -c` and assume a POSIX remote host (`dirname`, `realpath`, `tr`, `rm`); Windows remotes are not supported. The commit box is hidden when there are no changes and nothing staged. |
 | `components/atoms/EmptyState.tsx`, `components/atoms/LoadingState.tsx` | Shared empty and loading (spinner + label, `role="status"`) states. The side panel tabs, `AsyncStatusIndicator`'s loading branch and App's initial load use them; prefer them over ad-hoc "Loading…"/"Empty." paragraphs. |
 | `components/organisms/GitSyncSection.tsx` | Sync section of `GitPanel`: push/pull/fetch (`pushGitBranch`/`pullGitBranch`/`fetchGitRemote`) plus ahead/behind status (`readGitSyncStatus`). Pull stays `--ff-only` (#435) and reports a diverged branch as the distinct `git_diverged` error code (`explain_pull_failure` in `workspace_tools.rs`, set on the `AppError` itself rather than matched by message text) rather than the generic `git_error`/`ssh_error`. A `git_diverged` failure surfaces a "Merge & resolve conflicts" action: `mergeGitBranch` runs a real (non-ff-only) merge that's allowed to land real conflicts (`merge_git_branch`/`merge_remote_git_branch`, which treat "landed real conflicts" as `Ok` by checking the index/`ls-files -u` rather than matching git's exit text), then renders `ConflictResolutionPanel` inline; `abortGitMerge` (`abort_git_merge`/`abort_remote_git_merge`, i.e. `git merge --abort`) backs the panel's `onAbort`. |
 | `components/organisms/ConflictResolutionPanel.tsx` | Shared, caller-agnostic pick-a-side conflict resolution UI (`commands/conflict_resolution.rs`'s `list_git_conflicts`/`list_remote_git_conflicts` + `resolve_git_conflict_hunk`/`resolve_remote_git_conflict_hunk`, via `lib/gitConflicts.ts`). Props are `folder`/`remoteHost` plus `onResolved`/`onAbort` callbacks — it knows nothing about which operation (merge, pull, rebase, cherry-pick) produced the conflict, so future rebase/cherry-pick callers can reuse it unchanged. Renders each conflicting file's hunks side-by-side (ours/theirs, via the `ConflictHunkRow` molecule); picking a side re-fetches the full conflict list (hunk ids are line offsets that shift once a file is edited, so ids aren't reused across an apply). A file the pick-a-side model can't represent (binary, or a delete/modify conflict with no ours/theirs content to choose between) is reported with its `reason` instead of hunks, offering `onAbort` rather than forcing a resolution. `onResolved` fires once no conflicts remain at all (including no unresolvable ones). |
-| `components/molecules/GitRepoBadge.tsx` | Branch + dirty-count badge for a project folder that's a git repo (`ProjectScreen`'s Folders section). Renders as a real `<button>`, not a plain span, once the folder backs a workspace: clicking it calls `lib/workspacePanelTab.ts`'s `revealWorkspacePanelTab(workspaceId, "git", folder)` — the same "reveal the panel on tab X" helper the preview pane's Globe button and command palette already use — and then `onOpenWorkspace`, so opening via the badge lands on the dedicated `git` tab, scoped to the clicked folder, instead of the default `run` tab. |
+| `components/molecules/GitRepoBadge.tsx` | Branch + dirty-count badge for a project folder that's a git repo (`ProjectScreen`'s Folders section). Renders as a real `<button>`, not a plain span, once the folder backs a workspace: clicking it calls `lib/workspacePanelTab.ts`'s `revealWorkspacePanelTab(workspaceId, "git", folder)` — the same "reveal the panel on tab X" helper the preview pane's Globe button and command palette already use — and then `onOpenWorkspace`, so opening via the badge lands on the dedicated `git` tab, scoped to the clicked folder, instead of the default `files` tab. |
 | `components/organisms/CommitDiffView.tsx` | Renders one commit's diff by reusing `DiffPanel`'s own building blocks — the `DiffFileListItem`/`DiffHunkList` molecules and `FileDiff` parsing (`lib/gitDiff.ts`) — rather than a second diff renderer, plus a back button to `GitCommitList`'s log view. |
 | `components/SessionPane.tsx` | Single pane: slim header (split right/down, fullscreen toggle, reset-with-confirm, export, close) + `Terminal`. It is also a draggable + droppable leaf via `@dnd-kit/core`: dropping on another pane's edge (top/bottom/left/right) splits in that direction regardless of the target's current axis, dropping on its center swaps the two panes, and a live `PaneDropZone` overlay previews the landing zone (`lib/dropZone.ts` computes the zone, `lib/paneTree.ts`'s `dropLeaf` performs the tree mutation). When the session is blocked and `usePtySession` captured a live prompt, the pane also renders an inline permission card (tool, summary, command/path, options, Focus terminal, Copy command, dismiss). |
 | `components/Terminal.tsx` | xterm.js host scoped to a `sessionId`. Receives raw output bytes over a per-session channel; `pty-exit` is filtered by id. |
@@ -122,7 +122,7 @@ There is no backend service — every store persists locally via `tauri-plugin-s
 | `lib/agents.ts` | `AGENTS` map + `buildCommand(agentId, folder, remoteHost?)`. |
 | `components/ui/*` | shadcn primitives. |
 | `lib/utils.ts` | `cn` helper. |
-| `lib/invokeList.ts` | `invokeList<T>(cmd, args)`: `invoke` for list-returning commands, coercing a `null` reply to `[]` at the IPC boundary. The side-panel loaders (files, make targets, diff, git lists, skills) go through it so a null reply can't crash a panel on `.length`. |
+| `lib/invokeList.ts` | `invokeList<T>(cmd, args)`: `invoke` for list-returning commands, coercing a `null` reply to `[]` at the IPC boundary. The side-panel loaders (files, diff, git lists) go through it so a null reply can't crash a panel on `.length`. |
 
 Preview-grab markup (Milestone E): after grabbing an element in the preview pane,
 `GrabConfirmationSheet` can annotate the captured crop before it is delivered.
@@ -310,6 +310,279 @@ SSH host options and connection test (`src/commands/ssh.rs`, `src/commands/ssh_c
   `agentBinary` is the default agent's `agentBinaryName` and is checked against
   a CLI-name character set before it reaches the remote shell.
 
+Agent detection (`src/commands/agents.rs`):
+
+- `detect_machine_agents(host?, binaries)` — reports, for this machine or an
+  SSH host, the OS (remote: `/etc/os-release` `PRETTY_NAME`, else `uname -s`;
+  local: the `os_info` crate), the
+  architecture, and for each agent binary its absolute path and the version
+  from `<binary> --version`. It looks in the install folders first
+  (`~/.local/bin`, `~/.opencode/bin`), then on `PATH`, because a
+  non-interactive shell often lacks the installer's `PATH` entry. The remote
+  check is one SSH round trip in a login shell with a 20s timeout; each
+  binary name is checked against the CLI-name character set first, and a
+  `host` that is not a registered SSH alias is refused
+  (`check_detection_inputs`). The Machines screen calls it through `lib/machineAgents.ts`. It is read-only:
+  it installs and updates nothing.
+
+Machine profiles and sync (`src/commands/agent_sync.rs`, `lib/agentRecipes.json`,
+`lib/profileDrift.ts`, `store/machineProfiles.ts`, `store/machineSync.ts`):
+
+- **Profile.** A `MachineProfile` (`lib/machineProfiles.ts`) is a machine's
+  desired state: name, description, `agents` (each an `AgentId` and a
+  version rule: `latest`, `stable` or `pinned` with a version) and
+  `connectors` (names of connector catalog entries, see "MCP connectors"
+  below). Each section is a list that `normalizeProfile` defaults to `[]`
+  when a saved profile predates it, so a new section is one new field plus
+  one default, with no migration. `store/machineProfiles.ts`
+  (`LazyStore("machine-profiles.json")`) keeps `profiles`, `assignments`
+  (hostKey `"local"` or SSH alias → profile id; one profile per machine),
+  `autoUpdater` (see below) and the connector catalog `connectors`. Editing
+  a profile installs nothing.
+- **Recipes.** `lib/agentRecipes.json` holds, per agent, the docs link, the
+  version rules its vendor installer supports, and per platform (`posix`,
+  `windows`) an `install` command per rule and an optional `update` command.
+  Claude Code: `curl -fsSL https://claude.ai/install.sh | bash` (`bash -s
+  stable` / `bash -s <version>`), `irm https://claude.ai/install.ps1 | iex`
+  on Windows (`& ([scriptblock]::Create((irm …))) <version>`), and `claude
+  update` for Latest. OpenCode: `curl -fsSL https://opencode.ai/v2/install |
+  bash -s -- --no-modify-path` (`--version <v>`), re-run to update, no Windows
+  installer (manual install with the docs link). Codex and Pi have no
+  recipe: manual installs. A remote host is always `posix`: detection and
+  sync run a POSIX shell over SSH, so Windows remotes are not supported.
+- **Drift.** `computeDrift` (`lib/profileDrift.ts`) compares the profile with
+  `detect_machine_agents`' report: a missing agent, a pinned agent on another
+  or unreadable version, an installed agent not in the profile ("Add to
+  profile"; Sync never removes anything), and Claude Code's auto-updater
+  state. **Latest and Stable have no newest-version lookup**: no vendor
+  documents a cheap, reliable endpoint for the version a native installer
+  would fetch, so an installed agent counts as in sync and the Agents tab
+  offers Update instead. Drift is checked when the detail opens, after a
+  sync and on Check again; there is no background polling.
+  `useMachineDrift` also records each machine's count in `machineSync`'s
+  `driftCounts` for the list badges.
+- **Auto-updater.** Native Claude Code installs update themselves, which
+  would undo a pin. A pinned Claude Code adds a step that sets
+  `env.DISABLE_AUTOUPDATER=1` in every account's `settings.json` on the
+  machine (the default `~/.claude` and each managed account folder), through
+  `set_claude_auto_updater(host?, configDir?, disabled)`. It returns whether
+  it changed the file: `true` means Atelier set it (`"atelier"`), `false`
+  means the user already had it (`"user"`). The owner per account is kept in
+  `machineProfiles.autoUpdater`. Once Claude Code is Latest, Stable or out of
+  the profile, the drift asks to remove the key only where Atelier set it. A
+  `settings.json` that is not a JSON object (invalid JSON, an array, a
+  string) or that cannot be read is left alone and fails the step; only a
+  missing file counts as empty. The account folder must be an absolute path
+  that already exists: Atelier never creates it. A remote write decodes into
+  a temp file beside `settings.json` (with the same mode, through `cp -p`),
+  then renames it over the file, so a failed write never truncates it; a
+  symlinked `settings.json` is resolved and its target replaced. Atelier
+  does not read the file back: a hand edit after a sync is not seen.
+- **Steps.** `driftSteps` turns each fixable item into a `SyncStep` with its
+  exact command (or, for the auto-updater, a sentence naming the file edit),
+  agents first. `SyncReviewDialog` lists them with checkboxes, the manual
+  installs as items it can't tick, and a note when sessions run on the
+  machine: running sessions keep their version until restarted.
+- **Runner.** `run_agent_sync_step(runId, host?, step)` takes the structured
+  step `{ agent, action, rule, version }`, never a command line: it builds
+  the command from the same JSON (embedded with `include_str!`) and rejects
+  an unknown agent, a rule the recipe lacks, a platform without an
+  installer, and a pinned version that is not a plain dotted version. It and
+  `set_claude_auto_updater` also refuse a `host` that is not an alias of the
+  SSH host registry (`ssh-hosts.json`, read in Rust by
+  `ensure_registered_host` in `ssh.rs`; with no registry loaded every remote
+  host is refused). The webview writes that registry, so this guards against
+  a wrong or stale host, not against a compromised webview. Each command's
+  checks sit in a plain function that takes the host check
+  (`sync_step_command`, `check_auto_updater_inputs`), so a test proves an
+  unregistered host is refused before anything runs. A local account folder
+  must be absolute, and on Windows on a drive: a UNC or `\\?\UNC\` path
+  (`is_local_absolute_dir`) is refused, since Windows would offer the
+  user's credentials to that share. The
+  command runs under `sh -c` with `~/.local/bin` and `~/.opencode/bin` first
+  on `PATH`, or under `powershell.exe -NonInteractive` on a Windows host.
+  Over SSH (`remote_step_command`), the script still runs in `sh`. It
+  travels base64-encoded, and the login shell only parses
+  `sh -c '<decoder>'`: one single-quoted span with no backslash, which sh,
+  bash, zsh, fish and csh read the same way. The decoder tries `base64 -d`,
+  then `base64 -D` (old macOS), then `openssl base64 -d -A`, and leaves
+  stdin to the step. The script first takes the `PATH` that
+  `"$SHELL" -l -i` prints after an `ATELIER_PATH=` marker, the same shell
+  agent detection uses, so a Claude Code installed through npm or nvm
+  resolves. It keeps the plain `PATH` when that value is missing or has an
+  entry that is empty (`a::b`, a trailing `:`) or not absolute. The ssh
+  client runs with `BatchMode=yes` (`ssh_exec_batch`): the
+  step runs in its own process group, where a password prompt would stop
+  it until the timeout, so a host that needs one fails at once. An agent step's stdin is `/dev/null`; connector
+  steps use `run_streaming`'s stdin payload to pass secrets (see below). Each stdout/stderr line, cut at its
+  last carriage return, is emitted as `agent-sync-output { id, line }`; the
+  result carries the command, the exit code, whether it hit the 15-minute
+  timeout, and the last 40 lines. Locally the step runs in its own process
+  group (a process tree on Windows), and a timeout kills the whole group with
+  the installer's children, through `kill(2)` on the negative pgid (libc) or `taskkill /T
+  /F`. Over SSH the timeout kills the ssh client, which does not stop the
+  remote side, so the remote script runs under `timeout -s KILL` (the
+  local limit plus 10 s). GNU `timeout` kills the whole remote process
+  group; BusyBox `timeout` kills only the step's shell, so an installer's
+  children may outlive it. A host without `timeout` (stock macOS) runs the
+  script without that limit, and its installer may keep running after a
+  local timeout. Atelier does not use
+  `ssh -tt` for this: a tty would echo the stdin payload, which carries
+  connector secrets.
+- **Run state.** `store/machineSync.ts` (in memory) runs a machine's steps one
+  at a time, keeps the running step's last output line, and records a
+  failure's cause, command and output. Other machines stay usable; a failure
+  does not stop the next step. It can cancel the queued steps, retry every
+  failed step or one, and dismiss the result. A connector step's retry runs
+  only the accounts its outcome listed in `failedAccounts`. A connector step
+  planned for a Claude Code version that a pin step of the same sync installs
+  carries `claudePin`; it fails without running unless that pin step is done,
+  since an older Claude Code may not be able to restore an entry the step
+  replaces (see "MCP connectors"). `MachineDetail` re-detects the
+  agents and re-reads the connectors when a run finishes.
+
+MCP connectors (`src/commands/connectors.rs`, `src/commands/connector_secrets.rs`,
+`lib/connectors.ts`, `lib/connectorIpc.ts`, `lib/connectorRows.ts`):
+
+- **Scope.** Atelier manages MCP servers at Claude Code **user scope** only
+  (`--scope user`). Project `.mcp.json` files and plugin marketplaces are out
+  of scope. Connectors apply per machine: a sync adds a connector to every
+  Claude account on the machine, the default `~/.claude` and each managed
+  account folder (each is its own `CLAUDE_CONFIG_DIR`).
+- **Catalog.** A `ConnectorDefinition` holds the name, the transport
+  (`stdio`, `http` or `sse`), the command and arguments or the URL, the names
+  of its environment variables (stdio) or headers (http, sse), and the auth
+  kind: `none`, `secret` or `oauth` (http and sse only). Profiles name
+  catalog entries; `saveConnector` upserts one by name. A profile that names
+  an entry the catalog lacks cannot be saved.
+- **Secrets.** Secret values live in the OS keychain (`keyring` crate:
+  Keychain on macOS, Credential Manager on Windows, Secret Service on Linux),
+  service `Atelier MCP connectors`, account `<connector>/<name>`. Each value
+  is **bound to its target**: `set_connector_secret(connector, key, value)`
+  takes the whole definition and also stores, under `<connector>/<name>#target`,
+  a SHA-256 fingerprint of where the secret may go (stdio: the command and
+  the arguments, in order; http and sse: the URL only, so switching between
+  them keeps the secrets). The sync step computes the fingerprint of the
+  definition it is asked to install and refuses a secret whose stored one
+  differs, or that has none (saved before binding), with an error that names
+  the connector and asks to enter the secret again. So a compromised webview
+  cannot send a stored secret to another server. `connector_secrets_status`
+  takes the definition and returns `missing`, `stored` or `unbound` (stored
+  for another target or before binding) per secret: no value ever goes back
+  to the webview. `ConnectorDialog` asks for every secret again once the
+  command, the arguments or the URL change, and shows an `unbound` one as
+  "Enter again for this server"; the save then binds the values to the new
+  target. `delete_connector_secret` removes the value and its fingerprint. Values are read in Rust at sync time and reach
+  `claude` on stdin. They never appear on a command line, in Atelier's
+  settings, in an emitted output line or in a returned error (`redact`
+  masks them with `••••`, both as typed and JSON-escaped). A remote sync
+  reads the local keychain and sends the value over the SSH channel's stdin.
+  **The keychain protects Atelier's copy only.** `claude mcp add-json
+  --scope user` writes each value in plain text into the `.claude.json` of
+  every target account, on this machine and on each SSH host, as Claude Code
+  stores every user-scope server. Anyone who can read that file can read
+  the secret.
+- **Reading.** `read_machine_connectors(host?, configDirs)` reads each
+  account's `.claude.json` top-level `mcpServers` (the user scope) and its
+  `.credentials.json` `mcpOAuth` entries, in one SSH round trip for a remote
+  host. A missing `.claude.json` means no connectors; one that exists but
+  can't be read is an error for that account. It does **not** use `claude mcp list`: that prints text for people,
+  and it starts every server for a health check, which is slow and runs
+  third-party code. The parse keeps the shape only (transport, command,
+  args, URL, and the env and header **names**) and drops every env and
+  header value. Credentials in the command, the args and the URL are masked
+  with `••••` before they leave Rust (each space-separated word of the
+  command is masked as an argument, so `TOKEN=x node` hides `x`): the value of a credential-named `--flag=value`,
+  `--flag value` or `NAME=value` (token, secret, password, credential,
+  bearer, authorization, cookie, auth, pwd, pass, or a name ending in `key`),
+  the value of a credential-named header given as `Name: value` after
+  `--header` or `-H` (`--header=Name: value` and curl's attached
+  `-HName: value` too; spaces before the colon are allowed), and the userinfo and every
+  query value of a URL, in an argument or in `url`.
+  `mask_args` / `mask_url` in Rust and `maskArgs` / `maskUrl` in
+  `lib/connectors.ts` implement the same rules and both check them against
+  `packages/shared/src/fixtures/connectorMasking.json`. A local
+  `.claude.json` that exists but cannot be read is an error for that
+  account, not an account without connectors.
+  `signedIn` is `true` or `false` from a non-empty `accessToken` in
+  `mcpOAuth`, and `null` (unknown) when the credentials file is missing, as
+  on macOS where Claude Code uses the Keychain. Atelier never writes
+  `.claude.json` itself.
+- **Drift.** `computeDrift` adds, per profile connector: `missing` (in some
+  accounts), `differs` (transport, command, arguments, URL or secret names;
+  a secret's value is not compared), and `connector-sign-in` for an OAuth
+  connector no account has signed into. `connectorDiffers` masks the
+  definition's arguments and URL with the same rules before it compares
+  them with the masked installed ones, so a credential changed inside an
+  argument or a URL is not seen as drift. Installed servers not in the
+  profile are `connector-extra` with "Add to profile" (a server not in the
+  catalog joins it as it is, without values). A server whose arguments or
+  URL were masked is refused with a message (`connectorImportError`): the
+  mask would be stored as a real value, so the user adds it to the catalog
+  by hand. A connector that needs Claude Code on
+  a machine without it is blocked. The order of steps is agents, then
+  connectors, then the auto-updater, so a sync can install Claude Code first.
+- **Install.** `run_connector_sync_step(runId, host?, step)` takes the
+  catalog entry, the accounts and the detected Claude Code version, validates
+  every field (name, command, arguments, URL, env and header names, absolute
+  account folders, on this machine too), and runs `claude mcp add-json <name> - --scope
+  user` per account with the JSON on stdin; the JSON always carries `type`.
+  A `differs` account first runs `claude mcp remove <name> --scope user`.
+  Before that, Atelier reads the account's current entry from its
+  `.claude.json` (and fails the step if it cannot). If the add then fails, it
+  adds the old entry back with the same plan as the add: `claude mcp
+  add-json` with the old JSON on stdin, or, on a Claude Code too old for it,
+  `claude mcp add` (Legacy). Legacy takes the old entry as arguments, so a
+  replace whose current entry has env or header values, has a credential in
+  its command, arguments or URL (anything `mask_args` / `mask_url` would
+  mask), or is
+  of a kind Atelier does not manage, is refused before anything runs, with
+  "Update Claude Code". The output reports the failed add and whether the
+  restore worked. The redaction list holds the keychain values and the old
+  entry's env and header values, longest first so a value that holds another
+  is masked whole; a backed-up value shorter than 4 characters (the `1` of
+  `DEBUG=1`) is not masked. The restore run also masks the credentials found
+  in the old entry's command, arguments and URL (the URL userinfo included),
+  whatever their length, in its shown command and its output; the rest of
+  the arguments, the URL and `--scope user` stay readable.
+  `add-json` from stdin needs Claude Code 2.1.327 or newer (an unknown
+  version is assumed new enough). An older version falls back to `claude mcp
+  add --scope user --transport http <name> <url>` or `claude mcp add --scope
+  user <name> -- <cmd> <args>`, unless the connector has secrets: those would
+  land on the command line, so the step is refused with "Update Claude
+  Code". Each run unsets `CLAUDECODE`, `CLAUDE_CODE_ENTRYPOINT` and
+  `CLAUDE_CODE_SSE_PORT`, so it works when Atelier itself was started from a
+  Claude Code session, and sets `CLAUDE_CONFIG_DIR` per account. The timeout
+  is 2 minutes. A failure in one account does not stop the step: every
+  account runs, and the outcome lists the failed ones in `failedAccounts`
+  (each with `replace` set to whether an entry is still there), so a retry
+  runs only those. After a failure Atelier reads the account's entry from
+  `.claude.json` again, since a command that timed out may still have
+  written it, and `replace` is whether an entry is there. When that read
+  fails, it guesses: a restore that worked, or any add (plain or restore)
+  whose output says the entry "already exists", counts as present; a
+  replace whose entry was already gone when the step read it, and whose
+  remove then fails, counts as absent, so the retry adds instead of
+  removing again. A restore that failed while an entry is there says so:
+  that entry may not be the one that was there before, so the user reviews
+  it before syncing again. The exit code is the first failure's, and `error` holds
+  why a command could not start, if one could not, redacted like the output.
+- **Host check.** `read_machine_connectors`, `run_connector_sync_step` and
+  `remove_connector` refuse a `host` that is not an alias of the SSH host
+  registry (`ensure_registered_host`) before they read or run anything, as
+  `detect_machine_agents` does. Their checks sit in `check_machine_accounts`,
+  `check_sync_step_inputs` and `check_removal_inputs`, which take the host
+  check, so tests prove each refuses an unregistered host. It guards against
+  a wrong or stale host: the webview writes the registry itself.
+- **Sign-in.** Atelier registers an OAuth connector but cannot sign in. The
+  drift shows "Needs sign-in" and the review lists it as an item it cannot
+  tick; the user runs `/mcp` in Claude Code on that machine.
+- **Removal.** Sync never removes a connector. Removing one from a profile
+  leaves it installed; the machine's Connectors tab then shows it as not in
+  the profile, with **Remove** (for catalog entries), which confirms and runs
+  `remove_connector(host?, name, configDirs)`, that is `claude mcp remove
+  <name> --scope user` in each account that has it.
+
 Account-detection commands (`src/commands/claude_account.rs`):
 
 - `read_local_claude_account` / `read_remote_claude_account(host, configDir?)` — report the
@@ -325,9 +598,10 @@ Account-detection commands (`src/commands/claude_account.rs`):
 Claude accounts. A machine can hold several Claude logins side by side: each
 account is a Claude Code config folder (`lib/claudeProfiles.ts`'s
 `ClaudeProfile`, kept per host in `store/claudeAccounts.ts`, edited in the
-Machines tab's `ManagedAccountsSection`). An agent pane picks one through
-`LaunchOptions.accountId` (launch popover / new-workspace dialog per session,
-`AccountPicker` in the Config tab for the workspace default; `""` means the
+Machines screen's Accounts tab, `ManagedAccountsSection`). An agent pane picks one through
+`LaunchOptions.accountId` (launch popover / new-workspace dialog per session;
+a workspace default already stored in `launchDefaults` still applies but has no
+editor any more; `""` means the
 host default) and `WorkspacePaneLayer` adds `CLAUDE_CONFIG_DIR=<folder>` to
 that pane's env, for Claude panes only. Nothing on disk is swapped, so panes on
 different accounts run at once and a resumed session keeps reading its own
@@ -467,7 +741,7 @@ Grab-screenshot delivery (`src/commands/fs.rs`):
 
 | File | Role |
 | --- | --- |
-| `types/skill.ts` | `SkillFileSchema`, `SkillSchema`, `SkillTreeSchema`, `CreateSkillSchema` (Zod) — the skill file-tree shapes used when reading/writing `.claude/skills/<name>/` trees. |
+| `types/skill.ts` | `SkillFileSchema`, `SkillSchema`, `SkillTreeSchema`, `CreateSkillSchema` (Zod) — the skill file-tree shapes of `.claude/skills/<name>/` trees. Nothing imports them since the Skills tab was removed. |
 | `types/grabPayload.ts` | `GRAB_BUDGET` size caps, secret-name/value redaction patterns, and payload-sanitization helpers for the preview pane's element-grab feature. |
 
 ## PTY lifecycle
@@ -518,7 +792,17 @@ Fullscreen is a transient view-only state held in `App` (`fullscreenSessionId`, 
 
 ### Main views and navigation
 
-`settings.layout.mainView` (persisted) picks what fills the main area: `workspace`, `dashboard` (rendered as **Home**), `project`, `usage`, `attention`, `machines`, or `settings`. The native window title follows the view (Home/Usage/Machines/Compare/Attention Queue/Settings/Project). Dashboard/Project/Usage/Attention Queue/Machines/Settings are overlays above the still-mounted pane tree (`MAIN_VIEW_OVERLAY_CLASSNAME`), so the title bar, window controls and breadcrumb stay visible on every view. The Attention Queue (`components/organisms/AttentionQueue.tsx`) is built from `lib/attentionQueueData.ts` (`collectBlockedQueue` plus each session's captured `attention`, the last terminal transcript via `lib/terminalBufferRegistry.ts`, the workspace's diff summary/files via `store/workspaceGitSummary.ts`, and session context/cost from `sessionStats`) and offers open/review/flag/mute/snooze/handoff. Approve/deny is only offered for unambiguous 2–3 option allow/deny prompts (`lib/attentionApproval.ts`), requires a second explicit A/Enter, re-checks the session is still blocked, and sends the numbered option + Enter **in place** — the queue keeps its focus and advances to the next item (`lib/attentionKeyAction.ts`). The in-pane blocked banner exposes the parsed options as buttons (Alt+1…3). Snooze is in-memory but keyed to the prompt's `capturedAt`, so a new prompt reopens it; the queue's Later tray lists snoozed sessions with a duration choice and Return now, and never says "All clear" while a blocked session is snoozed. Handoff opens a new agent pane in the same workspace with `lib/attentionHandoff.ts`'s brief as the initial prompt. `App` keeps a bounded in-memory view history (`viewHistoryRef`, recorded by `setMainView`): Project's and Usage's Back (and Escape) walk back through the screens they were opened from, falling back to the workspace view when the stack is empty. `closeMainView` clears the stack. The top-level Machines view (`components/organisms/MachinesScreen.tsx`) lists the local machine and each SSH host with workspace/session/account counts; it is reachable from the command palette, the header overflow menu and each machine row on Home; each card offers "New workspace here" scoped to that machine. `components/organisms/WorkspaceCompare.tsx` compares two workspaces' diffs side by side (shared/changed/only-left/only-right, per-side stats) and is reachable from the command palette. Home's Escape returns to the active workspace. All four use `useEscapeToClose` (Settings stops an Escape pressed inside one of its fields from reaching it, except in the empty search box; a non-empty search box clears on Escape instead). Settings focuses its heading on open; the global shortcut handler no longer special-cases Escape on the Dashboard. The header wordmark and its grid icon are one Home control (the duplicate Dashboard button was folded into it). `Ctrl+Alt+1…9` jumps to the Nth pane in the active workspace. The command palette is a 52rem, two-column-feeling surface with an interactive prefix legend, a selected-row preview panel and a footer hint/count; Usage adds a machine-scope bar above the ledger and a monthly budget meter driven by `settings.usageBudgetUsd`; the stat tiles, trend, rollup and quota follow the selected machine, not just the ledger. The trend chart ships a labelled y-axis with gridlines, a persistent model legend, a selected-day value, a screen-reader table, and a data-bearing aria-label; initial load uses stat/ledger skeletons, and attributed ledger rows can open their workspace. Usage shows "Updated Xm ago · source", marks tiles partial when a machine's fetch fails, and the budget meter reports month-to-date percent plus a projected month-end spend against an even pace. A failed workspace load renders `BootRecovery` (Retry / Open config folder) instead of an endless spinner. Home's "New workspace" action opens the shared NewWorkspaceDialog pre-filled with the current project/machine. The workspace toolbar shows the changed-file count from `store/workspaceGitSummary.ts` (fed by WorkspacePanel's own diff fetch) and opens the Diff tab on click. Settings and Usage share the `molecules/PageHeader` title block with Home, and Home rows share the `molecules/ListRow` primitive. Home orders its bands Needs you → Projects → Running now → Recent → Machines → Recent activity, caps content at 72rem (data rows 60rem), and its four-up system strip is actionable (Needs you opens the queue, Projects jumps to the project list, Running/Workspaces focuses the sidebar). ProjectScreen's title is a real heading with a pencil-triggered edit mode, not an always-on input. Settings' vertical nav is grouped into General / System / About; modified values carry a reset affordance and explicit “This machine” / “All machines” scope labels. Its Keyboard tab supports per-shortcut remapping with conflict validation (`settings.shortcutOverrides`). ProjectScreen is split into Overview / Workspaces / Defaults tabs, defaulting to Overview; its workspace rows carry status, agent, folder and Open/Launch actions, and its settings card no longer sits as a permanent side rail. The project error state and the normal Back both use the single `onClose` back path. Forced-colours mode keeps pane status rings visible with a real outline, and status dots keep their colour cue. `Ctrl+Shift+A` opens the Attention Queue, and the header “Needs you” pill opens it too (the queue position still updates while a blocked session is focused).
+`settings.layout.mainView` (persisted) picks what fills the main area: `workspace`, `dashboard` (rendered as **Home**), `project`, `usage`, `attention`, `machines`, or `settings`. The native window title follows the view (Home/Usage/Machines/Compare/Attention Queue/Settings/Project). Dashboard/Project/Usage/Attention Queue/Machines/Settings are overlays above the still-mounted pane tree (`MAIN_VIEW_OVERLAY_CLASSNAME`), so the title bar, window controls and breadcrumb stay visible on every view. The Attention Queue (`components/organisms/AttentionQueue.tsx`) is built from `lib/attentionQueueData.ts` (`collectBlockedQueue` plus each session's captured `attention`, the last terminal transcript via `lib/terminalBufferRegistry.ts`, the workspace's diff summary/files via `store/workspaceGitSummary.ts`, and session context/cost from `sessionStats`) and offers open/review/flag/mute/snooze/handoff. Approve/deny is only offered for unambiguous 2–3 option allow/deny prompts (`lib/attentionApproval.ts`), requires a second explicit A/Enter, re-checks the session is still blocked, and sends the numbered option + Enter **in place** — the queue keeps its focus and advances to the next item (`lib/attentionKeyAction.ts`). The in-pane blocked banner exposes the parsed options as buttons (Alt+1…3). Snooze is in-memory but keyed to the prompt's `capturedAt`, so a new prompt reopens it; the queue's Later tray lists snoozed sessions with a duration choice and Return now, and never says "All clear" while a blocked session is snoozed. Handoff opens a new agent pane in the same workspace with `lib/attentionHandoff.ts`'s brief as the initial prompt. `App` keeps a bounded in-memory view history (`viewHistoryRef`, recorded by `setMainView`): Project's and Usage's Back (and Escape) walk back through the screens they were opened from, falling back to the workspace view when the stack is empty. `closeMainView` clears the stack. The top-level Machines view (`components/organisms/MachinesScreen.tsx`) is a list of this machine and each SSH host beside a detail with Overview, Connection, Agents, Accounts, Connectors and Defaults tabs, and a Profiles view that edits machine profiles (see development.md → "Machines screen" and "Machine profiles and sync" above); it replaces the former Settings → Machines tab. It is reachable from the command palette, the header overflow menu, Home's unreachable-machine line, and Home's "Add an SSH host" (which opens it with the Add machine dialog). Overview offers "New workspace here" scoped to that machine. `components/organisms/WorkspaceCompare.tsx` compares two workspaces' diffs side by side (shared/changed/only-left/only-right, per-side stats) and is reachable from the command palette. Home's Escape returns to the active workspace. All four use `useEscapeToClose` (Settings stops an Escape pressed inside one of its fields from reaching it, except in the empty search box; a non-empty search box clears on Escape instead). Settings focuses its heading on open; the global shortcut handler no longer special-cases Escape on the Dashboard. The header wordmark and its grid icon are one Home control (the duplicate Dashboard button was folded into it). `Ctrl+Alt+1…9` jumps to the Nth pane in the active workspace. The command palette is a 52rem, two-column-feeling surface with an interactive prefix legend, a selected-row preview panel and a footer hint/count; Usage adds a machine-scope bar above the ledger and a monthly budget meter driven by `settings.usageBudgetUsd`; the stat tiles, trend, rollup and quota follow the selected machine, not just the ledger. The trend chart ships a labelled y-axis with gridlines, a persistent model legend, a selected-day value, a screen-reader table, and a data-bearing aria-label; initial load uses stat/ledger skeletons, and attributed ledger rows can open their workspace. Usage shows "Updated Xm ago · source", marks tiles partial when a machine's fetch fails, and the budget meter reports month-to-date percent plus a projected month-end spend against an even pace. A failed workspace load renders `BootRecovery` (Retry / Open config folder) instead of an endless spinner. Home's "New workspace" action opens the shared NewWorkspaceDialog pre-filled with the current project/machine. The workspace toolbar shows the changed-file count from `store/workspaceGitSummary.ts` (fed by WorkspacePanel's own diff fetch) and opens the Diff tab on click. Settings and Usage share the `molecules/PageHeader` title block with Home, and Home rows share the `molecules/ListRow` primitive. Below its four status cards, Home has two zones: **Live** (`organisms/LiveSessions`), a table of every live agent session on every machine, and **Resume** (`organisms/ResumeList`), one searchable list of idle workspaces, every project and closed workspaces. See "Home: Live and Resume" below. The cards stay actionable (Needs you opens the queue, Projects turns on Resume's Projects filter, Running/Workspaces focus the sidebar). ProjectScreen's title is a real heading with a pencil-triggered edit mode, not an always-on input. Settings' vertical nav is grouped into General / System / About; modified values carry a reset affordance and explicit “This machine” / “All machines” scope labels. Its Keyboard tab supports per-shortcut remapping with conflict validation (`settings.shortcutOverrides`). ProjectScreen is split into Overview / Workspaces / Defaults tabs, defaulting to Overview; its workspace rows carry status, agent, folder and Open/Launch actions, and its settings card no longer sits as a permanent side rail. The project error state and the normal Back both use the single `onClose` back path. Forced-colours mode keeps pane status rings visible with a real outline, and status dots keep their colour cue. `Ctrl+Shift+A` opens the Attention Queue, and the header “Needs you” pill opens it too (the queue position still updates while a blocked session is focused).
+
+### Home: Live and Resume
+
+`components/organisms/Dashboard.tsx` measures its own width (`lib/useElementWidth.ts`), not the window's: under 900px the Live table drops to five columns (Session, Activity, Machine, Usage, a "More actions" menu) and Resume uses a type dropdown; from 1500px Resume moves into a 440px right-hand column and the page cap rises from 72rem to 100rem.
+
+- **Live rows** come from `lib/liveSessions.ts`: `collectLiveSessionTargets` keeps agent panes that have not exited, `describeLiveSession` adds the turn timer, run time, cost and context from `store/sessionStats.ts`, and `sortLiveSessions` puts Needs you (longest wait first), then Working, Done and Idle. Above 12 sessions, idle rows fold behind "Show N idle sessions". The agent of a session is read only through `sessionAgentId`. Home re-renders on `liveSessionSignatures` (the pane fields the table reads), not on every `liveCwd` tick.
+- **Usage** is the estimated cost plus the used share of the login's 5-hour window (`lib/useFiveHourWindows.ts`, one `read_*_rate_limits` call per distinct host and account every 60s). Agents without Claude transcripts show "n/a". Only the active workspace's panes refresh their own stats, so `lib/useLiveStatsRefresh.ts` reads every live session once and keeps working ones fresh.
+- **Actions.** Row click or Enter focuses the session. A blocked row has an Answer button (key A) that opens the Attention Queue on that item (`App`'s `openAttentionQueueAt`); Home never approves. Interrupt (key I, working rows) sends Esc through `lib/sendToSession.ts`. Kill (key X) asks first, then closes the pane.
+- **Machines.** `lib/useMachineReachability.ts` probes each SSH host that has a workspace (on the Machines screen, every host) with `read_remote_claude_account`; a failed probe shows one line with the cause, Retry and Open Machines. It also keeps `lastSeenAt` per host (in memory, this session only) and the hosts being probed. The probe is shared per host: every screen that asks for a host while its probe runs joins that one SSH call, a result that arrives after the 15s timeout still applies, and Retry is disabled and reads "Still checking…" while it runs. The Live header filters by machine when sessions run on more than one.
+- **Resume** comes from `lib/resumeItems.ts`: workspaces without a live agent session, every project (empty ones included), and history entries whose workspace was deleted, sorted by last activity. `/` focuses its search and Escape clears it; Delete on a closed row removes it from history.
 
 `App`'s `<header data-tauri-drag-region>` is the undecorated window's custom title bar. Above 1200px it is one row: left, sidebar toggle and the merged Home control (grid icon + ATELIER wordmark); centre, the `Breadcrumb` (from `computeBreadcrumbSegments`) with the machine as a trailing chip, inside a flex-1 filler marked `data-tauri-drag-region="deep"`; right, the workspace toolbar (`data-testid="workspace-toolbar"`, workspace view only), "Needs you" pill, notifications, Settings, shortcuts help, a persistent `⋯` overflow (Usage, Machines, Compare, New workspace, shortcuts) and `WindowControls`. Below 1200px (measured on the header, not the window) it becomes two rows: wordmark + breadcrumb title + window controls, then the navigation/actions row. The toolbar folds its icon buttons into its "Workspace actions" menu (`WorkspaceContextMenu`'s `extraActions`) when narrow or in the two-row layout. `Breadcrumb` caps at `min-w-8rem` so it never collapses to zero; when a trail has more than two segments the middle ones fold into a `⋯` menu, keeping the workspace and session. Quota moved out of the title bar into the status bar (`atoms/StatusBar`, 24px): active workspace, dirty summary, cwd, blocked count, model, session count, session stats and the quota badge.
 
@@ -536,13 +820,13 @@ The Sidebar itself carries the session layer for the active workspace (indented 
 
 A workspace's layout is a recursive tree (`WorkspaceLayout { root: PaneNode | null, activeSessionId }`). A `PaneNode` is either a `LeafNode` (one `Session`) or a `SplitNode` (a `direction`, an ordered `children` array, and a parallel `sizes` array summing to 1). All tree mutations are pure functions in `lib/paneTree.ts` (`splitLeaf`, `removeLeaf`, `moveLeaf`, `resizeChild`, plus `collectLeaves`/`findLeaf`/`replaceSession`), reusing the per-split helpers in `lib/paneSizes.ts`. `components/organisms/PaneTreeView.tsx` **flattens** the tree (via `lib/paneLayout.ts`) into one absolutely-positioned wrapper per leaf — keyed by `sessionId` — inside a single `relative` container, plus a `ResizeHandle` overlay per split boundary; each wrapper's geometry is a `{pct, px}` rect computed from the `sizes` (the `px` term carries the inter-pane gaps). Rendering flat (rather than nesting panes inside split `<div>`s) keeps every pane at a stable position in the React tree, so splitting or collapsing only changes CSS geometry and never reparents — a reparent would unmount the `SessionPane`/`Terminal` and restart its PTY. Splitting a pane in its parent's direction inserts a sibling (halving the split pane's space); splitting in the opposite direction nests a new split. Drag-moving a pane onto another (`@dnd-kit/core` draggable+droppable leaves) removes it from its branch — collapsing a single-child split — and re-tiles it next to the target, equalizing both affected splits. Panes are created via per-pane **Split Right / Split Down** controls (or `Ctrl+Alt+Shift+→`/`Ctrl+Alt+Shift+↓`), which always split off an agent pane; the command palette's "Split pane right/down as terminal" actions split off a plain terminal instead; there is no workspace-level split-direction toggle. Layouts persist as a serialized tree blueprint (`lib/sessionRestore.ts`) with a migration from the legacy 1.2.0 flat shape.
 
-`Session.kind` is `"agent" | "terminal" | "script" | "file" | "log"`. `lib/resolveSessionCommand.ts` maps a kind to the command/args/cwd its PTY launches with — `agent` goes through `buildCommand` (session resume, launch options, status file), `terminal` gets the plain shell, `script`/`log` run a stored invocation (`scriptCommand`/`logCommand` + args/cwd on the `Session`), and `file` never spawns a process. A **log** pane (added in v1.3, ticket #180) is a non-interactive tail/watch command (e.g. `pnpm test --watch`, `tail -f build.log`) configured at creation time the same way a script pane's invocation is built (`components/WorkspacePanel.tsx`'s `runInvocation`, wrapping the typed command through the OS run-config or an ssh tunnel for remote workspaces) via `components/molecules/AddLogPaneField.tsx` and `useWorkspaces().addLogSession`. It reuses the same `portable-pty`-backed spawn/stream plumbing as every other pane kind — the only difference is on the frontend: `Terminal` sets `disableStdin: true` for `kind === "log"`, so no keystroke is ever forwarded to `pty_write` and the pane is purely a read-only viewport. Unlike `script`/`preview`/`file` — which `store/workspaces.ts`'s `persistSessions` deliberately prunes from the restore blueprint, since their backing session or command isn't persisted — a `log` pane's invocation IS persisted (`logCommand`/`logArgs`/`logCwd` round-trip through `lib/sessionRestore.ts`), so it relaunches across an app restart exactly like an `agent` or `terminal` pane.
+`Session.kind` is `"agent" | "terminal" | "script" | "file" | "log"`. `lib/resolveSessionCommand.ts` maps a kind to the command/args/cwd its PTY launches with — `agent` goes through `buildCommand` (session resume, launch options, status file), `terminal` gets the plain shell, `script`/`log` run a stored invocation (`scriptCommand`/`logCommand` + args/cwd on the `Session`), and `file` never spawns a process. A **log** pane (added in v1.3, ticket #180) is a non-interactive tail/watch command (e.g. `pnpm test --watch`, `tail -f build.log`). Nothing creates a new one since the Run tab was removed; a log pane already in a saved layout still restores. It reuses the same `portable-pty`-backed spawn/stream plumbing as every other pane kind — the only difference is on the frontend: `Terminal` sets `disableStdin: true` for `kind === "log"`, so no keystroke is ever forwarded to `pty_write` and the pane is purely a read-only viewport. Unlike `script`/`preview`/`file` — which `store/workspaces.ts`'s `persistSessions` deliberately prunes from the restore blueprint, since their backing session or command isn't persisted — a `log` pane's invocation IS persisted (`logCommand`/`logArgs`/`logCwd` round-trip through `lib/sessionRestore.ts`), so it relaunches across an app restart exactly like an `agent` or `terminal` pane.
 
 Workspace list: entirely local. `tauri-plugin-store` is the only source of truth — there is no remote sync, optimistic-update/rollback, or offline queue to reconcile.
 
 Settings: `terminalFontSize`, `uiScale`, `terminalTheme`, `systemDarkTheme`, `terminalScrollback`, `copyOnSelect`, `screenReaderMode`, and `defaultAgentId` are all local-only, persisted via `tauri-plugin-store`. `uiScale` (85–150%, default 100) sets the root font size from `main.tsx` via `lib/uiScale.ts`.
 
-Session restore: a workspace's pane arrangement persists locally as a status-free **blueprint** (`{ sessions: {kind,name}[], direction, activeIndex }`) under the `saved-sessions` key. `load()` reads blueprints into an in-memory `restorable` map but mounts nothing — boot lands on the launcher, no agents start. Opening a workspace (`open`) rehydrates its blueprint once: `rehydrate()` mints fresh session ids with `status: "working"`, the panes mount, the agents relaunch, and the blueprint is consumed. `persistSessions` writes `restorable[id] ?? toBlueprint(live[id])` per workspace, so a workspace you never open keeps its stored blueprint while opened ones derive theirs from live panes. Pure helpers live in `lib/sessionRestore.ts`; a one-time migration reads the legacy `workspace-layouts` key when `saved-sessions` is absent. Restored agent panes resume their Claude Code conversation: each agent-kind session carries a stable `claudeSessionId` (separate from the churning `sessionId`, minted once and carried through the blueprint unchanged) plus `claudeSessionStarted`. `buildCommand` passes `--session-id <id>` on a pane's first-ever launch and `--resume <id>` on every relaunch after that, so a rehydrated pane continues the same Claude conversation rather than starting blank. The flag pair comes from the agent's `AgentCapabilities.sessionResume`: OpenCode uses `--session` for both launches (it creates the session when the id is new) and gets the id reformatted as `ses_<uuid without hyphens>`, since it rejects ids that don't start with `ses`; only terminal scrollback is not replayed. `claudeSessionStarted` only flips once a submitted turn actually completes (`Terminal`'s `onFirstSubmit` waits for a `done`/`blocked` event after `submitted`, not the raw Enter keypress) — a pane killed mid-turn, or one where the user only navigated a menu, writes no resumable transcript, so resuming it would fail. `resetSession` rotates `claudeSessionId` and clears `claudeSessionStarted`, so a manual reset starts a genuinely new conversation. Focusing a pane updates the blueprint's active pane via a trailing-debounced write (`scheduleFocusPersist`, 800 ms), so restore reopens the pane you were last looking at without writing to disk on every click.
+Session restore: a workspace's pane arrangement persists locally as a status-free **blueprint** (`{ sessions: {kind,name}[], direction, activeIndex }`) under the `saved-sessions` key. `load()` reads blueprints into an in-memory `restorable` map but mounts nothing — boot lands on the launcher, no agents start. Opening a workspace (`open`) rehydrates its blueprint once: `rehydrate()` mints fresh session ids with `status: "working"`, the panes mount, the agents relaunch, and the blueprint is consumed. `persistSessions` writes `restorable[id] ?? toBlueprint(live[id])` per workspace, so a workspace you never open keeps its stored blueprint while opened ones derive theirs from live panes. Pure helpers live in `lib/sessionRestore.ts`; a one-time migration reads the legacy `workspace-layouts` key when `saved-sessions` is absent. Each agent leaf also carries its pane's `agentId`, so panes of different agents in one workspace each relaunch their own agent (see "Agent invocation"). Restored agent panes resume their Claude Code conversation: each agent-kind session carries a stable `claudeSessionId` (separate from the churning `sessionId`, minted once and carried through the blueprint unchanged) plus `claudeSessionStarted`. `buildCommand` passes `--session-id <id>` on a pane's first-ever launch and `--resume <id>` on every relaunch after that, so a rehydrated pane continues the same Claude conversation rather than starting blank. The flag pair comes from the agent's `AgentCapabilities.sessionResume`: OpenCode uses `--session` for both launches (it creates the session when the id is new) and gets the id reformatted as `ses_<uuid without hyphens>`, since it rejects ids that don't start with `ses`; only terminal scrollback is not replayed. `claudeSessionStarted` only flips once a submitted turn actually completes (`Terminal`'s `onFirstSubmit` waits for a `done`/`blocked` event after `submitted`, not the raw Enter keypress) — a pane killed mid-turn, or one where the user only navigated a menu, writes no resumable transcript, so resuming it would fail. `resetSession` rotates `claudeSessionId` and clears `claudeSessionStarted`, so a manual reset starts a genuinely new conversation. Focusing a pane updates the blueprint's active pane via a trailing-debounced write (`scheduleFocusPersist`, 800 ms), so restore reopens the pane you were last looking at without writing to disk on every click.
 
 Pi (pi.dev) resumes sessions differently from Claude: instead of Atelier pre-assigning a session id (the `sessionResume` + `ClaudeSessionArg` path used by Claude and OpenCode), Pi mints its own id and only exposes a resume flag for an *existing* session. `AgentCapabilities.discoverSessionFlag` marks this discover-based mode; the actual id is found by reading Pi's own session directory (`commands::pi_session::discover_pi_session`, picking the newest file by modified time — mirroring Pi's own session-resolution rule) right before spawn, inside `usePtySession.ts`'s async launch effect, not inside `buildCommand` (which stays synchronous). A generic, agent-agnostic `agentSessionStarted` flag (parallel to `claudeSessionStarted` but with no id counterpart) gates whether a relaunch even attempts discovery. This mechanism is local-only — a Pi session over SSH always starts fresh. Known limitation: two Pi panes in the same workspace folder will both discover and resume the same newest session on relaunch — there's no per-pane disambiguation, since Pi's own session id can't be tied to a specific Atelier pane beyond "the newest one for this cwd."
 
@@ -624,6 +908,8 @@ export const AGENTS: Record<AgentId, {
 };
 ```
 
+**The agent is chosen per session pane.** Each agent-kind `Session` carries its own `agentId`, persisted in the restore blueprint. The workspace's `agentId` is only the default for new panes: the main click of the new-session split button (`molecules/NewSessionSplitButton.tsx`, in the session strip and the workspace toolbar), the `new-agent-session` shortcut and the empty-state "Start agent" button open the default agent. The split button's caret menu (an `AgentPicker` menu) and the command palette's "New <agent> session" actions (one per available agent) open another agent in the active workspace. Splitting an agent pane keeps the split pane's agent. Changing the workspace's "Default agent" (context menu) never re-routes existing panes. Everything per pane reads `sessionAgentId(session, ws.agentId)` (`lib/sessionAgent.ts`): the launch command (`resolveSessionCommand`), session resume flags, stats id (`statsSessionId`), status integration (`usePtySession` gets the pane's `agentId`), the Claude-only `CLAUDE_CONFIG_DIR` account, strip and attention-queue labels, and the session MRU. Blueprints saved before per-pane agents have no `agentId`: `load()` runs `assignPaneAgents(bp, ws.agentId)` so their agent panes inherit the workspace's agent, before the default can change.
+
 `AGENTS` only carries launch/capability data; it has no say in status-integration family selection. That selection lives entirely in the Rust dispatcher (`commands::status_integration`), matched on the `agentId` string — see "Deterministic status side-channel" above.
 
 On Windows the agent is hosted inside `pwsh` so PATH resolution finds `.cmd` shims. `portable-pty`'s `CommandBuilder` uses `CreateProcess` which doesn't search PATH for `.cmd` extensions directly.
@@ -656,17 +942,6 @@ A workspace can declare secondary root folders alongside its primary `folder` �
 **Explicitly deferred (not implemented):**
 - OSC live-cwd root-awareness — `osc.rs` is untouched; `liveCwd` still only reflects the primary folder.
 - Remote/SSH multi-root — `ssh.rs` is untouched; `folders` only applies to local, single-host workspaces.
-- Per-root Setup/Run targeting — those commands only ever target the primary `folder`.
-
-## Skills
-
-Skills are Claude Code skill folders (a `SKILL.md` with `name`/`description` frontmatter plus optional supporting files), browsable from the workspace panel's `skills` tab. This was originally a server-backed feature (install/update from a shared skill server); the backend is gone, so today it's **local-only**: `apps/desktop/src/store/skills.ts` hardcodes `serverAvailable = false` and its `install`/`update`/`upload` actions throw ("No skill server configured") — they're unreachable from the UI, kept only so the store's shape doesn't need a parallel no-server variant.
-
-- **Filesystem side (Rust).** `apps/desktop/src-tauri/src/commands/skills.rs` enumerates, reads, and writes skill trees under `<base>/.claude/skills/<name>/`, where `<base>` is `~` (user scope) or the workspace folder (project scope). Local commands (`read_local_skills`, `read_local_skill_tree`, `write_local_skill_tree`) and SSH equivalents (`read_remote_*`, `write_remote_skill_tree`, tar-streamed) — the machine is chosen automatically from the workspace's `remoteHost`.
-- **Plugin skills (local only).** `read_local_skills` also surfaces skills shipped by installed Claude Code plugins: `plugin_skill_roots` reads `~/.claude/plugins/installed_plugins.json` for each plugin's resolved `installPath`, cross-references `~/.claude/settings.json`'s `enabledPlugins` map to drop any explicitly disabled plugin (absent from the map means enabled), and walks each `<installPath>/skills/<name>/` the same way as user/project scopes — sorted by `(plugin, marketplace, path)` so a skill name that collides across plugins resolves the same installed plugin every time, not whichever the (otherwise unordered) plugin registry happened to enumerate first. These rows carry `scope: "plugin"` plus `pluginName`/`pluginMarketplace`, which the frontend combines into a `"<plugin> (<marketplace>)"` display string and uses separately to build the `/<plugin>:<name>` slash-invocation plugin skills actually require. `write_local_skill_tree` rejects `scope: "plugin"` with a `read_only` `AppError` — plugin skills are version-managed by the plugin's own update flow, never by Atelier's write path. Remote (SSH) skill discovery has no plugin-scope equivalent — `read_remote_skills` still only walks user/project scopes.
-- **Content hash.** A canonical SHA-256 over each file's `u64_LE(len(relPath)) ‖ relPath ‖ u64_LE(len(content)) ‖ content` (files sorted by `relPath`, `mode` excluded), implemented in `skills.rs`. Predates the backend removal and is otherwise unchanged; it decides install state should a server ever come back.
-- **Drawer merge model.** The `skills` tab merges local (user, project, and plugin) skills by name (`apps/desktop/src/lib/mergeSkills.ts`). A row is badged `"plugin"` only when no user/project copy exists for that name; otherwise it's `"local"` (a plugin copy alongside a user/project copy of the same name still records `plugin` location status, just under the `local` badge). `skillScope()` mirrors this precedence exactly (`project` → `user` → `plugin`) when deciding which copy to load/edit/reveal, so a skill that exists both locally and in a plugin always resolves to its editable local copy, never the plugin's read-only one. There is no server concept left post-backend-removal — the old `available`/`update`-from-server badges no longer exist. A list row is name + description + badge; `SkillBadge` shows the specific plugin name (not a generic "Plugin" label) for a plugin-only row, via a `pluginName` prop `SkillRow` passes from `skill.plugin?.plugin`. Clicking a row opens an in-panel detail screen (`SkillDetail`), whose scope pill shows the plugin's full `"<plugin> (<marketplace>)"` source string.
-- **Caching.** The store keeps a per-workspace cache keyed by `folder|remoteHost`. Opening the tab calls `view(...)`, which serves the cached rows instantly and, if the entry is older than the 5-minute TTL, revalidates in the background (a late fetch is discarded unless its key still matches `currentKey`, so switching workspaces mid-fetch never clobbers the view). The list header's refresh button calls `refresh(...)`, which always bypasses the cache.
 
 ## Background and tray support
 

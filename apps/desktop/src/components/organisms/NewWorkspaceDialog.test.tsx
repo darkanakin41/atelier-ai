@@ -23,8 +23,8 @@ vi.mock("@tauri-apps/plugin-store", () => ({
 vi.mock("@tauri-apps/plugin-dialog", () => ({ open: openDialog }));
 vi.mock("sonner", () => ({ toast: { error: mockToastError } }));
 vi.mock("@/components/RemoteFolderPicker", () => ({
-  RemoteFolderPicker: ({ host, onSelect }: { host: string; onSelect: (path: string) => void }) => (
-    <button type="button" onClick={() => onSelect(`~/src/api-on-${host}`)}>
+  RemoteFolderPicker: ({ host, initialPath, onSelect }: { host: string; initialPath?: string; onSelect: (path: string) => void }) => (
+    <button type="button" data-initial-path={initialPath} onClick={() => onSelect(`~/src/api-on-${host}`)}>
       remote picker
     </button>
   ),
@@ -110,6 +110,20 @@ describe("NewWorkspaceDialog", () => {
       expect.objectContaining({ folder: "~/src/api-on-prod", remoteHost: "prod" }),
       mockCreate,
     );
+  });
+
+  it("uses the picked machine's default agent and starts its picker at its workspace root", async () => {
+    sshState.hosts = [{ alias: "prod", defaultAgentId: "opencode", workspaceRoot: "~/work" } as { alias: string }];
+    const { onLaunch } = renderDialog();
+    await userEvent.click(screen.getByRole("combobox", { name: "MACHINE" }));
+    await userEvent.click(screen.getByRole("option", { name: "prod" }));
+    expect(screen.getByRole("button", { name: "remote picker" })).toHaveAttribute("data-initial-path", "~/work");
+    await userEvent.click(screen.getByRole("button", { name: "remote picker" }));
+    await userEvent.click(screen.getByRole("button", { name: "Launch" }));
+
+    await waitFor(() => expect(onLaunch).toHaveBeenCalled());
+    expect(mockCreateFromDraft).toHaveBeenCalledWith(expect.objectContaining({ agentId: "opencode" }), mockCreate);
+    sshState.hosts = [{ alias: "prod" }];
   });
 
   it("clears the folder when the machine changes", async () => {

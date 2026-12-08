@@ -1,15 +1,11 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
-import { openPath, revealItemInDir } from "@tauri-apps/plugin-opener";
 import { toast } from "sonner";
-import { FolderTree, GitBranch, GitCompare, Globe, Play, Search, SlidersHorizontal, Sparkles } from "lucide-react";
+import { FolderTree, GitBranch, GitCompare, Globe } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { parseError } from "@/lib/error";
-import { quotePathForShell, stripControlChars } from "@/lib/terminalInput";
+import { quotePathForShell } from "@/lib/terminalInput";
 import { startGitWatch, stopGitWatch } from "@/lib/gitWatch";
-import { openInJetBrains } from "@/lib/jetbrains";
-import { resolveSkillPath } from "@/lib/skillPath";
-import { skillScope, type MergedSkill } from "@/lib/mergeSkills";
 import { readGitRepoInfo, readGitStatus, diffPathToFilePath, folderRelativeStatus } from "@/lib/gitRepoInfo";
 import {
   readGitDiff,
@@ -28,24 +24,14 @@ import {
 } from "@/lib/gitDiff";
 import { DiffPanel } from "@/components/organisms/DiffPanel";
 import { collectLeaves, findLeafByPtyId } from "@/lib/paneTree";
-import { JetBrainsIcon } from "@/components/atoms/JetBrainsIcon";
-import { ToolItem } from "@/components/atoms/ToolItem";
-import { ToolSection } from "@/components/molecules/ToolSection";
 import { FileExplorer } from "@/components/organisms/FileExplorer";
 import { GitPanel } from "@/components/organisms/GitPanel";
 import { ErrorBoundary } from "@/components/atoms/ErrorBoundary";
-import { EmptyState } from "@/components/atoms/EmptyState";
 import { useRecentFiles } from "@/store/recentFiles";
 import { useWorkspaceFileIndex } from "@/store/workspaceFileIndex";
 import { useWorkspaceGitSummary } from "@/store/workspaceGitSummary";
-import { buildScriptInvocation } from "@/lib/buildScriptInvocation";
-import { fetchNpmScripts, fetchRunConfig, fetchMakeTargets, type NpmScriptsData, type RunConfig } from "@/lib/npmScripts";
-import { SkillList } from "@/components/organisms/SkillList";
-import { SkillDetail } from "@/components/organisms/SkillDetail";
 import { PreviewPaneBody } from "@/components/organisms/PreviewPaneBody";
-import { useSkills, skillContentKey } from "@/store/skills";
 import { useWorkspaces, TERMINAL_PANE_KINDS } from "@/store/workspaces";
-import { useProjects } from "@/store/projects";
 import { useSettings } from "@/store/settings";
 import {
   PANEL_WIDTH_DEFAULT,
@@ -55,17 +41,10 @@ import {
   readPanelReviewPreference,
   writePanelReviewPreference,
 } from "@/lib/panelWidth";
-import { resolveInheritedEnv } from "@/lib/resolveInheritedConfig";
 import { useWorkspaceScopedLayoutField } from "@/lib/useWorkspaceScopedLayoutField";
-import { WorkspaceConfigPanel } from "@/components/organisms/WorkspaceConfigPanel";
-import { AccountPicker } from "@/components/molecules/AccountPicker";
-import { AddLogPaneField } from "@/components/molecules/AddLogPaneField";
-import type { PaneCommandSpec } from "@/lib/workspaceTypes";
 import { PaneTabRail, shouldCollapseTabRail, type PaneTab } from "@/components/molecules/PaneTabRail";
 import { PanelHeader } from "@/components/molecules/PanelHeader";
 import { RootSwitcher } from "@/components/molecules/RootSwitcher";
-import { ErrorBanner } from "@/components/molecules/ErrorBanner";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 
 export type SectionState<T> = {
   status: "idle" | "loading" | "done" | "error";
@@ -75,10 +54,7 @@ export type SectionState<T> = {
 
 const idle = <T,>(): SectionState<T> => ({ status: "idle", data: null, error: null });
 
-type Tab = "run" | "config" | "files" | "git" | "skills" | "diff" | "preview";
-// "tools" was split into "run" + "config" (#525); a persisted "tools" lands
-// on "run", where its scripts used to live.
-const LEGACY_TAB_IDS: Record<string, Tab> = { tools: "run" };
+type Tab = "files" | "git" | "diff" | "preview";
 /** Attrs wiring a tab section's wrapper to its PaneTabRail tab as a
  * role="tabpanel", per the `pane-tab-${id}` / `pane-tabpanel-${id}`
  * convention PaneTabRail expects. */
@@ -91,11 +67,8 @@ function tabPanelProps(id: Tab) {
 }
 
 const TABS: PaneTab[] = [
-  { id: "run", label: "Run", icon: Play },
-  { id: "config", label: "Config", icon: SlidersHorizontal },
   { id: "files", label: "Files", icon: FolderTree },
   { id: "git", label: "Git", icon: GitBranch },
-  { id: "skills", label: "Skills", icon: Sparkles },
   { id: "diff", label: "Diff", icon: GitCompare },
   // Labelled "Browser" (#336): the tab is an honest remote control for an
   // external CDP-driven browser window, not an in-app preview — the internal "preview"
@@ -109,8 +82,6 @@ type Props = {
   folders?: string[];
   remoteHost?: string;
   width: number;
-  onRunScript: (spec: PaneCommandSpec) => void;
-  onRunLog: (spec: PaneCommandSpec) => void;
 };
 
 export function WorkspacePanel({
@@ -119,11 +90,9 @@ export function WorkspacePanel({
   folders,
   remoteHost,
   width,
-  onRunScript,
-  onRunLog,
 }: Props) {
-  // All roots of the workspace, primary first — Files/git status/git diff/
-  // npm scripts below are scoped to whichever one is selected in the
+  // All roots of the workspace, primary first — Files/git status/git diff
+  // below are scoped to whichever one is selected in the
   // RootSwitcher, not just the primary `folder` (#288).
   const roots = useMemo(
     () => (folders && folders.length > 0 ? [...new Set([folder, ...folders])] : [folder]),
@@ -134,12 +103,12 @@ export function WorkspacePanel({
   // Scoped per workspace (#274) — this component isn't remounted when
   // switching workspaces, so a plain useState would leak the previous
   // workspace's tab into the new one. Validated against TABS rather than
-  // trusted blindly — a stored value that isn't a known tab id (a renamed
-  // tab, or a hand-edited settings.json) would otherwise render every tab
-  // section `hidden` with no way back except clicking a tab.
-  const [storedTab, setActiveTab] = useWorkspaceScopedLayoutField("panelActiveTabByWorkspace", workspaceId, "run");
-  const normalizedTab = LEGACY_TAB_IDS[storedTab] ?? storedTab;
-  const activeTab = TABS.some((t) => t.id === normalizedTab) ? (normalizedTab as Tab) : "run";
+  // trusted blindly — a stored value that isn't a known tab id (a removed tab
+  // such as run/config/skills/tools, or a hand-edited settings.json) would
+  // otherwise render every tab section `hidden` with no way back except
+  // clicking a tab.
+  const [storedTab, setActiveTab] = useWorkspaceScopedLayoutField("panelActiveTabByWorkspace", workspaceId, "files");
+  const activeTab = TABS.some((t) => t.id === storedTab) ? (storedTab as Tab) : "files";
   const activeTabRef = useRef(activeTab);
   useEffect(() => {
     activeTabRef.current = activeTab;
@@ -248,46 +217,11 @@ export function WorkspacePanel({
     if (reviewModeRef.current) exitReview(true);
     else enterReview();
   }, [enterReview, exitReview]);
-  const [filter, setFilter] = useState("");
-  const [jbError, setJbError] = useState<string | null>(null);
-  const [jbHint, setJbHint] = useState(false);
-  // This component isn't remounted on workspace switch — a stale launch
-  // error/hint from a previously viewed workspace must not linger onto this
-  // one, nor must an in-flight launch's result land on a workspace switched
-  // to after it was kicked off. A layout effect (not a passive one) updates
-  // the ref synchronously within the same commit, so an already-settled
-  // launch promise can't read the pre-switch workspace id first.
-  const jbWorkspaceRef = useRef(workspaceId);
-  const jbHintTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  useLayoutEffect(() => {
-    jbWorkspaceRef.current = workspaceId;
-    setJbError(null);
-    setJbHint(false);
-    if (jbHintTimerRef.current) clearTimeout(jbHintTimerRef.current);
-  }, [workspaceId]);
-  const [selectedSkill, setSelectedSkill] = useState<string | null>(null);
-  const skillRows = useSkills((s) => s.rows);
-  const skillStatus = useSkills((s) => s.status);
-  const viewSkills = useSkills((s) => s.view);
-  const refreshSkills = useSkills((s) => s.refresh);
-  const loadSkillContent = useSkills((s) => s.loadContent);
-  const skillContent = useSkills((s) => s.content);
-  const [collapsedGroups, setCollapsedGroups] = useState<Set<string>>(() => new Set(["make"]));
-
   const recentFiles = useRecentFiles((s) => s.files[workspaceId]) ?? [];
   const addRecentFile = useRecentFiles((s) => s.add);
   const invalidateWorkspaceFiles = useWorkspaceFileIndex((s) => s.invalidate);
 
   const openFile = useWorkspaces((s) => s.openFile);
-  const launchDefaults = useWorkspaces((s) => s.workspaces.find((w) => w.id === workspaceId)?.launchDefaults);
-  const updateLaunchDefaults = useWorkspaces((s) => s.updateLaunchDefaults);
-  const workspaceEnv = useWorkspaces((s) => s.workspaces.find((w) => w.id === workspaceId)?.env);
-  const projectId = useWorkspaces((s) => s.workspaces.find((w) => w.id === workspaceId)?.projectId);
-  const projectEnv = useProjects((s) => s.projects.find((p) => p.id === projectId)?.env);
-  // Forwarded into remote script invocations (Setup/Run, log panes) so
-  // env vars actually reach the remote session — ssh doesn't carry the
-  // local client's environment across by default (#416).
-  const effectiveEnv = useMemo(() => resolveInheritedEnv(projectEnv, workspaceEnv), [projectEnv, workspaceEnv]);
   const openFilePath = useWorkspaces((s) => {
     const root = s.layouts[workspaceId]?.root;
     if (!root) return undefined;
@@ -304,22 +238,6 @@ export function WorkspacePanel({
   // derives reactively from that same settings field, so no separate
   // focus-request effect is needed here (#403).
 
-  // The workspace context menu's "Environment…" item bumps this to jump to
-  // the config tab, where WorkspaceConfigPanel itself expands and enters edit
-  // mode (#334).
-  const envEditRequest = useWorkspaces((s) => s.envEditRequest[workspaceId] ?? 0);
-  const envEditRequestRef = useRef({ workspaceId, value: envEditRequest });
-  useEffect(() => {
-    const prev = envEditRequestRef.current;
-    if (prev.workspaceId === workspaceId && envEditRequest !== prev.value) {
-      setActiveTab("config");
-    }
-    envEditRequestRef.current = { workspaceId, value: envEditRequest };
-  }, [workspaceId, envEditRequest, setActiveTab]);
-
-  const [runConfig, setRunConfig] = useState<RunConfig | null>(null);
-  const [npmSection, setNpmSection] = useState<SectionState<NpmScriptsData>>(idle);
-  const [makeSection, setMakeSection] = useState<SectionState<string[]>>(idle);
   const [gitStatus, setGitStatus] = useState<Record<string, string>>({});
   const [diffSection, setDiffSection] = useState<SectionState<FileDiff[]>>(idle);
   const [diffScope, setDiffScope] = useState<DiffScope>("all");
@@ -375,25 +293,6 @@ export function WorkspacePanel({
       setActiveTab("files");
     });
   }, [workspaceId, activeRoot, withRepoPrefix, openFile, addRecentFile, setActiveTab]);
-
-  // Fetch OS run-config once — it's a pure constant on the Rust side
-  useEffect(() => {
-    fetchRunConfig().then(setRunConfig);
-  }, []);
-
-  const fetchNpm = useCallback(() => {
-    setNpmSection({ status: "loading", data: null, error: null });
-    fetchNpmScripts(activeRoot, remoteHost)
-      .then((data) => setNpmSection({ status: "done", data, error: null }))
-      .catch((e) => setNpmSection({ status: "error", data: null, error: parseError(e) }));
-  }, [activeRoot, remoteHost]);
-
-  const fetchMake = useCallback(() => {
-    setMakeSection({ status: "loading", data: null, error: null });
-    fetchMakeTargets(activeRoot, remoteHost)
-      .then((data) => setMakeSection({ status: "done", data, error: null }))
-      .catch((e) => setMakeSection({ status: "error", data: null, error: parseError(e) }));
-  }, [activeRoot, remoteHost]);
 
   const fetchGitStatus = useCallback(() => {
     withRepoPrefix(
@@ -544,12 +443,8 @@ export function WorkspacePanel({
     [activeRoot, remoteHost, fetchGitStatus, fetchGitDiff],
   );
 
-  // On workspace change: reset everything and auto-fetch npm (it starts expanded)
+  // On workspace change: reset everything
   useEffect(() => {
-    setFilter("");
-    setSelectedSkill(null);
-    setCollapsedGroups(new Set(["make"]));
-    setMakeSection(idle());
     setGitStatus({});
     setDiffSection(idle());
     setDiffScope("all");
@@ -561,28 +456,16 @@ export function WorkspacePanel({
     // can't repopulate diffSection after this reset.
     diffRequestIdRef.current++;
     stagedRequestIdRef.current++;
-    fetchNpm();
     // Defer git status so it doesn't compete with the initial render
     const t = setTimeout(fetchGitStatus, 300);
     return () => clearTimeout(t);
-  }, [fetchNpm, fetchGitStatus]);
+  }, [fetchGitStatus]);
 
   useEffect(() => {
-    if (activeTab === "skills") {
-      viewSkills(workspaceId, folder, remoteHost ?? null);
-    }
     if (activeTab === "diff") {
       fetchGitDiff();
     }
-  }, [activeTab, viewSkills, workspaceId, folder, remoteHost, fetchGitDiff]);
-
-  useEffect(() => {
-    if (!selectedSkill) return;
-    const skill = skillRows.find((r) => r.name === selectedSkill);
-    if (!skill) return;
-    const scope = skillScope(skill);
-    loadSkillContent(skill.name, scope, folder, remoteHost ?? null);
-  }, [selectedSkill, skillRows, folder, remoteHost, loadSkillContent]);
+  }, [activeTab, fetchGitDiff]);
 
   // Watch local filesystem for changes and refresh git data automatically
   useEffect(() => {
@@ -628,36 +511,6 @@ export function WorkspacePanel({
     };
   }, [remoteHost, activeTab]);
 
-  const handleToggleSection = (section: "npm" | "make") => {
-    const wasCollapsed = collapsedGroups.has(section);
-    setCollapsedGroups((prev) => {
-      const next = new Set(prev);
-      next.has(section) ? next.delete(section) : next.add(section);
-      return next;
-    });
-    if (wasCollapsed) {
-      if (section === "npm" && npmSection.status === "idle") fetchNpm();
-      if (section === "make" && makeSection.status === "idle") fetchMake();
-    }
-  };
-
-  const handleOpenJetBrains = async (path: string = folder) => {
-    const launchedFor = workspaceId;
-    setJbError(null);
-    try {
-      await openInJetBrains(path, remoteHost ?? null);
-      if (jbWorkspaceRef.current !== launchedFor) return;
-      if (remoteHost) {
-        if (jbHintTimerRef.current) clearTimeout(jbHintTimerRef.current);
-        setJbHint(true);
-        jbHintTimerRef.current = setTimeout(() => setJbHint(false), 6000);
-      }
-    } catch (e) {
-      if (jbWorkspaceRef.current !== launchedFor) return;
-      setJbError(parseError(e));
-    }
-  };
-
   // Named equivalent of dragging a file onto a terminal pane (FileExplorer's
   // drag-to-terminal, quoted the same way by `quotePathForShell`) — reaches
   // the target pane through the same session-scoped window event Terminal.tsx
@@ -687,67 +540,11 @@ export function WorkspacePanel({
 
   const handleInsertIntoTerminal = (path: string) => dispatchInsertText(quotePathForShell(path));
 
-  // The skill name (and plugin name) come from a directory name inside the
-  // opened workspace or plugin cache — attacker-controlled if the repo itself
-  // is untrusted — so both are stripped of control characters the same way a
-  // dropped file path is before it reaches the PTY (an embedded newline would
-  // otherwise auto-submit as a command). A plugin skill invokes as
-  // /<plugin>:<name>, not /<name> — Claude Code namespaces plugin commands.
-  const handleInsertSkillIntoTerminal = (skill: MergedSkill) => {
-    const name = stripControlChars(skill.name);
-    const scope = skillScope(skill);
-    const command = scope === "plugin" && skill.plugin?.plugin ? `${stripControlChars(skill.plugin.plugin)}:${name}` : name;
-    dispatchInsertText(`/${command}`);
-  };
-
-  const resolveSkillDir = (scope: "user" | "project" | "plugin", name: string) =>
-    resolveSkillPath(folder, scope, name);
-
-  const handleOpenSkillInEditor = (scope: "user" | "project" | "plugin", name: string) => {
-    resolveSkillDir(scope, name)
-      .then((dir) => openPath(`${dir}/SKILL.md`))
-      .catch(() => toast.error("Couldn't open skill"));
-  };
-
-  const handleRevealSkillInFolder = (scope: "user" | "project" | "plugin", name: string) => {
-    resolveSkillDir(scope, name)
-      .then((dir) => revealItemInDir(dir))
-      .catch(() => toast.error("Couldn't reveal skill"));
-  };
-
-  const runInvocation = (
-    name: string,
-    invocation: string,
-    target: (spec: PaneCommandSpec) => void = onRunScript,
-    root: string = activeRoot,
-  ) => {
-    const spec = buildScriptInvocation(name, invocation, { remoteHost, folder: root, runConfig, env: effectiveEnv });
-    if (spec) target(spec);
-  };
-
-  const handleRun = (type: "npm" | "make", name: string) => {
-    const pm = npmSection.data?.package_manager ?? "npm";
-    const invocation = type === "make" ? `make ${name}` : `${pm} run ${name}`;
-    runInvocation(name, invocation);
-  };
-
-  const handleAddLog = (command: string) => runInvocation(command, command, onRunLog);
-
-  const q = filter.toLowerCase();
-  const filteredScripts = npmSection.data?.scripts.filter((s) => s.name.toLowerCase().includes(q)) ?? [];
-  const filteredTargets = makeSection.data?.filter((t) => t.toLowerCase().includes(q)) ?? [];
-
   const changedFileCount = Object.keys(gitStatus ?? {}).length;
   const tabs = useMemo(
     () => TABS.map((t) => (t.id === "diff" ? { ...t, badge: changedFileCount } : t)),
     [changedFileCount],
   );
-
-  const bothDoneEmpty =
-    npmSection.status === "done" &&
-    makeSection.status === "done" &&
-    filteredScripts.length === 0 &&
-    filteredTargets.length === 0;
 
   return (
     <aside aria-label="Workspace tools" className="flex h-full shrink-0 flex-col overflow-hidden bg-card/40" style={{ width }}>
@@ -756,141 +553,11 @@ export function WorkspacePanel({
         activeTab={activeTab}
         onSelect={(tab) => setActiveTab(tab as Tab)}
         collapsed={shouldCollapseTabRail(width)}
-        utility={
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <button
-                type="button"
-                onClick={() => handleOpenJetBrains()}
-                aria-label="Open in JetBrains"
-                className="flex shrink-0 items-center rounded-md p-1.5 text-subtle-foreground transition-colors hover:bg-surface-1 hover:text-foreground"
-              >
-                <JetBrainsIcon className="size-3.5 shrink-0" />
-              </button>
-            </TooltipTrigger>
-            <TooltipContent>
-              {remoteHost ? `Open in JetBrains Gateway (${remoteHost})` : "Open in JetBrains"}
-            </TooltipContent>
-          </Tooltip>
-        }
       />
       {roots.length > 1 && (
         <RootSwitcher roots={roots} activeRoot={activeRoot} onSelect={setStoredRoot} />
       )}
       <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
-      {jbError && <ErrorBanner message={jbError} onDismiss={() => setJbError(null)} wrap />}
-      {jbHint && (
-        <div className="mx-3 mb-1 mt-2 shrink-0 rounded-md border border-border bg-muted/20 px-2 py-1.5">
-          <p className="font-mono text-xs leading-relaxed text-muted-foreground">
-            Gateway opened. New Connection → SSH:<br />
-            <span className="text-foreground">{remoteHost}</span>
-            <br />
-            <span className="text-foreground">{folder}</span>
-          </p>
-        </div>
-      )}
-
-      {/* Run tab — scripts, make targets and ad-hoc log panes */}
-      <div
-        {...tabPanelProps("run")}
-        className={cn("flex min-h-0 flex-col overflow-hidden", activeTab === "run" ? "flex-1" : "hidden")}
-      >
-        <PanelHeader title="Scripts" />
-        <div className="shrink-0 px-3 pb-1 pt-2">
-          <div className="flex items-center gap-1.5 rounded-md border border-border bg-muted/20 px-2 py-1 focus-ring">
-            <Search className="size-2.5 shrink-0 text-subtle-foreground" />
-            <input
-              id="tools-filter"
-              aria-label="Filter scripts"
-              type="text"
-              value={filter}
-              onChange={(e) => setFilter(e.target.value)}
-              placeholder="Filter…"
-              className="min-w-0 flex-1 bg-transparent font-mono text-xs text-foreground outline-none placeholder:text-subtle-foreground"
-            />
-          </div>
-        </div>
-        <div className="flex-1 overflow-y-auto">
-          <div className="flex flex-col gap-2 px-2 py-2">
-            {bothDoneEmpty ? (
-              filter ? (
-                <EmptyState icon={Search} title="No matches." description="Try a different filter." />
-              ) : (
-                <EmptyState
-                  icon={Play}
-                  title="No scripts or make targets found."
-                  description="Add a package.json script or a Makefile target, then refresh."
-                  action={{ label: "Refresh", onClick: () => { fetchNpm(); fetchMake(); } }}
-                />
-              )
-            ) : (
-              <>
-                <ToolSection
-                  label={`${npmSection.data?.package_manager ?? "npm"} scripts`}
-                  status={npmSection.status}
-                  error={npmSection.error}
-                  collapsed={collapsedGroups.has("npm") && !filter}
-                  isEmpty={filteredScripts.length === 0}
-                  emptyLabel={filter ? "No matches." : "No scripts."}
-                  onToggle={() => handleToggleSection("npm")}
-                  onRetry={fetchNpm}
-                >
-                  {filteredScripts.map((script) => (
-                    <ToolItem
-                      key={script.name}
-                      label={script.name}
-                      title={script.command}
-                      onClick={() => handleRun("npm", script.name)}
-                    />
-                  ))}
-                </ToolSection>
-
-                <ToolSection
-                  label="make targets"
-                  status={makeSection.status}
-                  error={makeSection.error}
-                  collapsed={collapsedGroups.has("make") && !filter}
-                  isEmpty={filteredTargets.length === 0}
-                  emptyLabel={filter ? "No matches." : "No targets."}
-                  onToggle={() => handleToggleSection("make")}
-                  onRetry={fetchMake}
-                >
-                  {filteredTargets.map((target) => (
-                    <ToolItem
-                      key={target}
-                      label={target}
-                      onClick={() => handleRun("make", target)}
-                    />
-                  ))}
-                </ToolSection>
-              </>
-            )}
-            <AddLogPaneField onAdd={handleAddLog} />
-          </div>
-        </div>
-      </div>
-
-      {/* Config tab — account, workspace env, setup/run commands */}
-      <div
-        {...tabPanelProps("config")}
-        className={cn("flex min-h-0 flex-1 flex-col overflow-y-auto", activeTab !== "config" && "hidden")}
-      >
-        <PanelHeader title="Configuration" />
-        <div className="flex flex-col gap-2 px-2 py-2">
-          <AccountPicker
-            remoteHost={remoteHost}
-            value={launchDefaults?.accountId}
-            onChange={(id) => void updateLaunchDefaults(workspaceId, { ...launchDefaults, accountId: id || undefined })}
-          />
-          <WorkspaceConfigPanel
-            workspaceId={workspaceId}
-            folder={folder}
-            remoteHost={remoteHost}
-            onRun={(name, invocation) => runInvocation(name, invocation, onRunScript, folder)}
-          />
-        </div>
-      </div>
-
       {/* Files tab — kept mounted so navigation state survives tab switches */}
       <div
         {...tabPanelProps("files")}
@@ -910,7 +577,6 @@ export function WorkspacePanel({
             gitStatus={gitStatus}
             recentFiles={recentFiles}
             onShowDiff={jumpToDiff}
-            onOpenInJetBrains={handleOpenJetBrains}
             onInsertIntoTerminal={handleInsertIntoTerminal}
           />
         </ErrorBoundary>
@@ -929,42 +595,6 @@ export function WorkspacePanel({
             refreshToken={gitPanelRefreshToken}
           />
         </ErrorBoundary>
-      </div>
-      {/* Skills tab */}
-      <div
-        {...tabPanelProps("skills")}
-        className={cn("flex min-h-0 flex-1 flex-col overflow-hidden", activeTab !== "skills" && "hidden")}
-      >
-        <PanelHeader title="Skill library" />
-        {selectedSkill ? (
-          (() => {
-            const skill = skillRows.find((r) => r.name === selectedSkill);
-            if (!skill) return null;
-            const scope = skillScope(skill);
-            const key = skillContentKey(skill.name, scope, folder, remoteHost ?? null);
-            const entry = skillContent[key];
-            return (
-              <SkillDetail
-                skill={skill}
-                scope={scope}
-                content={entry?.markdown ?? ""}
-                contentStatus={entry?.status ?? "loading"}
-                canOpenLocally={!remoteHost}
-                onBack={() => setSelectedSkill(null)}
-                onOpenInEditor={() => handleOpenSkillInEditor(scope, skill.name)}
-                onRevealInFolder={() => handleRevealSkillInFolder(scope, skill.name)}
-                onInsertIntoTerminal={() => handleInsertSkillIntoTerminal(skill)}
-              />
-            );
-          })()
-        ) : (
-          <SkillList
-            rows={skillRows}
-            status={skillStatus}
-            onSelect={setSelectedSkill}
-            onRefresh={() => refreshSkills(workspaceId, folder, remoteHost ?? null)}
-          />
-        )}
       </div>
       {/* Diff tab — uncommitted working-tree changes for the selected root */}
       <div

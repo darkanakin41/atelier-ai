@@ -1,12 +1,14 @@
 import { useMemo, useRef, useState, type KeyboardEvent } from "react";
-import { Flag, Maximize2, Plus, SquareTerminal } from "lucide-react";
+import { Flag, Maximize2, SquareTerminal } from "lucide-react";
 import { IconButton } from "@/components/atoms/IconButton";
+import { NewSessionSplitButton } from "@/components/molecules/NewSessionSplitButton";
 import { StatusDot } from "@/components/atoms/StatusDot";
 import { ATTENTION_BUTTON_CLASSES } from "@/lib/attentionButtonClasses";
 import { statusDescription } from "@/lib/sessionStatus";
 import { nextSessionIndex, sessionStripMeta } from "@/lib/sessionStrip";
 import type { SessionStripItem } from "@/lib/sessionStrip";
 import { cn } from "@/lib/utils";
+import type { AgentId } from "@/lib/agents";
 
 export type { SessionStripItem } from "@/lib/sessionStrip";
 
@@ -14,7 +16,8 @@ type Props = {
   items: SessionStripItem[];
   activeSessionId?: string;
   onSelect: (sessionId: string) => void;
-  onNewAgent?: () => void;
+  onNewAgent?: (agentId: AgentId) => void;
+  defaultAgentId?: AgentId;
   onNewTerminal?: () => void;
   onOpenQueue?: () => void;
   attentionCount?: number;
@@ -32,6 +35,7 @@ export function SessionStrip({
   activeSessionId,
   onSelect,
   onNewAgent,
+  defaultAgentId,
   onNewTerminal,
   onOpenQueue,
   attentionCount,
@@ -154,7 +158,7 @@ export function SessionStrip({
             {attentionCount} need you
           </button>
         )}
-        {onNewAgent && <IconButton icon={Plus} label="New agent session" size="md" onClick={onNewAgent} />}
+        {onNewAgent && defaultAgentId && <NewSessionSplitButton defaultAgentId={defaultAgentId} onNewSession={onNewAgent} />}
         {onNewTerminal && (
           <IconButton icon={SquareTerminal} label="New terminal" size="md" onClick={onNewTerminal} />
         )}

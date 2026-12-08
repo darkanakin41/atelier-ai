@@ -43,6 +43,11 @@ vi.mock("@/store/remoteBrowsePaths", () => ({
   useRemoteBrowsePaths: (sel: (s: typeof mockRemoteBrowsePaths) => unknown) => sel(mockRemoteBrowsePaths),
 }));
 
+const mockMachineProfiles = vi.hoisted(() => ({ load: vi.fn() }));
+vi.mock("@/store/machineProfiles", () => ({
+  useMachineProfiles: (sel: (s: typeof mockMachineProfiles) => unknown) => sel(mockMachineProfiles),
+}));
+
 const mockHighlight = vi.hoisted(() => ({ getHljs: vi.fn(() => Promise.resolve()) }));
 vi.mock("@/lib/highlight", () => ({ getHljs: mockHighlight.getHljs }));
 
@@ -63,13 +68,14 @@ describe("useAppBootstrap", () => {
     expect(mockStore.load).toHaveBeenCalledOnce();
   });
 
-  it("loads settings, claude accounts, ssh hosts, recent files, and checks agent availability on mount", () => {
+  it("loads settings, claude accounts, ssh hosts, machine profiles, recent files, and checks agent availability on mount", () => {
     renderHook(() => useAppBootstrap());
     expect(mockSettings.load).toHaveBeenCalledOnce();
     expect(mockClaudeAccounts.load).toHaveBeenCalledOnce();
     expect(mockRecentFiles.load).toHaveBeenCalledOnce();
     expect(mockSessionMru.load).toHaveBeenCalledOnce();
     expect(mockSshHosts.load).toHaveBeenCalledOnce();
+    expect(mockMachineProfiles.load).toHaveBeenCalledOnce();
     expect(mockRemoteBrowsePaths.load).toHaveBeenCalledOnce();
     expect(mockAgentAvailability.checkAvailability).toHaveBeenCalledOnce();
   });

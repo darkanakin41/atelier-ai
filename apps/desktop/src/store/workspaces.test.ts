@@ -47,7 +47,6 @@ const {
   findOrCreateProjectByFolder,
   useSessionStatusMap,
   useSessionUnreadMap,
-  useWorkspaceStatusSignatures,
   useOpenWorkspaceIds,
   useActiveSessionAccountId,
 } = await import("./workspaces");
@@ -224,7 +223,7 @@ describe("useWorkspaces.load", () => {
     });
     await useWorkspaces.getState().load();
     const s = useWorkspaces.getState();
-    expect(s.restorable.w1).toEqual({ root: { type: "leaf", kind: "agent", name: "build" }, activeIndex: 0 });
+    expect(s.restorable.w1).toEqual({ root: { type: "leaf", kind: "agent", name: "build", agentId: "claude" }, activeIndex: 0 });
     expect(s.layouts.w1.root).toBeNull();
     expect(s.layouts.w1.activeSessionId).toBe("");
   });
@@ -259,7 +258,7 @@ describe("useWorkspaces.load", () => {
     });
     await useWorkspaces.getState().load();
     expect(useWorkspaces.getState().restorable.w1).toEqual({
-      root: { type: "leaf", kind: "agent", name: "build" },
+      root: { type: "leaf", kind: "agent", name: "build", agentId: "claude" },
       activeIndex: 0,
     });
   });
@@ -515,57 +514,6 @@ describe("useWorkspaces.rename", () => {
 
     await useWorkspaces.getState().rename("ws-1", "Renamed");
     expect(useWorkspaces.getState().workspaces[0].name).toBe("Renamed");
-  });
-});
-
-// --- updateConfig() ---
-
-describe("useWorkspaces.updateConfig", () => {
-  it("updates env locally without calling backend", async () => {
-    const ws = makeWs({ id: "ws-1" });
-    useWorkspaces.setState({ workspaces: [ws] } as Parameters<typeof useWorkspaces.setState>[0]);
-
-    await useWorkspaces.getState().updateConfig("ws-1", { env: { KEY: "value" } });
-
-    expect(useWorkspaces.getState().workspaces[0].env).toEqual({ KEY: "value" });
-  });
-
-  it("clears env when an empty object is passed", async () => {
-    const ws = makeWs({ id: "ws-1", env: { A: "1" } });
-    useWorkspaces.setState({ workspaces: [ws] } as Parameters<typeof useWorkspaces.setState>[0]);
-
-    await useWorkspaces.getState().updateConfig("ws-1", { env: {} });
-    expect(useWorkspaces.getState().workspaces[0].env).toBeUndefined();
-  });
-
-  it("sets setup and run commands", async () => {
-    const ws = makeWs({ id: "ws-1" });
-    useWorkspaces.setState({ workspaces: [ws] } as Parameters<typeof useWorkspaces.setState>[0]);
-
-    await useWorkspaces.getState().updateConfig("ws-1", { setup: "npm install", run: "npm run dev" });
-
-    const updated = useWorkspaces.getState().workspaces[0];
-    expect(updated.setup).toBe("npm install");
-    expect(updated.run).toBe("npm run dev");
-  });
-
-  it("clears setup and run when omitted", async () => {
-    const ws = makeWs({ id: "ws-1", setup: "npm install", run: "npm run dev" });
-    useWorkspaces.setState({ workspaces: [ws] } as Parameters<typeof useWorkspaces.setState>[0]);
-
-    await useWorkspaces.getState().updateConfig("ws-1", {});
-
-    const updated = useWorkspaces.getState().workspaces[0];
-    expect(updated.setup).toBeUndefined();
-    expect(updated.run).toBeUndefined();
-  });
-
-  it("marks the workspace as migrated", async () => {
-    const ws = makeWs({ id: "ws-1" });
-    useWorkspaces.setState({ workspaces: [ws] } as Parameters<typeof useWorkspaces.setState>[0]);
-
-    await useWorkspaces.getState().updateConfig("ws-1", {});
-    expect(useWorkspaces.getState().workspaces[0].configMigrated).toBe(true);
   });
 });
 
@@ -926,8 +874,67 @@ describe("useWorkspaces.open rehydrate", () => {
     expect(afterSecond.restorable.w1).toBeUndefined();
   });
 
+  it("gives panes saved before per-pane agents their workspace's agent", async () => {
+    seedStore({
+      workspaces: [{ id: "w1", name: "W1", folder: "/w1", agentId: "opencode", projectId: "p1", createdAt: 1, sessionCount: 0 }],
+      "saved-sessions": {
+        w1: {
+          root: {
+            type: "split", direction: "horizontal", sizes: [0.5, 0.5],
+            children: [
+              { type: "leaf", kind: "agent" },
+              { type: "leaf", kind: "terminal" },
+            ],
+          },
+          activeIndex: 0,
+        },
+      },
+    });
+    await useWorkspaces.getState().load();
+    useWorkspaces.getState().open("w1");
+    const leaves = collectLeaves(useWorkspaces.getState().layouts.w1.root);
+    expect(leaves[0].session.agentId).toBe("opencode");
+    expect(leaves[1].session.agentId).toBeUndefined();
+  });
+
+  it("migrates an un-opened workspace's panes at load, so a later default change does not re-route them", async () => {
+    seedStore({
+      workspaces: [{ id: "w1", name: "W1", folder: "/w1", agentId: "claude", projectId: "p1", createdAt: 1, sessionCount: 0 }],
+      "saved-sessions": { w1: { root: { type: "leaf", kind: "agent" }, activeIndex: 0 } },
+    });
+    await useWorkspaces.getState().load();
+    await useWorkspaces.getState().updateAgent("w1", "opencode");
+    useWorkspaces.getState().open("w1");
+    expect(collectLeaves(useWorkspaces.getState().layouts.w1.root)[0].session.agentId).toBe("claude");
+  });
+
+  it("restores a Claude pane and an OpenCode pane side by side in one workspace", async () => {
+    seedStore({
+      workspaces: [{ id: "w1", name: "W1", folder: "/w1", agentId: "claude", projectId: "p1", createdAt: 1, sessionCount: 0 }],
+      "saved-sessions": {
+        w1: {
+          root: {
+            type: "split", direction: "horizontal", sizes: [0.5, 0.5],
+            children: [
+              { type: "leaf", kind: "agent", agentId: "claude", claudeSessionId: "c-1", claudeSessionStarted: true },
+              { type: "leaf", kind: "agent", agentId: "opencode", claudeSessionId: "o-1", claudeSessionStarted: true },
+            ],
+          },
+          activeIndex: 0,
+        },
+      },
+    });
+    await useWorkspaces.getState().load();
+    useWorkspaces.getState().open("w1");
+    const sessions = collectLeaves(useWorkspaces.getState().layouts.w1.root).map((l) => l.session);
+    expect(sessions.map((s) => [s.agentId, s.claudeSessionId, s.claudeSessionStarted])).toEqual([
+      ["claude", "c-1", true],
+      ["opencode", "o-1", true],
+    ]);
+  });
+
   it("persistSessions keeps an un-opened workspace's blueprint intact", async () => {
-    const w2Blueprint = { root: { type: "leaf", kind: "agent", name: "keep" }, activeIndex: 0 };
+    const w2Blueprint = { root: { type: "leaf", kind: "agent", name: "keep", agentId: "claude" }, activeIndex: 0 };
     seedStore({
       workspaces: [
         { id: "w1", name: "W1", folder: "/w1", agentId: "claude", createdAt: 1, sessionCount: 0 },
@@ -1149,6 +1156,58 @@ describe("tree layout actions", () => {
     expect(leaves.some((l) => l.session.kind === "terminal")).toBe(true);
   });
 
+  it("addSession gives a new agent pane the workspace's default agent", () => {
+    const id = seedActiveWorkspace();
+    useWorkspaces.getState().addSession(id);
+    expect(leavesOf(id)[0].session.agentId).toBe("claude");
+  });
+
+  it("addSession opens an agent other than the default when one is picked", () => {
+    const id = seedActiveWorkspace();
+    useWorkspaces.getState().addSession(id);
+    useWorkspaces.getState().addSession(id, undefined, undefined, "opencode");
+    expect(leavesOf(id).map((l) => l.session.agentId)).toEqual(["claude", "opencode"]);
+  });
+
+  it("addTerminalSession carries no agent", () => {
+    const id = seedActiveWorkspace();
+    useWorkspaces.getState().addTerminalSession(id);
+    expect(leavesOf(id)[0].session.agentId).toBeUndefined();
+  });
+
+  it("splitPane gives the new agent pane the agent of the pane it splits", () => {
+    const id = seedActiveWorkspace();
+    useWorkspaces.getState().addSession(id, undefined, undefined, "opencode");
+    const first = leavesOf(id)[0].session.sessionId;
+    useWorkspaces.getState().splitPane(id, first, "horizontal", "agent");
+    expect(leavesOf(id).map((l) => l.session.agentId)).toEqual(["opencode", "opencode"]);
+  });
+
+  it("splitPane off a terminal pane falls back to the workspace's default agent", () => {
+    const id = seedActiveWorkspace();
+    useWorkspaces.getState().addTerminalSession(id);
+    const first = leavesOf(id)[0].session.sessionId;
+    useWorkspaces.getState().splitPane(id, first, "horizontal", "agent");
+    expect(leavesOf(id)[1].session.agentId).toBe("claude");
+  });
+
+  it("persists each pane's agent in the restore blueprint", () => {
+    const id = seedActiveWorkspace();
+    useWorkspaces.getState().addSession(id);
+    useWorkspaces.getState().addSession(id, undefined, undefined, "opencode");
+    const saved = lastSavedSessions()[id];
+    expect(saved.root.children.map((c: { agentId?: string }) => c.agentId)).toEqual(["claude", "opencode"]);
+  });
+
+  it("changing the workspace's default agent leaves existing panes on their agent", async () => {
+    const id = seedActiveWorkspace();
+    useWorkspaces.getState().addSession(id);
+    await useWorkspaces.getState().updateAgent(id, "opencode");
+    expect(leavesOf(id)[0].session.agentId).toBe("claude");
+    useWorkspaces.getState().addSession(id);
+    expect(leavesOf(id)[1].session.agentId).toBe("opencode");
+  });
+
   it("runScript creates a script-kind leaf carrying the invocation", () => {
     const id = seedActiveWorkspace();
     useWorkspaces.getState().runScript(id, { name: "dev", command: "pnpm", args: ["run", "dev"], cwd: "/repo" });
@@ -1241,65 +1300,6 @@ describe("tree layout actions", () => {
     vi.advanceTimersByTime(900);
     expect(mockSet.mock.calls.map(([k]) => k)).toContain("saved-sessions");
     vi.useRealTimers();
-  });
-
-  it("addLogSession creates a log-kind leaf carrying the invocation", () => {
-    const id = seedActiveWorkspace();
-    useWorkspaces.getState().addLogSession(id, { name: "tail", command: "pwsh.exe", args: ["-Command", "tail -f build.log"], cwd: "/repo" });
-    const leaf = leavesOf(id)[0];
-    expect(leaf.session.kind).toBe("log");
-    expect(leaf.session.name).toBe("tail");
-    expect(leaf.session.logCommand).toBe("pwsh.exe");
-    expect(leaf.session.logArgs).toEqual(["-Command", "tail -f build.log"]);
-    expect(leaf.session.logCwd).toBe("/repo");
-  });
-
-  it("addLogSession carries a remote invocation/folder onto the session for later rebuilding (#422)", () => {
-    const id = seedActiveWorkspace();
-    useWorkspaces.getState().addLogSession(id, {
-      name: "tail",
-      command: "ssh",
-      args: ["-t", "host", "bash -s"],
-      cwd: undefined,
-      stdin: "export FOO='bar'; cd '/repo' && tail -f build.log\n",
-      invocation: "tail -f build.log",
-      folder: "/repo",
-    });
-    const leaf = leavesOf(id)[0];
-    expect(leaf.session.logInvocation).toBe("tail -f build.log");
-    expect(leaf.session.logFolder).toBe("/repo");
-  });
-
-  it("addLogSession splits the whole root, not the focused leaf, and focuses the new pane", () => {
-    const id = seedActiveWorkspace();
-    useWorkspaces.getState().addSession(id); // seed an existing agent pane, focused
-    useWorkspaces.getState().addLogSession(id, { name: "tail", command: "pwsh.exe", args: [], cwd: "/repo" });
-    expect(layoutOf(id).root?.type).toBe("split");
-    const leaves = leavesOf(id);
-    expect(leaves).toHaveLength(2);
-    expect(layoutOf(id).activeSessionId).toBe(leaves.find((l) => l.session.kind === "log")?.session.sessionId);
-  });
-
-  it("addLogSession always creates a new pane, even with a duplicate command", () => {
-    const id = seedActiveWorkspace();
-    useWorkspaces.getState().addLogSession(id, { name: "tail", command: "pwsh.exe", args: [], cwd: "/repo" });
-    useWorkspaces.getState().addLogSession(id, { name: "tail", command: "pwsh.exe", args: [], cwd: "/repo" });
-    expect(leavesOf(id)).toHaveLength(2);
-  });
-
-  it("addLogSession is a no-op for a workspace absent from layouts", () => {
-    seedActiveWorkspace();
-    const layoutsBefore = useWorkspaces.getState().layouts;
-    const workspacesBefore = useWorkspaces.getState().workspaces;
-
-    expect(() =>
-      useWorkspaces
-        .getState()
-        .addLogSession("nonexistent-workspace-id", { name: "tail", command: "pwsh.exe", args: [], cwd: "/repo" }),
-    ).not.toThrow();
-
-    expect(useWorkspaces.getState().layouts).toBe(layoutsBefore);
-    expect(useWorkspaces.getState().workspaces).toBe(workspacesBefore);
   });
 
   describe("openFile", () => {
@@ -1599,14 +1599,6 @@ describe("tree layout actions", () => {
       expect(useWorkspaces.getState().lastFocusedTerminalPane[id]).toBe(ptyIdFor({ sessionId: script }));
     });
 
-    it("addLogSession does not update the tracker (log panes are read-only)", () => {
-      const id = seedActiveWorkspace();
-      useWorkspaces.getState().addSession(id);
-      const agent = leavesOf(id)[0].session.sessionId;
-      useWorkspaces.getState().addLogSession(id, { name: "watch", command: "npm", args: ["run", "watch"], cwd: undefined });
-      expect(useWorkspaces.getState().lastFocusedTerminalPane[id]).toBe(ptyIdFor({ sessionId: agent }));
-    });
-
     it("closing a non-tracked pane leaves the tracker untouched", () => {
       const id = seedActiveWorkspace();
       useWorkspaces.getState().addSession(id);
@@ -1692,24 +1684,6 @@ describe("tree layout actions", () => {
 
       await useWorkspaces.getState().remove(id);
       expect(Object.prototype.hasOwnProperty.call(useWorkspaces.getState().previewUrls, id)).toBe(false);
-    });
-
-    it("removing a workspace clears its panel-reveal-request entry", async () => {
-      const id = seedActiveWorkspace();
-      useWorkspaces.getState().revealPanel(id);
-      expect(useWorkspaces.getState().panelRevealRequest[id]).toBeGreaterThan(0);
-
-      await useWorkspaces.getState().remove(id);
-      expect(Object.prototype.hasOwnProperty.call(useWorkspaces.getState().panelRevealRequest, id)).toBe(false);
-    });
-
-    it("removing a workspace clears its env-edit-request entry", async () => {
-      const id = seedActiveWorkspace();
-      useWorkspaces.getState().requestEnvEdit(id);
-      expect(useWorkspaces.getState().envEditRequest[id]).toBeGreaterThan(0);
-
-      await useWorkspaces.getState().remove(id);
-      expect(Object.prototype.hasOwnProperty.call(useWorkspaces.getState().envEditRequest, id)).toBe(false);
     });
 
     it("removing a workspace clears its recent-files entry", async () => {
@@ -2831,40 +2805,6 @@ describe("tree layout actions", () => {
     });
   });
 
-  describe("revealPanel", () => {
-    it("bumps panelRevealRequest[workspaceId] so the app shell can uncollapse the panel", () => {
-      const id = seedActiveWorkspace();
-      const before = useWorkspaces.getState().panelRevealRequest[id] ?? 0;
-      useWorkspaces.getState().revealPanel(id);
-      expect(useWorkspaces.getState().panelRevealRequest[id]).toBeGreaterThan(before);
-    });
-
-    it("tracks separate workspaces independently", () => {
-      const idA = seedActiveWorkspace();
-      const idB = seedActiveWorkspace();
-      useWorkspaces.getState().revealPanel(idA);
-      expect(useWorkspaces.getState().panelRevealRequest[idA]).toBe(1);
-      expect(useWorkspaces.getState().panelRevealRequest[idB] ?? 0).toBe(0);
-    });
-  });
-
-  describe("requestEnvEdit (#334)", () => {
-    it("bumps envEditRequest[workspaceId] so the config panel can enter edit mode", () => {
-      const id = seedActiveWorkspace();
-      const before = useWorkspaces.getState().envEditRequest[id] ?? 0;
-      useWorkspaces.getState().requestEnvEdit(id);
-      expect(useWorkspaces.getState().envEditRequest[id]).toBeGreaterThan(before);
-    });
-
-    it("tracks separate workspaces independently", () => {
-      const idA = seedActiveWorkspace();
-      const idB = seedActiveWorkspace();
-      useWorkspaces.getState().requestEnvEdit(idA);
-      expect(useWorkspaces.getState().envEditRequest[idA]).toBe(1);
-      expect(useWorkspaces.getState().envEditRequest[idB] ?? 0).toBe(0);
-    });
-  });
-
   describe("setAttachHoverTarget (#328)", () => {
     it("sets attachHoverPtyId to the given pty id", () => {
       useWorkspaces.getState().setAttachHoverTarget("pty-1");
@@ -2982,19 +2922,6 @@ describe("persist side effects", () => {
     expect(mockSet.mock.calls.map(([k]) => k)).toContain("saved-sessions");
     const saved = setLastCallFor("saved-sessions");
     expect(saved["ws-1"].root).toBeNull();
-  });
-
-  it("persistSessions keeps log leaves in the saved blueprint, unlike script", () => {
-    const ws = makeWs({ id: "ws-1" });
-    useWorkspaces.setState({ workspaces: [ws] } as Parameters<typeof useWorkspaces.setState>[0]);
-    useWorkspaces.getState().open("ws-1");
-    mockSet.mockClear();
-
-    useWorkspaces.getState().addLogSession("ws-1", { name: "tail", command: "pwsh.exe", args: ["-Command", "tail -f build.log"], cwd: "/repo" });
-
-    expect(mockSet.mock.calls.map(([k]) => k)).toContain("saved-sessions");
-    const saved = setLastCallFor("saved-sessions");
-    expect(saved["ws-1"].root).toEqual(expect.objectContaining({ type: "leaf", kind: "log" }));
   });
 
   it("openFile persists synchronously on the new-pane path with an updated sessionCount cache", () => {
@@ -3260,7 +3187,7 @@ describe("persist side effects", () => {
   });
 
   it("remove on a never-opened workspace prunes it from saved-sessions while writing the survivor verbatim", async () => {
-    const w2Blueprint = { root: { type: "leaf", kind: "agent", name: "keep" }, activeIndex: 0 };
+    const w2Blueprint = { root: { type: "leaf", kind: "agent", name: "keep", agentId: "claude" }, activeIndex: 0 };
     seedStore({
       workspaces: [
         { id: "w1", name: "W1", folder: "/w1", agentId: "claude", createdAt: 1, sessionCount: 0 },
@@ -4589,34 +4516,6 @@ describe("derived selectors avoid over-invalidation (#493)", () => {
     act(() => { useWorkspaces.getState().clearSessionUnread(wsId, sid); });
     expect(result.current).not.toBe(before);
     expect(result.current[sid]).toBe(false);
-  });
-
-  it("useWorkspaceStatusSignatures keeps the same reference on an unrelated field change, a new one on a real status transition", () => {
-    const { wsId, sid } = seedWorkspaceWithSession();
-    const { result } = renderHook(() => useWorkspaceStatusSignatures());
-    const before = result.current;
-    expect(before[wsId]).toBe("working:");
-
-    act(() => { useWorkspaces.getState().markShellReady(wsId, sid); });
-    expect(result.current).toBe(before);
-
-    act(() => { useWorkspaces.getState().applySessionEvent(wsId, sid, "blocked"); });
-    expect(result.current).not.toBe(before);
-    expect(result.current[wsId]).toBe("blocked:");
-  });
-
-  // collectBlockedRows (dashboardSections.ts) reads a blocked session's name
-  // to build its row — the signature must fold that in too, or a rename on
-  // an already-blocked session would leave the "Needs you" band showing a
-  // stale name (the regression a code-review pass on #493 caught).
-  it("useWorkspaceStatusSignatures also changes reference on a session rename, so Dashboard's blocked-row name can't go stale", () => {
-    const { wsId, sid } = seedWorkspaceWithSession();
-    const { result } = renderHook(() => useWorkspaceStatusSignatures());
-    const before = result.current;
-
-    act(() => { useWorkspaces.getState().renameSession(wsId, sid, "custom name"); });
-    expect(result.current).not.toBe(before);
-    expect(result.current[wsId]).toBe("working:custom name");
   });
 
   it("useOpenWorkspaceIds keeps the same reference across a session status tick in an already-open workspace", () => {

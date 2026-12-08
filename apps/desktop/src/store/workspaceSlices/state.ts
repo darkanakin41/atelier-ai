@@ -54,15 +54,10 @@ export type Workspace = {
   agentId: AgentId;
   remoteHost?: string;
   env?: Record<string, string>;
-  // Shell commands for this workspace's "Setup" / "Run" buttons. Local-only,
-  // like env — not synced to the backend.
+  // Shell commands kept from the removed Config tab; carried through
+  // workspace export/import only. Local-only, like env.
   setup?: string;
   run?: string;
-  // True once this workspace's config (env/setup/run) has been read or
-  // written through updateConfig — gates the one-time `.atelier/config.json`
-  // legacy-file migration so it doesn't re-run (and resurrect stale values)
-  // after a user intentionally clears setup/run.
-  configMigrated?: boolean;
   launchDefaults?: LaunchOptions;
   createdAt: number;
   lastOpenedAt?: number;
@@ -246,28 +241,12 @@ export type State = {
   // is handled by the caller directly writing the persisted tab (see
   // revealWorkspacePanelTab, #403) rather than via a counter here.
   previewUrls: Record<string, string>;
-  // A bump counter the app shell watches to uncollapse the side panel — used
-  // by callers that only need "make sure the panel is visible" without also
-  // picking a specific tab (the workspace context menu's "Environment…"
-  // item, #334). Callers that also need a specific tab visible (preview,
-  // diff, files) instead call revealWorkspacePanelTab, which sets both the
-  // collapsed flag and the tab directly — seeing why in that function's
-  // comment (#403).
-  panelRevealRequest: Record<string, number>;
-  // A bump counter WorkspacePanel/WorkspaceConfigPanel watch to switch to the
-  // tools tab and drop the config panel into edit mode — lets the workspace
-  // context menu's "Environment…" item point at the one editing surface
-  // instead of opening a second dialog (#334).
-  envEditRequest: Record<string, number>;
   setDetectedPreviewUrl: (workspaceId: string, url: string) => void;
   openPreviewPane: (workspaceId: string, url?: string) => void;
-  revealPanel: (workspaceId: string) => void;
-  requestEnvEdit: (workspaceId: string) => void;
 
   load: () => Promise<void>;
   create: (input: { name: string; folder: string; folders?: string[]; agentId: AgentId; remoteHost?: string; projectId: string; env?: Record<string, string>; setup?: string; run?: string; launchDefaults?: LaunchOptions }) => Promise<string>;
   rename: (id: string, name: string) => Promise<void>;
-  updateConfig: (workspaceId: string, config: { env?: Record<string, string>; setup?: string; run?: string }) => Promise<void>;
   updateLaunchDefaults: (workspaceId: string, launchDefaults: LaunchOptions) => Promise<void>;
   updateAgent: (workspaceId: string, agentId: AgentId) => Promise<void>;
   togglePin: (id: string) => Promise<void>;
@@ -278,10 +257,9 @@ export type State = {
   clearHistory: () => Promise<void>;
 
   open: (id: string) => void;
-  addSession: (workspaceId: string, override?: LaunchOptions, initialPrompt?: string) => void;
+  addSession: (workspaceId: string, override?: LaunchOptions, initialPrompt?: string, agentId?: AgentId) => void;
   addTerminalSession: (workspaceId: string) => void;
   runScript: (workspaceId: string, spec: PaneCommandSpec) => void;
-  addLogSession: (workspaceId: string, spec: PaneCommandSpec) => void;
   openFile: (workspaceId: string, file: { name: string; path: string }) => void;
   splitPane: (
     workspaceId: string,

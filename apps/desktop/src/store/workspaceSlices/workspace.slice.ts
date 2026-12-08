@@ -6,7 +6,7 @@ import { addAndPersist } from "@/lib/addAndPersist";
 import { useRecentFiles } from "../recentFiles";
 import { useSettings } from "../settings";
 import { collectLeaves, findLeaf, replaceSession } from "@/lib/paneTree";
-import { rehydrate, migrateBlueprint, type RestorableLayout } from "@/lib/sessionRestore";
+import { rehydrate, migrateBlueprint, assignPaneAgents, type RestorableLayout } from "@/lib/sessionRestore";
 import { ptyIdFor } from "@/lib/workspaceTypes";
 import { teardownPtySession } from "@/lib/ptySessionTeardown";
 import type { Workspace, WorkspaceLayout, WorkspaceSnapshot, State } from "./state";
@@ -59,7 +59,6 @@ export function createWorkspaceSlice(
   | "load"
   | "create"
   | "rename"
-  | "updateConfig"
   | "updateLaunchDefaults"
   | "updateAgent"
   | "togglePin"
@@ -113,8 +112,9 @@ export function createWorkspaceSlice(
         const layouts: Record<string, WorkspaceLayout> = {};
         const restorable: Record<string, RestorableLayout> = {};
         for (const [id, raw] of Object.entries(savedSessions)) {
-          if (cached.some((w) => w.id === id)) {
-            const bp = migrateBlueprint(raw as RestorableLayout);
+          const ws = cached.find((w) => w.id === id);
+          if (ws) {
+            const bp = assignPaneAgents(migrateBlueprint(raw as RestorableLayout), ws.agentId);
             restorable[id] = bp;
             layouts[id] = { root: null, activeSessionId: "" };
           }
@@ -158,22 +158,6 @@ export function createWorkspaceSlice(
       await persistHistory(history);
     },
 
-    updateConfig: async (workspaceId, config) => {
-      const next = get().workspaces.map((w) =>
-        w.id === workspaceId
-          ? {
-              ...w,
-              env: config.env && Object.keys(config.env).length ? config.env : undefined,
-              setup: config.setup || undefined,
-              run: config.run || undefined,
-              configMigrated: true,
-            }
-          : w,
-      );
-      set({ workspaces: next });
-      await persistCache(next);
-    },
-
     updateLaunchDefaults: async (workspaceId, launchDefaults) => {
       const next = get().workspaces.map((w) =>
         w.id === workspaceId ? { ...w, launchDefaults } : w,
@@ -210,8 +194,6 @@ export function createWorkspaceSlice(
       const remainingLastFocused = omitKey(get().lastFocusedTerminalPane, id);
       const remainingPreviewDetections = omitKey(get().previewDetections, id);
       const remainingPreviewUrls = omitKey(get().previewUrls, id);
-      const remainingPanelRevealRequest = omitKey(get().panelRevealRequest, id);
-      const remainingEnvEditRequest = omitKey(get().envEditRequest, id);
       // A removed workspace's id is never reused, so a stale entry would
       // otherwise sit in recentFiles (and its persisted store) for the rest of
       // the app's lifetime, re-copied on every add() for any other live workspace.
@@ -239,8 +221,6 @@ export function createWorkspaceSlice(
         lastFocusedTerminalPane: remainingLastFocused,
         previewDetections: remainingPreviewDetections,
         previewUrls: remainingPreviewUrls,
-        panelRevealRequest: remainingPanelRevealRequest,
-        envEditRequest: remainingEnvEditRequest,
         activeId,
       });
       await persistCache(next);

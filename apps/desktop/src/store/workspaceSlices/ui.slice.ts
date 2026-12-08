@@ -12,20 +12,14 @@ export function createUiSlice(
   | "setWindowFocused"
   | "previewDetections"
   | "previewUrls"
-  | "panelRevealRequest"
-  | "envEditRequest"
   | "setDetectedPreviewUrl"
   | "openPreviewPane"
-  | "revealPanel"
-  | "requestEnvEdit"
 > {
   return {
     windowFocused: true,
     setWindowFocused: (focused) => set({ windowFocused: focused }),
     previewDetections: {},
     previewUrls: {},
-    panelRevealRequest: {},
-    envEditRequest: {},
 
     setDetectedPreviewUrl: (workspaceId, url) => {
       if (get().previewDetections[workspaceId] === url) return;
@@ -52,18 +46,6 @@ export function createUiSlice(
           previewDetections,
         };
       });
-    },
-
-    revealPanel: (workspaceId) => {
-      set((s) => ({
-        panelRevealRequest: { ...s.panelRevealRequest, [workspaceId]: (s.panelRevealRequest[workspaceId] ?? 0) + 1 },
-      }));
-    },
-
-    requestEnvEdit: (workspaceId) => {
-      set((s) => ({
-        envEditRequest: { ...s.envEditRequest, [workspaceId]: (s.envEditRequest[workspaceId] ?? 0) + 1 },
-      }));
     },
   };
 }

@@ -21,7 +21,6 @@ type Props = {
   tabs: PaneTab[];
   activeTab: string;
   onSelect: (tab: string) => void;
-  utility?: React.ReactNode;
   /** When the panel can't fit full labels — collapse to icon-only tabs
    * (label moves into a tooltip) instead of scrolling them off-screen. */
   collapsed?: boolean;
@@ -34,7 +33,7 @@ type Props = {
  * Home/End to the first/last tab); each
  * tab's `id` is expected to pair with a `role="tabpanel"` sharing the same
  * `pane-tab-${id}` / `pane-tabpanel-${id}` id convention. */
-export function PaneTabRail({ tabs, activeTab, onSelect, utility, collapsed }: Props) {
+export function PaneTabRail({ tabs, activeTab, onSelect, collapsed }: Props) {
   const buttonRefs = useRef<Record<string, HTMLButtonElement | null>>({});
 
   function selectIndex(index: number) {
@@ -120,8 +119,6 @@ export function PaneTabRail({ tabs, activeTab, onSelect, utility, collapsed }: P
           button
         );
       })}
-      <div className="flex-1" />
-      {utility}
     </div>
   );
 }

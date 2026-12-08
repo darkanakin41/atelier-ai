@@ -6,15 +6,12 @@ import { ContextMenu, ContextMenuTrigger } from "@/components/ui/context-menu";
 import { DropdownMenu, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import userEvent from "@testing-library/user-event";
 
-const { mockUpdateAgent, mockTogglePin, mockToggleMute, mockUpdateConfig, mockUpdateLaunchDefaults, mockSetGroupOverride, mockRevealPanel, mockRequestEnvEdit, mockLayouts } = vi.hoisted(() => ({
+const { mockUpdateAgent, mockTogglePin, mockToggleMute, mockUpdateLaunchDefaults, mockSetGroupOverride, mockLayouts } = vi.hoisted(() => ({
   mockUpdateAgent: vi.fn(),
   mockTogglePin: vi.fn(),
   mockToggleMute: vi.fn(),
-  mockUpdateConfig: vi.fn(),
   mockUpdateLaunchDefaults: vi.fn(),
   mockSetGroupOverride: vi.fn(),
-  mockRevealPanel: vi.fn(),
-  mockRequestEnvEdit: vi.fn(),
   mockLayouts: { value: {} as Record<string, { root: unknown }> },
 }));
 
@@ -24,11 +21,8 @@ vi.mock("@/store/workspaces", () => ({
       updateAgent: typeof mockUpdateAgent;
       togglePin: typeof mockTogglePin;
       toggleMute: typeof mockToggleMute;
-      updateConfig: typeof mockUpdateConfig;
       updateLaunchDefaults: typeof mockUpdateLaunchDefaults;
       setGroupOverride: typeof mockSetGroupOverride;
-      revealPanel: typeof mockRevealPanel;
-      requestEnvEdit: typeof mockRequestEnvEdit;
       workspaces: Workspace[];
       layouts: Record<string, { root: unknown }>;
     }) => unknown,
@@ -37,11 +31,8 @@ vi.mock("@/store/workspaces", () => ({
       updateAgent: mockUpdateAgent,
       togglePin: mockTogglePin,
       toggleMute: mockToggleMute,
-      updateConfig: mockUpdateConfig,
       updateLaunchDefaults: mockUpdateLaunchDefaults,
       setGroupOverride: mockSetGroupOverride,
-      revealPanel: mockRevealPanel,
-      requestEnvEdit: mockRequestEnvEdit,
       workspaces: [],
       layouts: mockLayouts.value,
     }),
@@ -80,7 +71,6 @@ function renderMenu(
   onDelete?: () => void,
   onRename?: () => void,
   workspaceOverrides: Partial<Workspace> = {},
-  onOpen?: () => void,
   extraActions?: WorkspaceMenuAction[],
 ) {
   const workspace = makeWorkspace(workspaceOverrides);
@@ -91,7 +81,6 @@ function renderMenu(
         workspace={workspace}
         onDelete={onDelete ? (e) => { e.preventDefault(); onDelete(); } : undefined}
         onRename={onRename ? (e) => { e.preventDefault(); onRename(); } : undefined}
-        onOpen={onOpen}
         extraActions={extraActions}
       />
     </ContextMenu>,
@@ -116,17 +105,14 @@ beforeEach(() => {
   mockUpdateAgent.mockClear();
   mockTogglePin.mockClear();
   mockToggleMute.mockClear();
-  mockUpdateConfig.mockClear();
   mockUpdateLaunchDefaults.mockClear();
-  mockRevealPanel.mockClear();
-  mockRequestEnvEdit.mockClear();
   useAgentAvailability.setState({ availability: {}, checked: false });
 });
 
 describe("WorkspaceContextMenu", () => {
   it("lists extra actions first and runs one on click (#528)", async () => {
     const onSelect = vi.fn();
-    renderMenu(undefined, undefined, {}, undefined, [{ label: "New terminal", icon: Plus, onSelect }]);
+    renderMenu(undefined, undefined, {}, [{ label: "New terminal", icon: Plus, onSelect }]);
     const items = await screen.findAllByRole("menuitem");
     expect(items[0]).toHaveTextContent("New terminal");
     fireEvent.click(items[0]);
@@ -209,8 +195,8 @@ describe("WorkspaceContextMenu", () => {
 
   it("lists every AGENTS entry as a selectable option, including opencode", async () => {
     renderMenu();
-    // Open the Agent submenu to reveal agent options
-    fireEvent.click(await screen.findByText("Agent"));
+    // Open the Default agent submenu to reveal agent options
+    fireEvent.click(await screen.findByText("Default agent"));
     expect(await screen.findByText("Claude Code")).toBeInTheDocument();
     expect(screen.getByText("OpenCode")).toBeInTheDocument();
   });
@@ -218,7 +204,7 @@ describe("WorkspaceContextMenu", () => {
   it("grays out an agent whose binary isn't installed", async () => {
     useAgentAvailability.setState({ availability: { claude: true, opencode: false }, checked: true });
     renderMenu();
-    fireEvent.click(await screen.findByText("Agent"));
+    fireEvent.click(await screen.findByText("Default agent"));
     const opencodeItem = await screen.findByText("OpenCode (not installed)");
     expect(opencodeItem.closest("[role='menuitem']")).toHaveAttribute("aria-disabled", "true");
     const claudeItem = screen.getByText("Claude Code");
@@ -228,7 +214,7 @@ describe("WorkspaceContextMenu", () => {
   it("clicking a grayed-out agent does not call updateAgent", async () => {
     useAgentAvailability.setState({ availability: { claude: true, opencode: false }, checked: true });
     renderMenu();
-    fireEvent.click(await screen.findByText("Agent"));
+    fireEvent.click(await screen.findByText("Default agent"));
     const opencodeItem = await screen.findByText("OpenCode (not installed)");
     fireEvent.click(opencodeItem);
     expect(mockUpdateAgent).not.toHaveBeenCalled();
@@ -258,20 +244,6 @@ describe("WorkspaceContextMenu", () => {
     expect(screen.queryByText("Mute notifications")).not.toBeInTheDocument();
     fireEvent.click(await screen.findByText("Unmute notifications"));
     expect(mockToggleMute).toHaveBeenCalledWith("ws-1");
-  });
-
-  it("clicking Environment… opens the workspace, reveals the panel, and requests env edit mode on the config panel", async () => {
-    const onOpen = vi.fn();
-    renderMenu(undefined, undefined, {}, onOpen);
-    fireEvent.click(await screen.findByText("Environment…"));
-    expect(onOpen).toHaveBeenCalledOnce();
-    expect(mockRevealPanel).toHaveBeenCalledWith("ws-1");
-    expect(mockRequestEnvEdit).toHaveBeenCalledWith("ws-1");
-  });
-
-  it("shows an Environment… item for a remote workspace too (#416)", async () => {
-    renderMenu(undefined, undefined, { remoteHost: "myserver" });
-    expect(await screen.findByText("Environment…")).toBeInTheDocument();
   });
 
   it("clicking Launch defaults… opens the launch defaults dialog", async () => {
@@ -357,8 +329,7 @@ describe("WorkspaceContextMenu as a dropdown", () => {
     expect(screen.getAllByRole("menuitem").map((el) => el.textContent)).toEqual([
       "Pin",
       "Mute notifications",
-      "Agent",
-      "Environment…",
+      "Default agent",
       "Launch defaults…",
       "Move to project…",
       "Export…",
@@ -394,9 +365,9 @@ describe("WorkspaceContextMenu as a dropdown", () => {
     expect(onDelete).toHaveBeenCalledOnce();
   });
 
-  it("selects an agent from the Agent submenu", async () => {
+  it("selects an agent from the Default agent submenu", async () => {
     const user = await openDropdown();
-    screen.getByRole("menuitem", { name: "Agent" }).focus();
+    screen.getByRole("menuitem", { name: "Default agent" }).focus();
     await user.keyboard("{ArrowRight}");
     await user.click(await screen.findByRole("menuitem", { name: "OpenCode" }));
     expect(mockUpdateAgent).toHaveBeenCalledWith("ws-1", "opencode");

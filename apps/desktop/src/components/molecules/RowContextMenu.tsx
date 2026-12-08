@@ -16,7 +16,7 @@ type Props = {
 };
 
 // Shared by DiffFileListItem ("Open file") and FileExplorer's file rows
-// (copy path, reveal, JetBrains, insert into terminal, show diff) — both wrap
+// (copy path, reveal, insert into terminal, show diff) — both wrap
 // a row in a context menu listing whichever actions are available, else
 // render the row plain.
 export function RowContextMenu({ actions, children, onCloseAutoFocus }: Props) {

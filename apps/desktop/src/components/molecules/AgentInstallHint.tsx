@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { IconButton } from "@/components/atoms/IconButton";
 import { InlineBanner } from "@/components/molecules/InlineBanner";
 import { AGENTS, type AgentId } from "@/lib/agents";
-import { AGENT_INSTALL } from "@/lib/agentInstall";
+import { installHint, machinePlatform } from "@/lib/agentInstall";
 
 type Props = {
   agentId: AgentId;
@@ -19,7 +19,7 @@ export function AgentInstallHint({ agentId, otherAgentAvailable, onRecheck }: Pr
   const [checking, setChecking] = useState(false);
   const [checkedOnce, setCheckedOnce] = useState(false);
   const { label } = AGENTS[agentId];
-  const { command, docsUrl } = AGENT_INSTALL[agentId];
+  const { command, docsUrl } = installHint(agentId, machinePlatform(undefined));
 
   async function handleRecheck() {
     setChecking(true);
@@ -31,8 +31,8 @@ export function AgentInstallHint({ agentId, otherAgentAvailable, onRecheck }: Pr
     }
   }
 
-  function handleCopy() {
-    writeText(command)
+  function handleCopy(text: string) {
+    writeText(text)
       .then(() => toast.success("Install command copied"))
       .catch(() => toast.error("Couldn't copy the install command"));
   }
@@ -45,10 +45,12 @@ export function AgentInstallHint({ agentId, otherAgentAvailable, onRecheck }: Pr
           ? "Install it, or pick an installed agent below."
           : "Install it, then check again — a session can't start without an agent CLI."}
       </p>
-      <div className="flex items-center gap-1.5 rounded-md border border-border bg-surface-1 px-2 py-1">
-        <code className="min-w-0 flex-1 select-text truncate font-mono text-xs">{command}</code>
-        <IconButton icon={Copy} label="Copy install command" size="sm" onClick={handleCopy} />
-      </div>
+      {command && (
+        <div className="flex items-center gap-1.5 rounded-md border border-border bg-surface-1 px-2 py-1">
+          <code className="min-w-0 flex-1 select-text truncate font-mono text-xs">{command}</code>
+          <IconButton icon={Copy} label="Copy install command" size="sm" onClick={() => handleCopy(command)} />
+        </div>
+      )}
       <div className="flex items-center gap-3">
         <Button size="sm" variant="outline" disabled={checking} onClick={() => void handleRecheck()}>
           {checking ? "Checking…" : "Check again"}

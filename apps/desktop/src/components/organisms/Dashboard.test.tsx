@@ -1,8 +1,7 @@
-import { describe, it, expect, vi, beforeEach, beforeAll } from "vitest";
-import { render, screen, waitFor, fireEvent, act, within } from "@testing-library/react";
+import { describe, it, expect, vi, beforeEach, beforeAll, afterEach } from "vitest";
+import { screen, waitFor, fireEvent, act, within } from "@testing-library/react";
+import { renderWithTooltip as render } from "@/test/renderWithProviders";
 import userEvent from "@testing-library/user-event";
-import { collectLeaves } from "@/lib/paneTree";
-import type { PaneNode } from "@/lib/workspaceTypes";
 
 const toastError = vi.hoisted(() => vi.fn());
 const toastWarning = vi.hoisted(() => vi.fn());
@@ -11,8 +10,26 @@ vi.mock("sonner", () => ({ toast: { error: toastError, warning: toastWarning } }
 const mockInvoke = vi.hoisted(() => vi.fn());
 vi.mock("@tauri-apps/api/core", () => ({ invoke: mockInvoke }));
 
+// The Live table reads rate limits for each Claude login; an API-key login has none.
+function defaultInvoke(cmd: string): Promise<unknown> {
+  if (cmd === "read_local_rate_limits" || cmd === "read_remote_rate_limits") {
+    return Promise.resolve({ status: "unavailable", reason: "test" });
+  }
+  return Promise.resolve(undefined);
+}
+
 const mockOpenDialog = vi.hoisted(() => vi.fn());
 vi.mock("@tauri-apps/plugin-dialog", () => ({ open: mockOpenDialog }));
+
+type Reachability = ReturnType<typeof import("@/lib/useMachineReachability").useMachineReachability>;
+const reachabilityOverride = vi.hoisted(() => ({ value: null as Reachability | null }));
+vi.mock("@/lib/useMachineReachability", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/useMachineReachability")>();
+  return {
+    ...actual,
+    useMachineReachability: (hosts: string[]) => reachabilityOverride.value ?? actual.useMachineReachability(hosts),
+  };
+});
 
 beforeAll(() => {
   Element.prototype.hasPointerCapture = () => false;
@@ -44,6 +61,7 @@ const mockWorkspacesState = vi.hoisted(() => ({
   create: vi.fn(),
   open: vi.fn(),
   jumpToSession: vi.fn(),
+  closeSession: vi.fn(),
   removeHistoryEntry: vi.fn(),
 }));
 const mockFindOrCreateProjectByFolder = vi.hoisted(() => vi.fn());
@@ -54,18 +72,6 @@ vi.mock("@/store/workspaces", () => ({
     { getState: () => mockWorkspacesState },
   ),
   findOrCreateProjectByFolder: mockFindOrCreateProjectByFolder,
-  // Mirrors the real useWorkspaceStatusSignatures (store/workspaces.ts)
-  // against this test's own mocked layouts, using the real collectLeaves
-  // (paneTree.ts isn't mocked in this file) so it can't drift from it.
-  useWorkspaceStatusSignatures: () => {
-    const sig: Record<string, string> = {};
-    for (const [workspaceId, layout] of Object.entries(mockWorkspacesState.layouts)) {
-      sig[workspaceId] = collectLeaves(layout.root as PaneNode | null)
-        .map((l) => `${l.session.status}:${l.session.name ?? ""}`)
-        .join(",");
-    }
-    return sig;
-  },
 }));
 
 function sessionLeaf(session: MockSession): MockLeaf {
@@ -80,18 +86,16 @@ function metricFor(label: string): HTMLElement {
   return metric;
 }
 
-function machinesBand(): HTMLElement {
-  return screen.getByRole("heading", { level: 3, name: "Machines" }).parentElement as HTMLElement;
-}
 
 import { Dashboard } from "./Dashboard";
-import { useNotifications } from "@/store/notifications";
 import { useSshHosts } from "@/store/sshHosts";
 import { useSettings } from "@/store/settings";
 import { useAgentAvailability } from "@/store/agentAvailability";
+import { resetProbesForTest } from "@/lib/useMachineReachability";
 
 beforeEach(() => {
   vi.clearAllMocks();
+  reachabilityOverride.value = null;
   mockProjectsState.projects = [];
   mockProjectsState.create.mockResolvedValue("p-new");
   mockWorkspacesState.workspaces = [];
@@ -101,11 +105,14 @@ beforeEach(() => {
   toastError.mockReset();
   toastWarning.mockReset();
   mockInvoke.mockReset();
+  mockInvoke.mockImplementation(defaultInvoke);
   mockOpenDialog.mockReset();
   useSshHosts.setState({ hosts: [] });
   useSettings.setState({ defaultAgentId: "claude" });
   useAgentAvailability.setState({ availability: {}, checked: false, recheck: vi.fn() });
 });
+
+afterEach(() => resetProbesForTest());
 
 const DEFAULT_PROPS = {
   onClose: vi.fn(),
@@ -168,36 +175,16 @@ describe("Dashboard with existing projects", () => {
     expect(DEFAULT_PROPS.onNewWorkspace).toHaveBeenCalledTimes(1);
   });
 
-  it("renders a card for each project with its workspace count and agents", () => {
-    mockWorkspacesState.workspaces = [
-      { id: "w1", name: "w1", projectId: "p1", agentId: "claude" },
-      { id: "w2", name: "w2", projectId: "p1", agentId: "opencode" },
+  it("lists every project in Resume, including an empty one, and opens it", async () => {
+    mockProjectsState.projects = [
+      { id: "p1", name: "Atelier" },
+      { id: "p2", name: "Empty" },
     ];
-    render(<Dashboard {...DEFAULT_PROPS} />);
-    // Both the project row and the Machines band show "2 workspaces"; only
-    // the project row's button also carries the project name.
-    const projectRow = screen
-      .getAllByText("2 workspaces")
-      .find((el) => el.closest("button")?.textContent?.includes("Atelier"));
-    expect(projectRow?.closest("button")).toHaveTextContent("Atelier");
-    expect(screen.getByText("Claude Code, OpenCode")).toBeInTheDocument();
-  });
-
-  it("shows singular 'workspace' for a count of 1", () => {
     mockWorkspacesState.workspaces = [{ id: "w1", name: "w1", projectId: "p1", agentId: "claude" }];
-    render(<Dashboard {...DEFAULT_PROPS} />);
-    expect(screen.getAllByText("1 workspace").some((el) => el.closest("button"))).toBe(true);
-  });
-
-  it("shows 0 workspaces for a project with none", () => {
-    render(<Dashboard {...DEFAULT_PROPS} />);
-    expect(screen.getByText("0 workspaces")).toBeInTheDocument();
-  });
-
-  it("calls onOpenProject when a project card is clicked", async () => {
     const user = userEvent.setup();
     render(<Dashboard {...DEFAULT_PROPS} />);
-    await user.click(screen.getByText("Atelier"));
+    expect(screen.getByRole("button", { name: /^Open Empty, project/ })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /^Open Atelier, project/ }));
     expect(DEFAULT_PROPS.onOpenProject).toHaveBeenCalledWith("p1");
   });
 
@@ -437,41 +424,119 @@ describe("Dashboard import workspace (#351)", () => {
   });
 });
 
-describe("Dashboard bands", () => {
+describe("Dashboard Live", () => {
   beforeEach(() => {
     mockProjectsState.projects = [{ id: "p1", name: "Atelier" }];
   });
 
-  it("shows recent activity and deep-links the event's session", async () => {
-    useNotifications.setState({
-      events: [
-        { id: "e1", type: "blocked", workspaceId: "w1", paneId: "s1", message: "Atelier — Claude — Needs your input", timestamp: Date.now(), read: false },
-      ],
-    });
-    render(<Dashboard {...DEFAULT_PROPS} />);
-    const row = screen.getByText("Atelier — Claude — Needs your input").closest("button");
-    expect(row).not.toBeNull();
-    await userEvent.click(row!);
-    expect(mockWorkspacesState.jumpToSession).toHaveBeenCalledWith("w1", "s1");
-    useNotifications.setState({ events: [] });
+  it("lists a blocked session first with its request, and answers it in the Attention queue", async () => {
+    mockWorkspacesState.workspaces = [{ id: "w1", name: "Alpha", projectId: "p1", agentId: "claude" }];
+    mockWorkspacesState.layouts = {
+      w1: {
+        root: {
+          id: "split",
+          type: "split",
+          direction: "horizontal",
+          children: [
+            sessionLeaf({ sessionId: "s0", kind: "agent", status: "working", name: "Busy" }),
+            sessionLeaf({
+              sessionId: "s1",
+              kind: "agent",
+              status: "blocked",
+              name: "Fix bug",
+              attention: { tool: "Bash", command: "pnpm test", options: ["Yes"], summary: "Run tests?", capturedAt: Date.now() },
+            }),
+          ],
+        },
+        activeSessionId: "s1",
+      },
+    };
+    const onAnswerSession = vi.fn();
+    const user = userEvent.setup();
+    render(<Dashboard {...DEFAULT_PROPS} onAnswerSession={onAnswerSession} />);
+
+    const rows = screen.getAllByRole("row").slice(1);
+    expect(rows.map((r) => r.getAttribute("aria-label"))).toEqual([
+      "Fix bug, Needs you, Alpha on This machine",
+      "Busy, Working, Alpha on This machine",
+    ]);
+    expect(within(rows[0]).getByText("pnpm test")).toBeInTheDocument();
+
+    await user.click(within(rows[0]).getByRole("button", { name: "Answer Fix bug" }));
+    expect(onAnswerSession).toHaveBeenCalledWith("w1", "s1");
   });
 
-  it("shows a 'Needs you' row for a blocked session and deep-links via jumpToSession", async () => {
+  it("shows Still checking for an unreachable machine whose probe still runs", () => {
+    mockWorkspacesState.workspaces = [{ id: "w1", name: "Alpha", projectId: "p1", agentId: "claude", remoteHost: "nas" }];
+    reachabilityOverride.value = {
+      unreachable: [{ host: "nas", reason: "SSH timed out" }],
+      probing: ["nas"],
+      retry: vi.fn(),
+      lastSeenAt: {},
+    };
+    render(<Dashboard {...DEFAULT_PROPS} />);
+    expect(within(screen.getByRole("alert")).getByRole("button", { name: "Still checking…" })).toBeDisabled();
+  });
+
+  it("falls back on the Attention queue when no per-session handler is given", async () => {
     mockWorkspacesState.workspaces = [{ id: "w1", name: "Alpha", projectId: "p1", agentId: "claude" }];
     mockWorkspacesState.layouts = {
       w1: { root: sessionLeaf({ sessionId: "s1", kind: "agent", status: "blocked", name: "Fix bug" }), activeSessionId: "s1" },
     };
+    const onOpenAttentionQueue = vi.fn();
+    const user = userEvent.setup();
+    render(<Dashboard {...DEFAULT_PROPS} onOpenAttentionQueue={onOpenAttentionQueue} />);
+    await user.click(screen.getByRole("button", { name: "Answer Fix bug" }));
+    expect(onOpenAttentionQueue).toHaveBeenCalledTimes(1);
+  });
+
+  it("focuses a session when its row is clicked", async () => {
+    mockWorkspacesState.workspaces = [{ id: "w1", name: "Alpha", projectId: "p1", agentId: "claude" }];
+    mockWorkspacesState.layouts = {
+      w1: { root: sessionLeaf({ sessionId: "s1", kind: "agent", status: "working", name: "Busy" }), activeSessionId: "s1" },
+    };
     const user = userEvent.setup();
     render(<Dashboard {...DEFAULT_PROPS} />);
-
-    expect(screen.getByRole("heading", { level: 3, name: "Needs you" })).toBeInTheDocument();
-    expect(screen.getByText("Fix bug")).toBeInTheDocument();
-
-    await user.click(screen.getByText("Fix bug"));
+    await user.click(screen.getByRole("row", { name: /^Busy,/ }));
     expect(mockWorkspacesState.jumpToSession).toHaveBeenCalledWith("w1", "s1");
   });
 
-  it("refreshes a blocked row's name once its session is renamed (#493 — name must be folded into the status signature)", () => {
+  it("interrupts a working session by sending Esc to its pane", async () => {
+    mockWorkspacesState.workspaces = [{ id: "w1", name: "Alpha", projectId: "p1", agentId: "claude" }];
+    mockWorkspacesState.layouts = {
+      w1: { root: sessionLeaf({ sessionId: "s1", kind: "agent", status: "working", name: "Busy" }), activeSessionId: "s1" },
+    };
+    const user = userEvent.setup();
+    render(<Dashboard {...DEFAULT_PROPS} />);
+    await user.click(screen.getByRole("button", { name: "Interrupt Busy" }));
+    await waitFor(() => expect(mockInvoke).toHaveBeenCalledWith("pty_write", { id: "s1:0", data: "\x1b" }));
+  });
+
+  it("toasts when the interrupt cannot reach the pane", async () => {
+    mockWorkspacesState.workspaces = [{ id: "w1", name: "Alpha", projectId: "p1", agentId: "claude" }];
+    mockWorkspacesState.layouts = {
+      w1: { root: sessionLeaf({ sessionId: "s1", kind: "agent", status: "working", name: "Busy" }), activeSessionId: "s1" },
+    };
+    mockInvoke.mockImplementation((cmd: string) => (cmd === "pty_write" ? Promise.reject(new Error("gone")) : defaultInvoke(cmd)));
+    const user = userEvent.setup();
+    render(<Dashboard {...DEFAULT_PROPS} />);
+    await user.click(screen.getByRole("button", { name: "Interrupt Busy" }));
+    await waitFor(() => expect(toastError).toHaveBeenCalledWith("Couldn't interrupt Busy", expect.anything()));
+  });
+
+  it("kills a session after confirmation by closing its pane", async () => {
+    mockWorkspacesState.workspaces = [{ id: "w1", name: "Alpha", projectId: "p1", agentId: "claude" }];
+    mockWorkspacesState.layouts = {
+      w1: { root: sessionLeaf({ sessionId: "s1", kind: "agent", status: "idle", name: "Old" }), activeSessionId: "s1" },
+    };
+    const user = userEvent.setup();
+    render(<Dashboard {...DEFAULT_PROPS} />);
+    await user.click(screen.getByRole("button", { name: "Kill Old" }));
+    await user.click(screen.getByRole("button", { name: "Kill session" }));
+    expect(mockWorkspacesState.closeSession).toHaveBeenCalledWith("w1", "s1");
+  });
+
+  it("refreshes a row's name once its session is renamed (#493: name is in the signature)", () => {
     mockWorkspacesState.workspaces = [{ id: "w1", name: "Alpha", projectId: "p1", agentId: "claude" }];
     mockWorkspacesState.layouts = {
       w1: { root: sessionLeaf({ sessionId: "s1", kind: "agent", status: "blocked", name: "Fix bug" }), activeSessionId: "s1" },
@@ -488,82 +553,30 @@ describe("Dashboard bands", () => {
     expect(screen.getByText("Renamed")).toBeInTheDocument();
   });
 
-  it("shows a 'Running now' row for a workspace with a live pane and opens it on click", async () => {
+  it("says nothing runs when no agent session is live", () => {
     mockWorkspacesState.workspaces = [{ id: "w1", name: "Alpha", projectId: "p1", agentId: "claude" }];
     mockWorkspacesState.layouts = {
-      w1: { root: sessionLeaf({ sessionId: "s1", kind: "agent", status: "working" }), activeSessionId: "s1" },
-    };
-    const user = userEvent.setup();
-    render(<Dashboard {...DEFAULT_PROPS} />);
-
-    expect(screen.getByText("Running now")).toBeInTheDocument();
-    const runningBand = screen.getByText("Running now").parentElement as HTMLElement;
-    expect(within(runningBand).getByText("1 session")).toBeInTheDocument();
-
-    await user.click(screen.getByText("Alpha"));
-    expect(mockWorkspacesState.open).toHaveBeenCalledWith("w1");
-  });
-
-  it("pluralizes the 'Running now' session count for more than one live pane", () => {
-    mockWorkspacesState.workspaces = [{ id: "w1", name: "Alpha", projectId: "p1", agentId: "claude" }];
-    mockWorkspacesState.layouts = {
-      w1: {
-        root: {
-          id: "split1",
-          type: "split",
-          direction: "horizontal",
-          children: [
-            sessionLeaf({ sessionId: "s1", kind: "agent", status: "working" }),
-            sessionLeaf({ sessionId: "s2", kind: "terminal", status: "idle" }),
-          ],
-        },
-        activeSessionId: "s1",
-      },
+      w1: { root: sessionLeaf({ sessionId: "s1", kind: "terminal", status: "working" }), activeSessionId: "s1" },
     };
     render(<Dashboard {...DEFAULT_PROPS} />);
-
-    const runningBand = screen.getByText("Running now").parentElement as HTMLElement;
-    expect(within(runningBand).getByText("2 sessions")).toBeInTheDocument();
+    expect(screen.getByText("Nothing running.")).toBeInTheDocument();
   });
 
-  it("shows a 'Pick up where you left off' row for an idle workspace, sorted most-recent first", async () => {
-    mockWorkspacesState.workspaces = [
-      { id: "w1", name: "Older", projectId: "p1", agentId: "claude", lastOpenedAt: 100 },
-      { id: "w2", name: "Newer", projectId: "p1", agentId: "claude", lastOpenedAt: 200 },
-    ];
+  it("names an SSH host that cannot be reached", async () => {
+    mockWorkspacesState.workspaces = [{ id: "w1", name: "Alpha", projectId: "p1", agentId: "claude", remoteHost: "nas" }];
+    mockInvoke.mockImplementation((cmd: string) =>
+      cmd === "read_remote_claude_account" ? Promise.reject("Connection refused") : defaultInvoke(cmd),
+    );
+    const onOpenMachines = vi.fn();
     const user = userEvent.setup();
-    render(<Dashboard {...DEFAULT_PROPS} />);
-
-    expect(screen.getByText("Pick up where you left off")).toBeInTheDocument();
-    const rowNames = screen.getAllByText(/^(Older|Newer)$/).map((el) => el.textContent);
-    expect(rowNames).toEqual(["Newer", "Older"]);
-
-    await user.click(screen.getByText("Newer"));
-    expect(mockWorkspacesState.open).toHaveBeenCalledWith("w2");
+    render(<Dashboard {...DEFAULT_PROPS} onOpenMachines={onOpenMachines} />);
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("nas is unreachable");
+    await user.click(within(alert).getByRole("button", { name: "Open Machines" }));
+    expect(onOpenMachines).toHaveBeenCalledTimes(1);
   });
 
-  it("shows 'never opened' for a 'Pick up where you left off' row with no lastOpenedAt", () => {
-    mockWorkspacesState.workspaces = [{ id: "w1", name: "Fresh", projectId: "p1", agentId: "claude" }];
-    render(<Dashboard {...DEFAULT_PROPS} />);
-
-    expect(screen.getByText("Fresh")).toBeInTheDocument();
-    expect(screen.getByText("never opened")).toBeInTheDocument();
-  });
-
-  it("shows a persistent all-clear row in place of blocked rows when nothing is blocked", () => {
-    render(<Dashboard {...DEFAULT_PROPS} />);
-    expect(screen.getByRole("heading", { level: 3, name: "Needs you" })).toBeInTheDocument();
-    expect(screen.getByText("All clear — nothing needs you.")).toBeInTheDocument();
-  });
-
-  it("omits the running and recent bands when there is no running, blocked, or idle workspace", () => {
-    render(<Dashboard {...DEFAULT_PROPS} />);
-    expect(screen.queryByText("Running now")).not.toBeInTheDocument();
-    expect(screen.queryByText("Pick up where you left off")).not.toBeInTheDocument();
-    expect(screen.queryByText("Recently closed")).not.toBeInTheDocument();
-  });
-
-  it("renders the top system strip with running, needs-you, project, and workspace counts", () => {
+  it("renders the status cards with running, needs-you, project and workspace counts", () => {
     mockProjectsState.projects = [
       { id: "p1", name: "Atelier" },
       { id: "p2", name: "Other" },
@@ -586,145 +599,82 @@ describe("Dashboard bands", () => {
     expect(within(metricFor("Workspaces")).getByText("3")).toBeInTheDocument();
   });
 
-  it("shows the tool, summary, and waiting time on a blocked row", () => {
-    mockWorkspacesState.workspaces = [{ id: "w1", name: "Alpha", projectId: "p1", agentId: "claude" }];
-    mockWorkspacesState.layouts = {
-      w1: {
-        root: sessionLeaf({
-          sessionId: "s1",
-          kind: "agent",
-          status: "blocked",
-          name: "Fix bug",
-          attention: {
-            tool: "Bash",
-            command: "pnpm test",
-            options: ["Yes"],
-            summary: "Run the test suite?",
-            capturedAt: Date.now(),
-          },
-        }),
-        activeSessionId: "s1",
-      },
-    };
+  it("makes the Needs you and Workspaces cards actionable", async () => {
+    const user = userEvent.setup();
+    const onOpenAttentionQueue = vi.fn();
+    const onFocusSidebar = vi.fn();
+    render(
+      <Dashboard {...DEFAULT_PROPS} onOpenAttentionQueue={onOpenAttentionQueue} onFocusSidebar={onFocusSidebar} />,
+    );
 
+    await user.click(metricFor("Needs you").closest("button")!);
+    expect(onOpenAttentionQueue).toHaveBeenCalledTimes(1);
+
+    await user.click(metricFor("Workspaces").closest("button")!);
+    expect(onFocusSidebar).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not render the removed Machines, Recent activity or Projects bands", () => {
     render(<Dashboard {...DEFAULT_PROPS} />);
-
-    expect(screen.getByText("Bash")).toBeInTheDocument();
-    expect(screen.getByText("Run the test suite?")).toBeInTheDocument();
-    expect(screen.getByText("<1m")).toBeInTheDocument();
+    for (const name of ["Machines", "Recent activity", "Projects", "Running now", "Pick up where you left off", "Recently closed"]) {
+      expect(screen.queryByRole("heading", { name })).not.toBeInTheDocument();
+    }
+    const live = screen.getByRole("heading", { level: 2, name: "Live" });
+    const resume = screen.getByRole("heading", { level: 2, name: "Resume" });
+    expect(live.compareDocumentPosition(resume) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 });
 
-describe("Dashboard bands: Machines", () => {
+describe("Dashboard Resume", () => {
   beforeEach(() => {
     mockProjectsState.projects = [{ id: "p1", name: "Atelier" }];
   });
 
-  it("renders the Machines band with the local machine and its workspace/running counts", () => {
+  it("opens an idle workspace and never lists one with a live session", async () => {
     mockWorkspacesState.workspaces = [
-      { id: "w1", name: "Alpha", projectId: "p1", agentId: "claude" },
-      { id: "w2", name: "Beta", projectId: "p1", agentId: "claude" },
-    ];
-    mockWorkspacesState.layouts = {
-      w1: { root: sessionLeaf({ sessionId: "s1", kind: "agent", status: "working" }), activeSessionId: "s1" },
-    };
-    render(<Dashboard {...DEFAULT_PROPS} />);
-
-    const band = machinesBand();
-    expect(within(band).getByText("This machine")).toBeInTheDocument();
-    expect(within(band).getByText("2 workspaces · 1 running")).toBeInTheDocument();
-  });
-
-  it("counts workspaces per registered SSH host alongside local ones", () => {
-    useSshHosts.setState({ hosts: [{ alias: "prod", hostname: "10.0.0.1" }] });
-    mockWorkspacesState.workspaces = [
-      { id: "w1", name: "Alpha", projectId: "p1", agentId: "claude" },
-      { id: "w2", name: "Beta", projectId: "p1", agentId: "claude", remoteHost: "prod" },
-      { id: "w3", name: "Gamma", projectId: "p1", agentId: "claude", remoteHost: "prod" },
+      { id: "w1", name: "Idle one", projectId: "p1", agentId: "claude", lastOpenedAt: 100 },
+      { id: "w2", name: "Live one", projectId: "p1", agentId: "claude", lastOpenedAt: 200 },
     ];
     mockWorkspacesState.layouts = {
       w2: { root: sessionLeaf({ sessionId: "s1", kind: "agent", status: "working" }), activeSessionId: "s1" },
     };
+    const user = userEvent.setup();
     render(<Dashboard {...DEFAULT_PROPS} />);
-
-    const band = machinesBand();
-    expect(within(band).getByText("This machine")).toBeInTheDocument();
-    expect(within(band).getByText("prod")).toBeInTheDocument();
-    expect(within(band).getByText("1 workspace")).toBeInTheDocument();
-    expect(within(band).getByText("2 workspaces · 1 running")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Open Live one/ })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /^Open Idle one/ }));
+    expect(mockWorkspacesState.open).toHaveBeenCalledWith("w1");
   });
 
-  it("still renders a registered host with no workspaces, marked 'No workspaces'", () => {
-    useSshHosts.setState({ hosts: [{ alias: "lab", hostname: "10.0.0.2" }] });
+  it("turns on the Projects filter from the Projects card", async () => {
+    mockWorkspacesState.workspaces = [{ id: "w1", name: "Idle one", projectId: "p1", agentId: "claude" }];
+    const user = userEvent.setup();
     render(<Dashboard {...DEFAULT_PROPS} />);
-
-    const band = machinesBand();
-    expect(within(band).getByText("lab")).toBeInTheDocument();
-    expect(within(band).getAllByText("No workspaces")).toHaveLength(2);
+    await user.click(metricFor("Projects").closest("button")!);
+    expect(within(screen.getByRole("group", { name: "Show" })).getByRole("button", { name: "Projects" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.queryByRole("button", { name: /^Open Idle one/ })).not.toBeInTheDocument();
   });
 
-  it("shows the amber tone on a machine with a blocked workspace", () => {
-    mockWorkspacesState.workspaces = [{ id: "w1", name: "Alpha", projectId: "p1", agentId: "claude" }];
-    mockWorkspacesState.layouts = {
-      w1: { root: sessionLeaf({ sessionId: "s1", kind: "agent", status: "blocked", name: "Fix bug" }), activeSessionId: "s1" },
-    };
-    render(<Dashboard {...DEFAULT_PROPS} />);
-
-    const band = machinesBand();
-    expect(within(band).getByRole("img", { name: "Blocked" })).toBeInTheDocument();
-    expect(within(band).getByText("1 workspace · 1 running")).toBeInTheDocument();
-  });
-
-  it("shows the empty line, with no action, when there are no hosts and no local workspaces", () => {
-    render(<Dashboard {...DEFAULT_PROPS} />);
-
-    const band = machinesBand();
-    expect(
-      within(band).getByText("No machines configured — add one in Settings → Machines."),
-    ).toBeInTheDocument();
-    expect(within(band).queryByText("This machine")).not.toBeInTheDocument();
-    expect(within(band).queryByRole("button")).not.toBeInTheDocument();
-  });
-});
-
-describe("Dashboard bands: Recently closed", () => {
-  beforeEach(() => {
-    mockProjectsState.projects = [{ id: "p1", name: "Atelier" }];
-  });
-
-  it("shows no Recently closed band when there is no history", () => {
-    render(<Dashboard {...DEFAULT_PROPS} />);
-    expect(screen.queryByRole("heading", { level: 3, name: "Recently closed" })).not.toBeInTheDocument();
-  });
-
-  it("lists deleted history entries across all projects, not just the current one", () => {
+  it("lists closed workspaces across all projects, not one still alive", () => {
+    mockWorkspacesState.workspaces = [{ id: "h3", name: "Alive", projectId: "p1", agentId: "claude" }];
     mockWorkspacesState.history = [
       { id: "h1", name: "Atelier session", folder: "/repo/atelier", agentId: "claude", projectId: "p1", lastOpenedAt: 2000 },
       { id: "h2", name: "Other project session", folder: "/repo/other", agentId: "claude", projectId: "p2", lastOpenedAt: 1000 },
+      { id: "h3", name: "Alive", folder: "/repo/alive", agentId: "claude", projectId: "p1", lastOpenedAt: 3000 },
     ];
     render(<Dashboard {...DEFAULT_PROPS} />);
-    expect(screen.getByRole("heading", { level: 3, name: "Recently closed" })).toBeInTheDocument();
-    expect(screen.getByText("Atelier session")).toBeInTheDocument();
-    expect(screen.getByText("Other project session")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^Recreate Atelier session/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^Recreate Other project session/ })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Recreate Alive/ })).not.toBeInTheDocument();
   });
 
-  it("does not list a history entry that still has a live workspace behind it", () => {
-    mockWorkspacesState.workspaces = [{ id: "h1", name: "Atelier session", projectId: "p1", agentId: "claude" }];
-    mockWorkspacesState.history = [
-      { id: "h1", name: "Atelier session", folder: "/repo/atelier", agentId: "claude", projectId: "p1", lastOpenedAt: 2000 },
-    ];
-    render(<Dashboard {...DEFAULT_PROPS} />);
-    expect(screen.queryByRole("heading", { level: 3, name: "Recently closed" })).not.toBeInTheDocument();
-  });
-
-  it("recreates a deleted workspace from history, scoped to its own project, and opens it", async () => {
+  it("recreates a closed workspace, scoped to its own project, and opens it", async () => {
     mockWorkspacesState.history = [
       { id: "h1", name: "Gone session", folder: "/repo/atelier", agentId: "claude", projectId: "p1", lastOpenedAt: 2000 },
     ];
     mockWorkspacesState.create.mockResolvedValue("ws-new");
     const user = userEvent.setup();
     render(<Dashboard {...DEFAULT_PROPS} />);
-    await user.click(screen.getByText("Gone session"));
+    await user.click(screen.getByRole("button", { name: /^Recreate Gone session/ }));
     await waitFor(() =>
       expect(mockWorkspacesState.create).toHaveBeenCalledWith({
         name: "Gone session",
@@ -746,72 +696,17 @@ describe("Dashboard bands: Recently closed", () => {
     mockWorkspacesState.create.mockResolvedValue("ws-new");
     const user = userEvent.setup();
     render(<Dashboard {...DEFAULT_PROPS} />);
-    await user.click(screen.getByText("Ancient session"));
+    await user.click(screen.getByRole("button", { name: /^Recreate Ancient session/ }));
     await waitFor(() => expect(mockFindOrCreateProjectByFolder).toHaveBeenCalledWith("/repo/old", "claude", undefined));
-    await waitFor(() =>
-      expect(mockWorkspacesState.create).toHaveBeenCalledWith({
-        name: "Ancient session",
-        folder: "/repo/old",
-        agentId: "claude",
-        remoteHost: undefined,
-        projectId: "p1",
-      }),
-    );
     await waitFor(() => expect(mockWorkspacesState.open).toHaveBeenCalledWith("ws-new"));
   });
 
-  it("removes a history entry when dismissed", async () => {
+  it("removes a closed workspace from history on Delete", () => {
     mockWorkspacesState.history = [
       { id: "h1", name: "Atelier session", folder: "/repo/atelier", agentId: "claude", projectId: "p1", lastOpenedAt: 2000 },
     ];
-    const user = userEvent.setup();
     render(<Dashboard {...DEFAULT_PROPS} />);
-    await user.click(screen.getByLabelText("Remove Atelier session from recent history"));
+    fireEvent.keyDown(screen.getByRole("button", { name: /^Recreate Atelier session/ }), { key: "Delete" });
     expect(mockWorkspacesState.removeHistoryEntry).toHaveBeenCalledWith("h1");
-  });
-
-  it("caps the Recently closed band at 5 entries", () => {
-    mockWorkspacesState.history = Array.from({ length: 7 }, (_, i) => ({
-      id: `h${i}`,
-      name: `Session ${i}`,
-      folder: `/repo/${i}`,
-      agentId: "claude",
-      projectId: "p1",
-      lastOpenedAt: 1000 + i,
-    }));
-    render(<Dashboard {...DEFAULT_PROPS} />);
-    expect(screen.getAllByText(/^Session \d$/)).toHaveLength(5);
-  });
-});
-
-describe("Dashboard Home IA", () => {
-  beforeEach(() => {
-    mockProjectsState.projects = [{ id: "p1", name: "Atelier" }];
-  });
-
-  it("puts Projects above Running now and Recent", () => {
-    mockWorkspacesState.workspaces = [{ id: "w1", name: "Alpha", projectId: "p1", agentId: "claude" }];
-    mockWorkspacesState.layouts = {
-      w1: { root: sessionLeaf({ sessionId: "s1", kind: "agent", status: "working" }), activeSessionId: "s1" },
-    };
-    render(<Dashboard {...DEFAULT_PROPS} />);
-    const projects = screen.getByRole("heading", { level: 3, name: "Projects" });
-    const running = screen.getByRole("heading", { level: 3, name: "Running now" });
-    expect(projects.compareDocumentPosition(running) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-  });
-
-  it("makes the Needs you and Workspaces tiles actionable", async () => {
-    const user = userEvent.setup();
-    const onOpenAttentionQueue = vi.fn();
-    const onFocusSidebar = vi.fn();
-    render(
-      <Dashboard {...DEFAULT_PROPS} onOpenAttentionQueue={onOpenAttentionQueue} onFocusSidebar={onFocusSidebar} />,
-    );
-
-    await user.click(metricFor("Needs you").closest("button")!);
-    expect(onOpenAttentionQueue).toHaveBeenCalledTimes(1);
-
-    await user.click(metricFor("Workspaces").closest("button")!);
-    expect(onFocusSidebar).toHaveBeenCalledTimes(1);
   });
 });

@@ -70,9 +70,9 @@ describe("DashboardFirstRun agent check", () => {
     const user = userEvent.setup();
     render(<DashboardFirstRun {...PROPS} />);
     expect(screen.getByRole("status")).toHaveTextContent("Claude Code isn't installed on this machine.");
-    expect(screen.getByText("npm install -g @anthropic-ai/claude-code")).toBeInTheDocument();
+    expect(screen.getByText("irm https://claude.ai/install.ps1 | iex")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Claude Code install guide" }));
-    expect(mockOpenUrl).toHaveBeenCalledWith("https://docs.claude.com/en/docs/claude-code");
+    expect(mockOpenUrl).toHaveBeenCalledWith("https://code.claude.com/docs/en/setup");
     const open = screen.getByRole("button", { name: "Open a folder…" });
     expect(open).toBeDisabled();
     expect(open).toHaveAccessibleDescription("Install Claude Code to open a local folder.");
@@ -84,7 +84,7 @@ describe("DashboardFirstRun agent check", () => {
     const user = userEvent.setup();
     render(<DashboardFirstRun {...PROPS} />);
     await user.click(screen.getByRole("button", { name: "Copy install command" }));
-    expect(mockWriteText).toHaveBeenCalledWith("npm install -g @anthropic-ai/claude-code");
+    expect(mockWriteText).toHaveBeenCalledWith("irm https://claude.ai/install.ps1 | iex");
     expect(toastSuccess).toHaveBeenCalledWith("Install command copied");
   });
 

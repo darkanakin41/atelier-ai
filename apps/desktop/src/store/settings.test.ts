@@ -184,6 +184,7 @@ describe("useSettings.update", () => {
       notifications: DEFAULT_NOTIFICATIONS,
       defaultLaunchOptions: { model: "sonnet", planMode: false },
       previewBrowserPath: undefined,
+      localWorkspaceRoot: undefined,
       telemetryEnabled: false,
       lastSeenVersion: undefined,
       checkUpdates: true,
@@ -323,6 +324,21 @@ describe("previewBrowserPath", () => {
     mockGet.mockResolvedValueOnce({ previewBrowserPath: "C:\\saved\\msedge.exe" });
     await useSettings.getState().load();
     expect(useSettings.getState().previewBrowserPath).toBe("C:\\saved\\msedge.exe");
+  });
+});
+
+describe("localWorkspaceRoot", () => {
+  it("persists localWorkspaceRoot through update()", async () => {
+    mockSet.mockResolvedValue(undefined);
+    mockSave.mockResolvedValue(undefined);
+    await useSettings.getState().update({ localWorkspaceRoot: "/home/me/src" });
+    expect(mockSet).toHaveBeenCalledWith("settings", expect.objectContaining({ localWorkspaceRoot: "/home/me/src" }));
+  });
+
+  it("restores a saved localWorkspaceRoot on load()", async () => {
+    mockGet.mockResolvedValueOnce({ localWorkspaceRoot: "/srv/work" });
+    await useSettings.getState().load();
+    expect(useSettings.getState().localWorkspaceRoot).toBe("/srv/work");
   });
 });
 

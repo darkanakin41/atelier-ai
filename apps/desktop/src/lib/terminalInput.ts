@@ -16,7 +16,7 @@ export const FILE_DRAG_MIME = "application/x-atelier-file-path";
 
 // Strips C0/C1 control characters (including DEL) from text about to be
 // written into a live PTY — a newline would auto-submit as a command with no
-// Enter keypress, and a real filename or skill name never contains them.
+// Enter keypress, and a real filename never contains them.
 export function stripControlChars(text: string): string {
   return text.replace(/[\x00-\x1f\x7f]/g, "");
 }
