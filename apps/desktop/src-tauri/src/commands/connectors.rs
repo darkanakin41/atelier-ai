@@ -35,8 +35,8 @@ const CONNECTOR_TIMEOUT: Duration = Duration::from_secs(10);
 /// The read of an account's entry before an add and after a failure.
 const REMOTE_READ_TIMEOUT: Duration = Duration::from_secs(30);
 const TAIL_LINES: usize = 40;
-/// A shorter value read back from an entry (a "1" in DEBUG=1) is not masked:
-/// it would garble the output and is unlikely to be a secret.
+/// A shorter value is masked only where it stands alone, or not at all (see
+/// `Redaction`).
 const MIN_BACKED_UP_LEN: usize = 4;
 /// Set inside a Claude Code session. `claude mcp add-json` refuses to run
 /// nested, so the runner drops them even when Atelier itself was started
@@ -147,19 +147,71 @@ struct Invocation {
 struct Restore {
     name: String,
     invocation: Invocation,
-    /// The step's secrets, plus the credentials found in the entry's
-    /// command, arguments and URL, those of the command as it spells them
-    /// (`a"b` for `ab`), and each line of one that spans lines, as output
-    /// is masked line by line; all of which its command and output may show.
-    redacted: Vec<String>,
-    /// Found credentials too short to mask inside other words: the `x` of
-    /// `TOKEN=x` would garble "already exists".
+    /// The step's, plus the credentials found in the entry's command,
+    /// arguments and URL and those of the command as it spells them (`a"b`
+    /// for `ab`), all of which its command and output may show.
+    redaction: Redaction,
+}
+
+/// What output masks. `anywhere` is matched inside words too, longest first
+/// so a value that holds another is masked whole; `whole_words` are too
+/// short for that (the `x` of `TOKEN=x` would garble "already exists") and
+/// are matched only where they stand alone.
+#[derive(Debug, PartialEq, Default, Clone)]
+struct Redaction {
+    anywhere: Vec<String>,
     whole_words: Vec<String>,
 }
 
-impl Restore {
+/// How a whole value shorter than `MIN_BACKED_UP_LEN` is masked. As output
+/// is masked line by line, each line of a value that spans lines is masked
+/// too, a short one only where it stands alone, whatever its value's source;
+/// a short line with no letter or digit (the `}` of a JSON secret) is not,
+/// as it would mask that character everywhere.
+#[derive(Clone, Copy)]
+enum ShortValue {
+    Anywhere,
+    WholeWord,
+    Unmasked,
+}
+
+impl Redaction {
+    /// Keychain values are masked whatever their length; a short value read
+    /// back from an entry (the "1" of DEBUG=1) is not, as it would garble
+    /// the output and is unlikely to be a secret.
+    fn new(keychain: impl IntoIterator<Item = String>, backed_up: impl IntoIterator<Item = String>) -> Self {
+        let mut redaction = Self::default();
+        redaction.add(keychain, ShortValue::Anywhere);
+        redaction.add(backed_up, ShortValue::Unmasked);
+        redaction
+    }
+
+    fn add(&mut self, values: impl IntoIterator<Item = String>, short: ShortValue) {
+        for value in values.into_iter().filter(|value| !value.is_empty()) {
+            if value.contains('\n') {
+                for line in value.lines().filter(|line| line.chars().any(char::is_alphanumeric) || line.chars().count() >= MIN_BACKED_UP_LEN) {
+                    self.push(line.to_string(), ShortValue::WholeWord);
+                }
+            }
+            self.push(value, short);
+        }
+        self.anywhere.sort_by(|a, b| b.len().cmp(&a.len()).then_with(|| a.cmp(b)));
+        self.anywhere.dedup();
+        self.whole_words.sort();
+        self.whole_words.dedup();
+    }
+
+    fn push(&mut self, value: String, short: ShortValue) {
+        match short {
+            _ if value.chars().count() >= MIN_BACKED_UP_LEN => self.anywhere.push(value),
+            ShortValue::Anywhere => self.anywhere.push(value),
+            ShortValue::WholeWord => self.whole_words.push(value),
+            ShortValue::Unmasked => {}
+        }
+    }
+
     fn mask(&self, line: &str) -> String {
-        redact_whole_words(&redact(line, &self.redacted), &self.whole_words)
+        redact_whole_words(&redact(line, &self.anywhere), &self.whole_words)
     }
 }
 
@@ -399,28 +451,6 @@ fn local_process(claude: &str, invocation: &Invocation, config_dir: &str) -> Com
     cmd
 }
 
-/// `values`, plus each line of one that spans lines, as output is masked
-/// line by line.
-fn with_lines(values: impl IntoIterator<Item = String>) -> Vec<String> {
-    let values: Vec<String> = values.into_iter().collect();
-    let lines: Vec<String> = values
-        .iter()
-        .filter(|value| value.contains('\n'))
-        .flat_map(|value| value.lines().filter(|line| !line.is_empty()).map(str::to_string))
-        .collect();
-    values.into_iter().chain(lines).collect()
-}
-
-/// What to mask, longest first so a value that holds another is masked whole.
-/// Keychain secrets, and each of their lines, are kept whatever their length.
-fn redaction_list(keychain: impl IntoIterator<Item = String>, backed_up: impl IntoIterator<Item = String>) -> Vec<String> {
-    let backed_up = with_lines(backed_up).into_iter().filter(|v| v.chars().count() >= MIN_BACKED_UP_LEN);
-    let mut list: Vec<String> = with_lines(keychain).into_iter().chain(backed_up).filter(|v| !v.is_empty()).collect();
-    list.sort_by(|a, b| b.len().cmp(&a.len()).then_with(|| a.cmp(b)));
-    list.dedup();
-    list
-}
-
 /// A value as it reads inside JSON, where `"` and `\` are escaped.
 fn json_escaped(value: &str) -> String {
     let quoted = serde_json::to_string(value).unwrap_or_default();
@@ -438,7 +468,6 @@ fn redact_with(line: &str, values: &[String], replace: impl Fn(&str, &str) -> St
 }
 
 /// Masks every secret value in a line of output before it leaves Rust.
-/// `secrets` comes from `redaction_list`.
 fn redact(line: &str, secrets: &[String]) -> String {
     redact_with(line, secrets, |text, secret| text.replace(secret, REDACTED))
 }
@@ -554,7 +583,7 @@ fn restore_note(name: &str, restored: &Result<StreamOutcome, String>, present: b
 /// removes.
 fn run_account(
     account: &AccountRun,
-    secrets: &[String],
+    secrets: &Redaction,
     process: &dyn Fn(&Invocation, &str) -> Command,
     current: Option<&EntryReader>,
     after_timeout: Duration,
@@ -563,10 +592,8 @@ fn run_account(
     tail: &mut Vec<String>,
 ) -> Option<(Failure, bool)> {
     let dir = account.target.config_dir.as_str();
-    let mask = |line: &str| match &account.restore {
-        Some(restore) => restore.mask(&redact(line, secrets)),
-        None => redact(line, secrets),
-    };
+    let redaction = account.restore.as_ref().map_or(secrets, |restore| &restore.redaction);
+    let mask = |line: &str| redaction.mask(line);
     for (i, invocation) in account.invocations.iter().enumerate() {
         let result = run_invocation(invocation, dir, &mask, process, on_line, commands, tail);
         let Some(failed) = failure(&result) else { continue };
@@ -582,7 +609,7 @@ fn run_account(
             std::thread::sleep(after_timeout);
         }
         let restored = restore
-            .map(|r| (r, run_invocation(&r.invocation, dir, &|line| r.mask(line), process, on_line, commands, tail)));
+            .map(|r| (r, run_invocation(&r.invocation, dir, &mask, process, on_line, commands, tail)));
         let guessed = says_already_exists(&result)
             || match &restored {
                 Some((_, r)) => failure(r).is_none() || says_already_exists(r),
@@ -605,7 +632,7 @@ fn run_account(
 /// failure's. Every line, command, the tail and any error are redacted.
 fn run_accounts(
     accounts: &[AccountRun],
-    secrets: &[String],
+    secrets: &Redaction,
     process: &dyn Fn(&Invocation, &str) -> Command,
     current: Option<&EntryReader>,
     after_timeout: Duration,
@@ -715,7 +742,7 @@ fn backed_up_definition(name: &str, entry: &Value) -> Option<ConnectorDefinition
 /// has no add-json, and its `mcp add` takes everything as arguments, so a
 /// replace whose entry has env or header values, or a credential in its
 /// command, arguments or URL, is refused before anything runs.
-fn restore_for(step: &ConnectorSyncStep, entry: Value, plan: Plan, redacted: &[String]) -> Result<Restore, String> {
+fn restore_for(step: &ConnectorSyncStep, entry: Value, plan: Plan, redaction: &Redaction) -> Result<Restore, String> {
     let name = &step.connector.name;
     let MaskedEntry { found: credentials, written, .. } = mask_entry(&entry);
     let invocation = match plan {
@@ -737,25 +764,20 @@ fn restore_for(step: &ConnectorSyncStep, entry: Value, plan: Plan, redacted: &[S
             add_invocation(&def, Plan::Legacy, &HashMap::new())
         }
     };
-    let (whole_words, credentials): (Vec<String>, Vec<String>) =
-        with_lines(credentials.into_iter().chain(written)).into_iter().partition(|c| c.chars().count() < MIN_BACKED_UP_LEN);
-    Ok(Restore {
-        name: name.clone(),
-        invocation,
-        redacted: redaction_list(redacted.iter().cloned().chain(credentials), []),
-        whole_words,
-    })
+    let mut redaction = redaction.clone();
+    redaction.add(credentials.into_iter().chain(written), ShortValue::WholeWord);
+    Ok(Restore { name: name.clone(), invocation, redaction })
 }
 
 /// Builds every account's commands for one sync step, from the validated
 /// definition and the keychain values. `backup` reads an account's current
-/// entry, which a replace keeps to restore. The returned values are every
-/// secret to redact, the backed-up ones included.
+/// entry, which a replace keeps to restore. The returned redaction holds
+/// every secret, the backed-up ones included.
 fn sync_plan(
     step: &ConnectorSyncStep,
     store: &dyn SecretStore,
     backup: &EntryReader,
-) -> Result<(Vec<AccountRun>, Vec<String>), String> {
+) -> Result<(Vec<AccountRun>, Redaction), String> {
     validate(&step.connector)?;
     let plan = plan(&step.connector, step.claude_version.as_deref())?;
     let secrets =
@@ -765,7 +787,7 @@ fn sync_plan(
         .iter()
         .map(|a| if a.replace { backup(&a.config_dir) } else { Ok(None) })
         .collect::<Result<Vec<_>, String>>()?;
-    let redacted = redaction_list(secrets.values().cloned(), backups.iter().flatten().flat_map(entry_values));
+    let redaction = Redaction::new(secrets.values().cloned(), backups.iter().flatten().flat_map(entry_values));
     let accounts = step
         .accounts
         .iter()
@@ -774,11 +796,11 @@ fn sync_plan(
             Ok(AccountRun {
                 target: account.clone(),
                 invocations: account_invocations(&step.connector, account.replace, plan, &secrets),
-                restore: previous.map(|entry| restore_for(step, entry, plan, &redacted)).transpose()?,
+                restore: previous.map(|entry| restore_for(step, entry, plan, &redaction)).transpose()?,
             })
         })
         .collect::<Result<Vec<_>, String>>()?;
-    Ok((accounts, redacted))
+    Ok((accounts, redaction))
 }
 
 fn read_claude_json(host: Option<&str>, config_dir: &str) -> Result<String, String> {
@@ -1024,7 +1046,7 @@ pub async fn remove_connector(
             })
             .collect();
         let process = process_for(host)?;
-        Ok(run_accounts(&accounts, &[], process.as_ref(), None, Duration::ZERO, |_| {}))
+        Ok(run_accounts(&accounts, &Redaction::default(), process.as_ref(), None, Duration::ZERO, |_| {}))
     })
     .await
     .map_err(|e| e.to_string())?
@@ -1289,19 +1311,19 @@ mod tests {
 
     #[test]
     fn redact_masks_every_secret() {
-        let secrets = redaction_list([TOKEN.to_string(), String::new()], []);
-        assert_eq!(redact(&format!("env {TOKEN} and {TOKEN}"), &secrets), "env •••• and ••••");
-        assert_eq!(redact("nothing", &secrets), "nothing");
+        let secrets = Redaction::new([TOKEN.to_string(), String::new()], []);
+        assert_eq!(secrets.mask(&format!("env {TOKEN} and {TOKEN}")), "env •••• and ••••");
+        assert_eq!(secrets.mask("nothing"), "nothing");
     }
 
     #[test]
     fn redaction_masks_the_longest_secret_first_and_skips_short_backed_up_values() {
-        let list = redaction_list(["abc".to_string(), "x".to_string()], ["abcdef".to_string(), "abc".to_string(), "1".to_string()]);
-        assert_eq!(list, vec!["abcdef", "abc", "x"]);
-        assert_eq!(redact("abcdef abc", &list), "•••• ••••");
+        let list = Redaction::new(["abc".to_string(), "x".to_string()], ["abcdef".to_string(), "abc".to_string(), "1".to_string()]);
+        assert_eq!(list.anywhere, vec!["abcdef", "abc", "x"]);
+        assert_eq!(list.mask("abcdef abc"), "•••• ••••");
         let backed_up = json!({ "env": { "DEBUG": "1", "TOKEN": "ghp_1abc" } });
-        let list = redaction_list([], entry_values(&backed_up));
-        assert_eq!(redact(r#"{"DEBUG":"1","TOKEN":"ghp_1abc"} 1 ok"#, &list), r#"{"DEBUG":"1","TOKEN":"••••"} 1 ok"#);
+        let list = Redaction::new([], entry_values(&backed_up));
+        assert_eq!(list.mask(r#"{"DEBUG":"1","TOKEN":"ghp_1abc"} 1 ok"#), r#"{"DEBUG":"1","TOKEN":"••••"} 1 ok"#);
     }
 
     #[test]
@@ -1359,7 +1381,7 @@ mod tests {
             cmd.arg("-c").arg(if dir == "/w" { "echo 'No MCP server found'; exit 1" } else { "echo ok" });
             cmd
         };
-        let result = run_accounts(&removals(&["/w", "", "/x"]), &[], &flaky, None, Duration::ZERO, |_| {});
+        let result = run_accounts(&removals(&["/w", "", "/x"]), &Redaction::default(), &flaky, None, Duration::ZERO, |_| {});
         assert_eq!(result.outcome.exit_code(), Some(1));
         assert_eq!(result.outcome.command().lines().count(), 3);
         assert_eq!(result.failed_accounts, vec![AccountTarget { config_dir: "/w".into(), replace: false }]);
@@ -1397,7 +1419,7 @@ mod tests {
     fn a_command_that_cannot_start_fails_its_account_with_the_error() {
         let missing = |_: &Invocation, _: &str| Command::new("/nonexistent/claude");
         let mut lines = Vec::new();
-        let result = run_accounts(&removals(&["", "/w"]), &[], &missing, None, Duration::ZERO, |l| lines.push(l.to_string()));
+        let result = run_accounts(&removals(&["", "/w"]), &Redaction::default(), &missing, None, Duration::ZERO, |l| lines.push(l.to_string()));
         assert_eq!(result.outcome.exit_code(), None);
         assert_eq!(result.failed_accounts.len(), 2);
         let error = result.error.unwrap();
@@ -1420,7 +1442,7 @@ mod tests {
 
     const OLD_TOKEN: &str = "ghp_OldSecret456";
 
-    fn replaced_github() -> (Vec<AccountRun>, Vec<String>) {
+    fn replaced_github() -> (Vec<AccountRun>, Redaction) {
         let old = json!({ "type": "stdio", "command": "old", "env": { "GITHUB_TOKEN": OLD_TOKEN } });
         sync_plan(
             &step(github(), None, &[("/w", true)]),
@@ -1440,8 +1462,8 @@ mod tests {
         assert_eq!(restore.args, vec!["mcp", "add-json", "github", "-", "--scope", "user"]);
         let restored: Value = serde_json::from_str(restore.stdin.as_deref().unwrap()).unwrap();
         assert_eq!(restored["env"]["GITHUB_TOKEN"], OLD_TOKEN);
-        assert!(values.contains(&OLD_TOKEN.to_string()));
-        assert!(values.contains(&TOKEN.to_string()));
+        assert!(values.anywhere.contains(&OLD_TOKEN.to_string()));
+        assert!(values.anywhere.contains(&TOKEN.to_string()));
     }
 
     #[test]
@@ -1532,7 +1554,7 @@ mod tests {
             cmd.arg("-c").arg("exit 1");
             cmd
         };
-        let result = run_accounts(&accounts, &[], &fail, None, Duration::ZERO, |_| {});
+        let result = run_accounts(&accounts, &Redaction::default(), &fail, None, Duration::ZERO, |_| {});
         assert_eq!(result.outcome.exit_code(), Some(1));
         assert_eq!(result.outcome.command().lines().count(), 1);
         assert_eq!(result.failed_accounts, vec![AccountTarget { config_dir: "/w".into(), replace: true }]);
@@ -1561,7 +1583,7 @@ mod tests {
         assert_eq!(result.failed_accounts, vec![AccountTarget { config_dir: "/w".into(), replace: true }]);
     }
 
-    fn legacy_replace(old: Value) -> Result<(Vec<AccountRun>, Vec<String>), String> {
+    fn legacy_replace(old: Value) -> Result<(Vec<AccountRun>, Redaction), String> {
         sync_plan(&step(sentry(), Some("2.1.40"), &[("/w", true)]), &MemoryStore::default(), &|_| Ok(Some(old.clone())))
     }
 
@@ -1623,7 +1645,7 @@ mod tests {
             }
             let (accounts, _) = add_json_replace(entry.clone());
             let restore = accounts[0].restore.as_ref().unwrap();
-            let whole_word = restore.whole_words.iter().any(|word| word == secret);
+            let whole_word = restore.redaction.whole_words.iter().any(|word| word == secret);
             short_rows += usize::from(whole_word);
             let standing_alone = whole_word.then(|| format!("sent {secret} now"));
             let args = json_strings(entry.get("args"));
@@ -1634,7 +1656,7 @@ mod tests {
                 .chain(args.iter().map(String::as_str))
                 .flat_map(str::lines)
                 .filter(|line| line.contains(secret))
-                .map(|line| restore.mask(line))
+                .map(|line| restore.redaction.mask(line))
                 .filter(|line| line.contains(secret))
                 .collect::<Vec<_>>();
             if !lines.is_empty() {
@@ -1653,7 +1675,7 @@ mod tests {
         assert!(err.contains("has a credential in its command, arguments or URL"), "{err}");
     }
 
-    fn add_json_replace(old: Value) -> (Vec<AccountRun>, Vec<String>) {
+    fn add_json_replace(old: Value) -> (Vec<AccountRun>, Redaction) {
         sync_plan(&step(sentry(), None, &[("/w", true)]), &MemoryStore::default(), &|_| Ok(Some(old.clone()))).unwrap()
     }
 
@@ -1663,12 +1685,12 @@ mod tests {
         let (accounts, secrets) = add_json_replace(old);
         let restore = accounts[0].restore.as_ref().unwrap();
         for value in ["k-12345", "u:hunter2"] {
-            assert!(restore.redacted.contains(&value.to_string()), "{value}");
+            assert!(restore.redaction.anywhere.contains(&value.to_string()), "{value}");
         }
         for kept in ["db-mcp", "postgres://u:hunter2@db/app", "--api-key"] {
-            assert!(!restore.redacted.contains(&kept.to_string()), "{kept}");
+            assert!(!restore.redaction.anywhere.contains(&kept.to_string()), "{kept}");
         }
-        assert!(!secrets.contains(&"k-12345".to_string()));
+        assert!(!secrets.anywhere.contains(&"k-12345".to_string()));
     }
 
     #[test]
@@ -1714,13 +1736,7 @@ mod tests {
 
     #[test]
     fn keychain_secrets_are_masked_inside_words_whatever_their_length() {
-        let restore = Restore {
-            name: "a".into(),
-            invocation: Invocation { args: vec![], stdin: None },
-            redacted: redaction_list(["x".to_string()], []),
-            whole_words: vec![],
-        };
-        assert_eq!(restore.mask("exists"), "e••••ists");
+        assert_eq!(Redaction::new(["x".to_string()], []).mask("exists"), "e••••ists");
     }
 
     #[cfg(unix)]
@@ -1737,7 +1753,7 @@ mod tests {
     #[test]
     fn a_command_credential_is_redacted_as_the_command_spells_it_too() {
         let (accounts, _) = add_json_replace(json!({ "command": "TOKEN=\"k-1\"2345 node --token $'k\\x2d6789'" }));
-        let redacted = &accounts[0].restore.as_ref().unwrap().redacted;
+        let redacted = &accounts[0].restore.as_ref().unwrap().redaction.anywhere;
         for value in ["k-12345", "k-1\"2345", "k-6789", "k\\x2d6789"] {
             assert!(redacted.contains(&value.to_string()), "{value} {redacted:?}");
         }
@@ -1747,15 +1763,15 @@ mod tests {
     fn a_short_spelling_of_a_command_credential_is_masked_only_where_it_stands_alone() {
         let (accounts, _) = add_json_replace(json!({ "command": "TOKEN=\"a\"b node" }));
         let restore = accounts[0].restore.as_ref().unwrap();
-        assert!(restore.whole_words.contains(&"a\"b".to_string()), "{restore:?}");
-        assert!(!restore.redacted.contains(&"a\"b".to_string()), "{restore:?}");
+        assert!(restore.redaction.whole_words.contains(&"a\"b".to_string()), "{restore:?}");
+        assert!(!restore.redaction.anywhere.contains(&"a\"b".to_string()), "{restore:?}");
     }
 
     #[cfg(unix)]
     #[test]
     fn the_restore_output_masks_each_line_of_a_credential_that_spans_lines() {
         let (accounts, secrets) = add_json_replace(json!({ "command": "node --header 'X: k-12345\\\nk-67890'" }));
-        let redacted = &accounts[0].restore.as_ref().unwrap().redacted;
+        let redacted = &accounts[0].restore.as_ref().unwrap().redaction.anywhere;
         for line in ["k-12345\\", "k-67890"] {
             assert!(redacted.contains(&line.to_string()), "{line} {redacted:?}");
         }
@@ -1837,12 +1853,12 @@ mod tests {
 
     #[test]
     fn a_start_error_is_masked_in_the_output_and_the_outcome_error() {
-        let secrets = redaction_list([TOKEN.to_string()], []);
+        let secrets = Redaction::new([TOKEN.to_string()], []);
         let mut lines = Vec::new();
         let mut tail = Vec::new();
         let result = record_result(
             Err(format!("Couldn't start the command: bad program {TOKEN}")),
-            &|l| redact(l, &secrets),
+            &|l| secrets.mask(l),
             &mut |l: &str| lines.push(l.to_string()),
             &mut tail,
         );
@@ -2288,12 +2304,23 @@ mod tests {
     }
 
     #[test]
-    fn each_line_of_a_secret_that_spans_lines_is_redacted() {
-        let list = redaction_list(["k-1\nab".to_string()], ["h-12345\r\nh-67890".to_string(), "x\nlongline".to_string()]);
-        for value in ["k-1\nab", "k-1", "ab", "h-12345", "h-67890", "longline"] {
-            assert!(list.contains(&value.to_string()), "{value} {list:?}");
-        }
-        assert!(!list.contains(&"x".to_string()), "{list:?}");
+    fn each_line_of_a_secret_that_spans_lines_is_redacted_short_ones_where_they_stand_alone() {
+        let list = Redaction::new(["k-12345\n}".to_string()], ["h-12345\r\nh-67890".to_string(), "abc\nXYZ".to_string()]);
+        assert_eq!(list.anywhere, vec!["h-12345\r\nh-67890", "k-12345\n}", "abc\nXYZ", "h-12345", "h-67890", "k-12345"]);
+        assert_eq!(list.whole_words, vec!["XYZ", "abc"]);
+        assert_eq!(list.mask("printed XYZ and abc"), "printed •••• and ••••");
+        assert_eq!(list.mask(r#"{"a":{}} XYZw"#), r#"{"a":{}} XYZw"#);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_add_output_masks_an_old_credential_that_holds_a_keychain_secret_whole() {
+        let old = json!({ "command": "npx", "args": [format!("https://h.dev/mcp?key={TOKEN}xyz9")] });
+        let (accounts, secrets) =
+            sync_plan(&step(github(), None, &[("/w", true)]), &github_store(), &|_| Ok(Some(old.clone()))).unwrap();
+        let process = steps(|call| if call == 2 { sh(&format!("cat >/dev/null; echo 'add saw {TOKEN}xyz9'")) } else { sh("cat >/dev/null") });
+        let output = run_accounts(&accounts, &secrets, &process, None, Duration::ZERO, |_| {}).outcome.output().to_string();
+        assert!(output.contains("add saw ••••\n") || output.ends_with("add saw ••••"), "{output}");
     }
 
     #[test]

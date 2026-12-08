@@ -248,5 +248,6 @@
   { "command": "node --token zq9", "secret": "zq9" },
   { "args": ["--api-key", "Q7"], "secret": "Q7" },
   { "url": "https://h.dev/mcp?token=j3x", "secret": "j3x" },
-  { "command": "TOKEN=v5 node", "secret": "v5" }
+  { "command": "TOKEN=v5 node", "secret": "v5" },
+  { "args": ["-sH=Authorization: Bearer SNTNL"], "secret": "SNTNL" }
 ]

@@ -869,6 +869,11 @@ pub async fn remote_ls(host: String, path: String) -> Result<Vec<String>, String
 mod tests {
     use super::*;
 
+    #[test]
+    fn server_alive_options_end_a_dead_connection_within_about_ten_seconds() {
+        assert_eq!(SERVER_ALIVE_OPTS, ["-o", "ServerAliveInterval=5", "-o", "ServerAliveCountMax=2"]);
+    }
+
     fn exit_status(code: i32) -> std::process::ExitStatus {
         #[cfg(windows)]
         {

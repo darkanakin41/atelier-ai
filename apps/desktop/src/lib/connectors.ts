@@ -24,8 +24,8 @@ export type ConnectorDefinition = {
 export type ProfileConnector = { name: string };
 
 // One user-scope server as an account's .claude.json declares it, without
-// the env and header values, and with credentials in its args and URL masked
-// by maskArgs / maskUrl. `transport` is the raw `type`, which may be one
+// the env and header values, and with credentials in its command, args and
+// URL masked by maskCommand / maskArgs / maskUrl. `transport` is the raw `type`, which may be one
 // Atelier doesn't manage (ws, streamable-http). `signedIn` is null when the
 // account's sign-ins can't be read (macOS keeps them in the Keychain).
 // `hasCredential`: a non-empty credential was masked in the command, args or

@@ -58,7 +58,8 @@
     { "in": ["--token", "t-1", "--header", "Authorization: Bearer xyz", "A_KEY=k", "https://u:p@h.dev?q=v"], "out": ["--token", "••••", "--header", "Authorization: ••••", "A_KEY=••••", "https://••••@h.dev?q=••••"], "found": ["t-1", "Bearer xyz", "k", "u:p", "v"] },
     { "in": ["-sH", "Authorization: Bearer tok"], "out": ["-sH", "Authorization: ••••"], "found": ["Bearer tok"] },
     { "in": ["-sHAuthorization: Bearer tok"], "out": ["-sHAuthorization: ••••"], "found": ["Bearer tok"] },
-    { "in": ["-sH", "X-Trace: abc"], "out": ["-sH", "X-Trace: abc"], "found": [] }
+    { "in": ["-sH", "X-Trace: abc"], "out": ["-sH", "X-Trace: abc"], "found": [] },
+    { "in": ["-sH=Authorization: Bearer tok"], "out": ["-sH=Authorization: ••••"], "found": ["Bearer tok"] }
   ],
   "urls": [
     { "in": "https://mcp.sentry.dev/mcp", "out": "https://mcp.sentry.dev/mcp" },

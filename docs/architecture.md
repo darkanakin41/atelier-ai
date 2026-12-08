@@ -500,7 +500,8 @@ MCP connectors (`src/commands/connectors.rs`,
   including a `--flag value` written as one argument (`"--token tok"`);
   the value of a credential-named header given as `Name: value` after
   `--header`, `-H` or short flags ending in `H` (`-sH`), attached as
-  `--header=Name: value` or curl's `-HName: value` or `-sHName: value`, or
+  `--header=Name: value`, `-sH=Name: value` or curl's `-HName: value` or
+  `-sHName: value`, or
   written in the same argument as the flag (`"--header Name: value"`),
   with spaces allowed before the colon; and
   the userinfo and every query and fragment value of a URL
@@ -648,18 +649,21 @@ MCP connectors (`src/commands/connectors.rs`,
   `timeout` gets no such guarantee (see "Runner"). The output reports the failed add and whether
   the restore worked: "failed" when it ran and exited with an error,
   "didn't finish" when it timed out, "couldn't start" when it never
-  started. The redaction list holds the keychain values and the old
-  entry's env and header values, longest first so a value that holds
-  another is masked whole, and, as output is masked line by line, each
-  line of one that spans lines; a backed-up value shorter than 4
-  characters (the `1` of `DEBUG=1`) is not masked. The account's remove,
-  add and restore runs also mask the credentials found in the old entry's
-  command, arguments and URL (the URL userinfo included) in their shown
-  commands and their output. One of 4
-  characters or more is masked wherever it appears; a shorter one only
-  where it stands alone (not next to a letter, digit, `_` or `-`), so a
-  `TOKEN=x` does not turn "already exists" into "already e••••ists".
+  started. The redaction (`Redaction`) holds the keychain values and the
+  old entry's env and header values, longest first so a value that holds
+  another is masked whole; a backed-up value shorter than 4 characters
+  (the `1` of `DEBUG=1`) is not masked. When the account replaces an
+  entry, its remove, add and restore runs also mask the credentials found
+  in the old entry's command, arguments and URL (the URL userinfo
+  included) in their shown commands and their output, in one pass. One
+  of 4 characters or more is masked wherever it appears; a shorter one
+  only where it stands alone (not next to a letter, digit, `_` or `-`),
+  so a `TOKEN=x` does not turn "already exists" into "already e••••ists".
   Keychain values are masked wherever they appear, whatever their length.
+  As output is masked line by line, each line of a value that spans lines
+  is masked on its own too, by the same length rule whatever the value's
+  source; a short line with no letter or digit (the `}` of a JSON
+  secret) is not.
   The rest of the arguments, the URL and `--scope user` stay readable.
   `add-json` from stdin needs Claude Code 2.1.327 or newer (an unknown
   version is assumed new enough). An older version falls back to `claude mcp

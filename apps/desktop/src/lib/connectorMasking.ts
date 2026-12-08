@@ -184,10 +184,6 @@ function maskedInto(value: string, secrets: Span[], found: string[]): string {
   return masked(value, secrets);
 }
 
-function isHeaderFlag(arg: string): boolean {
-  return arg === "--header" || arg === "-H";
-}
-
 // curl's short options that take no value. In a cluster such as -sH, only
 // these may come before H: one that takes a value takes the rest of the
 // cluster, so -XHEAD is -X HEAD.
@@ -263,7 +259,7 @@ function argSecrets(arg: string): Span[] {
     const name = arg.slice(0, eq);
     const value = arg.slice(eq + 1);
     if (/^[A-Za-z0-9_.-]+$/.test(name)) {
-      if (isHeaderFlag(name)) return shifted(headerSecret(value), eq + 1);
+      if (isCommandHeaderFlag(name)) return shifted(headerSecret(value), eq + 1);
       return shifted(isCredentialName(name) && value ? [[0, value.length]] : textUrlSecrets(value), eq + 1);
     }
   }
@@ -434,7 +430,7 @@ function splitCommand(command: string): CommandArg[] {
 // anything attached to -H or -sH counts.
 function attachedCommandHeader(arg: string): [number, string] | null {
   const eq = arg.indexOf("=");
-  if (eq !== -1 && isHeaderFlag(arg.slice(0, eq))) return [eq + 1, arg.slice(eq + 1)];
+  if (eq !== -1 && isCommandHeaderFlag(arg.slice(0, eq))) return [eq + 1, arg.slice(eq + 1)];
   const spaced = spacedFlag(arg);
   if (spaced !== null && isCommandHeaderFlag(spaced[0])) return [spaced[1], arg.slice(spaced[1])];
   const at = attachedHeaderStart(arg);

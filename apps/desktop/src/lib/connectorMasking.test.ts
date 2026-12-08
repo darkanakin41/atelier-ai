@@ -1,9 +1,16 @@
 import { describe, it, expect } from "vitest";
 import leaks from "../../../../packages/shared/src/fixtures/connectorLeaks.json";
 import masking from "../../../../packages/shared/src/fixtures/connectorMasking.json";
-import { maskArgs, maskCommand, maskUrl, merged } from "./connectorMasking";
+import { HEADER_NAME_PATTERN, maskArgs, maskCommand, maskUrl, merged } from "./connectorMasking";
 
 type Sample<T> = { in: T; out: T; found?: string[]; written?: string[] };
+
+describe("HEADER_NAME_PATTERN", () => {
+  it("takes letters, digits and dashes only", () => {
+    const cases: [string, boolean][] = [["", false], ["X_Key", false], ["X-Key ", false], ["Clé", false], ["X-Api-Key2", true]];
+    for (const [name, valid] of cases) expect(HEADER_NAME_PATTERN.test(name), JSON.stringify(name)).toBe(valid);
+  });
+});
 
 describe("masking", () => {
   it("agrees with the samples the Rust side checks, found values included", () => {

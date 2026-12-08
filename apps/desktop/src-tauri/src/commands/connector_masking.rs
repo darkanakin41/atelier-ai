@@ -191,10 +191,6 @@ fn is_command_space(c: char) -> bool {
     c.is_whitespace() || c == '\u{feff}'
 }
 
-fn is_header_flag(arg: &str) -> bool {
-    arg == "--header" || arg == "-H"
-}
-
 fn is_header(text: &str) -> bool {
     text.split_once(':').is_some_and(|(name, _)| is_valid_header_name(name.trim_end_matches(is_command_space)))
 }
@@ -263,7 +259,7 @@ fn arg_secrets(arg: &str) -> Vec<Range<usize>> {
     }
     if let Some((name, value)) = arg.split_once('=') {
         if !name.is_empty() && name.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | '-')) {
-            let secrets = if is_header_flag(name) {
+            let secrets = if is_command_header_flag(name) {
                 header_secret(value).into_iter().collect()
             } else if is_credential_name(name) && !value.is_empty() {
                 vec![0..value.len()]
@@ -471,7 +467,7 @@ fn is_command_header_flag(arg: &str) -> bool {
 /// after a header flag and a space in the same argument, and where it
 /// starts. Failing closed, anything attached to `-H` or `-sH` counts.
 fn attached_command_header(arg: &str) -> Option<(usize, &str)> {
-    if let Some((flag, header)) = arg.split_once('=').filter(|(flag, _)| is_header_flag(flag)) {
+    if let Some((flag, header)) = arg.split_once('=').filter(|(flag, _)| is_command_header_flag(flag)) {
         return Some((flag.len() + 1, header));
     }
     if let Some((_, at)) = spaced_flag(arg).filter(|(flag, _)| is_command_header_flag(flag)) {
@@ -569,6 +565,13 @@ pub(super) fn mask_command_into(command: &str, found: &mut Vec<String>, written:
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_header_name_holds_letters_digits_and_dashes_only() {
+        for (name, valid) in [("", false), ("X_Key", false), ("X-Key ", false), ("Clé", false), ("X-Api-Key2", true)] {
+            assert_eq!(is_valid_header_name(name), valid, "{name:?}");
+        }
+    }
     use serde_json::Value;
     use std::time::Duration;
 
