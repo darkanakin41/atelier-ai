@@ -163,11 +163,7 @@ struct Redaction {
     whole_words: Vec<String>,
 }
 
-/// How a whole value shorter than `MIN_BACKED_UP_LEN` is masked. As output
-/// is masked line by line, each line of a value that spans lines is masked
-/// too, a short one only where it stands alone, whatever its value's source;
-/// a short line with no letter or digit (the `}` of a JSON secret) is not,
-/// as it would mask that character everywhere.
+/// How a whole value shorter than `MIN_BACKED_UP_LEN` is masked.
 #[derive(Clone, Copy)]
 enum ShortValue {
     Anywhere,
@@ -186,6 +182,10 @@ impl Redaction {
         redaction
     }
 
+    /// As output is masked line by line, each line of a value that spans
+    /// lines is masked too, a short one only where it stands alone, whatever
+    /// its value's source; a short line with no letter or digit (the `}` of a
+    /// JSON secret) is not, as it would mask that character everywhere.
     fn add(&mut self, values: impl IntoIterator<Item = String>, short: ShortValue) {
         for value in values.into_iter().filter(|value| !value.is_empty()) {
             if value.contains('\n') {
@@ -195,10 +195,10 @@ impl Redaction {
             }
             self.push(value, short);
         }
-        self.anywhere.sort_by(|a, b| b.len().cmp(&a.len()).then_with(|| a.cmp(b)));
-        self.anywhere.dedup();
-        self.whole_words.sort();
-        self.whole_words.dedup();
+        for list in [&mut self.anywhere, &mut self.whole_words] {
+            list.sort_by(|a, b| b.len().cmp(&a.len()).then_with(|| a.cmp(b)));
+            list.dedup();
+        }
     }
 
     fn push(&mut self, value: String, short: ShortValue) {
@@ -2310,6 +2310,14 @@ mod tests {
         assert_eq!(list.whole_words, vec!["XYZ", "abc"]);
         assert_eq!(list.mask("printed XYZ and abc"), "printed •••• and ••••");
         assert_eq!(list.mask(r#"{"a":{}} XYZw"#), r#"{"a":{}} XYZw"#);
+    }
+
+    #[test]
+    fn a_short_credential_is_masked_before_a_shorter_one_it_holds() {
+        let mut list = Redaction::default();
+        list.add(["a".to_string(), "x a".to_string()], ShortValue::WholeWord);
+        assert_eq!(list.whole_words, vec!["x a", "a"]);
+        assert_eq!(list.mask("got x a"), "got ••••");
     }
 
     #[cfg(unix)]

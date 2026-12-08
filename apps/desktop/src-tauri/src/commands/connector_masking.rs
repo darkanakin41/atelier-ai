@@ -565,6 +565,8 @@ pub(super) fn mask_command_into(command: &str, found: &mut Vec<String>, written:
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::Value;
+    use std::time::Duration;
 
     #[test]
     fn a_header_name_holds_letters_digits_and_dashes_only() {
@@ -572,8 +574,6 @@ mod tests {
             assert_eq!(is_valid_header_name(name), valid, "{name:?}");
         }
     }
-    use serde_json::Value;
-    use std::time::Duration;
 
     const MASKING: &str = include_str!("../../../../../packages/shared/src/fixtures/connectorMasking.json");
 
