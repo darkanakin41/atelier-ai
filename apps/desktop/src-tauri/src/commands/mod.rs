@@ -4,6 +4,8 @@ pub mod cherry_pick;
 pub mod claude_account;
 pub mod claude_config_dir;
 pub mod conflict_resolution;
+pub mod connector_secrets;
+pub mod connectors;
 pub mod preview;
 pub mod file_watch;
 pub mod fs;

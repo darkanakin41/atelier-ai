@@ -158,7 +158,7 @@ fn pick_resolved_path(stdout: &str, windows: bool) -> Option<String> {
     picked.map(|line| line.to_string())
 }
 
-fn local_agent_path(binary: &str) -> Option<String> {
+pub(crate) fn local_agent_path(binary: &str) -> Option<String> {
     if let Some(home) = dirs::home_dir() {
         let file = format!("{binary}{}", std::env::consts::EXE_SUFFIX);
         if let Some(found) = INSTALL_DIRS.iter().map(|dir| home.join(dir).join(&file)).find(|p| p.is_file()) {

@@ -83,11 +83,34 @@ pub struct AgentSyncOutcome {
     output: String,
 }
 
+impl AgentSyncOutcome {
+    /// Keeps the last `tail_lines` of `lines` as the output.
+    pub(crate) fn new(command: String, exit_code: Option<i32>, timed_out: bool, lines: &[String], tail_lines: usize) -> Self {
+        let output = lines[lines.len().saturating_sub(tail_lines)..].join("\n");
+        Self { command, exit_code, timed_out, output }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn exit_code(&self) -> Option<i32> {
+        self.exit_code
+    }
+
+    #[cfg(test)]
+    pub(crate) fn command(&self) -> &str {
+        &self.command
+    }
+
+    #[cfg(test)]
+    pub(crate) fn output(&self) -> &str {
+        &self.output
+    }
+}
+
 #[derive(Serialize, Clone)]
 #[serde(rename_all = "camelCase")]
-struct SyncOutputLine<'a> {
-    id: &'a str,
-    line: &'a str,
+pub(crate) struct SyncOutputLine<'a> {
+    pub(crate) id: &'a str,
+    pub(crate) line: &'a str,
 }
 
 #[derive(Debug, PartialEq)]
@@ -137,7 +160,7 @@ fn recipe_command(step: &AgentSyncStep, platform: Platform) -> Result<String, St
 
 /// A non-interactive shell often lacks the installer folders on PATH, so a
 /// fresh install's `claude update` would not resolve without them.
-fn posix_script(command: &str) -> String {
+pub(crate) fn posix_script(command: &str) -> String {
     let dirs = INSTALL_DIRS.iter().map(|dir| format!("$HOME/{dir}")).collect::<Vec<_>>().join(":");
     format!("PATH=\"{dirs}:$PATH\"; export PATH; {command}")
 }

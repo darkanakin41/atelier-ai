@@ -58,6 +58,11 @@ os_info = "3"
 # table, which portable-pty doesn't expose beyond the immediate child's PID.
 sysinfo = "0.32"
 
+# MCP connector secrets (#7) live in the OS keychain, never in Atelier's settings.
+# keyring 3 picks no backend unless asked: macOS Keychain, Windows Credential Manager,
+# and the Secret Service over D-Bus on Linux (libdbus is already linked by the notifier).
+keyring = { version = "3", features = ["apple-native", "windows-native", "sync-secret-service", "crypto-rust"] }
+
 # CDP-driven preview (#224) — replaces the WebView2-child-HWND preview with a
 # floating browser window controlled over the Chrome DevTools Protocol.
 chromiumoxide = { version = "0.7", default-features = false, features = ["tokio-runtime"] }
