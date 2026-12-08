@@ -4,16 +4,21 @@ import { renderHook, waitFor, act } from "@testing-library/react";
 const invoke = vi.hoisted(() => vi.fn());
 vi.mock("@tauri-apps/api/core", () => ({ invoke }));
 
-import { useMachineReachability, unreachableReason, resetProbesForTest } from "./useMachineReachability";
+type Module = typeof import("./useMachineReachability");
+let useMachineReachability: Module["useMachineReachability"];
+let unreachableReason: Module["unreachableReason"];
 
-beforeEach(() => {
+// A fresh module per test: the probe registry is module state shared by
+// every mounted hook, and a probe left pending must not leak into the next test.
+beforeEach(async () => {
   invoke.mockReset();
+  vi.resetModules();
+  ({ useMachineReachability, unreachableReason } = await import("./useMachineReachability"));
 });
 
 afterEach(() => {
   vi.useRealTimers();
   vi.restoreAllMocks();
-  resetProbesForTest();
 });
 
 describe("unreachableReason", () => {

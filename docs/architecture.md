@@ -486,22 +486,28 @@ MCP connectors (`src/commands/connectors.rs`, `src/commands/connector_secrets.rs
   account's `.claude.json` top-level `mcpServers` (the user scope) and its
   `.credentials.json` `mcpOAuth` entries, in one SSH round trip for a remote
   host. A missing `.claude.json` means no connectors; one that exists but
-  can't be read is an error for that account. It does **not** use `claude mcp list`: that prints text for people,
-  and it starts every server for a health check, which is slow and runs
-  third-party code. The parse keeps the shape only (transport, command,
-  args, URL, and the env and header **names**) and drops every env and
-  header value. Credentials in the command, the args and the URL are masked
-  with `••••` before they leave Rust (each space-separated word of the
-  command is masked as an argument, so `TOKEN=x node` hides `x`): the value of a credential-named `--flag=value`,
-  `--flag value` or `NAME=value` (token, secret, password, credential,
-  bearer, authorization, cookie, auth, pwd, pass, or a name ending in `key`),
-  the value of a credential-named header given as `Name: value` after
-  `--header` or `-H` (`--header=Name: value` and curl's attached
-  `-HName: value` too; spaces before the colon are allowed), and the userinfo and every
-  query value of a URL, in an argument or in `url`.
-  `mask_args` / `mask_url` in Rust and `maskArgs` / `maskUrl` in
-  `lib/connectors.ts` implement the same rules and both check them against
-  `packages/shared/src/fixtures/connectorMasking.json`. A local
+  can't be read is an error for that account. It does **not** use `claude
+  mcp list`: that prints text for people, and it starts every server for a
+  health check, which is slow and runs third-party code. The parse keeps
+  the shape only (transport, command, args, URL, and the env and header
+  **names**) and drops every env and header value. Credentials in the command, the args and the URL are masked
+  with `••••` before they leave Rust: the value of a credential-named
+  `--flag=value`, `--flag value` or `NAME=value` (token, secret, password,
+  credential, bearer, authorization, cookie, auth, pwd, pass, or a name
+  ending in `key`), the value of a credential-named header given as
+  `Name: value` after `--header` or `-H` (`--header=Name: value` and curl's
+  attached `-HName: value` too; spaces before the colon are allowed), and
+  the userinfo and every query value of a URL, in an argument or in `url`.
+  The command is split into words on any whitespace (space, tab, newline
+  and the other Unicode spaces), each masked as an argument, with the
+  whitespace kept as written, so `TOKEN=x node` hides `x`. In the command,
+  a header value can hold spaces (`--header Authorization: Bearer tok`),
+  and the split cannot tell where it ends, so it fails closed: every word after a header (after `--header`
+  or `-H`, or attached as `--header=Name:` or `-HName:`) up to the next word
+  starting with `-` is masked, whatever the header's name.
+  `mask_args` / `mask_url` / `mask_command` in Rust and `maskArgs` /
+  `maskUrl` / `maskCommand` in `lib/connectors.ts` implement the same rules,
+  and both check them against `packages/shared/src/fixtures/connectorMasking.json`. A local
   `.claude.json` that exists but cannot be read is an error for that
   account, not an account without connectors.
   `signedIn` is `true` or `false` from a non-empty `accessToken` in
@@ -512,9 +518,9 @@ MCP connectors (`src/commands/connectors.rs`, `src/commands/connector_secrets.rs
   accounts), `differs` (transport, command, arguments, URL or secret names;
   a secret's value is not compared), and `connector-sign-in` for an OAuth
   connector no account has signed into. `connectorDiffers` masks the
-  definition's arguments and URL with the same rules before it compares
-  them with the masked installed ones, so a credential changed inside an
-  argument or a URL is not seen as drift. Installed servers not in the
+  definition's command, arguments and URL with the same rules before it
+  compares them with the masked installed ones, so a credential changed
+  inside them is not seen as drift. Installed servers not in the
   profile are `connector-extra` with "Add to profile" (a server not in the
   catalog joins it as it is, without values). A server whose arguments or
   URL were masked is refused with a message (`connectorImportError`): the
@@ -529,22 +535,34 @@ MCP connectors (`src/commands/connectors.rs`, `src/commands/connector_secrets.rs
   user` per account with the JSON on stdin; the JSON always carries `type`.
   A `differs` account first runs `claude mcp remove <name> --scope user`.
   Before that, Atelier reads the account's current entry from its
-  `.claude.json` (and fails the step if it cannot). If the add then fails, it
-  adds the old entry back with the same plan as the add: `claude mcp
-  add-json` with the old JSON on stdin, or, on a Claude Code too old for it,
-  `claude mcp add` (Legacy). Legacy takes the old entry as arguments, so a
-  replace whose current entry has env or header values, has a credential in
-  its command, arguments or URL (anything `mask_args` / `mask_url` would
-  mask), or is
-  of a kind Atelier does not manage, is refused before anything runs, with
-  "Update Claude Code". The output reports the failed add and whether the
-  restore worked. The redaction list holds the keychain values and the old
-  entry's env and header values, longest first so a value that holds another
-  is masked whole; a backed-up value shorter than 4 characters (the `1` of
-  `DEBUG=1`) is not masked. The restore run also masks the credentials found
-  in the old entry's command, arguments and URL (the URL userinfo included),
-  whatever their length, in its shown command and its output; the rest of
-  the arguments, the URL and `--scope user` stay readable.
+  `.claude.json` (and fails the step if it cannot). On an SSH host this read
+  runs with `BatchMode=yes` and `ServerAlive*` options (`SERVER_ALIVE_OPTS`)
+  and is given up after 30 seconds (`bounded_read`), so a stalled host or
+  mount cannot hang the step. If the add then fails, it adds the old entry
+  back with the same plan as the add: `claude mcp add-json` with the old
+  JSON on stdin, or, on a Claude Code too old for it, `claude mcp add`
+  (Legacy). Legacy takes the old entry as arguments, so a replace whose
+  current entry has env or header values, has a credential in its command,
+  arguments or URL (anything `mask_command` / `mask_args` / `mask_url`
+  would mask), or is of a kind Atelier does not manage, is refused before
+  anything runs, with "Update Claude Code". The reasons are checked in that
+  order. On an SSH host, when the add timed out, the restore waits 15
+  seconds first (`REMOTE_OVERRUN`: the remote `timeout` grace of 10 s plus
+  the ssh connection setup), so the remote add is dead before the restore
+  writes the same `.claude.json`; a host without GNU `timeout` gets no such
+  guarantee (see "Runner"). The output reports the failed add and whether
+  the restore worked: "didn't finish" when it ran and failed, "couldn't
+  start" when it never started. The redaction list holds the keychain
+  values and the old entry's env and header values, longest first so a
+  value that holds another is masked whole; a backed-up value shorter than
+  4 characters (the `1` of `DEBUG=1`) is not masked. The restore run also
+  masks the credentials found in the old entry's command, arguments and URL
+  (the URL userinfo included) in its shown command and its output. One of 4
+  characters or more is masked wherever it appears; a shorter one only
+  where it stands alone (not next to a letter, digit, `_` or `-`), so a
+  `TOKEN=x` does not turn "already exists" into "already e••••ists".
+  Keychain values are masked wherever they appear, whatever their length.
+  The rest of the arguments, the URL and `--scope user` stay readable.
   `add-json` from stdin needs Claude Code 2.1.327 or newer (an unknown
   version is assumed new enough). An older version falls back to `claude mcp
   add --scope user --transport http <name> <url>` or `claude mcp add --scope
@@ -557,16 +575,17 @@ MCP connectors (`src/commands/connectors.rs`, `src/commands/connector_secrets.rs
   account runs, and the outcome lists the failed ones in `failedAccounts`
   (each with `replace` set to whether an entry is still there), so a retry
   runs only those. After a failure Atelier reads the account's entry from
-  `.claude.json` again, since a command that timed out may still have
-  written it, and `replace` is whether an entry is there. When that read
-  fails, it guesses: a restore that worked, or any add (plain or restore)
+  `.claude.json` again (bounded like the first read), since a command that
+  timed out may still have written it, and `replace` is whether an entry is
+  there. When that read fails, it guesses: a restore that worked, or any add (plain or restore)
   whose output says the entry "already exists", counts as present; a
   replace whose entry was already gone when the step read it, and whose
   remove then fails, counts as absent, so the retry adds instead of
   removing again. A restore that failed while an entry is there says so:
   that entry may not be the one that was there before, so the user reviews
-  it before syncing again. The exit code is the first failure's, and `error` holds
-  why a command could not start, if one could not, redacted like the output.
+  it before syncing again. The exit code is the first failure's, and
+  `error` holds why a command could not start, if one could not, redacted
+  like the output.
 - **Host check.** `read_machine_connectors`, `run_connector_sync_step` and
   `remove_connector` refuse a `host` that is not an alias of the SSH host
   registry (`ensure_registered_host`) before they read or run anything, as

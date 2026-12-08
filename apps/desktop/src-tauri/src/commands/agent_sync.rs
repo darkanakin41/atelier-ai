@@ -33,6 +33,10 @@ const AUTO_UPDATER_KEY: &str = "DISABLE_AUTOUPDATER";
 /// The remote limit trails the local one, so a step that runs long is
 /// reported as timed out locally rather than as killed remotely.
 const REMOTE_GRACE: Duration = Duration::from_secs(10);
+/// How long a remote step may outlive its local timeout where the host has
+/// GNU `timeout`: the grace, plus the ssh connection setup (`ConnectTimeout=5`)
+/// that starts the remote limit later than the local one.
+pub(crate) const REMOTE_OVERRUN: Duration = Duration::from_secs(REMOTE_GRACE.as_secs() + 5);
 
 #[derive(Deserialize, Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[serde(rename_all = "lowercase")]
@@ -1016,7 +1020,7 @@ mod tests {
         assert!(check_auto_updater_inputs(refuse_every_host, None, Some("/home/u/w")).is_ok());
         assert!(check_auto_updater_inputs(|_| Ok(()), Some("forge"), Some("/home/u/w")).is_ok());
         let err = check_auto_updater_inputs(|_| Ok(()), Some("forge"), Some("~/w")).unwrap_err();
-        assert_eq!(err.message, "An account folder must be an absolute path");
+        assert_eq!(err.message, RELATIVE_ACCOUNT_FOLDER);
     }
 
     #[cfg(windows)]
@@ -1029,13 +1033,13 @@ mod tests {
         assert!(!is_local_absolute_dir(r"\\.\pipe\claude"));
         assert!(!is_local_absolute_dir(r"Users\u"));
         let err = local_settings_path(Some(r"\\host\share\claude")).unwrap_err();
-        assert_eq!(err.message, "An account folder must be an absolute path");
+        assert_eq!(err.message, RELATIVE_ACCOUNT_FOLDER);
     }
 
     #[test]
     fn a_local_account_folder_must_be_absolute() {
         let err = local_settings_path(Some("relative/dir")).unwrap_err();
-        assert_eq!(err.message, "An account folder must be an absolute path");
+        assert_eq!(err.message, RELATIVE_ACCOUNT_FOLDER);
     }
 
     #[test]

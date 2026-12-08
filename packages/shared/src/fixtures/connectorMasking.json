@@ -53,7 +53,17 @@
     { "in": "DEBUG=1 TOKEN=x node", "out": "DEBUG=1 TOKEN=•••• node" },
     { "in": "node  --token  t-1  srv", "out": "node  --token  ••••  srv" },
     { "in": " TOKEN=x node ", "out": " TOKEN=•••• node " },
-    { "in": "TOKEN=x\tnode", "out": "TOKEN=••••" },
+    { "in": "TOKEN=x\tnode", "out": "TOKEN=••••\tnode" },
+    { "in": "TOKEN=x\nnode", "out": "TOKEN=••••\nnode" },
+    { "in": "node\t--token\n t-1 srv", "out": "node\t--token\n •••• srv" },
+    { "in": "TOKEN=x\u00a0node", "out": "TOKEN=••••\u00a0node" },
+    { "in": "npx mcp-remote https://a.dev --header Authorization: Bearer tok", "out": "npx mcp-remote https://a.dev --header Authorization: •••• ••••" },
+    { "in": "node s.js -H X-Api-Key: abc --verbose", "out": "node s.js -H X-Api-Key: •••• --verbose" },
+    { "in": "node s.js --header=X-Api-Key: abc", "out": "node s.js --header=X-Api-Key: ••••" },
+    { "in": "node -HAuthorization: Bearer tok", "out": "node -HAuthorization: •••• ••••" },
+    { "in": "node --header=Authorization:Bearer tok", "out": "node --header=Authorization:•••• ••••" },
+    { "in": "node --header Accept: text/event-stream", "out": "node --header Accept: ••••" },
+    { "in": "node -H --token t", "out": "node -H --token ••••" },
     { "in": "", "out": "" }
   ]
 }

@@ -289,6 +289,10 @@ pub fn ssh_exec(host: &str, remote_cmd: &str) -> Command {
     ssh_exec_opts(host, remote_cmd, &[])
 }
 
+/// Aborts a connection whose server stops answering after it connected
+/// (wedged sshd, tarpit) within about 10 s.
+pub const SERVER_ALIVE_OPTS: [&str; 4] = ["-o", "ServerAliveInterval=5", "-o", "ServerAliveCountMax=2"];
+
 /// An ssh command that fails at once rather than prompting, for a caller
 /// with no terminal to answer an auth prompt.
 pub fn ssh_exec_batch(host: &str, remote_cmd: &str) -> Command {

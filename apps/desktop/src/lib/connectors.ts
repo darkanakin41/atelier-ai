@@ -288,16 +288,38 @@ function maskArgs(args: string[]): string[] {
   });
 }
 
-// A stdio command lands on argv like an argument, and may be written as
-// `TOKEN=x node`: each word between spaces is masked as an argument. The
-// spaces are kept as written, and an empty word between two of them is not a
-// value for the flag before it. mask_command_into in commands/connectors.rs
-// splits the same way.
+// \s and Rust's char::is_whitespace disagree on U+0085 and U+FEFF; counting
+// both keeps the split the same as mask_command_into in commands/connectors.rs.
+const COMMAND_SPACE = /([\s\u0085]+)/;
+
+function hasAttachedHeader(word: string): boolean {
+  const eq = word.indexOf("=");
+  return attachedHeader(word) !== null || (eq !== -1 && isHeaderFlag(word.slice(0, eq)));
+}
+
+// The whitespace between words is kept as written. A header value may hold
+// spaces, and the split can't tell where it ends, so every word after a
+// header up to the next word starting with - is masked.
 function maskCommand(command: string): string {
-  const words = command.split(" ");
-  const masked = maskArgs(words.filter((w) => w !== ""));
+  const parts = command.split(COMMAND_SPACE).filter((p) => p !== "");
+  const isWord = (part: string) => !COMMAND_SPACE.test(part[0]);
+  const words = parts.filter(isWord);
+  const masked = maskArgs(words);
+  let headerNext = false;
+  let inHeader = false;
+  words.forEach((word, i) => {
+    if (word.startsWith("-")) {
+      headerNext = isHeaderFlag(word);
+      inHeader = hasAttachedHeader(word);
+    } else if (headerNext) {
+      headerNext = false;
+      inHeader = true;
+    } else if (inHeader) {
+      masked[i] = MASK;
+    }
+  });
   let next = 0;
-  return words.map((w) => (w === "" ? w : masked[next++])).join(" ");
+  return parts.map((p) => (isWord(p) ? masked[next++] : p)).join("");
 }
 
 function sameSet(a: string[], b: string[]): boolean {
@@ -309,8 +331,8 @@ function sameList(a: string[], b: string[]): boolean {
 }
 
 // Secret values are not compared: Atelier never reads them back. The
-// installed command, args and URL arrive masked, so the definition's are masked the
-// same way: a credential changed inside them is not seen.
+// installed command, args and URL arrive masked, so a credential changed
+// inside them is not seen.
 export function connectorDiffers(def: ConnectorDefinition, found: InstalledConnector): string[] {
   if (found.transport !== def.transport) return ["transport"];
   const fields: string[] = [];

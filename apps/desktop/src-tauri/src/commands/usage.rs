@@ -13,7 +13,7 @@ use serde_json::Value;
 use tauri::{AppHandle, Manager, State};
 
 use super::claude_config_dir::{local_projects_dir, profile_dir, remote_config_home};
-use super::ssh::{check_ssh_output, ssh_exec_opts};
+use super::ssh::{check_ssh_output, ssh_exec_opts, SERVER_ALIVE_OPTS};
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -653,14 +653,8 @@ pub async fn read_local_usage(
 }
 
 pub(crate) fn ssh_capture(host: &str, remote_cmd: &str, stdin_data: Option<&str>) -> Result<String, String> {
-    // `-C` compresses the stream; ServerAlive* aborts if the server stops
-    // responding after connecting (wedged sshd, tarpit) so a host can't hang the
-    // fetch past ~10s.
-    let mut cmd = ssh_exec_opts(
-        host,
-        remote_cmd,
-        &["-C", "-o", "ServerAliveInterval=5", "-o", "ServerAliveCountMax=2"],
-    );
+    // `-C` compresses the stream.
+    let mut cmd = ssh_exec_opts(host, remote_cmd, &[&["-C"], SERVER_ALIVE_OPTS.as_slice()].concat());
     if stdin_data.is_some() {
         cmd.stdin(Stdio::piped());
     }

@@ -133,11 +133,10 @@ function claudeState(profile: MachineProfile, agents: MachineAgentRow[]): Claude
   return { version: null, blocked: "Install Claude Code on this machine first" };
 }
 
-// An older Claude Code puts a replaced entry back with `claude mcp add`, as
-// commands/connectors.rs restore_for does: that takes env and header values as
-// arguments, needs a stdio command or a remote URL, and would get the masked
-// credentials of the command, args and URL (hasMaskedCredential spots them) instead of
-// the real ones. Sync refuses such a replace.
+// An older Claude Code puts a replaced entry back with `claude mcp add`
+// (restore_for in commands/connectors.rs), which takes everything as
+// arguments: env and header values would land on the command line, masked
+// credentials would replace the real ones, and other kinds can't be rebuilt.
 function legacyRestoreProblem(found: InstalledConnector): string | null {
   if (found.envKeys.length + found.headerKeys.length > 0) return "has env or header values";
   if (hasMaskedCredential(found)) return "has a credential in its command, arguments or URL";
