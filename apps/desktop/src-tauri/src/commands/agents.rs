@@ -54,7 +54,7 @@ pub struct MachineAgents {
 
 /// Where the vendors' native installers put the binary. A non-login SSH
 /// shell often lacks these on PATH, so they are checked before PATH.
-const INSTALL_DIRS: [&str; 2] = [".local/bin", ".opencode/bin"];
+pub(crate) const INSTALL_DIRS: [&str; 2] = [".local/bin", ".opencode/bin"];
 
 const DETECTION_TIMEOUT: Duration = Duration::from_secs(20);
 const LOCAL_VERSION_TIMEOUT: Duration = Duration::from_secs(10);
@@ -138,13 +138,13 @@ fn detect_remote_agents(host: &str, binaries: &[String]) -> Result<MachineAgents
 }
 
 #[cfg(target_os = "windows")]
-fn hide_window(cmd: &mut Command) {
+pub(crate) fn hide_window(cmd: &mut Command) {
     use std::os::windows::process::CommandExt;
     cmd.creation_flags(0x08000000); // CREATE_NO_WINDOW
 }
 
 #[cfg(not(target_os = "windows"))]
-fn hide_window(_cmd: &mut Command) {}
+pub(crate) fn hide_window(_cmd: &mut Command) {}
 
 /// `where` lists an npm shim's extensionless sh script before its `.cmd`;
 /// only the latter runs on Windows.

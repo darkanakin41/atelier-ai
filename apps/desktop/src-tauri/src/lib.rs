@@ -199,6 +199,8 @@ pub fn run() {
             commands::process_tree::pty_background_children_batch,
             commands::agents::check_agent_binary,
             commands::agents::detect_machine_agents,
+            commands::agent_sync::run_agent_sync_step,
+            commands::agent_sync::set_claude_auto_updater,
             commands::system::get_hostname,
             commands::system::is_port_listening,
             commands::system::get_app_diagnostics,

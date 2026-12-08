@@ -1,3 +1,4 @@
+pub mod agent_sync;
 pub mod agents;
 pub mod cherry_pick;
 pub mod claude_account;
