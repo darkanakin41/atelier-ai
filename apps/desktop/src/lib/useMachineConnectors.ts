@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useRef } from "react";
 import { readMachineConnectors } from "@/lib/connectorIpc";
 import { useMachineQuery } from "@/lib/useMachineQuery";
+import type { MachineHost } from "@/lib/machineList";
 
-// The user-scope connectors of each Claude account on a machine (undefined
-// host = this machine). Adding or removing an account reads them again.
-export function useMachineConnectors(host: string | undefined, accountDirs: string[]) {
+// Adding or removing an account reads the connectors again.
+export function useMachineConnectors(host: MachineHost, accountDirs: string[]) {
   const dirsKey = accountDirs.join("\n");
-  const fetcher = useCallback((h: string | undefined) => readMachineConnectors(h, dirsKey.split("\n")), [dirsKey]);
+  const fetcher = useCallback((h: MachineHost) => readMachineConnectors(h, dirsKey.split("\n")), [dirsKey]);
   const query = useMachineQuery(host, fetcher);
   const readDirs = useRef(dirsKey);
   const { reload } = query;

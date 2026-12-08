@@ -18,7 +18,6 @@ import type { UnreachableMachine } from "@/lib/useMachineReachability";
 type Props = {
   // Already sorted: Needs you, Working, Done, Idle.
   sessions: LiveSession[];
-  // Under ~900px of content: five columns and a "More actions" menu per row.
   compact?: boolean;
   unreachable?: UnreachableMachine[];
   onRetryMachine?: (host: string) => void;

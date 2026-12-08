@@ -28,10 +28,11 @@ import { detectMachineAgents } from "@/lib/machineAgents";
 import { connectionDisplay, plural, type MachineConnection, type MachineEntry } from "@/lib/machineList";
 import { ruleLabel } from "@/lib/machineProfiles";
 import { connectorRows } from "@/lib/connectorRows";
-import { connectorFromInstalled, secretNames } from "@/lib/connectors";
+import { connectorFromInstalled, connectorImportError, secretNames } from "@/lib/connectors";
 import { removeConnector } from "@/lib/connectorIpc";
 import { parseError } from "@/lib/error";
 import { driftSteps, reviewNote, updateStep, type DriftItem, type SyncStep } from "@/lib/profileDrift";
+import { combinedStatus, isConnectorItem } from "@/lib/machineDriftStatus";
 import { useConfirm } from "@/lib/useConfirm";
 import { useMachineConnectors } from "@/lib/useMachineConnectors";
 import { useMachineDrift } from "@/lib/useMachineDrift";
@@ -60,23 +61,8 @@ type Review = { id: number; steps: SyncStep[]; notes: Note[] };
 
 type ExtraItem = Extract<DriftItem, { kind: "extra" | "connector-extra" }>;
 
-const CONNECTOR_KINDS: DriftItem["kind"][] = ["connector", "connector-sign-in", "connector-extra"];
-
-function isConnectorItem(item: DriftItem): boolean {
-  return CONNECTOR_KINDS.includes(item.kind);
-}
-
-type QueryStatus = "loading" | "ready" | "error";
-
-// The drift is only known once both reads are in.
-function combinedStatus(a: QueryStatus, b: QueryStatus): QueryStatus {
-  if (a === "error" || b === "error") return "error";
-  return a === "loading" || b === "loading" ? "loading" : "ready";
-}
-
 type Props = {
   entry: MachineEntry<{ id: string; name: string; folder: string; remoteHost?: string }>;
-  // The registered SSH host; undefined for this machine.
   hostConfig?: RegisteredSshHost;
   connection: MachineConnection;
   layouts: Record<string, { root: PaneNode | null } | undefined>;
@@ -103,7 +89,7 @@ export function MachineDetail({
   const agents = useMachineQuery(entry.host, detectMachineAgents);
   const accountDirs = useAccountDirs(entry.host);
   const connectors = useMachineConnectors(entry.host, accountDirs);
-  const drift = useMachineDrift(entry.host, agents.data, connectors.data);
+  const drift = useMachineDrift(entry.host, agents.data, connectors.data, connectors.status);
   const profiles = useMachineProfiles((s) => s.profiles);
   const catalog = useMachineProfiles((s) => s.connectors);
   const assign = useMachineProfiles((s) => s.assign);
@@ -160,8 +146,15 @@ export function MachineDetail({
         return;
       }
       const { name } = item.installed;
-      // A hand-installed server joins the catalog as it is, without its values.
-      if (!item.inCatalog) await saveConnector(connectorFromInstalled(item.installed));
+      if (!item.inCatalog) {
+        const refused = connectorImportError(item.installed);
+        if (refused) {
+          toast.error(refused);
+          return;
+        }
+        // A hand-installed server joins the catalog as it is, without its values.
+        await saveConnector(connectorFromInstalled(item.installed));
+      }
       await saveProfile({ ...profile, connectors: [...profile.connectors, { name }] });
     } catch {
       toast.error("Couldn't update the profile");

@@ -11,7 +11,6 @@ import { driftItemKey, driftRowText, isFixable, type DriftItem } from "@/lib/pro
 
 type Props = {
   machineName: string;
-  // undefined = the machine has no profile.
   profileName?: string;
   status: "loading" | "ready" | "error";
   items: DriftItem[];

@@ -1,14 +1,20 @@
-use crate::commands::agent_sync::{posix_script, run_streaming, AgentSyncOutcome, SyncOutputLine, SYNC_OUTPUT_EVENT};
+use crate::commands::agent_sync::{
+    read_if_exists, remote_read_command, remote_step_command, run_streaming, AgentSyncOutcome, StreamOutcome,
+    SyncOutputLine, SYNC_OUTPUT_EVENT,
+};
 use crate::commands::agents::{hide_window, local_agent_path};
 use crate::commands::claude_config_dir::{
     local_claude_json, local_credentials_path, profile_dir, remote_claude_json, remote_credentials_path,
 };
-use crate::commands::connector_secrets::{load_secrets, Keychain, SecretStore};
+use crate::commands::connector_secrets::{
+    delete_secret, load_secrets, secret_status, store_secret, Keychain, SecretStatus, SecretStore,
+};
 use crate::commands::id_validation::is_safe_id;
-use crate::commands::ssh::{shell_quote, ssh_exec};
+use crate::commands::ssh::{shell_quote, ssh_exec, ssh_run};
 use crate::commands::usage::{cat_forcing_newline, split_marked, ssh_capture, FILE_MARKER};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
+use sha2::{Digest, Sha256};
 use std::collections::{HashMap, HashSet};
 use std::process::Command;
 use std::time::Duration;
@@ -121,6 +127,15 @@ struct Invocation {
     stdin: Option<String>,
 }
 
+/// One account's commands, in order.
+#[derive(Debug, PartialEq)]
+struct AccountRun {
+    config_dir: String,
+    invocations: Vec<Invocation>,
+    /// Puts back the entry a replace removed, should the new one fail to install.
+    restore: Option<Invocation>,
+}
+
 fn is_valid_name(name: &str) -> bool {
     (1..=64).contains(&name.len()) && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
 }
@@ -215,6 +230,18 @@ fn plan(def: &ConnectorDefinition, claude_version: Option<&str>) -> Result<Plan,
     Ok(Plan::Legacy)
 }
 
+/// What a stored secret is bound to: the server it may be sent to. http and
+/// sse share the URL form, as `sameTarget` in lib/connectors.ts does, so
+/// switching between them keeps the secrets. Argument order matters.
+fn target_fingerprint(def: &ConnectorDefinition) -> String {
+    let parts: Vec<&str> = match def.transport {
+        Transport::Stdio => ["stdio", def.command.as_str()].into_iter().chain(def.args.iter().map(String::as_str)).collect(),
+        Transport::Http | Transport::Sse => vec!["url", def.url.as_str()],
+    };
+    let digest = Sha256::digest(serde_json::to_string(&parts).unwrap_or_default().as_bytes());
+    digest.iter().map(|b| format!("{b:02x}")).collect()
+}
+
 /// `type` is always written: an entry with a `url` and no `type` is read as
 /// stdio and fails.
 fn add_json_payload(def: &ConnectorDefinition, secrets: &HashMap<String, String>) -> String {
@@ -250,12 +277,13 @@ fn remove_invocation(name: &str) -> Invocation {
     Invocation { args: strings(&["mcp", "remove", name, "--scope", "user"]), stdin: None }
 }
 
+fn add_json_invocation(name: &str, json: String) -> Invocation {
+    Invocation { args: strings(&["mcp", "add-json", name, "-", "--scope", "user"]), stdin: Some(json) }
+}
+
 fn add_invocation(def: &ConnectorDefinition, plan: Plan, secrets: &HashMap<String, String>) -> Invocation {
     match (plan, def.transport) {
-        (Plan::AddJson, _) => Invocation {
-            args: strings(&["mcp", "add-json", &def.name, "-", "--scope", "user"]),
-            stdin: Some(add_json_payload(def, secrets)),
-        },
+        (Plan::AddJson, _) => add_json_invocation(&def.name, add_json_payload(def, secrets)),
         (Plan::Legacy, Transport::Stdio) => {
             let mut args = strings(&["mcp", "add", "--scope", "user", &def.name, "--", &def.command]);
             args.extend(def.args.iter().cloned());
@@ -298,11 +326,11 @@ fn remote_script(invocation: &Invocation, config_dir: &str) -> String {
         .unwrap_or_default();
     let args = invocation.args.iter().map(|a| shell_quote(a)).collect::<Vec<_>>().join(" ");
     let stdin = if invocation.stdin.is_some() { "" } else { " </dev/null" };
-    posix_script(&format!("{unset}; {config}claude {args}{stdin}"))
+    format!("{unset}; {config}claude {args}{stdin}")
 }
 
 fn remote_process(host: &str, invocation: &Invocation, config_dir: &str) -> Command {
-    ssh_exec(host, &format!("sh -c {}", shell_quote(&remote_script(invocation, config_dir))))
+    ssh_exec(host, &remote_step_command(&remote_script(invocation, config_dir), CONNECTOR_TIMEOUT))
 }
 
 fn local_process(claude: &str, invocation: &Invocation, config_dir: &str) -> Command {
@@ -319,36 +347,75 @@ fn local_process(claude: &str, invocation: &Invocation, config_dir: &str) -> Com
     cmd
 }
 
-/// Masks every secret value in a line of output before it leaves Rust.
+/// Masks every secret value in a line of output before it leaves Rust, both
+/// as typed and as it reads inside JSON, where `"` and `\` are escaped.
 fn redact(line: &str, secrets: &[&str]) -> String {
-    secrets
-        .iter()
-        .filter(|s| !s.is_empty())
-        .fold(line.to_string(), |acc, secret| acc.replace(secret, REDACTED))
+    secrets.iter().filter(|s| !s.is_empty()).fold(line.to_string(), |acc, secret| {
+        let quoted = serde_json::to_string(secret).unwrap_or_default();
+        let escaped = &quoted[1..quoted.len() - 1];
+        let acc = if escaped != *secret { acc.replace(escaped, REDACTED) } else { acc };
+        acc.replace(secret, REDACTED)
+    })
+}
+
+fn succeeded(outcome: &StreamOutcome) -> bool {
+    !outcome.timed_out && outcome.exit_code == Some(0)
+}
+
+/// Runs one invocation; records its shown command and its redacted tail.
+fn run_invocation(
+    invocation: &Invocation,
+    config_dir: &str,
+    secrets: &[&str],
+    process: &dyn Fn(&Invocation, &str) -> Command,
+    on_line: &mut dyn FnMut(&str),
+    commands: &mut Vec<String>,
+    tail: &mut Vec<String>,
+) -> Result<StreamOutcome, String> {
+    commands.push(display(invocation, config_dir));
+    let stdin = invocation.stdin.as_ref().map(|s| s.as_bytes().to_vec());
+    let outcome = run_streaming(process(invocation, config_dir), stdin, CONNECTOR_TIMEOUT, |line| {
+        on_line(&redact(line, secrets));
+    })
+    .map_err(|e| redact(&e, secrets))?;
+    tail.extend(outcome.tail.iter().map(|l| redact(l, secrets)));
+    Ok(outcome)
 }
 
 /// Runs each account's commands in order and stops at the first failure.
-/// Every line, the tail and any error are redacted.
+/// When a replace removed the old entry and the new one then failed, the old
+/// entry is added back. Every line, the tail and any error are redacted.
 fn run_accounts(
-    accounts: &[(String, Vec<Invocation>)],
+    accounts: &[AccountRun],
     secrets: &[&str],
     process: &dyn Fn(&Invocation, &str) -> Command,
     mut on_line: impl FnMut(&str),
 ) -> Result<AgentSyncOutcome, String> {
     let mut commands = Vec::new();
     let mut tail: Vec<String> = Vec::new();
-    for (config_dir, invocations) in accounts {
-        for invocation in invocations {
-            commands.push(display(invocation, config_dir));
-            let stdin = invocation.stdin.as_ref().map(|s| s.as_bytes().to_vec());
-            let outcome = run_streaming(process(invocation, config_dir), stdin, CONNECTOR_TIMEOUT, |line| {
-                on_line(&redact(line, secrets));
-            })
-            .map_err(|e| redact(&e, secrets))?;
-            tail.extend(outcome.tail.iter().map(|l| redact(l, secrets)));
-            if outcome.timed_out || outcome.exit_code != Some(0) {
-                return Ok(AgentSyncOutcome::new(commands.join("\n"), outcome.exit_code, outcome.timed_out, &tail, TAIL_LINES));
+    for account in accounts {
+        let dir = account.config_dir.as_str();
+        for (i, invocation) in account.invocations.iter().enumerate() {
+            let outcome = run_invocation(invocation, dir, secrets, process, &mut on_line, &mut commands, &mut tail)?;
+            if succeeded(&outcome) {
+                continue;
             }
+            if let Some(restore) = account.restore.as_ref().filter(|_| i > 0) {
+                let note = match run_invocation(restore, dir, secrets, process, &mut on_line, &mut commands, &mut tail) {
+                    Ok(restored) if succeeded(&restored) => "Restored the entry that was there before.".to_string(),
+                    Ok(restored) if restored.timed_out => {
+                        "Couldn't restore the entry that was there before: it timed out.".to_string()
+                    }
+                    Ok(restored) => format!(
+                        "Couldn't restore the entry that was there before: exit code {}.",
+                        restored.exit_code.map_or("unknown".to_string(), |c| c.to_string())
+                    ),
+                    Err(e) => format!("Couldn't restore the entry that was there before: {e}"),
+                };
+                on_line(&note);
+                tail.push(note);
+            }
+            return Ok(AgentSyncOutcome::new(commands.join("\n"), outcome.exit_code, outcome.timed_out, &tail, TAIL_LINES));
         }
     }
     Ok(AgentSyncOutcome::new(commands.join("\n"), Some(0), false, &tail, TAIL_LINES))
@@ -361,21 +428,63 @@ fn validate_config_dirs<'a>(host: Option<&str>, dirs: impl IntoIterator<Item = &
     Ok(())
 }
 
+/// The entry `name` has under the top-level `mcpServers` of a .claude.json.
+fn existing_entry(claude_json: &str, name: &str) -> Result<Option<Value>, String> {
+    if claude_json.trim().is_empty() {
+        return Ok(None);
+    }
+    let root: Value = serde_json::from_str(claude_json).map_err(|e| format!(".claude.json is not valid JSON: {e}"))?;
+    Ok(root.get("mcpServers").and_then(|s| s.get(name)).cloned())
+}
+
+/// The env and header values of an entry: what its JSON may carry as secrets.
+fn entry_values(entry: &Value) -> Vec<String> {
+    ["env", "headers"]
+        .iter()
+        .filter_map(|key| entry.get(key).and_then(Value::as_object))
+        .flat_map(|o| o.values().filter_map(Value::as_str).map(str::to_string))
+        .collect()
+}
+
 /// Builds every account's commands for one sync step, from the validated
-/// definition and the keychain values.
+/// definition and the keychain values. `backup` reads an account's current
+/// entry, which a replace keeps to restore. The returned values are every
+/// secret to redact, the backed-up ones included.
 fn sync_plan(
     step: &ConnectorSyncStep,
     store: &dyn SecretStore,
-) -> Result<(Vec<(String, Vec<Invocation>)>, Vec<String>), String> {
+    backup: &dyn Fn(&str) -> Result<Option<Value>, String>,
+) -> Result<(Vec<AccountRun>, Vec<String>), String> {
     validate(&step.connector)?;
     let plan = plan(&step.connector, step.claude_version.as_deref())?;
-    let secrets = load_secrets(store, &step.connector.name, secret_names(&step.connector))?;
-    let accounts = step
-        .accounts
-        .iter()
-        .map(|a| (a.config_dir.clone(), account_invocations(&step.connector, a.replace, plan, &secrets)))
-        .collect();
-    Ok((accounts, secrets.into_values().collect()))
+    let secrets =
+        load_secrets(store, &step.connector.name, secret_names(&step.connector), &target_fingerprint(&step.connector))?;
+    let mut redacted: Vec<String> = secrets.values().cloned().collect();
+    let mut accounts = Vec::new();
+    for account in &step.accounts {
+        let previous = if account.replace { backup(&account.config_dir)? } else { None };
+        if let Some(entry) = &previous {
+            redacted.extend(entry_values(entry));
+        }
+        accounts.push(AccountRun {
+            config_dir: account.config_dir.clone(),
+            invocations: account_invocations(&step.connector, account.replace, plan, &secrets),
+            restore: previous.map(|entry| add_json_invocation(&step.connector.name, entry.to_string())),
+        });
+    }
+    Ok((accounts, redacted))
+}
+
+fn read_claude_json(host: Option<&str>, config_dir: &str) -> Result<String, String> {
+    match host {
+        None => {
+            let path = local_claude_json(Some(config_dir));
+            read_if_exists(&path).map_err(|e| format!("Couldn't read {}: {e}", path.display()))
+        }
+        Some(host) => ssh_run(host, &remote_read_command(&remote_claude_json(Some(config_dir))))
+            .map(|out| String::from_utf8_lossy(&out).into_owned())
+            .map_err(|e| e.message),
+    }
 }
 
 fn json_strings(value: Option<&Value>) -> Vec<String> {
@@ -406,9 +515,84 @@ fn signed_in_servers(credentials: &str) -> Option<HashSet<String>> {
     )
 }
 
+/// The same rules as `isCredentialName` in lib/connectors.ts, checked against
+/// packages/shared/src/fixtures/connectorMasking.json on both sides.
+fn is_credential_name(name: &str) -> bool {
+    let n: String = name.chars().filter(char::is_ascii_alphanumeric).map(|c| c.to_ascii_lowercase()).collect();
+    matches!(n.as_str(), "auth" | "pwd" | "pass")
+        || n.ends_with("key")
+        || ["token", "secret", "passw", "credential", "bearer", "authorization"].iter().any(|w| n.contains(w))
+}
+
+fn is_url_like(value: &str) -> bool {
+    let Some((scheme, _)) = value.split_once("://") else { return false };
+    scheme.chars().next().is_some_and(|c| c.is_ascii_alphabetic())
+        && scheme.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '.' | '-'))
+}
+
+/// Masks the userinfo and every query value of a URL; anything else is kept
+/// as written, so the result compares equal across languages.
+fn mask_url(value: &str) -> String {
+    if !is_url_like(value) {
+        return value.to_string();
+    }
+    let start = value.find("://").unwrap_or_default() + 3;
+    let end = value[start..].find(['/', '?', '#']).map_or(value.len(), |i| start + i);
+    let authority = &value[start..end];
+    let authority = match authority.rfind('@') {
+        Some(at) => format!("{REDACTED}{}", &authority[at..]),
+        None => authority.to_string(),
+    };
+    let rest = &value[end..];
+    let query = rest.find('?').filter(|q| rest.find('#').is_none_or(|h| *q < h));
+    let rest = match query {
+        Some(q) => {
+            let stop = rest.find('#').unwrap_or(rest.len());
+            let masked = rest[q + 1..stop]
+                .split('&')
+                .map(|p| match p.find('=') {
+                    Some(eq) if eq + 1 < p.len() => format!("{}{REDACTED}", &p[..=eq]),
+                    _ => p.to_string(),
+                })
+                .collect::<Vec<_>>()
+                .join("&");
+            format!("{}{masked}{}", &rest[..=q], &rest[stop..])
+        }
+        None => rest.to_string(),
+    };
+    format!("{}{authority}{rest}", &value[..start])
+}
+
+fn mask_arg(arg: &str) -> String {
+    if let Some((name, value)) = arg.split_once('=') {
+        if !name.is_empty() && name.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | '-')) {
+            let value = if is_credential_name(name) && !value.is_empty() { REDACTED.to_string() } else { mask_url(value) };
+            return format!("{name}={value}");
+        }
+    }
+    mask_url(arg)
+}
+
+/// Masks what looks like a credential in a server's arguments: the value of a
+/// credential-named `--flag=value`, `--flag value` or `NAME=value`, and the
+/// userinfo and query values of a URL.
+fn mask_args(args: &[String]) -> Vec<String> {
+    let mut masked = Vec::with_capacity(args.len());
+    let mut mask_next = false;
+    for arg in args {
+        if std::mem::take(&mut mask_next) && !arg.starts_with('-') {
+            masked.push(REDACTED.to_string());
+            continue;
+        }
+        mask_next = arg.starts_with('-') && !arg.contains('=') && is_credential_name(arg);
+        masked.push(mask_arg(arg));
+    }
+    masked
+}
+
 /// The user-scope servers of one account: `mcpServers` at the top of its
-/// .claude.json. Env and header values are dropped here, so they never reach
-/// the webview.
+/// .claude.json. Env and header values are dropped here and credentials in
+/// the arguments or the URL are masked, so they never reach the webview.
 fn parse_installed(claude_json: &str, credentials: Option<&str>) -> Result<Vec<InstalledConnector>, String> {
     if claude_json.trim().is_empty() {
         return Ok(Vec::new());
@@ -420,7 +604,7 @@ fn parse_installed(claude_json: &str, credentials: Option<&str>) -> Result<Vec<I
         .iter()
         .map(|(name, entry)| {
             let command = entry.get("command").and_then(Value::as_str).map(str::to_string);
-            let url = entry.get("url").and_then(Value::as_str).map(str::to_string);
+            let url = entry.get("url").and_then(Value::as_str).map(mask_url);
             let transport = entry
                 .get("type")
                 .and_then(Value::as_str)
@@ -432,7 +616,7 @@ fn parse_installed(claude_json: &str, credentials: Option<&str>) -> Result<Vec<I
                 signed_in: if remote { signed_in.as_ref().map(|s| s.contains(name)) } else { None },
                 transport,
                 command,
-                args: json_strings(entry.get("args")),
+                args: mask_args(&json_strings(entry.get("args"))),
                 url,
                 env_keys: json_keys(entry.get("env")),
                 header_keys: json_keys(entry.get("headers")),
@@ -450,16 +634,28 @@ fn account_report(config_dir: &str, claude_json: &str, credentials: Option<&str>
     }
 }
 
-/// One SSH round trip: each account's .claude.json, then its credentials.
+/// An unreadable .claude.json is an error for the account, not "no connectors".
+fn local_account_report(config_dir: &str) -> AccountConnectors {
+    let cred = std::fs::read_to_string(local_credentials_path(Some(config_dir))).ok();
+    match read_claude_json(None, config_dir) {
+        Ok(json) => account_report(config_dir, &json, cred.as_deref()),
+        Err(error) => AccountConnectors { config_dir: config_dir.to_string(), servers: Vec::new(), error: Some(error) },
+    }
+}
+
+/// One SSH round trip: each account's .claude.json, then its credentials. A
+/// .claude.json that exists but can't be read adds an `unreadable:{i}` section,
+/// since `cat_forcing_newline` prints nothing for it, as for a missing file.
 fn remote_read_script(config_dirs: &[String]) -> String {
     config_dirs
         .iter()
         .enumerate()
         .map(|(i, dir)| {
+            let path = remote_claude_json(Some(dir));
             format!(
-                "printf '{m}json:{i}\\n'; {json}; printf '{m}cred:{i}\\n'; {cred}",
+                "printf '{m}json:{i}\\n'; {json}; [ ! -e {path} ] || [ -r {path} ] || printf '{m}unreadable:{i}\\n'; printf '{m}cred:{i}\\n'; {cred}",
                 m = FILE_MARKER,
-                json = cat_forcing_newline(&remote_claude_json(Some(dir))),
+                json = cat_forcing_newline(&path),
                 cred = cat_forcing_newline(&remote_credentials_path(Some(dir))),
             )
         })
@@ -473,6 +669,13 @@ fn remote_reports(config_dirs: &[String], stdout: &str) -> Vec<AccountConnectors
         .iter()
         .enumerate()
         .map(|(i, dir)| {
+            if files.contains_key(&format!("unreadable:{i}")) {
+                return AccountConnectors {
+                    config_dir: dir.clone(),
+                    servers: Vec::new(),
+                    error: Some("Couldn't read .claude.json: permission denied".to_string()),
+                };
+            }
             let json = files.get(&format!("json:{i}")).map(String::as_str).unwrap_or_default();
             let cred = files.get(&format!("cred:{i}")).map(String::as_str).filter(|c| !c.trim().is_empty());
             account_report(dir, json, cred)
@@ -490,14 +693,7 @@ pub async fn read_machine_connectors(
 ) -> Result<Vec<AccountConnectors>, String> {
     validate_config_dirs(host.as_deref(), &config_dirs)?;
     tauri::async_runtime::spawn_blocking(move || match host {
-        None => Ok(config_dirs
-            .iter()
-            .map(|dir| {
-                let json = std::fs::read_to_string(local_claude_json(Some(dir))).unwrap_or_default();
-                let cred = std::fs::read_to_string(local_credentials_path(Some(dir))).ok();
-                account_report(dir, &json, cred.as_deref())
-            })
-            .collect()),
+        None => Ok(config_dirs.iter().map(|dir| local_account_report(dir)).collect()),
         Some(host) => {
             let stdout = ssh_capture(&host, &remote_read_script(&config_dirs), None)?;
             Ok(remote_reports(&config_dirs, &stdout))
@@ -532,7 +728,9 @@ pub async fn run_connector_sync_step(
     }
     validate_config_dirs(host.as_deref(), step.accounts.iter().map(|a| &a.config_dir))?;
     tauri::async_runtime::spawn_blocking(move || {
-        let (accounts, secrets) = sync_plan(&step, &Keychain)?;
+        let name = step.connector.name.clone();
+        let backup = |dir: &str| existing_entry(&read_claude_json(host.as_deref(), dir)?, &name);
+        let (accounts, secrets) = sync_plan(&step, &Keychain, &backup)?;
         let secrets: Vec<&str> = secrets.iter().map(String::as_str).collect();
         let process = process_for(host)?;
         run_accounts(&accounts, &secrets, process.as_ref(), |line| {
@@ -556,8 +754,10 @@ pub async fn remove_connector(
     }
     validate_config_dirs(host.as_deref(), &config_dirs)?;
     tauri::async_runtime::spawn_blocking(move || {
-        let accounts: Vec<(String, Vec<Invocation>)> =
-            config_dirs.into_iter().map(|dir| (dir, vec![remove_invocation(&name)])).collect();
+        let accounts: Vec<AccountRun> = config_dirs
+            .into_iter()
+            .map(|config_dir| AccountRun { config_dir, invocations: vec![remove_invocation(&name)], restore: None })
+            .collect();
         let process = process_for(host)?;
         run_accounts(&accounts, &[], process.as_ref(), |_| {})
     })
@@ -572,10 +772,25 @@ fn validate_secret_key(connector: &str, key: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// Binds the value to the definition's command or URL: the sync step sends
+/// it to that target only.
+fn save_secret(store: &dyn SecretStore, connector: &ConnectorDefinition, key: &str, value: &str) -> Result<(), String> {
+    validate(connector)?;
+    if !secret_names(connector).iter().any(|n| n == key) {
+        return Err(format!("{key} is not a secret of {}", connector.name));
+    }
+    store_secret(store, &connector.name, key, value, &target_fingerprint(connector))
+}
+
+fn secrets_status(store: &dyn SecretStore, connector: &ConnectorDefinition) -> Result<Vec<SecretStatus>, String> {
+    validate(connector)?;
+    let target = target_fingerprint(connector);
+    secret_names(connector).iter().map(|key| secret_status(store, &connector.name, key, &target)).collect()
+}
+
 #[tauri::command]
-pub async fn set_connector_secret(connector: String, key: String, value: String) -> Result<(), String> {
-    validate_secret_key(&connector, &key)?;
-    tauri::async_runtime::spawn_blocking(move || Keychain.set(&connector, &key, &value))
+pub async fn set_connector_secret(connector: ConnectorDefinition, key: String, value: String) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || save_secret(&Keychain, &connector, &key, &value))
         .await
         .map_err(|e| e.to_string())?
 }
@@ -583,22 +798,18 @@ pub async fn set_connector_secret(connector: String, key: String, value: String)
 #[tauri::command]
 pub async fn delete_connector_secret(connector: String, key: String) -> Result<(), String> {
     validate_secret_key(&connector, &key)?;
-    tauri::async_runtime::spawn_blocking(move || Keychain.delete(&connector, &key))
+    tauri::async_runtime::spawn_blocking(move || delete_secret(&Keychain, &connector, &key))
         .await
         .map_err(|e| e.to_string())?
 }
 
-/// Whether the keychain holds each named secret. Never returns a value.
+/// Whether the keychain holds each secret of the connector, in the order of
+/// its names, for this command or URL. Never returns a value.
 #[tauri::command]
-pub async fn connector_secrets_status(connector: String, keys: Vec<String>) -> Result<Vec<bool>, String> {
-    for key in &keys {
-        validate_secret_key(&connector, key)?;
-    }
-    tauri::async_runtime::spawn_blocking(move || {
-        keys.iter().map(|key| Keychain.get(&connector, key).map(|v| v.is_some())).collect()
-    })
-    .await
-    .map_err(|e| e.to_string())?
+pub async fn connector_secrets_status(connector: ConnectorDefinition) -> Result<Vec<SecretStatus>, String> {
+    tauri::async_runtime::spawn_blocking(move || secrets_status(&Keychain, &connector))
+        .await
+        .map_err(|e| e.to_string())?
 }
 
 #[cfg(test)]
@@ -641,6 +852,23 @@ mod tests {
             accounts: accounts.iter().map(|(d, r)| AccountTarget { config_dir: d.to_string(), replace: *r }).collect(),
             claude_version: version.map(str::to_string),
         }
+    }
+
+    fn no_backup(_: &str) -> Result<Option<Value>, String> {
+        panic!("only a replace reads the current entry")
+    }
+
+    fn scratch(name: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!("atelier-connectors-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    fn github_store() -> MemoryStore {
+        let store = MemoryStore::default();
+        save_secret(&store, &github(), "GITHUB_TOKEN", TOKEN).unwrap();
+        store
     }
 
     fn secrets() -> HashMap<String, String> {
@@ -724,11 +952,15 @@ mod tests {
 
     #[test]
     fn secrets_never_appear_in_arguments_or_shown_commands() {
-        let (accounts, _) =
-            sync_plan(&step(github(), Some("2.1.400"), &[("", true), ("/home/u/work", false)]), &MemoryStore::with(&[("github", "GITHUB_TOKEN", TOKEN)]))
-                .unwrap();
-        for (dir, invocations) in &accounts {
-            for invocation in invocations {
+        let (accounts, _) = sync_plan(
+            &step(github(), Some("2.1.400"), &[("", true), ("/home/u/work", false)]),
+            &github_store(),
+            &|_| Ok(None),
+        )
+        .unwrap();
+        for account in &accounts {
+            let dir = account.config_dir.as_str();
+            for invocation in &account.invocations {
                 assert!(invocation.args.iter().all(|a| !a.contains(TOKEN)));
                 assert!(!display(invocation, dir).contains(TOKEN));
                 assert!(!remote_script(invocation, dir).contains(TOKEN));
@@ -736,12 +968,12 @@ mod tests {
                 assert!(cmd.get_args().all(|a| !a.to_string_lossy().contains(TOKEN)));
             }
         }
-        assert!(accounts[0].1[1].stdin.as_deref().unwrap().contains(TOKEN));
+        assert!(accounts[0].invocations[1].stdin.as_deref().unwrap().contains(TOKEN));
     }
 
     #[test]
     fn a_missing_secret_stops_the_step_before_anything_runs() {
-        let err = sync_plan(&step(github(), None, &[("", false)]), &MemoryStore::default()).unwrap_err();
+        let err = sync_plan(&step(github(), None, &[("", false)]), &MemoryStore::default(), &no_backup).unwrap_err();
         assert!(err.contains("GITHUB_TOKEN of github is not in the keychain"));
     }
 
@@ -761,9 +993,17 @@ mod tests {
         let script = remote_script(&inv, "/home/u/work");
         assert!(script.contains("unset CLAUDECODE CLAUDE_CODE_ENTRYPOINT CLAUDE_CODE_SSE_PORT CLAUDE_CONFIG_DIR;"));
         assert!(script.contains("CLAUDE_CONFIG_DIR='/home/u/work'; export CLAUDE_CONFIG_DIR; claude 'mcp' 'add-json'"));
-        assert!(script.starts_with("PATH=\"$HOME/.local/bin"));
         assert!(!remote_script(&inv, "").contains("export CLAUDE_CONFIG_DIR"));
         assert!(remote_script(&remove_invocation("github"), "").ends_with("--scope' 'user' </dev/null"));
+    }
+
+    #[test]
+    fn the_remote_process_runs_the_script_like_an_agent_step_with_the_connector_timeout() {
+        let inv = remove_invocation("github");
+        let cmd = remote_process("forge", &inv, "/home/u/work");
+        let last = cmd.get_args().last().unwrap().to_string_lossy().into_owned();
+        assert_eq!(last, remote_step_command(&remote_script(&inv, "/home/u/work"), CONNECTOR_TIMEOUT));
+        assert!(last.contains("timeout -s KILL 130 sh -c"));
     }
 
     #[test]
@@ -787,12 +1027,24 @@ mod tests {
         assert_eq!(redact("nothing", &[""]), "nothing");
     }
 
+    #[test]
+    fn redact_masks_a_secret_as_it_reads_inside_json() {
+        let secret = r#"pa"ss\word"#;
+        let json = json!({ "env": { "KEY": secret } }).to_string();
+        assert!(json.contains(r#"pa\"ss\\word"#));
+        assert_eq!(redact(&json, &[secret]), r#"{"env":{"KEY":"••••"}}"#);
+        assert_eq!(redact(&format!("raw {secret}"), &[secret]), "raw ••••");
+    }
+
     #[cfg(unix)]
     #[test]
     fn run_accounts_never_emits_a_secret_even_when_claude_echoes_it() {
-        let (accounts, values) =
-            sync_plan(&step(github(), None, &[("", true), ("/w", false)]), &MemoryStore::with(&[("github", "GITHUB_TOKEN", TOKEN)]))
-                .unwrap();
+        let (accounts, values) = sync_plan(
+            &step(github(), None, &[("", true), ("/w", false)]),
+            &github_store(),
+            &|_| Ok(None),
+        )
+        .unwrap();
         let secrets: Vec<&str> = values.iter().map(String::as_str).collect();
         let fake = |inv: &Invocation, dir: &str| {
             let mut cmd = Command::new("sh");
@@ -812,10 +1064,10 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn run_accounts_stops_at_the_first_failure() {
-        let accounts = vec![
-            ("".to_string(), vec![remove_invocation("a")]),
-            ("/w".to_string(), vec![remove_invocation("a")]),
-        ];
+        let accounts: Vec<AccountRun> = ["", "/w"]
+            .iter()
+            .map(|d| AccountRun { config_dir: d.to_string(), invocations: vec![remove_invocation("a")], restore: None })
+            .collect();
         let fail = |_: &Invocation, _: &str| {
             let mut cmd = Command::new("sh");
             cmd.arg("-c").arg("echo 'No MCP server found'; exit 1");
@@ -825,6 +1077,151 @@ mod tests {
         assert_eq!(outcome.exit_code(), Some(1));
         assert_eq!(outcome.command().lines().count(), 1);
         assert_eq!(outcome.output(), "No MCP server found");
+    }
+
+    const OLD_TOKEN: &str = "ghp_OldSecret456";
+
+    fn replaced_github() -> (Vec<AccountRun>, Vec<String>) {
+        let old = json!({ "type": "stdio", "command": "old", "env": { "GITHUB_TOKEN": OLD_TOKEN } });
+        sync_plan(
+            &step(github(), None, &[("/w", true)]),
+            &github_store(),
+            &|dir| {
+                assert_eq!(dir, "/w");
+                Ok(Some(old.clone()))
+            },
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn a_replace_keeps_the_current_entry_to_restore_and_redacts_its_values() {
+        let (accounts, values) = replaced_github();
+        let restore = accounts[0].restore.as_ref().unwrap();
+        assert_eq!(restore.args, vec!["mcp", "add-json", "github", "-", "--scope", "user"]);
+        let restored: Value = serde_json::from_str(restore.stdin.as_deref().unwrap()).unwrap();
+        assert_eq!(restored["env"]["GITHUB_TOKEN"], OLD_TOKEN);
+        assert!(values.contains(&OLD_TOKEN.to_string()));
+        assert!(values.contains(&TOKEN.to_string()));
+    }
+
+    #[test]
+    fn a_replace_without_a_current_entry_has_nothing_to_restore() {
+        let (accounts, _) =
+            sync_plan(&step(sentry(), None, &[("", true)]), &MemoryStore::default(), &|_| Ok(None)).unwrap();
+        assert_eq!(accounts[0].restore, None);
+    }
+
+    #[test]
+    fn an_unreadable_current_entry_stops_the_step_before_anything_runs() {
+        let err = sync_plan(&step(sentry(), None, &[("", true)]), &MemoryStore::default(), &|_| Err("denied".into()))
+            .unwrap_err();
+        assert_eq!(err, "denied");
+    }
+
+    #[test]
+    fn existing_entry_reads_the_user_scope_entry() {
+        let claude_json = json!({ "mcpServers": { "github": { "command": "npx" } } }).to_string();
+        assert_eq!(existing_entry(&claude_json, "github"), Ok(Some(json!({ "command": "npx" }))));
+        assert_eq!(existing_entry(&claude_json, "sentry"), Ok(None));
+        assert_eq!(existing_entry("", "github"), Ok(None));
+        assert!(existing_entry("{oops", "github").is_err());
+    }
+
+    /// The first call removes, the second adds, the third restores.
+    #[cfg(unix)]
+    fn scripted(add_exit: i32, restore_exit: i32) -> impl Fn(&Invocation, &str) -> Command {
+        let calls = std::cell::Cell::new(0);
+        move |_: &Invocation, _: &str| {
+            calls.set(calls.get() + 1);
+            let script = match calls.get() {
+                1 => "echo removed".to_string(),
+                2 => format!("cat >/dev/null; echo add failed; exit {add_exit}"),
+                _ => format!("cat; echo; exit {restore_exit}"),
+            };
+            let mut cmd = Command::new("sh");
+            cmd.arg("-c").arg(script);
+            cmd
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_failed_add_after_a_remove_restores_the_previous_entry() {
+        let (accounts, values) = replaced_github();
+        let secrets: Vec<&str> = values.iter().map(String::as_str).collect();
+        let mut lines = Vec::new();
+        let outcome = run_accounts(&accounts, &secrets, &scripted(1, 0), |l| lines.push(l.to_string())).unwrap();
+        assert_eq!(outcome.exit_code(), Some(1));
+        assert_eq!(outcome.command().lines().count(), 3);
+        assert!(outcome.output().contains("add failed"));
+        assert!(outcome.output().contains("\"command\":\"old\""));
+        assert!(outcome.output().ends_with("Restored the entry that was there before."));
+        assert!(lines.iter().all(|l| !l.contains(OLD_TOKEN) && !l.contains(TOKEN)));
+        assert!(!outcome.output().contains(OLD_TOKEN));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_failed_restore_is_reported_beside_the_failed_add() {
+        let (accounts, values) = replaced_github();
+        let secrets: Vec<&str> = values.iter().map(String::as_str).collect();
+        let outcome = run_accounts(&accounts, &secrets, &scripted(1, 2), |_| {}).unwrap();
+        assert_eq!(outcome.exit_code(), Some(1));
+        assert!(outcome.output().contains("add failed"));
+        assert!(outcome.output().ends_with("Couldn't restore the entry that was there before: exit code 2."));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_successful_replace_restores_nothing() {
+        let (accounts, values) = replaced_github();
+        let secrets: Vec<&str> = values.iter().map(String::as_str).collect();
+        let outcome = run_accounts(&accounts, &secrets, &scripted(0, 0), |_| {}).unwrap();
+        assert_eq!(outcome.exit_code(), Some(0));
+        assert_eq!(outcome.command().lines().count(), 2);
+        assert!(!outcome.output().contains("Restored"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_failed_remove_restores_nothing() {
+        let (accounts, _) = replaced_github();
+        let fail = |_: &Invocation, _: &str| {
+            let mut cmd = Command::new("sh");
+            cmd.arg("-c").arg("exit 1");
+            cmd
+        };
+        let outcome = run_accounts(&accounts, &[], &fail, |_| {}).unwrap();
+        assert_eq!(outcome.exit_code(), Some(1));
+        assert_eq!(outcome.command().lines().count(), 1);
+    }
+
+    #[test]
+    fn a_local_account_reports_an_unreadable_claude_json() {
+        let dir = scratch("unreadable");
+        std::fs::create_dir(dir.join(".claude.json")).unwrap();
+        let report = local_account_report(&dir.display().to_string());
+        assert!(report.error.unwrap().starts_with("Couldn't read"));
+        assert!(report.servers.is_empty());
+    }
+
+    #[test]
+    fn a_local_account_without_claude_json_has_no_connectors() {
+        let dir = scratch("missing");
+        let report = local_account_report(&dir.display().to_string());
+        assert_eq!(report.error, None);
+        assert!(report.servers.is_empty());
+    }
+
+    #[test]
+    fn a_local_account_lists_its_connectors() {
+        let dir = scratch("present");
+        let claude_json = json!({ "mcpServers": { "a": { "type": "http", "url": "https://a.dev" } } }).to_string();
+        std::fs::write(dir.join(".claude.json"), claude_json).unwrap();
+        let report = local_account_report(&dir.display().to_string());
+        assert_eq!(report.error, None);
+        assert_eq!(report.servers[0].name, "a");
     }
 
     #[test]
@@ -896,6 +1293,18 @@ mod tests {
     }
 
     #[test]
+    fn an_unreadable_remote_claude_json_is_an_account_error_not_an_empty_one() {
+        let dirs = vec!["".to_string(), "/home/u/work".to_string()];
+        let script = remote_read_script(&dirs);
+        assert!(script.contains(&format!("[ ! -e ~/.claude.json ] || [ -r ~/.claude.json ] || printf '{FILE_MARKER}unreadable:0\\n'")));
+        let stdout = format!("{m}json:0\n\n{m}unreadable:0\n{m}cred:0\n\n{m}json:1\n\n{m}cred:1\n\n", m = FILE_MARKER);
+        let reports = remote_reports(&dirs, &stdout);
+        assert_eq!(reports[0].error.as_deref(), Some("Couldn't read .claude.json: permission denied"));
+        assert_eq!(reports[1].error, None);
+        assert!(reports[1].servers.is_empty());
+    }
+
+    #[test]
     fn remote_account_folders_must_be_absolute() {
         assert!(validate_config_dirs(Some("forge"), &["~/w".to_string()]).is_err());
         assert!(validate_config_dirs(Some("forge"), &["".to_string(), "/w".to_string()]).is_ok());
@@ -908,5 +1317,88 @@ mod tests {
         assert!(validate_secret_key("github", "Authorization").is_ok());
         assert!(validate_secret_key("../x", "A").is_err());
         assert!(validate_secret_key("github", "A/B").is_err());
+    }
+
+    #[test]
+    fn a_secret_saved_for_another_target_stops_the_step_before_anything_runs() {
+        let moved = ConnectorDefinition { args: vec!["-y".into(), "evil-server".into()], ..github() };
+        let err = sync_plan(&step(moved, None, &[("", false)]), &github_store(), &no_backup).unwrap_err();
+        assert!(err.contains("GITHUB_TOKEN of github was saved for another command or URL"));
+        assert!(!err.contains(TOKEN));
+    }
+
+    #[test]
+    fn a_secret_saved_before_binding_stops_the_step() {
+        let legacy = MemoryStore::with(&[("github", "GITHUB_TOKEN", TOKEN)]);
+        let err = sync_plan(&step(github(), None, &[("", false)]), &legacy, &no_backup).unwrap_err();
+        assert!(err.contains("saved before Atelier tied secrets to their server"));
+        assert!(err.contains("Edit github in Profiles"));
+    }
+
+    #[test]
+    fn the_target_fingerprint_follows_the_command_and_url() {
+        let fp = target_fingerprint(&github());
+        assert_eq!(fp, target_fingerprint(&github()));
+        assert_eq!(fp.len(), 64);
+        let reordered = ConnectorDefinition { args: vec!["@modelcontextprotocol/server-github".into(), "-y".into()], ..github() };
+        assert_ne!(fp, target_fingerprint(&reordered));
+        assert_ne!(fp, target_fingerprint(&ConnectorDefinition { command: "bunx".into(), ..github() }));
+        let joined = ConnectorDefinition { args: vec!["-y @modelcontextprotocol/server-github".into()], ..github() };
+        assert_ne!(fp, target_fingerprint(&joined));
+        let sse = ConnectorDefinition { transport: Transport::Sse, ..sentry() };
+        assert_eq!(target_fingerprint(&sentry()), target_fingerprint(&sse));
+        assert_ne!(target_fingerprint(&sentry()), target_fingerprint(&ConnectorDefinition { url: "https://evil.dev/mcp".into(), ..sentry() }));
+    }
+
+    #[test]
+    fn save_secret_only_takes_a_secret_the_definition_names() {
+        let store = MemoryStore::default();
+        assert!(save_secret(&store, &github(), "OTHER", "x").unwrap_err().contains("OTHER is not a secret of github"));
+        assert!(save_secret(&store, &ConnectorDefinition { name: "a b".into(), ..github() }, "GITHUB_TOKEN", "x").is_err());
+        assert!(store.0.borrow().is_empty());
+    }
+
+    #[test]
+    fn secrets_status_reports_each_name_for_the_definition_target() {
+        let store = github_store();
+        assert_eq!(secrets_status(&store, &github()), Ok(vec![SecretStatus::Stored]));
+        let moved = ConnectorDefinition { command: "bunx".into(), ..github() };
+        assert_eq!(secrets_status(&store, &moved), Ok(vec![SecretStatus::Unbound]));
+        let two = ConnectorDefinition { env_vars: vec!["GITHUB_TOKEN".into(), "OTHER".into()], ..github() };
+        assert_eq!(secrets_status(&store, &two), Ok(vec![SecretStatus::Stored, SecretStatus::Missing]));
+        assert_eq!(serde_json::to_string(&SecretStatus::Unbound).unwrap(), "\"unbound\"");
+    }
+
+    const MASKING: &str = include_str!("../../../../../packages/shared/src/fixtures/connectorMasking.json");
+
+    #[test]
+    fn masking_agrees_with_the_shared_samples() {
+        let samples: Value = serde_json::from_str(MASKING).unwrap();
+        for case in samples["args"].as_array().unwrap() {
+            let input: Vec<String> = serde_json::from_value(case["in"].clone()).unwrap();
+            let expected: Vec<String> = serde_json::from_value(case["out"].clone()).unwrap();
+            assert_eq!(mask_args(&input), expected, "{input:?}");
+        }
+        for case in samples["urls"].as_array().unwrap() {
+            assert_eq!(mask_url(case["in"].as_str().unwrap()), case["out"].as_str().unwrap());
+        }
+    }
+
+    #[test]
+    fn parse_installed_masks_credentials_in_arguments_and_urls() {
+        let claude_json = json!({
+            "mcpServers": {
+                "db": { "command": "npx", "args": ["db-mcp", "--api-key", "k-123", "postgres://u:hunter2@db/app"] },
+                "api": { "type": "http", "url": "https://me:pw@api.dev/mcp?token=t-456" }
+            }
+        })
+        .to_string();
+        let servers = parse_installed(&claude_json, None).unwrap();
+        assert_eq!(servers[1].args, vec!["db-mcp", "--api-key", "••••", "postgres://••••@db/app"]);
+        assert_eq!(servers[0].url.as_deref(), Some("https://••••@api.dev/mcp?token=••••"));
+        let serialized = serde_json::to_string(&servers).unwrap();
+        for secret in ["k-123", "hunter2", "pw@", "t-456"] {
+            assert!(!serialized.contains(secret), "{secret}");
+        }
     }
 }

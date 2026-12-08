@@ -19,13 +19,11 @@ const NO_PROFILES = {};
 type Props = {
   entries: MachineEntry[];
   connections: Record<string, MachineConnection>;
-  // Per machine key, when it has a profile: the profile's name and the sync state.
   profiles?: Record<string, { name: string; syncing: boolean; drift?: number }>;
   selectedKey: string;
   onSelect: (key: string) => void;
   query: string;
   onQueryChange: (query: string) => void;
-  // Shown under the rows, e.g. the "no remote machines yet" card.
   footer?: ReactNode;
 };
 

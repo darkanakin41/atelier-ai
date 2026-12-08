@@ -7,7 +7,6 @@ const NONE = "__none__";
 type Props = {
   id: string;
   profiles: { id: string; name: string }[];
-  // undefined = no profile.
   value?: string;
   onChange: (profileId: string | undefined) => void;
   disabled?: boolean;

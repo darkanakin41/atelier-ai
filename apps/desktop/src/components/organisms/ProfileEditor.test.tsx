@@ -43,7 +43,7 @@ function setup(props: Partial<Parameters<typeof ProfileEditor>[0]> = {}) {
   const onSave = vi.fn().mockResolvedValue(undefined);
   const onSaveConnector = vi.fn().mockResolvedValue(undefined);
   const onDelete = vi.fn();
-  ipc.connectorSecretsStatus.mockResolvedValue({ GITHUB_TOKEN: true });
+  ipc.connectorSecretsStatus.mockResolvedValue({ GITHUB_TOKEN: "stored" });
   render(
     <ProfileEditor
       profile={WORKSTATION}

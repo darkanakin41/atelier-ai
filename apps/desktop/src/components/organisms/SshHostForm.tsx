@@ -48,11 +48,9 @@ function toHost(values: SshHostFormValues, host?: RegisteredSshHost): Registered
 }
 
 type Props = {
-  // undefined = a new machine.
   host?: RegisteredSshHost;
   onSaved?: () => void;
   focusAliasOnMount?: boolean;
-  // Rendered at the start of the action row, e.g. Import or Remove.
   secondaryActions?: ReactNode;
 };
 

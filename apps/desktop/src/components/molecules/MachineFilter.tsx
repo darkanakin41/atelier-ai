@@ -7,7 +7,6 @@ const ALL = "__all__";
 type Props = {
   machines: MachineCount[];
   total: number;
-  // null = every machine.
   value: string | null;
   onChange: (machine: string | null) => void;
   compact?: boolean;

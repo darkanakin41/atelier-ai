@@ -2,7 +2,7 @@ import { describe, it, expect } from "vitest";
 import { screen } from "@testing-library/react";
 import { renderWithTooltip as render } from "@/test/renderWithProviders";
 import { LiveSessionActivity } from "./LiveSessionActivity";
-import { makeLiveSession } from "@/lib/liveSessionFixtures";
+import { makeLiveSession } from "@/test/liveSessionFixtures";
 
 function renderFor(overrides: Parameters<typeof makeLiveSession>[0]) {
   return render(<LiveSessionActivity session={makeLiveSession(overrides)} />);

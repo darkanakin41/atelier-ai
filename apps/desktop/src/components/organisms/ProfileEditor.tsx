@@ -8,6 +8,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { TableHeadCell } from "@/components/atoms/TableHeadCell";
 import { TextField } from "@/components/molecules/TextField";
 import { SectionCard } from "@/components/molecules/SectionCard";
 import { ProfileAgentRow } from "@/components/molecules/ProfileAgentRow";
@@ -27,22 +28,17 @@ import {
 } from "@/lib/machineProfiles";
 import type { AgentVersionRule } from "@/lib/agentInstall";
 
-const HEADER = "px-4 py-2 text-left font-mono text-micro font-medium tracking-[0.08em] text-subtle-foreground uppercase";
-
 type Props = {
   // Mount it with key={profile.id}: the draft starts from the saved profile.
   profile: MachineProfile;
   others: MachineProfile[];
   machineNames: string[];
-  // The connector catalog the profile picks from.
   catalog: ConnectorDefinition[];
   onSave: (profile: MachineProfile) => Promise<void>;
-  // Saves a catalog entry: values go to the keychain, removed names leave it.
   onSaveConnector: (connector: ConnectorDefinition, values: Record<string, string>, removed: string[]) => Promise<void>;
   onDelete: () => void;
 };
 
-// undefined connector: a new catalog entry.
 type ConnectorEdit = { seq: number; connector?: ConnectorDefinition };
 
 export function ProfileEditor({ profile, others, machineNames, catalog, onSave, onSaveConnector, onDelete }: Props) {
@@ -148,9 +144,9 @@ export function ProfileEditor({ profile, others, machineNames, catalog, onSave, 
             <table className="w-full table-fixed text-sm">
               <thead>
                 <tr className="border-b border-border">
-                  <th scope="col" className={`${HEADER} w-48`}>Agent</th>
-                  <th scope="col" className={`${HEADER} w-72`}>Version</th>
-                  <th scope="col" className={HEADER}>Install with</th>
+                  <TableHeadCell className="w-48">Agent</TableHeadCell>
+                  <TableHeadCell className="w-72">Version</TableHeadCell>
+                  <TableHeadCell>Install with</TableHeadCell>
                   <th scope="col" className="w-10">
                     <span className="sr-only">Actions</span>
                   </th>
@@ -214,9 +210,9 @@ export function ProfileEditor({ profile, others, machineNames, catalog, onSave, 
             <table className="w-full table-fixed text-sm">
               <thead>
                 <tr className="border-b border-border">
-                  <th scope="col" className={`${HEADER} w-32`}>Connector</th>
-                  <th scope="col" className={HEADER}>Transport and target</th>
-                  <th scope="col" className={`${HEADER} w-56`}>Secrets and auth</th>
+                  <TableHeadCell className="w-32">Connector</TableHeadCell>
+                  <TableHeadCell>Transport and target</TableHeadCell>
+                  <TableHeadCell className="w-56">Secrets and auth</TableHeadCell>
                   <th scope="col" className="w-20">
                     <span className="sr-only">Actions</span>
                   </th>

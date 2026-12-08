@@ -47,7 +47,7 @@ import { readGitRepoInfo, type GitRepoInfo, type GitWorktreeInfo } from "@/lib/g
 import { rowsFromEnv, envFromRows, type EnvRow } from "@/lib/envRows";
 import { collectLeaves } from "@/lib/paneTree";
 import { aggregateStatus, countByStatus } from "@/lib/sessionStatus";
-import { AGENTS, type AgentId, type LaunchOptions } from "@/lib/agents";
+import { agentLabel, type AgentId, type LaunchOptions } from "@/lib/agents";
 
 type Tab = "overview" | "workspaces" | "settings";
 
@@ -574,7 +574,7 @@ export function ProjectScreen({ projectId, onClose, onOpenWorkspace, onLaunchWor
                     className="flex min-w-0 flex-1 items-center gap-2 text-left font-mono text-xs text-muted-foreground transition-colors hover:text-foreground focus-ring"
                   >
                     <TruncatedText value={ws.name} className="max-w-[40%] font-medium text-foreground" />
-                    <TruncatedText value={AGENTS[ws.agentId]?.label ?? ws.agentId} className="shrink-0 text-subtle-foreground" />
+                    <TruncatedText value={agentLabel(ws.agentId)} className="shrink-0 text-subtle-foreground" />
                     <TruncatedText value={ws.folder} className="ml-auto text-subtle-foreground" />
                   </button>
                   <Button variant="ghost" size="sm" className="shrink-0" onClick={() => onOpenWorkspace(ws.id)}>

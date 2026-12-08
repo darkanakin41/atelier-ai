@@ -76,4 +76,41 @@ describe("useMachineReachability", () => {
     await Promise.resolve();
     expect(invoke).toHaveBeenCalledTimes(1);
   });
+
+  it("probes only the hosts added to the list", async () => {
+    invoke.mockResolvedValue({ status: "ok" });
+    const { result, rerender } = renderHook(({ hosts }) => useMachineReachability(hosts), {
+      initialProps: { hosts: ["forge"] },
+    });
+    await waitFor(() => expect(result.current.lastSeenAt).toHaveProperty("forge"));
+
+    rerender({ hosts: ["forge", "nas"] });
+    await waitFor(() => expect(result.current.lastSeenAt).toHaveProperty("nas"));
+
+    expect(invoke.mock.calls.map(([, args]) => args.host)).toEqual(["forge", "nas"]);
+  });
+
+  it("does not probe a host again while its SSH process still runs, even past the timeout", async () => {
+    vi.useFakeTimers();
+    let resolve: (value: unknown) => void = () => {};
+    invoke.mockResolvedValue({ status: "ok" });
+    invoke.mockReturnValueOnce(new Promise((r) => (resolve = r)));
+    const { result, rerender } = renderHook(({ hosts }) => useMachineReachability(hosts), {
+      initialProps: { hosts: ["nas"] },
+    });
+
+    act(() => result.current.retry("nas"));
+    await act(() => vi.advanceTimersByTimeAsync(15_000));
+    expect(result.current.unreachable).toEqual([{ host: "nas", reason: "SSH timed out" }]);
+
+    rerender({ hosts: ["nas", "forge"] });
+    act(() => result.current.retry("nas"));
+    expect(invoke.mock.calls.filter(([, args]) => args.host === "nas")).toHaveLength(1);
+
+    await act(async () => resolve({ status: "ok" }));
+    await act(async () => result.current.retry("nas"));
+    expect(invoke.mock.calls.filter(([, args]) => args.host === "nas")).toHaveLength(2);
+    expect(result.current.unreachable).toEqual([]);
+    vi.useRealTimers();
+  });
 });

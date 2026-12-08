@@ -3,10 +3,10 @@ import { ManagedAccountsSection } from "@/components/molecules/ManagedAccountsSe
 import { SectionCard } from "@/components/molecules/SectionCard";
 import { currentLoginDisplay, errorAccount, readAccount } from "@/lib/claudeAccount";
 import { useMachineQuery } from "@/lib/useMachineQuery";
+import type { MachineHost } from "@/lib/machineList";
 
 type Props = {
-  // undefined = this machine.
-  host?: string;
+  host?: MachineHost;
   machineName: string;
 };
 

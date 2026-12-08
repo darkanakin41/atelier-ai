@@ -4,7 +4,6 @@ import type { ConnectorAuth } from "@/lib/connectors";
 
 type Props = {
   auth: ConnectorAuth | null;
-  // The env var or header names whose values the keychain holds.
   secrets: string[];
 };
 

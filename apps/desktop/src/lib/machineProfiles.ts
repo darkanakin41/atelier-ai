@@ -2,7 +2,7 @@ import { AGENTS, type AgentId } from "@/lib/agents";
 import { isValidVersion, versionRulesFor, type AgentVersionRule } from "@/lib/agentInstall";
 import type { ConnectorDefinition, ProfileConnector } from "@/lib/connectors";
 
-export type ProfileAgent = { agentId: AgentId; rule: AgentVersionRule };
+type ProfileAgent = { agentId: AgentId; rule: AgentVersionRule };
 
 // The desired state of a machine. Each section is a list that defaults to
 // empty when a saved profile predates it, so a new section (connectors, #7)

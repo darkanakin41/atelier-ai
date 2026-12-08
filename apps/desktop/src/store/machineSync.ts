@@ -5,7 +5,7 @@ import { omitKey } from "@/lib/omitKey";
 import { connectorStepRequest, stepRequest, type SyncStep } from "@/lib/profileDrift";
 import { useMachineProfiles } from "@/store/machineProfiles";
 
-export type StepStatus = "queued" | "running" | "done" | "failed" | "cancelled";
+type StepStatus = "queued" | "running" | "done" | "failed" | "cancelled";
 
 export type SyncStepRun = {
   step: SyncStep;
@@ -38,6 +38,9 @@ type State = {
 
 type RunnerStep = Extract<SyncStep, { kind: "agent" | "connector" }>;
 
+// Mirrors SYNC_TIMEOUT in agent_sync.rs and CONNECTOR_TIMEOUT in connectors.rs.
+const TIMEOUT_MINUTES: Record<RunnerStep["kind"], number> = { agent: 15, connector: 2 };
+
 function runOnMachine(step: RunnerStep, host: string | undefined, onLine: (line: string) => void): Promise<AgentSyncOutcome> {
   const runId = crypto.randomUUID();
   return step.kind === "agent"
@@ -53,7 +56,9 @@ async function runCommand(step: RunnerStep, host: string | undefined, onLine: (l
       status: "failed",
       command: outcome.command,
       output: outcome.output,
-      error: outcome.timedOut ? "Stopped after 15 minutes without finishing" : `Exited with status ${outcome.exitCode ?? "unknown"}`,
+      error: outcome.timedOut
+        ? `Stopped after ${TIMEOUT_MINUTES[step.kind]} minutes without finishing`
+        : `Exited with status ${outcome.exitCode ?? "unknown"}`,
     };
   } catch (err) {
     return { status: "failed", command: step.command, error: parseError(err) };
@@ -74,28 +79,53 @@ async function runAutoUpdater(step: Extract<SyncStep, { kind: "auto-updater" }>,
 }
 
 export const useMachineSync = create<State>((set, get) => {
-  const updateStep = (hostKey: string, index: number, patch: Partial<SyncStepRun>) => {
-    const run = get().runs[hostKey];
-    if (!run) return;
-    const steps = run.steps.map((s, i) => (i === index ? { ...s, ...patch } : s));
-    set({ runs: { ...get().runs, [hostKey]: { ...run, steps } } });
+  // hostKey → the identity of its current run. A loop holding an older one
+  // was dismissed or replaced, and must not write into the newer run.
+  const tokens = new Map<string, symbol>();
+  const looping = new Set<symbol>();
+
+  const tokenFor = (hostKey: string) => {
+    const token = tokens.get(hostKey) ?? Symbol(hostKey);
+    tokens.set(hostKey, token);
+    return token;
   };
 
-  const runQueued = async (hostKey: string, host: string | undefined) => {
-    for (let index = 0; ; index++) {
-      const run = get().runs[hostKey];
-      if (!run || index >= run.steps.length) break;
-      const entry = run.steps[index];
-      if (entry.status !== "queued") continue;
-      updateStep(hostKey, index, { status: "running", lastLine: undefined, error: undefined, output: undefined });
-      const result =
-        entry.step.kind === "auto-updater"
-          ? await runAutoUpdater(entry.step, hostKey, host)
-          : await runCommand(entry.step, host, (line) => updateStep(hostKey, index, { lastLine: line }));
-      updateStep(hostKey, index, result);
+  const liveRun = (hostKey: string, token: symbol) => (tokens.get(hostKey) === token ? get().runs[hostKey] : undefined);
+
+  const updateRun = (hostKey: string, token: symbol, patch: (run: SyncRun) => Partial<SyncRun>) => {
+    const run = liveRun(hostKey, token);
+    if (run) set({ runs: { ...get().runs, [hostKey]: { ...run, ...patch(run) } } });
+  };
+
+  const updateStep = (hostKey: string, token: symbol, index: number, patch: Partial<SyncStepRun>) =>
+    updateRun(hostKey, token, (run) => ({ steps: run.steps.map((s, i) => (i === index ? { ...s, ...patch } : s)) }));
+
+  // One loop per run: a retry while it runs only queues steps, and the loop
+  // picks them up. Ending the loop and setting finishedAt happen in the same
+  // tick, so a retry never queues a step after the loop's last look.
+  const runQueued = async (hostKey: string, host: string | undefined, token: symbol) => {
+    if (looping.has(token)) return;
+    looping.add(token);
+    try {
+      for (;;) {
+        const run = liveRun(hostKey, token);
+        if (!run) return;
+        const index = run.steps.findIndex((s) => s.status === "queued");
+        if (index < 0) {
+          updateRun(hostKey, token, () => ({ finishedAt: Date.now() }));
+          return;
+        }
+        const { step } = run.steps[index];
+        updateStep(hostKey, token, index, { status: "running", lastLine: undefined, error: undefined, output: undefined });
+        const result =
+          step.kind === "auto-updater"
+            ? await runAutoUpdater(step, hostKey, host)
+            : await runCommand(step, host, (line) => updateStep(hostKey, token, index, { lastLine: line }));
+        updateStep(hostKey, token, index, result);
+      }
+    } finally {
+      looping.delete(token);
     }
-    const run = get().runs[hostKey];
-    if (run) set({ runs: { ...get().runs, [hostKey]: { ...run, finishedAt: Date.now() } } });
   };
 
   return {
@@ -108,8 +138,10 @@ export const useMachineSync = create<State>((set, get) => {
         startedAt: Date.now(),
         steps: steps.map((step) => ({ step, status: "queued" })),
       };
+      const token = Symbol(hostKey);
+      tokens.set(hostKey, token);
       set({ runs: { ...get().runs, [hostKey]: run } });
-      await runQueued(hostKey, host);
+      await runQueued(hostKey, host, token);
     },
 
     retryFailed: async (hostKey, host, stepId) => {
@@ -118,7 +150,7 @@ export const useMachineSync = create<State>((set, get) => {
       const retried = (s: SyncStepRun) => s.status === "failed" && (stepId === undefined || s.step.id === stepId);
       const steps = run.steps.map((s): SyncStepRun => (retried(s) ? { step: s.step, status: "queued" } : s));
       set({ runs: { ...get().runs, [hostKey]: { ...run, steps, startedAt: Date.now(), finishedAt: undefined } } });
-      await runQueued(hostKey, host);
+      await runQueued(hostKey, host, tokenFor(hostKey));
     },
 
     cancelRemaining: (hostKey) => {
@@ -129,6 +161,7 @@ export const useMachineSync = create<State>((set, get) => {
     },
 
     dismiss: (hostKey) => {
+      tokens.delete(hostKey);
       const { [hostKey]: _dismissed, ...runs } = get().runs;
       set({ runs });
     },

@@ -5,7 +5,6 @@ export type StatStripItem = { label: string; value: ReactNode; detail?: ReactNod
 
 type Props = {
   items: StatStripItem[];
-  // Values shown from an earlier check, not a live answer.
   stale?: boolean;
   className?: string;
 };

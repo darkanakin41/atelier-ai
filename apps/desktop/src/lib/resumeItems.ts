@@ -1,7 +1,8 @@
 import type { Workspace, WorkspaceLayout, WorkspaceSnapshot } from "@/store/workspaces";
 import type { Project } from "@/store/projects";
-import { AGENTS } from "@/lib/agents";
+import { agentLabel } from "@/lib/agents";
 import { hasLiveAgentSession, machineLabel } from "@/lib/liveSessions";
+import { plural } from "@/lib/machineList";
 
 export type ResumeKind = "workspace" | "project" | "closed";
 export type ResumeFilter = "all" | ResumeKind;
@@ -26,13 +27,9 @@ type ResumeSources = {
   history: WorkspaceSnapshot[];
 };
 
-function plural(count: number, word: string): string {
-  return `${count} ${word}${count === 1 ? "" : "s"}`;
-}
-
 // A project is as recent as its most recently opened workspace, and never older
 // than its own creation, so a new empty project does not sink below old ones.
-export function projectLastActivity(project: Project, workspaces: Workspace[]): number {
+function projectLastActivity(project: Project, workspaces: Workspace[]): number {
   return workspaces
     .filter((ws) => ws.projectId === project.id)
     .reduce((latest, ws) => Math.max(latest, ws.lastOpenedAt ?? 0), project.createdAt);
@@ -53,7 +50,7 @@ export function buildResumeItems({ workspaces, layouts, projects, history }: Res
       name: ws.name,
       projectName: projectNameById.get(ws.projectId),
       machine: machineLabel(ws.remoteHost),
-      detail: AGENTS[ws.agentId].label,
+      detail: agentLabel(ws.agentId),
       lastAt: ws.lastOpenedAt ?? ws.createdAt,
     }));
 
@@ -76,7 +73,7 @@ export function buildResumeItems({ workspaces, layouts, projects, history }: Res
       name: snapshot.name,
       projectName: snapshot.projectId ? projectNameById.get(snapshot.projectId) : undefined,
       machine: machineLabel(snapshot.remoteHost),
-      detail: AGENTS[snapshot.agentId].label,
+      detail: agentLabel(snapshot.agentId),
       lastAt: snapshot.lastOpenedAt,
     }));
 

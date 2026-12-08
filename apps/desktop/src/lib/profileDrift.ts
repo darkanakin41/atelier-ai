@@ -42,7 +42,7 @@ export type DriftItem =
   | { kind: "connector-extra"; installed: InstalledConnector; configDirs: string[]; inCatalog: boolean };
 
 // replace: the account has another entry under the connector's name.
-export type ConnectorAccountTarget = { configDir: string; replace: boolean };
+type ConnectorAccountTarget = { configDir: string; replace: boolean };
 
 export type SyncStep =
   | {
@@ -112,11 +112,15 @@ function autoUpdaterDrift({ profile, accountDirs, autoUpdater }: DriftInput): Dr
   return ours.length > 0 ? { kind: "auto-updater", disable: false, configDirs: ours } : null;
 }
 
-// A version of null means unknown, or a Claude Code the same sync installs.
+// The version the connector steps will find: the sync runs the agents first,
+// so a pin is already in place. A version of null means unknown, or a
+// Claude Code the same sync installs as Latest or Stable, so a new one.
 function claudeState(profile: MachineProfile, agents: MachineAgentRow[]): ClaudeState {
+  const wanted = profile.agents.find((a) => a.agentId === AUTO_UPDATER_AGENT);
+  if (wanted?.rule.kind === "pinned") return { version: wanted.rule.version, blocked: null };
   const row = agents.find((r) => r.id === AUTO_UPDATER_AGENT);
   if (row?.installed) return { version: row.version, blocked: null };
-  if (profile.agents.some((a) => a.agentId === AUTO_UPDATER_AGENT)) return { version: null, blocked: null };
+  if (wanted) return { version: null, blocked: null };
   return { version: null, blocked: "Install Claude Code on this machine first" };
 }
 

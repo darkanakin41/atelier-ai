@@ -21,7 +21,6 @@ type Props = {
   item: ResumeItem;
   layout?: ResumeRowLayout;
   onOpen: () => void;
-  // Closed rows only: Delete removes the entry from history.
   onDismiss?: () => void;
 };
 

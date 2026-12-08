@@ -33,7 +33,6 @@ type Props = {
   onOpenWorkspace: (workspaceId: string) => void;
   // Opens the shared New workspace dialog scoped to this machine.
   onNewWorkspace: (host?: string) => void;
-  // Opens the Add machine dialog as the screen appears.
   startAdding?: boolean;
 };
 

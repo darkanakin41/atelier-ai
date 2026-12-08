@@ -16,7 +16,7 @@ import { RemoteFolderForm } from "@/components/molecules/RemoteFolderForm";
 import { useSshHosts } from "@/store/sshHosts";
 import { useSettings } from "@/store/settings";
 import { useAgentAvailability, isAgentAvailable, availableAgentIds } from "@/store/agentAvailability";
-import { AGENTS, type AgentId } from "@/lib/agents";
+import { agentLabel, type AgentId } from "@/lib/agents";
 import { OPEN_FOLDER_LABEL } from "@/lib/openFolderWorkspace";
 
 type Props = {
@@ -56,7 +56,7 @@ export function DashboardFirstRun({ onOpenFolder, onOpenRemoteFolder, onImportWo
       <div className="flex flex-col items-center gap-1">
         <h1 className="text-2xl font-semibold tracking-tight">Atelier</h1>
         <p className="font-mono text-xs text-muted-foreground">
-          Pick a folder. Atelier starts {AGENTS[agentId].label} in it.
+          Pick a folder. Atelier starts {agentLabel(agentId)} in it.
         </p>
         <p className="max-w-sm font-mono text-xs text-subtle-foreground">
           A project groups folders, a workspace launches an agent in one, and a session is a pane.
@@ -113,7 +113,7 @@ export function DashboardFirstRun({ onOpenFolder, onOpenRemoteFolder, onImportWo
           <p id="first-run-open-hint" className="font-mono text-xs text-subtle-foreground">
             {installedAgents.length > 0
               ? "Pick an installed agent to open a local folder."
-              : `Install ${AGENTS[agentId].label} to open a local folder.`}
+              : `Install ${agentLabel(agentId)} to open a local folder.`}
           </p>
         )}
       </div>
@@ -131,7 +131,7 @@ export function DashboardFirstRun({ onOpenFolder, onOpenRemoteFolder, onImportWo
                 onCancel={closeRemotePicker}
               />
               <p className="font-mono text-xs text-subtle-foreground">
-                Starts {AGENTS[defaultAgentId].label} on {pickingHost}.
+                Starts {agentLabel(defaultAgentId)} on {pickingHost}.
               </p>
             </>
           ) : (

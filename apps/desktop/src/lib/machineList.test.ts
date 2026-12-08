@@ -3,7 +3,6 @@ import {
   buildMachineEntries,
   connectionDisplay,
   filterMachines,
-  machineAddress,
   machineConnection,
   machineRowBadge,
   machineRowDetail,
@@ -12,24 +11,11 @@ import {
   removeMachineDescription,
 } from "./machineList";
 import type { PaneNode, Session } from "@/lib/workspaceTypes";
+import type { SshHost } from "@/lib/agents";
 
 function leaf(sessionId: string, status: Session["status"]): PaneNode {
   return { id: `${sessionId}-leaf`, type: "leaf", session: { sessionId, kind: "agent", status } } as PaneNode;
 }
-
-describe("machineAddress", () => {
-  it("joins user, hostname and port", () => {
-    expect(machineAddress({ alias: "forge", hostname: "forge.lan", user: "dev", port: 2222 })).toBe("dev@forge.lan:2222");
-  });
-
-  it("drops the parts that are not set", () => {
-    expect(machineAddress({ alias: "forge", hostname: "forge.lan" })).toBe("forge.lan");
-  });
-
-  it("falls back to the alias when ~/.ssh/config holds the hostname", () => {
-    expect(machineAddress({ alias: "forge", user: "dev" })).toBe("dev@forge");
-  });
-});
 
 describe("plural", () => {
   it("adds an s except for one", () => {
@@ -40,6 +26,22 @@ describe("plural", () => {
 });
 
 describe("buildMachineEntries", () => {
+  function addressOf(host: SshHost): string {
+    return buildMachineEntries([host], [], {})[1].address;
+  }
+
+  it("joins user, hostname and port into the address", () => {
+    expect(addressOf({ alias: "forge", hostname: "forge.lan", user: "dev", port: 2222 })).toBe("dev@forge.lan:2222");
+  });
+
+  it("drops the address parts that are not set", () => {
+    expect(addressOf({ alias: "forge", hostname: "forge.lan" })).toBe("forge.lan");
+  });
+
+  it("falls back to the alias when ~/.ssh/config holds the hostname", () => {
+    expect(addressOf({ alias: "forge", user: "dev" })).toBe("dev@forge");
+  });
+
   const workspaces = [
     { id: "w1", name: "Alpha" },
     { id: "w2", name: "Beta", remoteHost: "forge" },

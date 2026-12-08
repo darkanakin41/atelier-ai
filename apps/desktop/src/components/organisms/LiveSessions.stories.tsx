@@ -1,8 +1,8 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { fn } from "storybook/test";
-import { HOME_CONTENT_WIDTH as W, withContentWidth as framed } from "@/lib/storybookContentWidth";
+import { HOME_CONTENT_WIDTH as W, withContentWidth as framed } from "@/test/storybookContentWidth";
 import { LiveSessions } from "./LiveSessions";
-import { SAMPLE_LIVE_SESSIONS, makeLiveSession } from "@/lib/liveSessionFixtures";
+import { SAMPLE_LIVE_SESSIONS, makeLiveSession } from "@/test/liveSessionFixtures";
 import { sortLiveSessions, type LiveSession } from "@/lib/liveSessions";
 
 const MANY: LiveSession[] = sortLiveSessions([

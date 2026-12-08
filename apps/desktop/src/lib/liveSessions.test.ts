@@ -15,9 +15,8 @@ import {
   machineLabel,
   sortLiveSessions,
   statsTargetsOf,
-  type LiveSessionContext,
 } from "./liveSessions";
-import { makeLiveSession } from "./liveSessionFixtures";
+import { makeLiveSession } from "@/test/liveSessionFixtures";
 import type { Workspace, WorkspaceLayout } from "@/store/workspaces";
 import type { Session } from "@/lib/workspaceTypes";
 import type { SessionStats } from "@/lib/sessionStats";
@@ -62,6 +61,8 @@ function stats(overrides: Partial<SessionStats> = {}): SessionStats {
     ...overrides,
   };
 }
+
+type LiveSessionContext = Parameters<typeof describeLiveSession>[1];
 
 function context(overrides: Partial<LiveSessionContext> = {}): LiveSessionContext {
   return {
@@ -270,6 +271,15 @@ describe("describeLiveSession", () => {
     expect(row.projectName).toBe("Unknown project");
     expect(row.accountLabel).toBe("default");
     expect(row.machine).toBe(LOCAL_MACHINE);
+  });
+
+  it("shows the raw id of an agent this build does not know", () => {
+    const row = describeLiveSession(
+      { workspace: makeWorkspace({ agentId: "retired" as never }), session: makeSession() as never, index: 0 },
+      context(),
+    );
+    expect(row.agentLabel).toBe("retired");
+    expect(row.usage).toEqual({ kind: "unsupported", agentLabel: "retired" });
   });
 });
 

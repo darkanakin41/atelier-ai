@@ -3,7 +3,6 @@ import { cn } from "@/lib/utils";
 
 type Props = {
   title: string;
-  // The exact command, or for a disabled item why Atelier can't do it.
   detail: ReactNode;
   monospace?: boolean;
   checked: boolean;

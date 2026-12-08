@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import type { MachineHost } from "@/lib/machineList";
 
 export type AccountStatus = "ok" | "not_logged_in" | "not_installed" | "error";
 
@@ -19,19 +20,17 @@ export function readRemoteAccount(host: string, configDir?: string): Promise<Cla
   return invoke<ClaudeAccount>("read_remote_claude_account", { host, configDir: configDir ?? null });
 }
 
-// undefined host = this machine.
-export function readAccount(host: string | undefined, configDir?: string): Promise<ClaudeAccount> {
+export function readAccount(host: MachineHost, configDir?: string): Promise<ClaudeAccount> {
   return host ? readRemoteAccount(host, configDir) : readLocalAccount(configDir);
 }
 
-export type CurrentLoginDisplay = {
+type CurrentLoginDisplay = {
   dot: { status: "working" | "blocked" | "idle" | "exited" };
   lines?: string[];
   placeholder: string;
   errorTooltip?: string;
 };
 
-// null account = the read has not answered yet.
 export function currentLoginDisplay(account: ClaudeAccount | null): CurrentLoginDisplay {
   if (!account) return { dot: { status: "idle" }, placeholder: "Checking…" };
   const display: CurrentLoginDisplay = { dot: { status: accountDot(account.status) }, placeholder: accountSummary(account) };

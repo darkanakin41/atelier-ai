@@ -17,7 +17,6 @@ const STATUS_TEXT: Record<LiveSession["status"], string> = {
 type Props = {
   session: LiveSession;
   compact?: boolean;
-  // Every row is idle: rows read muted, as in the design's all-idle state.
   muted?: boolean;
   onOpen: () => void;
   onAnswer: () => void;

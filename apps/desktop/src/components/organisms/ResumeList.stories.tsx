@@ -1,9 +1,9 @@
 import { useState } from "react";
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { fn } from "storybook/test";
-import { HOME_CONTENT_WIDTH as W, withContentWidth as framed } from "@/lib/storybookContentWidth";
+import { HOME_CONTENT_WIDTH as W, withContentWidth as framed } from "@/test/storybookContentWidth";
 import { ResumeList } from "./ResumeList";
-import { sampleResumeItems } from "@/lib/liveSessionFixtures";
+import { sampleResumeItems } from "@/test/liveSessionFixtures";
 import type { ResumeFilter } from "@/lib/resumeItems";
 
 

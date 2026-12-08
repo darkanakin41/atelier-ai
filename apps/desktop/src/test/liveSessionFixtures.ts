@@ -1,8 +1,6 @@
 import type { LiveSession } from "@/lib/liveSessions";
 import type { ResumeItem } from "@/lib/resumeItems";
 
-// Sample data for tests and Storybook only; never shown in the app.
-
 export function makeLiveSession(overrides: Partial<LiveSession> = {}): LiveSession {
   const key = overrides.key ?? "ws1:s1";
   return {

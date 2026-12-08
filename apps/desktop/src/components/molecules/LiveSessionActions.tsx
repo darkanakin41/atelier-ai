@@ -12,7 +12,6 @@ import type { LiveStatus } from "@/lib/liveSessions";
 type Props = {
   status: LiveStatus;
   sessionName: string;
-  // Narrow tables move Interrupt and Kill into one "More actions" menu.
   compact?: boolean;
   onAnswer: () => void;
   onInterrupt: () => void;

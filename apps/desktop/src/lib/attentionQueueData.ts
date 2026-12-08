@@ -5,7 +5,7 @@ import type { AttentionQueueItem } from "@/lib/attentionQueue";
 import { sortAttentionItems } from "@/lib/attentionQueue";
 import { collectLeaves } from "@/lib/paneTree";
 import { sessionLabel } from "@/lib/sessionLabel";
-import { AGENTS } from "@/lib/agents";
+import { agentLabel } from "@/lib/agents";
 import { sessionAgentId } from "@/lib/sessionAgent";
 import { summarizeSessionStats, statsSessionId, fmtSessionCost, type SessionStats } from "@/lib/sessionStats";
 import type { WorkspaceGitSummary } from "@/store/workspaceGitSummary";
@@ -56,7 +56,7 @@ export function buildAttentionQueueItems(
         workspaceName: ws.name,
         projectName: projectNames.get(ws.projectId),
         host: ws.remoteHost,
-        agentLabel: AGENTS[agentId]?.label ?? agentId,
+        agentLabel: agentLabel(agentId),
         sessionName: sessionLabel(session, index),
         waitingMs: attention ? Math.max(0, now - attention.capturedAt) : 0,
         tool: attention?.tool,

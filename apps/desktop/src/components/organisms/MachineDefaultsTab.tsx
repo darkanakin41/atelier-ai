@@ -3,7 +3,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Input } from "@/components/ui/input";
 import { FormRow } from "@/components/molecules/FormRow";
 import { SectionCard } from "@/components/molecules/SectionCard";
-import { AGENTS, type AgentId } from "@/lib/agents";
+import { AGENTS, agentLabel, type AgentId } from "@/lib/agents";
 import { useSettings } from "@/store/settings";
 import { useSshHosts, type RegisteredSshHost } from "@/store/sshHosts";
 
@@ -11,7 +11,6 @@ const GLOBAL_DEFAULT = "global";
 const AGENT_IDS = Object.keys(AGENTS) as AgentId[];
 
 type Props = {
-  // undefined = this machine.
   host?: RegisteredSshHost;
 };
 
@@ -55,7 +54,7 @@ export function MachineDefaultsTab({ host }: Props) {
             </SelectTrigger>
             <SelectContent>
               {host && (
-                <SelectItem value={GLOBAL_DEFAULT}>Global default ({AGENTS[globalAgentId].label})</SelectItem>
+                <SelectItem value={GLOBAL_DEFAULT}>Global default ({agentLabel(globalAgentId)})</SelectItem>
               )}
               {AGENT_IDS.map((id) => (
                 <SelectItem key={id} value={id}>

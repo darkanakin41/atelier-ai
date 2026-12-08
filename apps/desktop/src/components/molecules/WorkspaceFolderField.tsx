@@ -8,7 +8,6 @@ import { RemoteFolderPicker } from "@/components/RemoteFolderPicker";
 type Props = {
   // undefined = this machine, picked with the native folder dialog.
   host?: string;
-  // Where the picker opens, e.g. the machine's workspace root. Defaults to home.
   startPath?: string;
   folder: string;
   onChange: (folder: string) => void;

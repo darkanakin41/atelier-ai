@@ -1,6 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import type { AgentSyncRequest, ConnectorSyncRequest } from "@/lib/profileDrift";
+import type { MachineHost } from "@/lib/machineList";
 
 export type AgentSyncOutcome = { command: string; exitCode: number | null; timedOut: boolean; output: string };
 
@@ -19,10 +20,9 @@ async function withSyncOutput<T>(runId: string, onLine: (line: string) => void, 
   }
 }
 
-// undefined host = this machine.
 export function runAgentSyncStep(
   runId: string,
-  host: string | undefined,
+  host: MachineHost,
   step: AgentSyncRequest,
   onLine: (line: string) => void,
 ): Promise<AgentSyncOutcome> {
@@ -34,7 +34,7 @@ export function runAgentSyncStep(
 // The secrets never pass through here: Rust reads them from the keychain.
 export function runConnectorSyncStep(
   runId: string,
-  host: string | undefined,
+  host: MachineHost,
   step: ConnectorSyncRequest,
   onLine: (line: string) => void,
 ): Promise<AgentSyncOutcome> {
@@ -43,7 +43,6 @@ export function runConnectorSyncStep(
   );
 }
 
-// configDir "" = the default ~/.claude account.
-export function setClaudeAutoUpdater(host: string | undefined, configDir: string, disabled: boolean): Promise<boolean> {
+export function setClaudeAutoUpdater(host: MachineHost, configDir: string, disabled: boolean): Promise<boolean> {
   return invoke<boolean>("set_claude_auto_updater", { host: host ?? null, configDir: configDir || null, disabled });
 }

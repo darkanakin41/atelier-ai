@@ -1,7 +1,7 @@
 import type { Workspace, WorkspaceLayout } from "@/store/workspaces";
 import type { Session, SessionAttention } from "@/lib/workspaceTypes";
 import type { BackgroundSource, SessionStatus } from "@/lib/sessionStatus";
-import { AGENTS } from "@/lib/agents";
+import { agentLabel } from "@/lib/agents";
 import { collectLeaves } from "@/lib/paneTree";
 import { sessionLabel } from "@/lib/sessionLabel";
 import { sessionAgentId } from "@/lib/sessionAgent";
@@ -25,8 +25,6 @@ export const IDLE_FOLD_THRESHOLD = 12;
 
 const STATUS_ORDER: Record<LiveStatus, number> = { blocked: 0, working: 1, done: 2, idle: 3 };
 
-// The one place Home reads which agent runs a session, so moving the agent
-// from the workspace to the pane only changes this function.
 export function machineLabel(host?: string): string {
   return host ?? LOCAL_MACHINE;
 }
@@ -35,7 +33,7 @@ export function accountWindowKey(host: string | undefined, configDir: string | u
   return `${hostKeyFor(host)}|${configDir ?? ""}`;
 }
 
-export type LiveSessionTarget = {
+type LiveSessionTarget = {
   workspace: Workspace;
   session: Session & { status: LiveStatus };
   index: number;
@@ -153,7 +151,7 @@ export type LiveSession = {
   scheduled: boolean;
 };
 
-export type LiveSessionContext = {
+type LiveSessionContext = {
   projectNameById: Map<string, string>;
   profilesByHost: Record<string, ClaudeProfile[]>;
   statsById: Record<string, SessionStats | null>;
@@ -171,7 +169,7 @@ export function describeLiveSession(target: LiveSessionTarget, ctx: LiveSessionC
   const summary = stats ? summarizeSessionStats(stats, ctx.now, session.status === "working") : null;
 
   let usage: LiveSessionUsage;
-  if (!statsId) usage = { kind: "unsupported", agentLabel: AGENTS[agentId].label };
+  if (!statsId) usage = { kind: "unsupported", agentLabel: agentLabel(agentId) };
   else if (!summary) usage = { kind: "pending" };
   else {
     usage = {
@@ -192,7 +190,7 @@ export function describeLiveSession(target: LiveSessionTarget, ctx: LiveSessionC
     workspaceName: workspace.name,
     projectName: ctx.projectNameById.get(workspace.projectId) ?? "Unknown project",
     machine: machineLabel(workspace.remoteHost),
-    agentLabel: AGENTS[agentId].label,
+    agentLabel: agentLabel(agentId),
     accountLabel: profile?.label ?? "default",
     attention: session.status === "blocked" ? session.attention : undefined,
     waitingMs:

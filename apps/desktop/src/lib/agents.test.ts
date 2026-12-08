@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, it, expect, vi } from "vitest";
-import { AGENTS, agentBinaryName, buildCommand, buildSshWrapArgs, buildTerminalCommand, remoteBashScript, remoteEnvExports, remotePathArg, resolveLaunchOptions, PWSH_OSC_PROLOGUE, POSIX_OSC_PROLOGUE, REMOTE_CLEAR_SCREEN } from "./agents";
+import { AGENTS, agentBinaryName, agentLabel, buildCommand, buildSshWrapArgs, buildTerminalCommand, remoteBashScript, remoteEnvExports, remotePathArg, resolveLaunchOptions, PWSH_OSC_PROLOGUE, POSIX_OSC_PROLOGUE, REMOTE_CLEAR_SCREEN } from "./agents";
 import { LINUX_USER_AGENT, WINDOWS_USER_AGENT } from "@/test/userAgents";
 import { decodeRemoteScript } from "@/test/decodeRemoteScript";
 
@@ -40,6 +40,16 @@ describe("agent capabilities", () => {
     expect(AGENTS.codex.capabilities.supportsPlanMode).toBe(false);
   });
 
+});
+
+describe("agentLabel", () => {
+  it("returns a known agent's label", () => {
+    expect(agentLabel("codex")).toBe(AGENTS.codex.label);
+  });
+
+  it("falls back to the id of an agent this build no longer knows", () => {
+    expect(agentLabel("retired" as never)).toBe("retired");
+  });
 });
 
 describe("agentBinaryName", () => {

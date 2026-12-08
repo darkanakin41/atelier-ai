@@ -40,6 +40,7 @@ tauri-plugin-updater = "2"
 sentry = { version = "0.49", default-features = false, features = ["backtrace", "contexts", "panic", "reqwest", "rustls"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+sha2 = "0.10"
 portable-pty = "0.9"
 notify = "6"
 base64 = "0.22"
@@ -80,6 +81,10 @@ image = { version = "0.25", default-features = false, features = ["png"] }
 # Versions match what tauri's "wry" feature already resolves transitively (see Cargo.lock).
 # No Win32_* features: only `windows::core::Interface` is used (for the settings cast), not
 # the Win32 API modules — the CapturePreview/IStream code that needed those is gone (#224).
+# Signals a whole process group on timeout: the procps `kill` binary rejects `--`, so shelling out isn't portable.
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
 [target.'cfg(windows)'.dependencies]
 webview2-com = "0.38"
 windows = "0.61"

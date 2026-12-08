@@ -88,6 +88,11 @@ export const AGENTS: Record<
   },
 };
 
+// Persisted data may name an agent this build no longer knows.
+export function agentLabel(agentId: AgentId): string {
+  return AGENTS[agentId]?.label ?? agentId;
+}
+
 // The first token of an agent's final launch arg is the binary that must
 // resolve on PATH.
 export function agentBinaryName(agentId: AgentId): string {

@@ -1,0 +1,33 @@
+{
+  "args": [
+    { "in": ["-y", "@modelcontextprotocol/server-github"], "out": ["-y", "@modelcontextprotocol/server-github"] },
+    { "in": ["--api-key=abc123", "--port=8080"], "out": ["--api-key=••••", "--port=8080"] },
+    { "in": ["--token", "ghp_x", "--verbose"], "out": ["--token", "••••", "--verbose"] },
+    { "in": ["--client-secret", "s3cr3t"], "out": ["--client-secret", "••••"] },
+    { "in": ["--token", "--verbose"], "out": ["--token", "--verbose"] },
+    { "in": ["--token"], "out": ["--token"] },
+    { "in": ["--token", "••••"], "out": ["--token", "••••"] },
+    { "in": ["GITHUB_TOKEN=abc", "DEBUG=1"], "out": ["GITHUB_TOKEN=••••", "DEBUG=1"] },
+    { "in": ["--password=", "x"], "out": ["--password=", "x"] },
+    { "in": ["--api-key-file=/home/u/key", "-p", "3000"], "out": ["--api-key-file=/home/u/key", "-p", "3000"] },
+    {
+      "in": ["--url=https://u:p@h.dev/mcp?token=a&x=1"],
+      "out": ["--url=https://••••@h.dev/mcp?token=••••&x=••••"]
+    },
+    { "in": ["mcp-remote", "https://mcp.dev/sse?key=abc#frag"], "out": ["mcp-remote", "https://mcp.dev/sse?key=••••#frag"] },
+    { "in": ["postgres://admin:hunter2@db:5432/app"], "out": ["postgres://••••@db:5432/app"] }
+  ],
+  "urls": [
+    { "in": "https://mcp.sentry.dev/mcp", "out": "https://mcp.sentry.dev/mcp" },
+    { "in": "https://a.dev", "out": "https://a.dev" },
+    { "in": "https://user:pass@a.dev/mcp", "out": "https://••••@a.dev/mcp" },
+    { "in": "https://tok@a.dev", "out": "https://••••@a.dev" },
+    { "in": "https://a.dev/mcp?token=abc&project=x", "out": "https://a.dev/mcp?token=••••&project=••••" },
+    { "in": "https://a.dev/mcp?flag&empty=", "out": "https://a.dev/mcp?flag&empty=" },
+    { "in": "https://a.dev/mcp#a=b", "out": "https://a.dev/mcp#a=b" },
+    { "in": "https://a.dev/p@th?x=1", "out": "https://a.dev/p@th?x=••••" },
+    { "in": "https://a.dev/mcp?token=••••", "out": "https://a.dev/mcp?token=••••" },
+    { "in": "not a url", "out": "not a url" },
+    { "in": "", "out": "" }
+  ]
+}

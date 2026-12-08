@@ -11,6 +11,16 @@ import {
   setConnectorSecret,
   updateConnectorSecrets,
 } from "./connectorIpc";
+import { emptyConnector, type ConnectorDefinition } from "./connectors";
+
+const GITHUB: ConnectorDefinition = {
+  ...emptyConnector(),
+  name: "github",
+  command: "npx",
+  args: ["-y", "@modelcontextprotocol/server-github"],
+  envVars: ["A", "B"],
+  auth: "secret",
+};
 
 beforeEach(() => invoke.mockReset());
 
@@ -27,19 +37,19 @@ describe("connector IPC", () => {
     expect(invoke).toHaveBeenCalledWith("remove_connector", { host: "forge", name: "x", configDirs: [""] });
   });
 
-  it("stores, deletes and checks secrets by name", async () => {
+  it("stores a secret with the definition it is bound to, deletes and checks secrets by name", async () => {
     invoke.mockResolvedValue(undefined);
-    await setConnectorSecret("github", "GITHUB_TOKEN", "ghp_x");
-    expect(invoke).toHaveBeenCalledWith("set_connector_secret", { connector: "github", key: "GITHUB_TOKEN", value: "ghp_x" });
-    await deleteConnectorSecret("github", "GITHUB_TOKEN");
-    expect(invoke).toHaveBeenLastCalledWith("delete_connector_secret", { connector: "github", key: "GITHUB_TOKEN" });
-    invoke.mockResolvedValue([true, false]);
-    expect(await connectorSecretsStatus("github", ["A", "B"])).toEqual({ A: true, B: false });
-    expect(invoke).toHaveBeenLastCalledWith("connector_secrets_status", { connector: "github", keys: ["A", "B"] });
+    await setConnectorSecret(GITHUB, "A", "ghp_x");
+    expect(invoke).toHaveBeenCalledWith("set_connector_secret", { connector: GITHUB, key: "A", value: "ghp_x" });
+    await deleteConnectorSecret("github", "A");
+    expect(invoke).toHaveBeenLastCalledWith("delete_connector_secret", { connector: "github", key: "A" });
+    invoke.mockResolvedValue(["stored", "unbound"]);
+    expect(await connectorSecretsStatus(GITHUB)).toEqual({ A: "stored", B: "unbound" });
+    expect(invoke).toHaveBeenLastCalledWith("connector_secrets_status", { connector: GITHUB });
   });
 
   it("asks nothing for a connector without secrets", async () => {
-    expect(await connectorSecretsStatus("playwright", [])).toEqual({});
+    expect(await connectorSecretsStatus({ ...emptyConnector(), name: "playwright", command: "npx" })).toEqual({});
     expect(invoke).not.toHaveBeenCalled();
   });
 });
@@ -47,7 +57,9 @@ describe("connector IPC", () => {
 describe("updateConnectorSecrets", () => {
   it("stores the typed values, then deletes the dropped names", async () => {
     invoke.mockResolvedValue(undefined);
-    await updateConnectorSecrets("github", { A: "1", B: "2" }, ["OLD"]);
+    await updateConnectorSecrets(GITHUB, { A: "1", B: "2" }, ["OLD"]);
+    expect(invoke.mock.calls[0][1].connector).toBe(GITHUB);
+    expect(invoke.mock.calls[2][1].connector).toBe("github");
     expect(invoke.mock.calls.map(([cmd, args]) => [cmd, args.key])).toEqual([
       ["set_connector_secret", "A"],
       ["set_connector_secret", "B"],

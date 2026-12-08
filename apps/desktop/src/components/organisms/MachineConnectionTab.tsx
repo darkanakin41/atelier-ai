@@ -5,7 +5,6 @@ import { SshHostForm } from "@/components/organisms/SshHostForm";
 import type { RegisteredSshHost } from "@/store/sshHosts";
 
 type Props = {
-  // undefined = this machine, which has no SSH connection.
   host?: RegisteredSshHost;
   onRemove: () => void;
 };

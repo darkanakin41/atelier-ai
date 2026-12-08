@@ -5,13 +5,16 @@ import type { SshHost } from "@/lib/agents";
 import type { StatusDotTone } from "@/components/atoms/StatusDot";
 import type { ChipTone } from "@/components/atoms/Chip";
 import type { PaneNode } from "@/lib/workspaceTypes";
+import { machineLabel } from "@/lib/liveSessions";
 
 type WorkspaceLike = { id: string; name: string; remoteHost?: string };
 
+// undefined = this machine; otherwise an SSH host alias.
+export type MachineHost = string | undefined;
+
 export type MachineEntry<W extends WorkspaceLike = WorkspaceLike> = {
   key: string;
-  // undefined = this machine; otherwise the SSH alias.
-  host: string | undefined;
+  host: MachineHost;
   name: string;
   address: string;
   workspaces: W[];
@@ -20,13 +23,11 @@ export type MachineEntry<W extends WorkspaceLike = WorkspaceLike> = {
   liveSessions: number;
 };
 
-export const LOCAL_MACHINE_NAME = "This machine";
-
 export function plural(count: number, singular: string): string {
   return `${count} ${singular}${count === 1 ? "" : "s"}`;
 }
 
-export function machineAddress({ alias, hostname, user, port }: SshHost): string {
+function machineAddress({ alias, hostname, user, port }: SshHost): string {
   return `${user ? `${user}@` : ""}${hostname ?? alias}${port ? `:${port}` : ""}`;
 }
 
@@ -41,7 +42,7 @@ export function buildMachineEntries<W extends WorkspaceLike>(
     return {
       key: host?.alias ?? "local",
       host: host?.alias,
-      name: host?.alias ?? LOCAL_MACHINE_NAME,
+      name: machineLabel(host?.alias),
       address: host ? machineAddress(host) : "Local",
       workspaces: own,
       running: countByStatus(sessions, "working"),
@@ -64,8 +65,7 @@ type ReachabilityProbe = {
   probing: string[];
 };
 
-// undefined host = this machine, which needs no probe.
-export function machineConnection(host: string | undefined, probe: ReachabilityProbe): MachineConnection {
+export function machineConnection(host: MachineHost, probe: ReachabilityProbe): MachineConnection {
   if (!host) return { state: "local" };
   const lastSeenAt = probe.lastSeenAt[host];
   const down = probe.unreachable.find((u) => u.host === host);

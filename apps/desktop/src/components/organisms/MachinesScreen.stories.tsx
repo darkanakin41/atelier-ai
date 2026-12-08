@@ -13,7 +13,7 @@ import { useMachineProfiles } from "@/store/machineProfiles";
 import { useMachineSync, type SyncRun } from "@/store/machineSync";
 import type { MachineProfile } from "@/lib/machineProfiles";
 import type { SyncStep } from "@/lib/profileDrift";
-import { emptyConnector, type ConnectorDefinition, type InstalledConnector } from "@/lib/connectors";
+import { emptyConnector, secretNames, type ConnectorDefinition, type InstalledConnector } from "@/lib/connectors";
 import { omitKey } from "@/lib/omitKey";
 
 // Sample data only. The Machines screen as it renders beside a 320px sidebar.
@@ -227,7 +227,7 @@ function screen(windowWidth: number, hosts: SshHost[] = HOSTS, unreachableHost?:
         const servers = args?.host === "forge" ? FORGE_CONNECTORS : CATALOG.map((c) => server(c, c.auth === "oauth" ? true : null));
         return [{ configDir: "", servers, error: null }];
       },
-      connector_secrets_status: (args) => (args?.keys as string[]).map(() => true),
+      connector_secrets_status: (args) => secretNames(args?.connector as ConnectorDefinition).map(() => "stored"),
     });
     return (
       <div className="bg-background" style={{ width: windowWidth - 320, height: "100vh" }}>

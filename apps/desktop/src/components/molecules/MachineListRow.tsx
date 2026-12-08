@@ -3,10 +3,10 @@ import { MachineIndicator } from "@/components/atoms/MachineIndicator";
 import { OptionRow } from "@/components/atoms/OptionRow";
 import { StatusDot, type StatusDotTone } from "@/components/atoms/StatusDot";
 import { TruncatedText } from "@/components/atoms/TruncatedText";
+import type { MachineHost } from "@/lib/machineList";
 
 type Props = {
-  // undefined = this machine.
-  host?: string;
+  host?: MachineHost;
   name: string;
   address: string;
   dot: { tone: StatusDotTone; label: string };

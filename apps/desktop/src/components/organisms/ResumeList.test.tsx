@@ -3,7 +3,7 @@ import { render, screen, within, fireEvent } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { ResumeList } from "./ResumeList";
-import { sampleResumeItems, makeResumeItem } from "@/lib/liveSessionFixtures";
+import { sampleResumeItems, makeResumeItem } from "@/test/liveSessionFixtures";
 import type { ResumeFilter, ResumeItem } from "@/lib/resumeItems";
 
 beforeAll(() => {

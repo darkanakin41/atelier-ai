@@ -63,7 +63,6 @@ type Props = {
   onNewWorkspace: () => void;
   onOpenMachines: () => void;
   onOpenAttentionQueue?: () => void;
-  // Opens the Attention queue on this session's request.
   onAnswerSession?: (workspaceId: string, sessionId: string) => void;
   onFocusSidebar?: () => void;
 };

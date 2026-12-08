@@ -7,8 +7,9 @@ use crate::AppError;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use std::collections::{HashMap, VecDeque};
-use std::io::{BufRead, BufReader, Read, Write};
-use std::process::{Command, Stdio};
+use std::io::{BufRead, BufReader, ErrorKind, Read, Write};
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Stdio};
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::sync::OnceLock;
 use std::thread;
@@ -28,6 +29,9 @@ const TICK: Duration = Duration::from_millis(100);
 /// left behind that still holds the pipe.
 const DRAIN_AFTER_EXIT: Duration = Duration::from_millis(500);
 const AUTO_UPDATER_KEY: &str = "DISABLE_AUTOUPDATER";
+/// The remote limit trails the local one, so a step that runs long is
+/// reported as timed out locally rather than as killed remotely.
+const REMOTE_GRACE: Duration = Duration::from_secs(10);
 
 #[derive(Deserialize, Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[serde(rename_all = "lowercase")]
@@ -160,7 +164,7 @@ fn recipe_command(step: &AgentSyncStep, platform: Platform) -> Result<String, St
 
 /// A non-interactive shell often lacks the installer folders on PATH, so a
 /// fresh install's `claude update` would not resolve without them.
-pub(crate) fn posix_script(command: &str) -> String {
+fn posix_script(command: &str) -> String {
     let dirs = INSTALL_DIRS.iter().map(|dir| format!("$HOME/{dir}")).collect::<Vec<_>>().join(":");
     format!("PATH=\"{dirs}:$PATH\"; export PATH; {command}")
 }
@@ -173,10 +177,27 @@ fn windows_script(command: &str) -> String {
     format!("$env:Path = \"{dirs}\" + $env:Path; {command}")
 }
 
-/// Remote steps go through `sh -c` so a fish or csh login shell still parses them.
+/// The ssh argument for a remote step. The script runs in `sh` so a fish or
+/// csh login shell still parses it, with the PATH the user's interactive
+/// login shell sets, as agent detection sees it, so an npm or nvm install
+/// resolves. Killing the local ssh client leaves the remote side running, so
+/// GNU `timeout`, where the host has it, kills the remote process group. A
+/// tty (`ssh -tt`) would hang the remote side up too, but it would echo the
+/// stdin payload, which carries connector secrets.
+pub(crate) fn remote_step_command(command: &str, timeout: Duration) -> String {
+    let login_path = "p=\"$(\"$SHELL\" -l -i -c 'printf \"%s\\n\" \"$PATH\"' </dev/null 2>/dev/null | tail -n 1)\"; \
+                      if [ -n \"$p\" ]; then PATH=\"$p\"; fi; ";
+    let script = shell_quote(&format!("{login_path}{}", posix_script(command)));
+    let limit = (timeout + REMOTE_GRACE).as_secs();
+    let guarded = format!(
+        "if command -v timeout >/dev/null 2>&1; then exec timeout -s KILL {limit} sh -c {script}; fi; exec sh -c {script}"
+    );
+    format!("sh -c {}", shell_quote(&guarded))
+}
+
 fn step_process(host: Option<&str>, command: &str) -> Command {
     match host {
-        Some(host) => ssh_exec(host, &format!("sh -c {}", shell_quote(&posix_script(command)))),
+        Some(host) => ssh_exec(host, &remote_step_command(command, SYNC_TIMEOUT)),
         None if cfg!(target_os = "windows") => {
             let mut cmd = Command::new("powershell.exe");
             cmd.args(["-NoLogo", "-NoProfile", "-NonInteractive", "-Command", &windows_script(command)]);
@@ -202,6 +223,8 @@ pub(crate) fn run_streaming(
     cmd.stdin(if stdin.is_some() { Stdio::piped() } else { Stdio::null() })
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
+    #[cfg(unix)]
+    std::os::unix::process::CommandExt::process_group(&mut cmd, 0);
     let mut child = cmd.spawn().map_err(|e| format!("Couldn't start the command: {e}"))?;
     if let (Some(bytes), Some(mut pipe)) = (stdin, child.stdin.take()) {
         thread::spawn(move || {
@@ -243,13 +266,33 @@ pub(crate) fn run_streaming(
             break;
         }
         if exited_at.is_none() && now >= deadline {
-            let _ = child.kill();
+            kill_tree(&mut child);
             timed_out = true;
             break;
         }
     }
     let status = child.wait().map_err(|e| e.to_string())?;
     Ok(StreamOutcome { exit_code: if timed_out { None } else { status.code() }, timed_out, tail: tail.into() })
+}
+
+/// An installer's own children would outlive the shell and keep the output
+/// pipes open. On Unix the child leads its own process group (see
+/// `run_streaming`); on Windows `taskkill /T` walks the tree while the parent
+/// is still alive to find it.
+fn kill_tree(child: &mut Child) {
+    #[cfg(unix)]
+    if let Ok(pgid) = libc::pid_t::try_from(child.id()) {
+        // SAFETY: kill(2) only takes plain integers; a negative pid signals the group the child leads.
+        unsafe { libc::kill(-pgid, libc::SIGKILL) };
+    }
+    #[cfg(windows)]
+    {
+        let mut taskkill = Command::new("taskkill");
+        taskkill.args(["/T", "/F", "/PID", &child.id().to_string()]);
+        hide_window(&mut taskkill);
+        let _ = taskkill.status();
+    }
+    let _ = child.kill();
 }
 
 /// A carriage return redraws a progress line in place; only the text after
@@ -267,12 +310,10 @@ fn forward_lines(pipe: Box<dyn Read + Send>, tx: &mpsc::Sender<String>) {
     }
 }
 
-/// Returns whether the settings changed. Turning the updater back on only
-/// removes the key; the caller passes `false` only where Atelier set it.
+/// Returns whether the settings changed; a root that is not an object is
+/// left unchanged. Turning the updater back on only removes the key; the
+/// caller passes `false` only where Atelier set it.
 pub(crate) fn set_auto_updater_disabled(settings: &mut Value, disabled: bool) -> bool {
-    if !settings.is_object() {
-        *settings = Value::Object(Map::new());
-    }
     let Some(root) = settings.as_object_mut() else { return false };
     if disabled {
         let env = root.entry("env").or_insert_with(|| Value::Object(Map::new()));
@@ -296,18 +337,56 @@ pub(crate) fn set_auto_updater_disabled(settings: &mut Value, disabled: bool) ->
     true
 }
 
-/// The new file body, or `None` when nothing changes. A file that isn't JSON
-/// is left alone rather than replaced.
+/// The new file body, or `None` when nothing changes. A file that isn't a
+/// JSON object is left alone rather than replaced.
 fn edited_settings(text: &str, disabled: bool) -> Result<Option<String>, AppError> {
     let mut settings = if text.trim().is_empty() {
         Value::Object(Map::new())
     } else {
         serde_json::from_str(text).map_err(|e| AppError::parse(format!("settings.json is not valid JSON: {e}")))?
     };
+    if !settings.is_object() {
+        return Err(AppError::parse("settings.json is not a JSON object"));
+    }
     if !set_auto_updater_disabled(&mut settings, disabled) {
         return Ok(None);
     }
     serde_json::to_string_pretty(&settings).map(Some).map_err(AppError::parse)
+}
+
+/// A file's text, or an empty string when it does not exist. Any other read
+/// failure is an error, so an unreadable file is never taken for an empty one.
+pub(crate) fn read_if_exists(path: &Path) -> std::io::Result<String> {
+    match std::fs::read_to_string(path) {
+        Err(e) if e.kind() == ErrorKind::NotFound => Ok(String::new()),
+        other => other,
+    }
+}
+
+/// The account folder comes from the webview: it must be absolute and must
+/// already exist, as Claude Code creates it, never Atelier.
+fn local_settings_path(config_dir: Option<&str>) -> Result<PathBuf, AppError> {
+    if profile_dir(config_dir).is_some_and(|dir| !Path::new(dir).is_absolute()) {
+        return Err(AppError::parse("An account folder must be an absolute path"));
+    }
+    let home = local_config_home(config_dir);
+    if !home.is_dir() {
+        return Err(AppError::io(format!("{} does not exist", home.display())));
+    }
+    Ok(home.join("settings.json"))
+}
+
+fn set_local_auto_updater(config_dir: Option<&str>, disabled: bool) -> Result<bool, AppError> {
+    let path = local_settings_path(config_dir)?;
+    let text = read_if_exists(&path).map_err(|e| AppError::io(format!("Couldn't read {}: {e}", path.display())))?;
+    let Some(body) = edited_settings(&text, disabled)? else { return Ok(false) };
+    std::fs::write(&path, body)?;
+    Ok(true)
+}
+
+/// Prints nothing for a missing file, and fails for a file `cat` can't read.
+pub(crate) fn remote_read_command(path: &str) -> String {
+    format!("[ -e {path} ] || exit 0; cat {path}")
 }
 
 /// Runs one install or update step on this machine or an SSH host and streams
@@ -352,20 +431,10 @@ pub async fn set_claude_auto_updater(
         return Err(AppError::parse("A remote account folder must be an absolute path"));
     }
     tauri::async_runtime::spawn_blocking(move || match host {
-        None => {
-            let path = local_config_home(config_dir.as_deref()).join("settings.json");
-            let text = std::fs::read_to_string(&path).unwrap_or_default();
-            let Some(body) = edited_settings(&text, disabled)? else { return Ok(false) };
-            if let Some(parent) = path.parent() {
-                std::fs::create_dir_all(parent)?;
-            }
-            std::fs::write(&path, body)?;
-            Ok(true)
-        }
+        None => set_local_auto_updater(config_dir.as_deref(), disabled),
         Some(host) => {
             let path = format!("{}/settings.json", remote_config_home(config_dir.as_deref()));
-            let text =
-                String::from_utf8_lossy(&ssh_run(&host, &format!("cat {path} 2>/dev/null || true"))?).into_owned();
+            let text = String::from_utf8_lossy(&ssh_run(&host, &remote_read_command(&path))?).into_owned();
             let Some(body) = edited_settings(&text, disabled)? else { return Ok(false) };
             write_remote_file(&host, &path, &body)?;
             Ok(true)
@@ -479,7 +548,71 @@ mod tests {
         assert_eq!(cmd.get_program(), "ssh");
         let host_at = args.iter().position(|a| a == "--").unwrap() + 1;
         assert_eq!(args[host_at], "forge");
-        assert_eq!(args[host_at + 1], format!("sh -c {}", shell_quote(&posix_script("claude update"))));
+        assert_eq!(args[host_at + 1], remote_step_command("claude update", SYNC_TIMEOUT));
+    }
+
+    #[test]
+    fn a_remote_step_takes_the_login_shell_path_and_a_remote_time_limit() {
+        let remote = remote_step_command("claude update", Duration::from_secs(60));
+        assert!(remote.starts_with("sh -c '"));
+        assert!(remote.contains("exec timeout -s KILL 70 sh -c"));
+        assert!(remote.contains("$SHELL"));
+        assert!(remote.contains(" -l -i -c "));
+        assert!(remote.contains("claude update"));
+    }
+
+    #[cfg(unix)]
+    fn scratch(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("atelier-agent-sync-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[cfg(unix)]
+    fn executable(path: &Path, body: &str) {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::write(path, body).unwrap();
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+
+    /// Runs the remote command as the remote login shell would, with a fake
+    /// `$SHELL` whose PATH holds a tool the plain PATH lacks.
+    #[cfg(unix)]
+    #[test]
+    fn a_remote_step_resolves_a_binary_only_the_login_shell_path_has() {
+        let dir = scratch("login-path");
+        let bin = dir.join("bin");
+        std::fs::create_dir(&bin).unwrap();
+        executable(&bin.join("atelier-fake-agent"), "#!/bin/sh\necho \"agent ran with '$1'\"\n");
+        let shell = dir.join("fake-shell");
+        executable(&shell, &format!("#!/bin/sh\necho 'motd noise'\necho '{}:/usr/bin:/bin'\n", bin.display()));
+        let mut cmd = Command::new("sh");
+        cmd.arg("-c")
+            .arg(remote_step_command("atelier-fake-agent \"it's\"", Duration::from_secs(30)))
+            .env("SHELL", &shell)
+            .env("HOME", &dir)
+            .env("PATH", "/usr/bin:/bin");
+        let mut lines = Vec::new();
+        let outcome = run_streaming(cmd, None, Duration::from_secs(20), |l| lines.push(l.to_string())).unwrap();
+        assert_eq!(outcome.exit_code, Some(0), "{lines:?}");
+        assert_eq!(lines, vec!["agent ran with 'it's'"]);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_remote_step_keeps_the_plain_path_when_the_login_shell_prints_nothing() {
+        let dir = scratch("no-shell");
+        let mut cmd = Command::new("sh");
+        cmd.arg("-c")
+            .arg(remote_step_command("echo \"$PATH\"", Duration::from_secs(30)))
+            .env("SHELL", dir.join("missing-shell"))
+            .env("HOME", &dir)
+            .env("PATH", "/usr/bin:/bin");
+        let mut lines = Vec::new();
+        let outcome = run_streaming(cmd, None, Duration::from_secs(20), |l| lines.push(l.to_string())).unwrap();
+        assert_eq!(outcome.exit_code, Some(0));
+        assert_eq!(lines, vec![format!("{h}/.local/bin:{h}/.opencode/bin:/usr/bin:/bin", h = dir.display())]);
     }
 
     #[cfg(unix)]
@@ -519,6 +652,31 @@ mod tests {
         assert!(outcome.timed_out);
         assert_eq!(outcome.tail, vec!["started"]);
         assert!(started.elapsed() < Duration::from_secs(10));
+    }
+
+    #[cfg(target_os = "linux")]
+    fn is_gone(pid: &str) -> bool {
+        match std::fs::read_to_string(format!("/proc/{pid}/stat")) {
+            Err(_) => true,
+            Ok(stat) => stat.rsplit(')').next().is_some_and(|rest| rest.trim_start().starts_with('Z')),
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn run_streaming_kills_the_children_of_a_command_past_its_timeout() {
+        let mut cmd = Command::new("sh");
+        cmd.arg("-c").arg("sleep 30 & echo $!; wait");
+        let started = Instant::now();
+        let outcome = run_streaming(cmd, None, Duration::from_millis(400), |_| {}).unwrap();
+        assert!(outcome.timed_out);
+        assert!(started.elapsed() < Duration::from_secs(5));
+        let pid = outcome.tail[0].clone();
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while !is_gone(&pid) && Instant::now() < deadline {
+            thread::sleep(Duration::from_millis(50));
+        }
+        assert!(is_gone(&pid), "sleep {pid} outlived the timeout");
     }
 
     #[cfg(unix)]
@@ -573,6 +731,102 @@ mod tests {
     fn enabling_an_updater_that_is_not_disabled_changes_nothing() {
         let mut settings = json!({ "env": { "FOO": "1" } });
         assert!(!set_auto_updater_disabled(&mut settings, false));
+    }
+
+    #[test]
+    fn a_settings_root_that_is_not_an_object_is_left_unchanged() {
+        let mut settings = json!(["a"]);
+        assert!(!set_auto_updater_disabled(&mut settings, true));
+        assert_eq!(settings, json!(["a"]));
+    }
+
+    #[test]
+    fn edited_settings_refuses_invalid_json() {
+        let err = edited_settings("{ \"env\": ", true).unwrap_err();
+        assert!(err.message.starts_with("settings.json is not valid JSON"));
+    }
+
+    #[test]
+    fn edited_settings_refuses_a_root_that_is_not_an_object() {
+        for text in ["[1, 2]", "\"text\"", "3", "null"] {
+            let err = edited_settings(text, true).unwrap_err();
+            assert_eq!(err.message, "settings.json is not a JSON object", "{text}");
+        }
+    }
+
+    #[test]
+    fn edited_settings_starts_an_empty_file_from_an_object() {
+        let body = edited_settings("  \n", true).unwrap().unwrap();
+        assert_eq!(serde_json::from_str::<Value>(&body).unwrap(), json!({ "env": { "DISABLE_AUTOUPDATER": "1" } }));
+        assert_eq!(edited_settings("{\"env\":{\"DISABLE_AUTOUPDATER\":\"1\"}}", true).unwrap(), None);
+    }
+
+    #[test]
+    fn read_if_exists_is_empty_only_for_a_missing_file() {
+        let dir = std::env::temp_dir().join(format!("atelier-read-if-exists-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        assert_eq!(read_if_exists(&dir.join("missing")).unwrap(), "");
+        std::fs::write(dir.join("present"), "x").unwrap();
+        assert_eq!(read_if_exists(&dir.join("present")).unwrap(), "x");
+        assert!(read_if_exists(&dir).is_err());
+    }
+
+    #[test]
+    fn a_remote_read_prints_nothing_for_a_missing_file_and_fails_otherwise() {
+        assert_eq!(
+            remote_read_command("'/w'/settings.json"),
+            "[ -e '/w'/settings.json ] || exit 0; cat '/w'/settings.json"
+        );
+    }
+
+    #[test]
+    fn a_local_account_folder_must_be_absolute() {
+        let err = local_settings_path(Some("relative/dir")).unwrap_err();
+        assert_eq!(err.message, "An account folder must be an absolute path");
+    }
+
+    #[test]
+    fn a_missing_local_account_folder_is_refused_and_not_created() {
+        let dir = std::env::temp_dir().join(format!("atelier-no-such-account-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let dir_text = dir.display().to_string();
+        assert!(set_local_auto_updater(Some(&dir_text), true).unwrap_err().message.ends_with("does not exist"));
+        assert!(!dir.exists());
+    }
+
+    #[test]
+    fn the_local_auto_updater_edits_settings_and_keeps_the_rest() {
+        let dir = std::env::temp_dir().join(format!("atelier-account-edit-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let dir_text = dir.display().to_string();
+        let file = dir.join("settings.json");
+        std::fs::write(&file, "{\"model\":\"opus\"}").unwrap();
+        assert!(set_local_auto_updater(Some(&dir_text), true).unwrap());
+        let written: Value = serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
+        assert_eq!(written, json!({ "model": "opus", "env": { "DISABLE_AUTOUPDATER": "1" } }));
+        assert!(!set_local_auto_updater(Some(&dir_text), true).unwrap());
+        assert!(set_local_auto_updater(Some(&dir_text), false).unwrap());
+        let restored: Value = serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
+        assert_eq!(restored, json!({ "model": "opus" }));
+    }
+
+    #[test]
+    fn the_local_auto_updater_leaves_a_settings_file_it_cannot_parse_or_read() {
+        let dir = std::env::temp_dir().join(format!("atelier-account-bad-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let dir_text = dir.display().to_string();
+        let file = dir.join("settings.json");
+        std::fs::write(&file, "[\"keep\"]").unwrap();
+        assert!(set_local_auto_updater(Some(&dir_text), true).is_err());
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "[\"keep\"]");
+
+        std::fs::remove_file(&file).unwrap();
+        std::fs::create_dir(&file).unwrap();
+        assert!(set_local_auto_updater(Some(&dir_text), true).unwrap_err().message.starts_with("Couldn't read"));
+        assert!(file.is_dir());
     }
 
     #[test]

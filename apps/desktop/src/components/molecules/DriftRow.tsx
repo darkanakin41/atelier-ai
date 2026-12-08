@@ -5,9 +5,7 @@ type Props = {
   section: string;
   title: ReactNode;
   detail?: ReactNode;
-  // Status chips and actions on the right.
   trailing?: ReactNode;
-  // Full-width content under the title, such as a failed command's output.
   children?: ReactNode;
 };
 

@@ -14,7 +14,7 @@ import { useMachineProfiles } from "@/store/machineProfiles";
 import { useMachineSync } from "@/store/machineSync";
 import { useClaudeAccounts } from "@/store/claudeAccounts";
 import type { MachineAgents } from "@/lib/machineAgents";
-import { emptyConnector } from "@/lib/connectors";
+import { emptyConnector, type AccountConnectors, type InstalledConnector } from "@/lib/connectors";
 
 const REPORT: MachineAgents = {
   os: "Ubuntu 24.04",
@@ -54,7 +54,6 @@ describe("useMachineDrift", () => {
       { kind: "extra", agentId: "codex", version: "0.46.0" },
     ]);
     expect(result.current.steps.map((s) => s.id)).toEqual(["agent:claude", "auto-updater"]);
-    expect(useMachineSync.getState().driftCounts).toEqual({ forge: 3 });
     expect(result.current.accountDirs).toEqual(["", "/home/dev/.claude-work"]);
   });
 
@@ -66,6 +65,41 @@ describe("useMachineDrift", () => {
     const { result } = renderHook(() => useMachineDrift("forge", REPORT, connectors));
     expect(result.current.items.map((i) => i.kind)).toEqual(["version", "connector", "auto-updater", "extra"]);
     expect(result.current.steps.map((s) => s.id)).toEqual(["agent:claude", "connector:playwright", "auto-updater"]);
+    expect(useMachineSync.getState().driftCounts).toEqual({ forge: 4 });
+  });
+
+  it("keeps the last count for the list until both reads settle again", () => {
+    type Reads = { report?: MachineAgents; connectors?: AccountConnectors[] };
+    const empty: AccountConnectors[] = [{ configDir: "", servers: [], error: null }];
+    const playwright: InstalledConnector = {
+      name: "playwright",
+      transport: "stdio",
+      command: "npx",
+      args: [],
+      url: null,
+      envKeys: [],
+      headerKeys: [],
+      signedIn: null,
+    };
+    const synced: AccountConnectors[] = [{ configDir: "", servers: [playwright], error: null }];
+    const { rerender } = renderHook(({ report, connectors }: Reads) => useMachineDrift("forge", report, connectors), {
+      initialProps: { report: REPORT, connectors: empty } as Reads,
+    });
+    expect(useMachineSync.getState().driftCounts).toEqual({ forge: 4 });
+
+    rerender({ report: undefined, connectors: empty });
+    expect(useMachineSync.getState().driftCounts).toEqual({ forge: 4 });
+    rerender({ report: REPORT, connectors: undefined });
+    expect(useMachineSync.getState().driftCounts).toEqual({ forge: 4 });
+
+    rerender({ report: REPORT, connectors: synced });
+    expect(useMachineSync.getState().driftCounts).toEqual({ forge: 3 });
+  });
+
+  it("publishes the agents' count when the connectors read fails", () => {
+    useMachineSync.setState({ driftCounts: { forge: 9 } });
+    renderHook(() => useMachineDrift("forge", REPORT, undefined, "error"));
+    expect(useMachineSync.getState().driftCounts).toEqual({ forge: 3 });
   });
 
   it("has no drift and no count before the agents are known or without a profile", () => {

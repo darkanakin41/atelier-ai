@@ -369,7 +369,13 @@ Machine profiles and sync (`src/commands/agent_sync.rs`, `lib/agentRecipes.json`
   means the user already had it (`"user"`). The owner per account is kept in
   `machineProfiles.autoUpdater`. Once Claude Code is Latest, Stable or out of
   the profile, the drift asks to remove the key only where Atelier set it. A
-  `settings.json` that is not JSON is left alone and fails the step. Atelier
+  `settings.json` that is not a JSON object (invalid JSON, an array, a
+  string) or that cannot be read is left alone and fails the step; only a
+  missing file counts as empty. The account folder must be an absolute path
+  that already exists: Atelier never creates it. A remote write decodes into
+  a temp file beside `settings.json` (with the same mode, through `cp -p`),
+  then renames it over the file, so a failed write never truncates it; a
+  symlinked `settings.json` is resolved and its target replaced. Atelier
   does not read the file back: a hand edit after a sync is not seen.
 - **Steps.** `driftSteps` turns each fixable item into a `SyncStep` with its
   exact command (or, for the auto-updater, a sentence naming the file edit),
@@ -381,15 +387,25 @@ Machine profiles and sync (`src/commands/agent_sync.rs`, `lib/agentRecipes.json`
   the command from the same JSON (embedded with `include_str!`) and rejects
   an unknown agent, a rule the recipe lacks, a platform without an
   installer, and a pinned version that is not a plain dotted version. The
-  command runs under `sh -c` (locally, or over SSH through `ssh_exec`, so a
-  fish login shell still parses it) with `~/.local/bin` and `~/.opencode/bin`
-  first on `PATH`, or under `powershell.exe -NonInteractive` on a Windows
-  host. Stdin is `/dev/null` (`run_streaming` can write a stdin payload, for
-  a later secret; nothing uses it yet). Each stdout/stderr line, cut at its
+  command runs under `sh -c` with `~/.local/bin` and `~/.opencode/bin` first
+  on `PATH`, or under `powershell.exe -NonInteractive` on a Windows host.
+  Over SSH (`remote_step_command`), the script still runs in `sh`, so a fish
+  or csh login shell parses it, but first takes the `PATH` that
+  `"$SHELL" -l -i` prints, the same shell agent detection uses, so a Claude
+  Code installed through npm or nvm resolves. An agent step's stdin is `/dev/null`; connector
+  steps use `run_streaming`'s stdin payload to pass secrets (see below). Each stdout/stderr line, cut at its
   last carriage return, is emitted as `agent-sync-output { id, line }`; the
   result carries the command, the exit code, whether it hit the 15-minute
-  timeout, and the last 40 lines. A timeout kills the local process or the
-  ssh client; the remote installer may keep running.
+  timeout, and the last 40 lines. Locally the step runs in its own process
+  group (a process tree on Windows), and a timeout kills the whole group with
+  the installer's children, through `kill(2)` on the negative pgid (libc) or `taskkill /T
+  /F`. Over SSH the timeout kills the ssh client, which does not stop the
+  remote side, so the remote script runs under GNU `timeout -s KILL` (the
+  local limit plus 10 s), which kills its remote process group. A host
+  without `timeout` (stock macOS) runs the script without that limit, and
+  its installer may keep running after a local timeout. Atelier does not use
+  `ssh -tt` for this: a tty would echo the stdin payload, which carries
+  connector secrets.
 - **Run state.** `store/machineSync.ts` (in memory) runs a machine's steps one
   at a time, keeps the running step's last output line, and records a
   failure's cause, command and output. Other machines stay usable; a failure
@@ -413,21 +429,49 @@ MCP connectors (`src/commands/connectors.rs`, `src/commands/connector_secrets.rs
   an entry the catalog lacks cannot be saved.
 - **Secrets.** Secret values live in the OS keychain (`keyring` crate:
   Keychain on macOS, Credential Manager on Windows, Secret Service on Linux),
-  service `Atelier MCP connectors`, account `<connector>/<name>`. The UI
-  writes them with `set_connector_secret` and asks
-  `connector_secrets_status`, which returns booleans only: no value ever
-  goes back to the webview. Values are read in Rust at sync time and reach
-  `claude` on stdin. They never appear on a command line, in plain settings,
-  in an emitted output line or in a returned error (`redact` masks them
-  with `••••`). A remote sync reads the local keychain and sends the value
-  over the SSH channel's stdin.
+  service `Atelier MCP connectors`, account `<connector>/<name>`. Each value
+  is **bound to its target**: `set_connector_secret(connector, key, value)`
+  takes the whole definition and also stores, under `<connector>/<name>#target`,
+  a SHA-256 fingerprint of where the secret may go (stdio: the command and
+  the arguments, in order; http and sse: the URL only, so switching between
+  them keeps the secrets). The sync step computes the fingerprint of the
+  definition it is asked to install and refuses a secret whose stored one
+  differs, or that has none (saved before binding), with an error that names
+  the connector and asks to enter the secret again. So a compromised webview
+  cannot send a stored secret to another server. `connector_secrets_status`
+  takes the definition and returns `missing`, `stored` or `unbound` (stored
+  for another target or before binding) per secret: no value ever goes back
+  to the webview. `ConnectorDialog` asks for every secret again once the
+  command, the arguments or the URL change, and shows an `unbound` one as
+  "Enter again for this server"; the save then binds the values to the new
+  target. `delete_connector_secret` removes the value and its fingerprint. Values are read in Rust at sync time and reach
+  `claude` on stdin. They never appear on a command line, in Atelier's
+  settings, in an emitted output line or in a returned error (`redact`
+  masks them with `••••`, both as typed and JSON-escaped). A remote sync
+  reads the local keychain and sends the value over the SSH channel's stdin.
+  **The keychain protects Atelier's copy only.** `claude mcp add-json
+  --scope user` writes each value in plain text into the `.claude.json` of
+  every target account, on this machine and on each SSH host, as Claude Code
+  stores every user-scope server. Anyone who can read that file can read
+  the secret.
 - **Reading.** `read_machine_connectors(host?, configDirs)` reads each
   account's `.claude.json` top-level `mcpServers` (the user scope) and its
   `.credentials.json` `mcpOAuth` entries, in one SSH round trip for a remote
-  host. It does **not** use `claude mcp list`: that prints text for people,
+  host. A missing `.claude.json` means no connectors; one that exists but
+  can't be read is an error for that account. It does **not** use `claude mcp list`: that prints text for people,
   and it starts every server for a health check, which is slow and runs
   third-party code. The parse keeps the shape only (transport, command,
-  args, URL, and the env and header **names**) and drops every value.
+  args, URL, and the env and header **names**) and drops every env and
+  header value. Credentials in the args and the URL are masked with `••••`
+  before they leave Rust: the value of a credential-named `--flag=value`,
+  `--flag value` or `NAME=value` (token, secret, password, credential,
+  bearer, authorization, auth, pwd, pass, or a name ending in `key`), and
+  the userinfo and every query value of a URL, in an argument or in `url`.
+  `mask_args` / `mask_url` in Rust and `maskArgs` / `maskUrl` in
+  `lib/connectors.ts` implement the same rules and both check them against
+  `packages/shared/src/fixtures/connectorMasking.json`. A local
+  `.claude.json` that exists but cannot be read is an error for that
+  account, not an account without connectors.
   `signedIn` is `true` or `false` from a non-empty `accessToken` in
   `mcpOAuth`, and `null` (unknown) when the credentials file is missing, as
   on macOS where Claude Code uses the Keychain. Atelier never writes
@@ -435,9 +479,15 @@ MCP connectors (`src/commands/connectors.rs`, `src/commands/connector_secrets.rs
 - **Drift.** `computeDrift` adds, per profile connector: `missing` (in some
   accounts), `differs` (transport, command, arguments, URL or secret names;
   a secret's value is not compared), and `connector-sign-in` for an OAuth
-  connector no account has signed into. Installed servers not in the profile
-  are `connector-extra` with "Add to profile" (a server not in the catalog
-  joins it as it is, without values). A connector that needs Claude Code on
+  connector no account has signed into. `connectorDiffers` masks the
+  definition's arguments and URL with the same rules before it compares
+  them with the masked installed ones, so a credential changed inside an
+  argument or a URL is not seen as drift. Installed servers not in the
+  profile are `connector-extra` with "Add to profile" (a server not in the
+  catalog joins it as it is, without values). A server whose arguments or
+  URL were masked is refused with a message (`connectorImportError`): the
+  mask would be stored as a real value, so the user adds it to the catalog
+  by hand. A connector that needs Claude Code on
   a machine without it is blocked. The order of steps is agents, then
   connectors, then the auto-updater, so a sync can install Claude Code first.
 - **Install.** `run_connector_sync_step(runId, host?, step)` takes the
@@ -446,6 +496,11 @@ MCP connectors (`src/commands/connectors.rs`, `src/commands/connector_secrets.rs
   remote account folders), and runs `claude mcp add-json <name> - --scope
   user` per account with the JSON on stdin; the JSON always carries `type`.
   A `differs` account first runs `claude mcp remove <name> --scope user`.
+  Before that, Atelier reads the account's current entry from its
+  `.claude.json` (and fails the step if it cannot). If the add then fails, it
+  adds the old entry back with `claude mcp add-json` and the old JSON on
+  stdin; the output reports the failed add and whether the restore worked.
+  The old entry's env and header values are redacted too.
   `add-json` from stdin needs Claude Code 2.1.327 or newer (an unknown
   version is assumed new enough). An older version falls back to `claude mcp
   add --scope user --transport http <name> <url>` or `claude mcp add --scope

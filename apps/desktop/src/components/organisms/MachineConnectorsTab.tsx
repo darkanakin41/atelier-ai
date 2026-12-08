@@ -1,6 +1,7 @@
 import { RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
+import { TableHeadCell } from "@/components/atoms/TableHeadCell";
 import { ErrorBanner } from "@/components/molecules/ErrorBanner";
 import { ConnectorAuthChip } from "@/components/molecules/ConnectorAuthChip";
 import { SectionCard } from "@/components/molecules/SectionCard";
@@ -17,7 +18,6 @@ type Props = {
   error?: string;
   accounts: AccountConnectors[];
   rows: ConnectorRow[];
-  // The catalog entry of each row, to show its secret names.
   secrets: Record<string, string[]>;
   hasProfile: boolean;
   busy: boolean;
@@ -26,8 +26,6 @@ type Props = {
   onAddToProfile: (item: ExtraItem) => void;
   onRemove: (item: ExtraItem) => void;
 };
-
-const HEADER = "px-4 py-2 text-left font-mono text-micro font-medium tracking-[0.08em] text-subtle-foreground uppercase";
 
 const CHIP: Record<ConnectorRowStatus, { status: SyncStatus; label?: string }> = {
   "in-sync": { status: "in-sync" },
@@ -114,9 +112,9 @@ export function MachineConnectorsTab({
         <table className="w-full table-fixed text-sm">
           <thead>
             <tr className="border-b border-border">
-              <th scope="col" className={HEADER}>Connector</th>
-              <th scope="col" className={`${HEADER} w-44`}>Secrets and auth</th>
-              <th scope="col" className={`${HEADER} w-56`}>State</th>
+              <TableHeadCell>Connector</TableHeadCell>
+              <TableHeadCell className="w-44">Secrets and auth</TableHeadCell>
+              <TableHeadCell className="w-56">State</TableHeadCell>
               <th scope="col" className="w-32">
                 <span className="sr-only">Actions</span>
               </th>

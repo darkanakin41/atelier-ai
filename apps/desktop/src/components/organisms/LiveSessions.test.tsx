@@ -3,7 +3,7 @@ import { screen, within, fireEvent } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { renderWithTooltip as render } from "@/test/renderWithProviders";
 import { LiveSessions } from "./LiveSessions";
-import { SAMPLE_LIVE_SESSIONS, makeLiveSession } from "@/lib/liveSessionFixtures";
+import { SAMPLE_LIVE_SESSIONS, makeLiveSession } from "@/test/liveSessionFixtures";
 import { IDLE_FOLD_THRESHOLD, sortLiveSessions, type LiveSession } from "@/lib/liveSessions";
 
 beforeAll(() => {

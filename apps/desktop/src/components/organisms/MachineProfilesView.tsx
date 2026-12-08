@@ -14,7 +14,6 @@ import { useConfirm } from "@/lib/useConfirm";
 import { useMachineProfiles } from "@/store/machineProfiles";
 
 type Props = {
-  // Every machine, keyed like the profile assignments ("local" or an SSH alias).
   machines: { key: string; name: string }[];
 };
 
@@ -105,7 +104,7 @@ export function MachineProfilesView({ machines }: Props) {
           machineNames={machinesUsing(selected.id)}
           catalog={catalog}
           onSaveConnector={async (connector, values, removed) => {
-            await updateConnectorSecrets(connector.name, values, removed);
+            await updateConnectorSecrets(connector, values, removed);
             await saveConnector(connector);
           }}
           onSave={async (profile) => {

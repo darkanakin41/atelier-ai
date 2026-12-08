@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
-import { buildResumeItems, filterResumeItems, projectLastActivity } from "./resumeItems";
-import { makeResumeItem } from "./liveSessionFixtures";
+import { buildResumeItems, filterResumeItems } from "./resumeItems";
+import { makeResumeItem } from "@/test/liveSessionFixtures";
 import type { Workspace, WorkspaceLayout, WorkspaceSnapshot } from "@/store/workspaces";
 import type { Project } from "@/store/projects";
 import type { Session } from "@/lib/workspaceTypes";
@@ -31,16 +31,29 @@ function liveLayout(session: Partial<Session> = {}): WorkspaceLayout {
   return { root: { id: "s1", type: "leaf", session: { sessionId: "s1", kind: "agent", status: "working", ...session } }, activeSessionId: "s1" };
 }
 
-describe("projectLastActivity", () => {
-  it("takes the latest workspace open, or the project's creation when later or alone", () => {
-    const project = makeProject({ createdAt: 50 });
-    expect(projectLastActivity(project, [])).toBe(50);
-    expect(projectLastActivity(project, [makeWorkspace({ lastOpenedAt: 400 }), makeWorkspace({ id: "w2", lastOpenedAt: 200 })])).toBe(400);
-    expect(projectLastActivity(project, [makeWorkspace({ lastOpenedAt: undefined }), makeWorkspace({ id: "x", projectId: "other", lastOpenedAt: 900 })])).toBe(50);
-  });
-});
-
 describe("buildResumeItems", () => {
+  function projectLastAt(workspaces: Workspace[]): number | undefined {
+    const items = buildResumeItems({ workspaces, layouts: {}, projects: [makeProject({ createdAt: 50 })], history: [] });
+    return items.find((i) => i.kind === "project")?.lastAt;
+  }
+
+  it("dates a project by its latest workspace open, or its creation when later or alone", () => {
+    expect(projectLastAt([])).toBe(50);
+    expect(projectLastAt([makeWorkspace({ lastOpenedAt: 400 }), makeWorkspace({ id: "w2", lastOpenedAt: 200 })])).toBe(400);
+    expect(projectLastAt([makeWorkspace({ lastOpenedAt: undefined }), makeWorkspace({ id: "x", projectId: "other", lastOpenedAt: 900 })])).toBe(50);
+  });
+
+  it("shows the raw id of an agent this build does not know", () => {
+    const items = buildResumeItems({
+      workspaces: [makeWorkspace({ id: "idle", agentId: "retired" as never })],
+      layouts: {},
+      projects: [],
+      history: [makeSnapshot({ id: "old", agentId: "gone" as never })],
+    });
+    expect(items.find((i) => i.key === "workspace:idle")?.detail).toBe("retired");
+    expect(items.find((i) => i.key === "closed:old")?.detail).toBe("gone");
+  });
+
   it("merges idle workspaces, every project and closed workspaces, most recent first", () => {
     const items = buildResumeItems({
       workspaces: [

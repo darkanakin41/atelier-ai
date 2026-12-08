@@ -2,7 +2,7 @@ import { ChevronDown, Plus } from "lucide-react";
 import { IconButton } from "@/components/atoms/IconButton";
 import { AgentPicker } from "@/components/molecules/AgentPicker";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
-import { AGENTS, type AgentId } from "@/lib/agents";
+import { agentLabel, type AgentId } from "@/lib/agents";
 
 type Props = {
   defaultAgentId: AgentId;
@@ -15,7 +15,7 @@ export function NewSessionSplitButton({ defaultAgentId, onNewSession, size = "md
     <div role="group" aria-label="New agent session" className="flex shrink-0 items-center">
       <IconButton
         icon={Plus}
-        label={`New ${AGENTS[defaultAgentId].label} session`}
+        label={`New ${agentLabel(defaultAgentId)} session`}
         size={size}
         className="rounded-r-none"
         onClick={() => onNewSession(defaultAgentId)}

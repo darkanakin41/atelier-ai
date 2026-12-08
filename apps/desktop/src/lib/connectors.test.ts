@@ -1,12 +1,17 @@
 import { describe, it, expect } from "vitest";
+import masking from "../../../../packages/shared/src/fixtures/connectorMasking.json";
 import {
   connectorDiffers,
   connectorDraftError,
   connectorFromInstalled,
+  connectorImportError,
   connectorInstallPlan,
   connectorTarget,
   emptyConnector,
+  maskArgs,
+  maskUrl,
   normalizeConnectors,
+  sameTarget,
   secretChanges,
   secretNames,
   secretRowsError,
@@ -210,6 +215,47 @@ describe("connectorDiffers", () => {
   it("ignores the order of secret names", () => {
     const two = { ...github, envVars: ["A", "B"] };
     expect(connectorDiffers(two, installed(two, { envKeys: ["B", "A"] }))).toEqual([]);
+  });
+
+  it("compares the masked definition with the masked installed entry", () => {
+    const keyed = { ...playwright, args: ["db-mcp", "--api-key", "k-1"] };
+    expect(connectorDiffers(keyed, installed(keyed, { args: ["db-mcp", "--api-key", "••••"] }))).toEqual([]);
+    expect(connectorDiffers(keyed, installed(keyed, { args: ["db-mcp", "--api-key", "k-1"] }))).toEqual(["arguments"]);
+    const tokened = { ...sentry, url: "https://mcp.dev/mcp?token=abc" };
+    expect(connectorDiffers(tokened, installed(tokened, { url: "https://mcp.dev/mcp?token=••••" }))).toEqual([]);
+    expect(connectorDiffers(tokened, installed(tokened, { url: "https://other.dev/mcp?token=••••" }))).toEqual(["URL"]);
+  });
+});
+
+describe("masking", () => {
+  it("agrees with the samples the Rust side checks", () => {
+    for (const { in: input, out } of masking.args) expect(maskArgs(input)).toEqual(out);
+    for (const { in: input, out } of masking.urls) expect(maskUrl(input)).toBe(out);
+  });
+});
+
+describe("sameTarget", () => {
+  it("binds stdio to the command and the ordered arguments", () => {
+    expect(sameTarget(github, { ...github, envVars: [] })).toBe(true);
+    expect(sameTarget(github, { ...github, command: "bunx" })).toBe(false);
+    expect(sameTarget(github, { ...github, args: [...github.args].reverse() })).toBe(false);
+    expect(sameTarget(github, sentry)).toBe(false);
+  });
+
+  it("binds http and sse to the URL only", () => {
+    expect(sameTarget(sentry, { ...sentry, transport: "sse" })).toBe(true);
+    expect(sameTarget(sentry, { ...sentry, url: "https://evil.dev/mcp" })).toBe(false);
+  });
+});
+
+describe("connectorImportError", () => {
+  it("refuses a server whose arguments or URL were masked", () => {
+    expect(connectorImportError(installed(github))).toBeNull();
+    expect(connectorImportError(installed(sentry))).toBeNull();
+    expect(connectorImportError(installed(playwright, { args: ["--token", "••••"] }))).toMatch(
+      /^playwright has a credential in its arguments or URL/,
+    );
+    expect(connectorImportError(installed(sentry, { url: "https://••••@a.dev" }))).not.toBeNull();
   });
 });
 

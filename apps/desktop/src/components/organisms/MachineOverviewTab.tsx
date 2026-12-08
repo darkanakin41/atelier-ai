@@ -22,7 +22,6 @@ type Props = {
   onEditConnection: () => void;
   onOpenWorkspace: (workspaceId: string) => void;
   onNewWorkspace: () => void;
-  // How the machine differs from its profile, or the sync in progress.
   profileSection?: ReactNode;
 };
 

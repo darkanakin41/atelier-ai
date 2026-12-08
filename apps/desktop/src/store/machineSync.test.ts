@@ -152,6 +152,12 @@ describe("connector steps", () => {
     expect(run().steps[1]).toMatchObject({ status: "done", lastLine: "Added stdio MCP server playwright to user config" });
   });
 
+  it("names the connector runner's shorter timeout", async () => {
+    ipc.runConnectorSyncStep.mockResolvedValue({ command: PLAYWRIGHT.command, exitCode: null, timedOut: true, output: "" });
+    await useMachineSync.getState().start("forge", "forge", "Workstation", [PLAYWRIGHT]);
+    expect(run().steps[0]).toMatchObject({ status: "failed", error: "Stopped after 2 minutes without finishing" });
+  });
+
   it("records a connector failure like any other", async () => {
     ipc.runConnectorSyncStep.mockRejectedValue("GITHUB_TOKEN of github is not in the keychain.");
     await useMachineSync.getState().start("forge", "forge", "Workstation", [PLAYWRIGHT]);
@@ -199,9 +205,73 @@ describe("retryFailed", () => {
     expect(ipc.runAgentSyncStep).toHaveBeenCalledTimes(1);
     expect(run().steps.map((s) => s.status)).toEqual(["failed", "done"]);
   });
+
+  it("queues a step retried mid-run for the running loop instead of starting a second one", async () => {
+    let inFlight = 0;
+    let maxInFlight = 0;
+    let finishOpencode: (v: unknown) => void = () => {};
+    ipc.runAgentSyncStep.mockImplementation((_id, _host, req: { agent: string }) => {
+      inFlight++;
+      maxInFlight = Math.max(maxInFlight, inFlight);
+      const done = (v: unknown) => {
+        inFlight--;
+        return v;
+      };
+      if (req.agent === "opencode") return new Promise((resolve) => (finishOpencode = (v) => resolve(done(v))));
+      const calls = ipc.runAgentSyncStep.mock.calls.filter(([, , r]) => r.agent === "claude").length;
+      return Promise.resolve(done(calls === 1 ? { command: "x", exitCode: 1, timedOut: false, output: "" } : ok(INSTALL.command)));
+    });
+    const started = useMachineSync.getState().start("forge", "forge", "Workstation", [INSTALL, OPENCODE]);
+    await vi.waitFor(() => expect(run().steps.map((s) => s.status)).toEqual(["failed", "running"]));
+
+    await useMachineSync.getState().retryFailed("forge", "forge", "agent:claude");
+    expect(run().steps.map((s) => s.status)).toEqual(["queued", "running"]);
+    expect(run().finishedAt).toBeUndefined();
+    expect(ipc.runAgentSyncStep).toHaveBeenCalledTimes(2);
+
+    finishOpencode(ok(OPENCODE.command));
+    await started;
+    expect(run().steps.map((s) => s.status)).toEqual(["done", "done"]);
+    expect(run().finishedAt).toBeDefined();
+    expect(ipc.runAgentSyncStep).toHaveBeenCalledTimes(3);
+    expect(maxInFlight).toBe(1);
+  });
 });
 
 describe("dismiss", () => {
+  it("keeps a dismissed run's loop out of the next run on the same machine", async () => {
+    let finishOld: (v: unknown) => void = () => {};
+    let oldLine: (l: string) => void = () => {};
+    ipc.runAgentSyncStep.mockImplementationOnce(
+      (_id, _host, _req, onLine: (l: string) => void) =>
+        new Promise((resolve) => {
+          oldLine = onLine;
+          finishOld = resolve;
+        }),
+    );
+    const old = useMachineSync.getState().start("forge", "forge", "Old", [INSTALL, OPENCODE]);
+    await vi.waitFor(() => expect(run().steps[0].status).toBe("running"));
+    useMachineSync.getState().dismiss("forge");
+
+    let finishNew: (v: unknown) => void = () => {};
+    ipc.runAgentSyncStep.mockImplementationOnce(() => new Promise((resolve) => (finishNew = resolve)));
+    const next = useMachineSync.getState().start("forge", "forge", "New", [INSTALL]);
+    await vi.waitFor(() => expect(run().steps[0].status).toBe("running"));
+
+    oldLine("from the old run");
+    finishOld({ command: "x", exitCode: 1, timedOut: false, output: "old output" });
+    await old;
+    expect(run().profileName).toBe("New");
+    expect(run().finishedAt).toBeUndefined();
+    expect(run().steps[0]).toMatchObject({ status: "running", lastLine: undefined, output: undefined });
+    expect(ipc.runAgentSyncStep).toHaveBeenCalledTimes(2);
+
+    finishNew(ok(INSTALL.command));
+    await next;
+    expect(run().steps[0]).toMatchObject({ status: "done", output: "done" });
+    expect(run().finishedAt).toBeDefined();
+  });
+
   it("forgets a finished run", async () => {
     ipc.runAgentSyncStep.mockResolvedValue(ok(INSTALL.command));
     await useMachineSync.getState().start("forge", "forge", "Workstation", [INSTALL]);

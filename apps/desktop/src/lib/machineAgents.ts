@@ -1,7 +1,8 @@
 import { invoke } from "@tauri-apps/api/core";
 import { AGENTS, agentBinaryName, type AgentId } from "@/lib/agents";
+import type { MachineHost } from "@/lib/machineList";
 
-export type DetectedAgent = { binary: string; path: string | null; version: string | null };
+type DetectedAgent = { binary: string; path: string | null; version: string | null };
 
 export type MachineAgents = { os: string | null; arch: string | null; agents: DetectedAgent[] };
 
@@ -16,8 +17,7 @@ export type MachineAgentRow = {
 
 const AGENT_IDS = Object.keys(AGENTS) as AgentId[];
 
-// undefined host = this machine.
-export function detectMachineAgents(host: string | undefined): Promise<MachineAgents> {
+export function detectMachineAgents(host: MachineHost): Promise<MachineAgents> {
   return invoke<MachineAgents>("detect_machine_agents", {
     host: host ?? null,
     binaries: AGENT_IDS.map(agentBinaryName),

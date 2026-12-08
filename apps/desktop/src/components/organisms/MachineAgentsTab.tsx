@@ -3,6 +3,7 @@ import { Button } from "@/components/ui/button";
 import { Chip } from "@/components/atoms/Chip";
 import { Skeleton } from "@/components/ui/skeleton";
 import { TruncatedText } from "@/components/atoms/TruncatedText";
+import { TableHeadCell } from "@/components/atoms/TableHeadCell";
 import { ErrorBanner } from "@/components/molecules/ErrorBanner";
 import { SectionCard } from "@/components/molecules/SectionCard";
 import { AGENTS, type AgentId } from "@/lib/agents";
@@ -14,8 +15,6 @@ type Props = {
   report?: MachineAgents;
   error?: string;
   onRecheck: () => void;
-  // The machine's profile, when it has one: each agent's rule label, and the
-  // agents Update can bring to a newer release (Latest or Stable, installed).
   profile?: {
     rules: Partial<Record<AgentId, string>>;
     updatable: AgentId[];
@@ -23,8 +22,6 @@ type Props = {
     onUpdate: (agentId: AgentId) => void;
   };
 };
-
-const HEADER = "px-4 py-2 text-left font-mono text-micro font-medium tracking-[0.08em] text-subtle-foreground uppercase";
 
 export function MachineAgentsTab({ machineName, status, report, error, onRecheck, profile }: Props) {
   const rows = report ? machineAgentRows(report) : [];
@@ -43,11 +40,11 @@ export function MachineAgentsTab({ machineName, status, report, error, onRecheck
         <table className="w-full text-sm">
           <thead>
             <tr className="border-b border-border">
-              <th scope="col" className={HEADER}>Agent</th>
-              <th scope="col" className={HEADER}>State</th>
-              <th scope="col" className={HEADER}>Version</th>
-              {profile && <th scope="col" className={HEADER}>Profile</th>}
-              <th scope="col" className={HEADER}>Path</th>
+              <TableHeadCell>Agent</TableHeadCell>
+              <TableHeadCell>State</TableHeadCell>
+              <TableHeadCell>Version</TableHeadCell>
+              {profile && <TableHeadCell>Profile</TableHeadCell>}
+              <TableHeadCell>Path</TableHeadCell>
               {profile && (
                 <th scope="col">
                   <span className="sr-only">Actions</span>

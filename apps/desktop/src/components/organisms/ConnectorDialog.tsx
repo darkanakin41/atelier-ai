@@ -9,12 +9,13 @@ import { Textarea } from "@/components/ui/textarea";
 import { Eyebrow } from "@/components/atoms/Eyebrow";
 import { IconButton } from "@/components/atoms/IconButton";
 import { TextField } from "@/components/molecules/TextField";
-import { connectorSecretsStatus } from "@/lib/connectorIpc";
+import { connectorSecretsStatus, type SecretStatus } from "@/lib/connectorIpc";
 import {
   AUTH_LABELS,
   TRANSPORT_LABELS,
   connectorDraftError,
   emptyConnector,
+  sameTarget,
   secretChanges,
   secretNames,
   secretRowsError,
@@ -28,10 +29,8 @@ import { parseError } from "@/lib/error";
 type Props = {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  // The catalog entry to edit; undefined adds a new one.
   initial?: ConnectorDefinition;
   catalog: ConnectorDefinition[];
-  // values: secrets typed to store in the keychain; removed: names to delete.
   onSave: (connector: ConnectorDefinition, values: Record<string, string>, removed: string[]) => Promise<void>;
 };
 
@@ -42,7 +41,7 @@ export function ConnectorDialog({ open, onOpenChange, initial, catalog, onSave }
   const [draft, setDraft] = useState(start);
   const [argsText, setArgsText] = useState(start.args.join("\n"));
   const [rows, setRows] = useState<SecretRow[]>(secretNames(start).map((name) => ({ name, value: "" })));
-  const [stored, setStored] = useState<Record<string, boolean>>({});
+  const [stored, setStored] = useState<Record<string, SecretStatus>>({});
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const transportId = useId();
@@ -52,7 +51,7 @@ export function ConnectorDialog({ open, onOpenChange, initial, catalog, onSave }
   useEffect(() => {
     if (!initial) return;
     let live = true;
-    connectorSecretsStatus(initial.name, secretNames(initial))
+    connectorSecretsStatus(initial)
       .then((status) => live && setStored(status))
       .catch(() => {});
     return () => {
@@ -71,8 +70,18 @@ export function ConnectorDialog({ open, onOpenChange, initial, catalog, onSave }
     envVars: stdio && draft.auth === "secret" ? names : [],
     headers: !stdio && draft.auth === "secret" ? names : [],
   };
+  // A stored secret is bound to the command or URL it was saved for: once
+  // either changes, saving needs every value again to bind it to the new one.
+  const retargeted = editing && !sameTarget(start, connector);
+  const usable = Object.fromEntries(
+    Object.entries(stored).map(([name, status]) => [name, status === "stored" && !retargeted]),
+  );
+  const needsReentry = rows.some((r) => {
+    const status = stored[r.name.trim()];
+    return !r.value && (status === "unbound" || (status === "stored" && retargeted));
+  });
   const error =
-    connectorDraftError(connector, catalog, editing) ?? (draft.auth === "secret" ? secretRowsError(rows, stored) : null);
+    connectorDraftError(connector, catalog, editing) ?? (draft.auth === "secret" ? secretRowsError(rows, usable) : null);
 
   function setTransport(transport: ConnectorTransport) {
     setDraft((d) => ({ ...d, transport, auth: transport === "stdio" && d.auth === "oauth" ? "none" : d.auth }));
@@ -197,7 +206,12 @@ export function ConnectorDialog({ open, onOpenChange, initial, catalog, onSave }
               <fieldset className="flex flex-col gap-2">
                 <legend className="mb-2 text-xs font-medium text-muted-foreground">{secretLabel}</legend>
                 {rows.map((row, i) => {
-                  const isStored = stored[row.name.trim()] === true;
+                  const status = stored[row.name.trim()];
+                  const placeholder = usable[row.name.trim()]
+                    ? "Stored in the keychain"
+                    : status === "stored" || status === "unbound"
+                      ? "Enter again for this server"
+                      : "Value";
                   return (
                     <div key={i} className="flex items-center gap-2">
                       <Input
@@ -214,7 +228,7 @@ export function ConnectorDialog({ open, onOpenChange, initial, catalog, onSave }
                         autoComplete="off"
                         aria-label={`Value of ${row.name.trim() || "this secret"}`}
                         value={row.value}
-                        placeholder={isStored ? "Stored in the keychain" : "Value"}
+                        placeholder={placeholder}
                         onChange={(e) => setRows(rows.map((r, ri) => (ri === i ? { ...r, value: e.target.value } : r)))}
                         className="h-8 flex-1 font-mono text-xs"
                       />
@@ -237,10 +251,20 @@ export function ConnectorDialog({ open, onOpenChange, initial, catalog, onSave }
                   <Plus className="size-3.5" aria-hidden="true" />
                   Add {stdio ? "variable" : "header"}
                 </Button>
+                {needsReentry && (
+                  <p className="text-xs text-muted-foreground">
+                    {retargeted
+                      ? "The command or URL changed: enter each secret again. Atelier sends a secret only to the server it was saved for."
+                      : "Some secrets were saved for another command or URL, or by an older Atelier: enter them again."}
+                  </p>
+                )}
                 <p className="flex items-start gap-2 text-xs text-subtle-foreground">
                   <Lock className="mt-0.5 size-3 shrink-0" aria-hidden="true" />
                   Values go to the OS keychain and reach claude on stdin at sync time. Atelier never shows them again;
                   leave a stored one empty to keep it.
+                </p>
+                <p className="text-xs text-subtle-foreground">
+                  Sync writes the values in plain text into each Claude account's .claude.json on the target machine.
                 </p>
               </fieldset>
             )}

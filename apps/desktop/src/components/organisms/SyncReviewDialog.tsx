@@ -5,16 +5,15 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { SyncReviewItem } from "@/components/molecules/SyncReviewItem";
 import { plural } from "@/lib/machineList";
 import { stepDetail, type SyncStep } from "@/lib/profileDrift";
+import type { MachineHost } from "@/lib/machineList";
 
 type Props = {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   machineName: string;
-  // undefined = this machine.
-  host?: string;
+  host?: MachineHost;
   profileName: string;
   steps: SyncStep[];
-  // Differences Atelier can't fix here, shown so the list is complete.
   notes: { key: string; title: string; detail: string }[];
   liveSessions: number;
   onConfirm: (steps: SyncStep[]) => void;

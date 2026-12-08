@@ -395,6 +395,32 @@ describe("connector drift", () => {
       { kind: "connector", claudeVersion: null, blocked: null },
     ]);
   });
+
+  it("plans connectors for the pinned Claude Code the same sync puts in place", () => {
+    const connectors = [account("", [])];
+    const pinned = (version: string) => profile([{ agentId: "claude", rule: { kind: "pinned", version } }], ["github"]);
+    const upgraded = computeDrift({ ...base, catalog, profile: pinned("2.1.400"), agents: rows({ claude: "2.1.40" }), connectors });
+    expect(upgraded).toMatchObject([
+      { kind: "version", agentId: "claude" },
+      { kind: "connector", claudeVersion: "2.1.400", blocked: null },
+      { kind: "auto-updater" },
+    ]);
+    const installedOld = computeDrift({ ...base, catalog, profile: pinned("2.1.40"), agents: rows({}), connectors });
+    expect(installedOld).toMatchObject([
+      { kind: "missing", agentId: "claude" },
+      { kind: "connector", claudeVersion: "2.1.40", blocked: expect.stringContaining("Update Claude Code") },
+      { kind: "auto-updater" },
+    ]);
+  });
+
+  it("treats a Claude Code the same sync installs as Latest as new, so secrets can go on stdin", () => {
+    const connectors = [account("", [])];
+    const latest = profile([{ agentId: "claude", rule: { kind: "latest" } }], ["github"]);
+    expect(computeDrift({ ...base, catalog, profile: latest, agents: rows({}), connectors })).toMatchObject([
+      { kind: "missing", agentId: "claude" },
+      { kind: "connector", claudeVersion: null, blocked: null },
+    ]);
+  });
 });
 
 describe("connector steps", () => {
