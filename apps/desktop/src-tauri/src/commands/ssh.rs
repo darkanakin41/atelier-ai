@@ -382,7 +382,7 @@ fn ssh_close_command(host: &str, control_path: &Path) -> Command {
 /// Format a failed ssh process's error: the trimmed stderr, or a fallback to the
 /// exit status when stderr is empty. Shared by `check_ssh_output` (buffered
 /// `Output`) and `wait_for_forward_ready` (early-exiting foreground `Child`).
-fn ssh_error_message(stderr: &str, status: impl std::fmt::Display) -> String {
+pub(crate) fn ssh_error_message(stderr: &str, status: impl std::fmt::Display) -> String {
     let stderr = stderr.trim();
     if stderr.is_empty() {
         format!("ssh exited with status {status}")

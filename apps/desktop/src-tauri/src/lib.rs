@@ -198,6 +198,7 @@ pub fn run() {
             commands::pty::pty_kill,
             commands::process_tree::pty_background_children_batch,
             commands::agents::check_agent_binary,
+            commands::agents::detect_machine_agents,
             commands::system::get_hostname,
             commands::system::is_port_listening,
             commands::system::get_app_diagnostics,
