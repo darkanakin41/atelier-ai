@@ -227,5 +227,13 @@
   { "url": "jdbc:mysql://u:SNTNL@h/db", "secret": "SNTNL" },
   { "command": "node https://h#access_token=SNTNL", "secret": "SNTNL" },
   { "command": "node https://h/p?x#y&token=SNTNL", "secret": "SNTNL" },
-  { "url": "https://h/cb#access_token=SNTNL", "secret": "SNTNL" }
+  { "url": "https://h/cb#access_token=SNTNL", "secret": "SNTNL" },
+  { "command": "bash -c 'psql postgresql://u:SNTNL@h/db'", "secret": "SNTNL" },
+  { "command": "npx -y srv --dsn=x,https://u:SNTNL@h", "secret": "SNTNL" },
+  { "command": "node \"--db https://u:SNTNL@h\"", "secret": "SNTNL" },
+  { "args": ["-c", "psql postgresql://u:SNTNL@h/db"], "secret": "SNTNL" },
+  { "args": ["--dsn=x,https://u:SNTNL@h"], "secret": "SNTNL" },
+  { "command": "node jdbc:oracle:thin:scott/SNTNL@h:1521:orcl", "secret": "SNTNL" },
+  { "command": "node 'jdbc:oracle:thin:scott/SNTNL@//h:1521/svc'", "secret": "SNTNL" },
+  { "url": "jdbc:oracle:thin:scott/SNTNL@//h:1521/svc", "secret": "SNTNL" }
 ]

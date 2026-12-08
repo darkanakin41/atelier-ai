@@ -50,7 +50,11 @@
     { "in": ["srv", "https://user:pa\\ss@db.example.com/"], "out": ["srv", "https://••••@db.example.com/"] },
     { "in": ["srv", "ws://u:p\\x@h"], "out": ["srv", "ws://••••@h"] },
     { "in": ["srv", "HTTPS://u\\:p@h"], "out": ["srv", "HTTPS://••••@h"] },
-    { "in": ["--url", "jdbc:mysql://u:p@h"], "out": ["--url", "jdbc:mysql://••••@h"] }
+    { "in": ["--url", "jdbc:mysql://u:p@h"], "out": ["--url", "jdbc:mysql://••••@h"] },
+    { "in": ["-c", "psql postgresql://u:pw1@h/db"], "out": ["-c", "psql postgresql://••••@h/db"] },
+    { "in": ["--dsn=x,https://u:pw1@h"], "out": ["--dsn=x,https://••••@h"] },
+    { "in": ["jdbc:oracle:thin:scott/tiger@h:1521:orcl"], "out": ["jdbc:oracle:thin:••••@h:1521:orcl"] },
+    { "in": ["-c", "node localhost:8080 node:fs C:\\tools\\srv.exe mailto:a@b"], "out": ["-c", "node localhost:8080 node:fs C:\\tools\\srv.exe mailto:a@b"] }
   ],
   "urls": [
     { "in": "https://mcp.sentry.dev/mcp", "out": "https://mcp.sentry.dev/mcp" },
@@ -63,6 +67,7 @@
     { "in": "https://a.dev/p@th?x=1", "out": "https://a.dev/p@th?x=••••" },
     { "in": "https://a.dev/mcp?token=••••", "out": "https://a.dev/mcp?token=••••" },
     { "in": "not a url", "out": "not a url" },
+    { "in": "jdbc:oracle:thin:scott/tiger@//h:1521/svc", "out": "jdbc:oracle:thin:••••@//h:1521/svc" },
     { "in": "jdbc:sqlserver://u:p@h?x=1", "out": "jdbc:sqlserver://••••@h?x=••••" },
     { "in": "https://h#access_token=t&state=s", "out": "https://h#access_token=••••&state=••••" },
     { "in": "https://u:p\\ss@h/x", "out": "https://••••@h/x" },
@@ -193,7 +198,7 @@
     { "in": "node $'\\cK'https://u:p@h", "out": "node $'\\cK'https://••••@h" },
     { "in": "node $'\\v\\f\\a\\b\\E'https://u:p@h", "out": "node $'\\v\\f\\a\\b\\E'https://••••@h" },
     { "in": "node $'\\x0bhttps://u:p@h'", "out": "node $'\\x0bhttps://••••@h'" },
-    { "in": "node $'\\?'https://u:p@h", "out": "node $'\\?'https://u:p@h" },
+    { "in": "node $'\\?'https://u:p@h", "out": "node $'\\?'https://••••@h" },
     { "in": "node $'a\\c' --token tokvalue1", "out": "node $'a\\c' --token ••••" },
     { "in": "node $'\\c\\\\' --token tokvalue1", "out": "node $'\\c\\\\' --token ••••" },
     { "in": "node --token $'\\c\\\\a'", "out": "node --token $'••••'" },
@@ -215,6 +220,15 @@
     { "in": "node https://h/p?x#y&token=pw1", "out": "node https://h/p?x#y&token=••••" },
     { "in": "node mailto:a@b?token=pw1", "out": "node mailto:a@b?token=••••" },
     { "in": "node localhost:8080 jdbc:h2:mem:db", "out": "node localhost:8080 jdbc:h2:mem:db" },
+    { "in": "bash -c 'psql postgresql://u:pw1@h/db'", "out": "bash -c 'psql postgresql://••••@h/db'" },
+    { "in": "npx -y srv --dsn=x,https://u:pw1@h", "out": "npx -y srv --dsn=x,https://••••@h" },
+    { "in": "node \"--db https://u:pw1@h\"", "out": "node \"--db https://••••@h\"" },
+    { "in": "sh -c 'curl https://h/?token=a -v'", "out": "sh -c 'curl https://h/?token=•••• -v'" },
+    { "in": "node --dsn=https://h/?next=https://u:pw1@h2", "out": "node --dsn=https://h/?next=••••" },
+    { "in": "sh -c 'node localhost:8080 node:fs C:\\tools\\srv.exe mailto:a@b'", "out": "sh -c 'node localhost:8080 node:fs C:\\tools\\srv.exe mailto:a@b'" },
+    { "in": "node jdbc:oracle:thin:scott/tiger@h:1521:orcl", "out": "node jdbc:oracle:thin:••••@h:1521:orcl" },
+    { "in": "node 'jdbc:oracle:thin:scott/tiger@//h:1521/svc'", "out": "node 'jdbc:oracle:thin:••••@//h:1521/svc'" },
+    { "in": "node jdbc:oracle:thin:@h:1521:orcl", "out": "node jdbc:oracle:thin:••••@h:1521:orcl" },
     { "in": "", "out": "" }
   ]
 }

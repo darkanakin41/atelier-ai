@@ -502,8 +502,15 @@ MCP connectors (`src/commands/connectors.rs`, `src/commands/connector_secrets.rs
   (`"--header Name: value"`), with spaces allowed before the colon; and
   the userinfo and every query and fragment value of a URL
   (`?token=…`, `#access_token=…`), in an argument or in `url`, read the
-  widest way URL parsers read it: a scheme may nest (`jdbc:mysql://u:p@h`),
-  a query or fragment counts without an authority too (`mailto:a?x=1`),
+  widest way URL parsers read it. An argument is read as a URL from its
+  start to its end, and from each place inside it where a scheme with an
+  authority follows a character no scheme holds, up to the next space,
+  quote or such URL (`sh -c 'psql postgresql://u:p@h'`,
+  `--dsn=x,https://u:p@h`);
+  text such as `localhost:8080`, `node:fs` or `C:\tools` holds nothing to
+  mask. A scheme may nest (`jdbc:mysql://u:p@h`), Oracle's
+  `jdbc:oracle:thin:user/password@h` has a userinfo, a query or fragment
+  counts without an authority too (`mailto:a?x=1`),
   leading control characters and spaces are skipped (`\rhttps://u:p@h`),
   a tab or line break anywhere is dropped (`ht<TAB>tps://u:p@h`), the
   special schemes `http`, `https`, `ws`, `wss`, `ftp` and `file` need no
@@ -511,7 +518,9 @@ MCP connectors (`src/commands/connectors.rs`, `src/commands/connector_secrets.rs
   userinfo runs to the last `@` before the first `/`, `?` or `#`, a `\`
   included (`https://u:p\ss@h`). Strings with no scheme, such as
   `u:p@h:5432` or `host=h;password=p`, are not read as URLs and stay as
-  written. An empty userinfo (`https://@h`) shows as `https://••••@h` but
+  written, and neither is a query piece without `=` (`?apikeypw1`,
+  `?token%3Dpw1`). An empty userinfo (`https://@h`) shows as
+  `https://••••@h` but
   holds no credential. Only the flag name before a space decides whether
   the next argument is a credential's value, so `"--name mykey" srv`
   keeps `srv`.

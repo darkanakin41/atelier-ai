@@ -849,7 +849,7 @@ fn url_start(value: &str) -> Option<(usize, bool)> {
     let mut pos = 0;
     loop {
         let rest = &value[pos..];
-        let len = rest.find(|c: char| !c.is_ascii_alphanumeric() && !matches!(c, '+' | '.' | '-')).unwrap_or(rest.len());
+        let len = rest.find(|c: char| !is_scheme_char(c)).unwrap_or(rest.len());
         let scheme = &rest[..len];
         if !scheme.starts_with(|c: char| c.is_ascii_alphabetic()) || !rest[len..].starts_with(':') {
             return (pos > 0).then_some((pos, false));
@@ -863,6 +863,63 @@ fn url_start(value: &str) -> Option<(usize, bool)> {
             return Some((pos + 2, true));
         }
     }
+}
+
+fn is_scheme_char(c: char) -> bool {
+    c.is_ascii_alphanumeric() || matches!(c, '+' | '.' | '-')
+}
+
+/// Where each URL with an authority starts inside `text`, past its first
+/// character: a scheme after a character no scheme holds, as in
+/// `psql postgresql://u:p@h` or `x,https://u:p@h`. A scheme chain is read
+/// once, so the scan stays linear.
+fn inner_url_starts(text: &str) -> Vec<usize> {
+    let mut starts = Vec::new();
+    let (mut i, mut after_scheme_char) = (0, true);
+    while let Some(c) = text[i..].chars().next() {
+        if !after_scheme_char && c.is_ascii_alphabetic() {
+            if let Some((past, authority)) = url_start(&text[i..]) {
+                if authority {
+                    starts.push(i);
+                }
+                i += past;
+                after_scheme_char = false;
+                continue;
+            }
+        }
+        after_scheme_char = is_scheme_char(c);
+        i += c.len_utf8();
+    }
+    starts
+}
+
+/// `ranges` sorted, with those that overlap joined.
+fn merged(mut ranges: Vec<Range<usize>>) -> Vec<Range<usize>> {
+    ranges.sort_by_key(|range| (range.start, range.end));
+    let mut out: Vec<Range<usize>> = Vec::with_capacity(ranges.len());
+    for range in ranges {
+        match out.last_mut() {
+            Some(last) if range.start < last.end || *last == range => last.end = last.end.max(range.end),
+            _ => out.push(range),
+        }
+    }
+    out
+}
+
+/// The URL secrets of an argument: of a URL that starts it, read to its
+/// end, and of each URL that starts inside it (`inner_url_starts`), read up
+/// to the next space, quote or URL.
+fn text_url_secrets(text: &str) -> Vec<Range<usize>> {
+    let starts = inner_url_starts(text);
+    let mut secrets = url_secrets(text);
+    for (k, &start) in starts.iter().enumerate() {
+        let stop = starts.get(k + 1).copied().unwrap_or(text.len());
+        let end = text[start..stop]
+            .find(|c: char| is_command_space(c) || matches!(c, '\'' | '"' | '`'))
+            .map_or(stop, |i| start + i);
+        secrets.extend(shifted(url_secrets(&text[start..end]), start));
+    }
+    merged(secrets)
 }
 
 /// The value of each `key=value` pair of a query or fragment in `span`.
@@ -880,12 +937,13 @@ fn pair_values(value: &str, span: Range<usize>, secrets: &mut Vec<Range<usize>>)
 /// anything else is kept as written, so the masked result compares equal
 /// across languages. It takes the widest reading URL parsers give: a scheme
 /// may nest (`jdbc:mysql://`), a query or fragment counts without an
-/// authority too, leading control
-/// characters and spaces are skipped, a tab or line break anywhere is
-/// dropped, a special scheme needs no slashes and takes `\` for them, and
-/// the userinfo runs to the last `@` before the first `/`, `?` or `#`, a
-/// `\` included. So `\rhttps://u:p@h`, `ht\ttps://u:p@h`, `https:\\u:p@h`
-/// and `https://u:p\ss@h` all mask. The ranges point at `value` as written.
+/// authority too, Oracle's `jdbc:oracle:thin:user/password@` has a
+/// userinfo, leading control characters and spaces are skipped, a tab or
+/// line break anywhere is dropped, a special scheme needs no slashes and
+/// takes `\` for them, and the userinfo runs to the last `@` before the
+/// first `/`, `?` or `#`, a `\` included. So `\rhttps://u:p@h`,
+/// `ht\ttps://u:p@h`, `https:\\u:p@h` and `https://u:p\ss@h` all mask. The
+/// ranges point at `value` as written.
 fn url_secrets(value: &str) -> Vec<Range<usize>> {
     let lead = value.len() - value.trim_start_matches(|c: char| c <= ' ').len();
     let mut url = String::with_capacity(value.len());
@@ -903,7 +961,9 @@ fn url_secrets(value: &str) -> Vec<Range<usize>> {
 
 fn parsed_url_secrets(value: &str) -> Vec<Range<usize>> {
     let Some((start, authority)) = url_start(value) else { return Vec::new() };
-    let end = if authority { value[start..].find(['/', '?', '#']).map_or(value.len(), |i| start + i) } else { start };
+    let thin = !authority && value[..start - 1].rsplit(':').next().is_some_and(|scheme| scheme.eq_ignore_ascii_case("thin"));
+    let stops: &[char] = if thin { &['?', '#'] } else { &['/', '?', '#'] };
+    let end = if authority || thin { value[start..].find(stops).map_or(value.len(), |i| start + i) } else { start };
     let mut secrets: Vec<Range<usize>> = value[start..end].rfind('@').map(|at| start..start + at).into_iter().collect();
     let hash = value[end..].find('#').map_or(value.len(), |h| end + h);
     if let Some(q) = value[end..hash].find('?') {
@@ -1013,12 +1073,12 @@ fn arg_secrets(arg: &str) -> Vec<Range<usize>> {
             } else if is_credential_name(name) && !value.is_empty() {
                 vec![0..value.len()]
             } else {
-                url_secrets(value)
+                text_url_secrets(value)
             };
             return shifted(secrets, name.len() + 1);
         }
     }
-    url_secrets(arg)
+    text_url_secrets(arg)
 }
 
 /// Where a credential sits in each of a server's arguments: the value of a
@@ -2260,6 +2320,20 @@ mod tests {
         let masked = mask_command(&command);
         assert!(start.elapsed() < Duration::from_secs(1), "{:?}", start.elapsed());
         assert_eq!(masked.matches(REDACTED).count(), 30_000);
+    }
+
+    #[test]
+    fn finding_urls_inside_a_long_argument_stays_linear() {
+        for (text, masks) in [
+            (format!("x{}", "a:".repeat(60_000)), 0),
+            (format!("x{}", ",https://u:p@h".repeat(10_000)), 10_000),
+            (format!("x{}", "=a:b:c".repeat(20_000)), 0),
+        ] {
+            let start = std::time::Instant::now();
+            let masked = mask_args(&[text]);
+            assert!(start.elapsed() < Duration::from_secs(1), "{:?}", start.elapsed());
+            assert_eq!(masked[0].matches(REDACTED).count(), masks);
+        }
     }
 
     #[cfg(unix)]

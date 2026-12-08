@@ -216,21 +216,78 @@ type Span = [number, number];
 // them after the scheme.
 const SPECIAL_SCHEMES = ["http", "https", "ws", "wss", "ftp", "file"];
 
-// Where a URL's authority starts, after its scheme or nested schemes
-// (jdbc:mysql://), and whether it has one; without one, where the rest starts
-// (mailto:a?x=1).
-function urlStart(value: string): [number, boolean] | null {
-  let pos = 0;
+const SCHEME = /[A-Za-z][A-Za-z0-9+.-]*:/y;
+const SCHEME_CHAR = /[A-Za-z0-9+.-]/;
+
+// Where a URL that begins at from has its authority, after its scheme or
+// nested schemes (jdbc:mysql://), and whether it has one; without one, where
+// the rest starts (mailto:a?x=1).
+function urlStart(value: string, from = 0): [number, boolean] | null {
+  let pos = from;
   for (;;) {
-    const scheme = /^[A-Za-z][A-Za-z0-9+.-]*:/.exec(value.slice(pos))?.[0];
-    if (scheme === undefined) return pos > 0 ? [pos, false] : null;
+    SCHEME.lastIndex = pos;
+    const scheme = SCHEME.exec(value)?.[0];
+    if (scheme === undefined) return pos > from ? [pos, false] : null;
     pos += scheme.length;
-    const after = value.slice(pos);
     if (SPECIAL_SCHEMES.includes(scheme.slice(0, -1).toLowerCase())) {
-      return [value.length - after.replace(/^[/\\]+/, "").length, true];
+      while (value[pos] === "/" || value[pos] === "\\") pos++;
+      return [pos, true];
     }
-    if (after.startsWith("//")) return [pos + 2, true];
+    if (value.startsWith("//", pos)) return [pos + 2, true];
   }
+}
+
+// Where each URL with an authority starts inside text, past its first
+// character: a scheme after a character no scheme holds, as in
+// `psql postgresql://u:p@h` or `x,https://u:p@h`. A scheme chain is read once,
+// so the scan stays linear.
+function innerUrlStarts(text: string): number[] {
+  const starts: number[] = [];
+  let afterSchemeChar = true;
+  let i = 0;
+  while (i < text.length) {
+    const c = text[i];
+    const parsed = !afterSchemeChar && /[A-Za-z]/.test(c) ? urlStart(text, i) : null;
+    if (parsed !== null) {
+      if (parsed[1]) starts.push(i);
+      i = parsed[0];
+      afterSchemeChar = false;
+      continue;
+    }
+    afterSchemeChar = SCHEME_CHAR.test(c);
+    i++;
+  }
+  return starts;
+}
+
+// spans sorted, with those that overlap joined.
+function merged(spans: Span[]): Span[] {
+  const sorted = [...spans].sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  const out: Span[] = [];
+  for (const [start, end] of sorted) {
+    const last = out[out.length - 1];
+    if (last !== undefined && (start < last[1] || (start === last[0] && end === last[1]))) {
+      last[1] = Math.max(last[1], end);
+    } else {
+      out.push([start, end]);
+    }
+  }
+  return out;
+}
+
+// The URL secrets of an argument: of a URL that starts it, read to its end,
+// and of each URL that starts inside it (innerUrlStarts), read up to the next
+// space, quote or URL.
+function textUrlSecrets(text: string): Span[] {
+  const starts = innerUrlStarts(text);
+  const secrets = urlSecrets(text);
+  starts.forEach((start, k) => {
+    const stop = k + 1 < starts.length ? starts[k + 1] : text.length;
+    const found = text.slice(start, stop).search(/[\s\u0085'"`]/);
+    const end = found === -1 ? stop : start + found;
+    for (const span of shifted(urlSecrets(text.slice(start, end)), start)) secrets.push(span);
+  });
+  return merged(secrets);
 }
 
 // The value of each key=value pair of a query or fragment in [from, to).
@@ -247,9 +304,10 @@ function pairValues(value: string, from: number, to: number, secrets: Span[]): v
 // else is kept as written, so the masked result compares equal with the one
 // Rust returns. It takes the widest reading URL parsers give: a scheme may nest
 // (jdbc:mysql://), a query or fragment counts without an authority too,
-// leading control characters and spaces are skipped, a tab or line break anywhere is dropped, a special scheme
-// needs no slashes and takes \ for them, and the userinfo runs to the last @
-// before the first /, ? or #, a \ included. So \rhttps://u:p@h,
+// Oracle's jdbc:oracle:thin:user/password@ has a userinfo, leading control
+// characters and spaces are skipped, a tab or line break anywhere is dropped,
+// a special scheme needs no slashes and takes \ for them, and the userinfo runs
+// to the last @ before the first /, ? or #, a \ included. So \rhttps://u:p@h,
 // ht\ttps://u:p@h, https:\\u:p@h and https://u:p\ss@h all mask. The ranges
 // point at value as written.
 function urlSecrets(value: string): Span[] {
@@ -269,7 +327,8 @@ function parsedUrlSecrets(value: string): Span[] {
   const parsed = urlStart(value);
   if (parsed === null) return [];
   const [start, authority] = parsed;
-  const found = authority ? value.slice(start).search(/[/?#]/) : 0;
+  const thin = !authority && value.slice(0, start - 1).split(":").pop()?.toLowerCase() === "thin";
+  const found = authority || thin ? value.slice(start).search(thin ? /[?#]/ : /[/?#]/) : 0;
   const end = found === -1 ? value.length : start + found;
   const secrets: Span[] = [];
   const at = value.slice(start, end).lastIndexOf("@");
@@ -360,10 +419,10 @@ function argSecrets(arg: string): Span[] {
     const value = arg.slice(eq + 1);
     if (/^[A-Za-z0-9_.-]+$/.test(name)) {
       if (isHeaderFlag(name)) return shifted(headerSecret(value), eq + 1);
-      return shifted(isCredentialName(name) && value ? [[0, value.length]] : urlSecrets(value), eq + 1);
+      return shifted(isCredentialName(name) && value ? [[0, value.length]] : textUrlSecrets(value), eq + 1);
     }
   }
-  return urlSecrets(arg);
+  return textUrlSecrets(arg);
 }
 
 // Where a credential sits in each of a server's arguments: the value of a
