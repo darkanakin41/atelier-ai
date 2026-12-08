@@ -328,14 +328,16 @@ Machine profiles and sync (`src/commands/agent_sync.rs`, `lib/agentRecipes.json`
 `lib/profileDrift.ts`, `store/machineProfiles.ts`, `store/machineSync.ts`):
 
 - **Profile.** A `MachineProfile` (`lib/machineProfiles.ts`) is a machine's
-  desired state: name, description and `agents` (each an `AgentId` and a
-  version rule: `latest`, `stable` or `pinned` with a version). Each section
-  is a list that `normalizeProfile` defaults to `[]` when a saved profile
-  predates it, so a new section (connectors, #7) is one new field plus one
-  default, with no migration. `store/machineProfiles.ts`
+  desired state: name, description, `agents` (each an `AgentId` and a
+  version rule: `latest`, `stable` or `pinned` with a version) and
+  `connectors` (names of connector catalog entries, see "MCP connectors"
+  below). Each section is a list that `normalizeProfile` defaults to `[]`
+  when a saved profile predates it, so a new section is one new field plus
+  one default, with no migration. `store/machineProfiles.ts`
   (`LazyStore("machine-profiles.json")`) keeps `profiles`, `assignments`
-  (hostKey `"local"` or SSH alias → profile id; one profile per machine) and
-  `autoUpdater` (see below). Editing a profile installs nothing.
+  (hostKey `"local"` or SSH alias → profile id; one profile per machine),
+  `autoUpdater` (see below) and the connector catalog `connectors`. Editing
+  a profile installs nothing.
 - **Recipes.** `lib/agentRecipes.json` holds, per agent, the docs link, the
   version rules its vendor installer supports, and per platform (`posix`,
   `windows`) an `install` command per rule and an optional `update` command.
@@ -393,7 +395,74 @@ Machine profiles and sync (`src/commands/agent_sync.rs`, `lib/agentRecipes.json`
   failure's cause, command and output. Other machines stay usable; a failure
   does not stop the next step. It can cancel the queued steps, retry every
   failed step or one, and dismiss the result. `MachineDetail` re-detects the
-  agents when a run finishes.
+  agents and re-reads the connectors when a run finishes.
+
+MCP connectors (`src/commands/connectors.rs`, `src/commands/connector_secrets.rs`,
+`lib/connectors.ts`, `lib/connectorIpc.ts`, `lib/connectorRows.ts`):
+
+- **Scope.** Atelier manages MCP servers at Claude Code **user scope** only
+  (`--scope user`). Project `.mcp.json` files and plugin marketplaces are out
+  of scope. Connectors apply per machine: a sync adds a connector to every
+  Claude account on the machine, the default `~/.claude` and each managed
+  account folder (each is its own `CLAUDE_CONFIG_DIR`).
+- **Catalog.** A `ConnectorDefinition` holds the name, the transport
+  (`stdio`, `http` or `sse`), the command and arguments or the URL, the names
+  of its environment variables (stdio) or headers (http, sse), and the auth
+  kind: `none`, `secret` or `oauth` (http and sse only). Profiles name
+  catalog entries; `saveConnector` upserts one by name. A profile that names
+  an entry the catalog lacks cannot be saved.
+- **Secrets.** Secret values live in the OS keychain (`keyring` crate:
+  Keychain on macOS, Credential Manager on Windows, Secret Service on Linux),
+  service `Atelier MCP connectors`, account `<connector>/<name>`. The UI
+  writes them with `set_connector_secret` and asks
+  `connector_secrets_status`, which returns booleans only: no value ever
+  goes back to the webview. Values are read in Rust at sync time and reach
+  `claude` on stdin. They never appear on a command line, in plain settings,
+  in an emitted output line or in a returned error (`redact` masks them
+  with `••••`). A remote sync reads the local keychain and sends the value
+  over the SSH channel's stdin.
+- **Reading.** `read_machine_connectors(host?, configDirs)` reads each
+  account's `.claude.json` top-level `mcpServers` (the user scope) and its
+  `.credentials.json` `mcpOAuth` entries, in one SSH round trip for a remote
+  host. It does **not** use `claude mcp list`: that prints text for people,
+  and it starts every server for a health check, which is slow and runs
+  third-party code. The parse keeps the shape only (transport, command,
+  args, URL, and the env and header **names**) and drops every value.
+  `signedIn` is `true` or `false` from a non-empty `accessToken` in
+  `mcpOAuth`, and `null` (unknown) when the credentials file is missing, as
+  on macOS where Claude Code uses the Keychain. Atelier never writes
+  `.claude.json` itself.
+- **Drift.** `computeDrift` adds, per profile connector: `missing` (in some
+  accounts), `differs` (transport, command, arguments, URL or secret names;
+  a secret's value is not compared), and `connector-sign-in` for an OAuth
+  connector no account has signed into. Installed servers not in the profile
+  are `connector-extra` with "Add to profile" (a server not in the catalog
+  joins it as it is, without values). A connector that needs Claude Code on
+  a machine without it is blocked. The order of steps is agents, then
+  connectors, then the auto-updater, so a sync can install Claude Code first.
+- **Install.** `run_connector_sync_step(runId, host?, step)` takes the
+  catalog entry, the accounts and the detected Claude Code version, validates
+  every field (name, command, arguments, URL, env and header names, absolute
+  remote account folders), and runs `claude mcp add-json <name> - --scope
+  user` per account with the JSON on stdin; the JSON always carries `type`.
+  A `differs` account first runs `claude mcp remove <name> --scope user`.
+  `add-json` from stdin needs Claude Code 2.1.327 or newer (an unknown
+  version is assumed new enough). An older version falls back to `claude mcp
+  add --scope user --transport http <name> <url>` or `claude mcp add --scope
+  user <name> -- <cmd> <args>`, unless the connector has secrets: those would
+  land on the command line, so the step is refused with "Update Claude
+  Code". Each run unsets `CLAUDECODE`, `CLAUDE_CODE_ENTRYPOINT` and
+  `CLAUDE_CODE_SSE_PORT`, so it works when Atelier itself was started from a
+  Claude Code session, and sets `CLAUDE_CONFIG_DIR` per account. The timeout
+  is 2 minutes; the first failing account stops the step.
+- **Sign-in.** Atelier registers an OAuth connector but cannot sign in. The
+  drift shows "Needs sign-in" and the review lists it as an item it cannot
+  tick; the user runs `/mcp` in Claude Code on that machine.
+- **Removal.** Sync never removes a connector. Removing one from a profile
+  leaves it installed; the machine's Connectors tab then shows it as not in
+  the profile, with **Remove** (for catalog entries), which confirms and runs
+  `remove_connector(host?, name, configDirs)`, that is `claude mcp remove
+  <name> --scope user` in each account that has it.
 
 Account-detection commands (`src/commands/claude_account.rs`):
 
@@ -604,7 +673,7 @@ Fullscreen is a transient view-only state held in `App` (`fullscreenSessionId`, 
 
 ### Main views and navigation
 
-`settings.layout.mainView` (persisted) picks what fills the main area: `workspace`, `dashboard` (rendered as **Home**), `project`, `usage`, `attention`, `machines`, or `settings`. The native window title follows the view (Home/Usage/Machines/Compare/Attention Queue/Settings/Project). Dashboard/Project/Usage/Attention Queue/Machines/Settings are overlays above the still-mounted pane tree (`MAIN_VIEW_OVERLAY_CLASSNAME`), so the title bar, window controls and breadcrumb stay visible on every view. The Attention Queue (`components/organisms/AttentionQueue.tsx`) is built from `lib/attentionQueueData.ts` (`collectBlockedQueue` plus each session's captured `attention`, the last terminal transcript via `lib/terminalBufferRegistry.ts`, the workspace's diff summary/files via `store/workspaceGitSummary.ts`, and session context/cost from `sessionStats`) and offers open/review/flag/mute/snooze/handoff. Approve/deny is only offered for unambiguous 2–3 option allow/deny prompts (`lib/attentionApproval.ts`), requires a second explicit A/Enter, re-checks the session is still blocked, and sends the numbered option + Enter **in place** — the queue keeps its focus and advances to the next item (`lib/attentionKeyAction.ts`). The in-pane blocked banner exposes the parsed options as buttons (Alt+1…3). Snooze is in-memory but keyed to the prompt's `capturedAt`, so a new prompt reopens it; the queue's Later tray lists snoozed sessions with a duration choice and Return now, and never says "All clear" while a blocked session is snoozed. Handoff opens a new agent pane in the same workspace with `lib/attentionHandoff.ts`'s brief as the initial prompt. `App` keeps a bounded in-memory view history (`viewHistoryRef`, recorded by `setMainView`): Project's and Usage's Back (and Escape) walk back through the screens they were opened from, falling back to the workspace view when the stack is empty. `closeMainView` clears the stack. The top-level Machines view (`components/organisms/MachinesScreen.tsx`) is a list of this machine and each SSH host beside a detail with Overview, Connection, Agents, Accounts and Defaults tabs, and a Profiles view that edits machine profiles (see development.md → "Machines screen" and "Machine profiles and sync" above); it replaces the former Settings → Machines tab. It is reachable from the command palette, the header overflow menu, Home's unreachable-machine line, and Home's "Add an SSH host" (which opens it with the Add machine dialog). Overview offers "New workspace here" scoped to that machine. `components/organisms/WorkspaceCompare.tsx` compares two workspaces' diffs side by side (shared/changed/only-left/only-right, per-side stats) and is reachable from the command palette. Home's Escape returns to the active workspace. All four use `useEscapeToClose` (Settings stops an Escape pressed inside one of its fields from reaching it, except in the empty search box; a non-empty search box clears on Escape instead). Settings focuses its heading on open; the global shortcut handler no longer special-cases Escape on the Dashboard. The header wordmark and its grid icon are one Home control (the duplicate Dashboard button was folded into it). `Ctrl+Alt+1…9` jumps to the Nth pane in the active workspace. The command palette is a 52rem, two-column-feeling surface with an interactive prefix legend, a selected-row preview panel and a footer hint/count; Usage adds a machine-scope bar above the ledger and a monthly budget meter driven by `settings.usageBudgetUsd`; the stat tiles, trend, rollup and quota follow the selected machine, not just the ledger. The trend chart ships a labelled y-axis with gridlines, a persistent model legend, a selected-day value, a screen-reader table, and a data-bearing aria-label; initial load uses stat/ledger skeletons, and attributed ledger rows can open their workspace. Usage shows "Updated Xm ago · source", marks tiles partial when a machine's fetch fails, and the budget meter reports month-to-date percent plus a projected month-end spend against an even pace. A failed workspace load renders `BootRecovery` (Retry / Open config folder) instead of an endless spinner. Home's "New workspace" action opens the shared NewWorkspaceDialog pre-filled with the current project/machine. The workspace toolbar shows the changed-file count from `store/workspaceGitSummary.ts` (fed by WorkspacePanel's own diff fetch) and opens the Diff tab on click. Settings and Usage share the `molecules/PageHeader` title block with Home, and Home rows share the `molecules/ListRow` primitive. Below its four status cards, Home has two zones: **Live** (`organisms/LiveSessions`), a table of every live agent session on every machine, and **Resume** (`organisms/ResumeList`), one searchable list of idle workspaces, every project and closed workspaces. See "Home: Live and Resume" below. The cards stay actionable (Needs you opens the queue, Projects turns on Resume's Projects filter, Running/Workspaces focus the sidebar). ProjectScreen's title is a real heading with a pencil-triggered edit mode, not an always-on input. Settings' vertical nav is grouped into General / System / About; modified values carry a reset affordance and explicit “This machine” / “All machines” scope labels. Its Keyboard tab supports per-shortcut remapping with conflict validation (`settings.shortcutOverrides`). ProjectScreen is split into Overview / Workspaces / Defaults tabs, defaulting to Overview; its workspace rows carry status, agent, folder and Open/Launch actions, and its settings card no longer sits as a permanent side rail. The project error state and the normal Back both use the single `onClose` back path. Forced-colours mode keeps pane status rings visible with a real outline, and status dots keep their colour cue. `Ctrl+Shift+A` opens the Attention Queue, and the header “Needs you” pill opens it too (the queue position still updates while a blocked session is focused).
+`settings.layout.mainView` (persisted) picks what fills the main area: `workspace`, `dashboard` (rendered as **Home**), `project`, `usage`, `attention`, `machines`, or `settings`. The native window title follows the view (Home/Usage/Machines/Compare/Attention Queue/Settings/Project). Dashboard/Project/Usage/Attention Queue/Machines/Settings are overlays above the still-mounted pane tree (`MAIN_VIEW_OVERLAY_CLASSNAME`), so the title bar, window controls and breadcrumb stay visible on every view. The Attention Queue (`components/organisms/AttentionQueue.tsx`) is built from `lib/attentionQueueData.ts` (`collectBlockedQueue` plus each session's captured `attention`, the last terminal transcript via `lib/terminalBufferRegistry.ts`, the workspace's diff summary/files via `store/workspaceGitSummary.ts`, and session context/cost from `sessionStats`) and offers open/review/flag/mute/snooze/handoff. Approve/deny is only offered for unambiguous 2–3 option allow/deny prompts (`lib/attentionApproval.ts`), requires a second explicit A/Enter, re-checks the session is still blocked, and sends the numbered option + Enter **in place** — the queue keeps its focus and advances to the next item (`lib/attentionKeyAction.ts`). The in-pane blocked banner exposes the parsed options as buttons (Alt+1…3). Snooze is in-memory but keyed to the prompt's `capturedAt`, so a new prompt reopens it; the queue's Later tray lists snoozed sessions with a duration choice and Return now, and never says "All clear" while a blocked session is snoozed. Handoff opens a new agent pane in the same workspace with `lib/attentionHandoff.ts`'s brief as the initial prompt. `App` keeps a bounded in-memory view history (`viewHistoryRef`, recorded by `setMainView`): Project's and Usage's Back (and Escape) walk back through the screens they were opened from, falling back to the workspace view when the stack is empty. `closeMainView` clears the stack. The top-level Machines view (`components/organisms/MachinesScreen.tsx`) is a list of this machine and each SSH host beside a detail with Overview, Connection, Agents, Accounts, Connectors and Defaults tabs, and a Profiles view that edits machine profiles (see development.md → "Machines screen" and "Machine profiles and sync" above); it replaces the former Settings → Machines tab. It is reachable from the command palette, the header overflow menu, Home's unreachable-machine line, and Home's "Add an SSH host" (which opens it with the Add machine dialog). Overview offers "New workspace here" scoped to that machine. `components/organisms/WorkspaceCompare.tsx` compares two workspaces' diffs side by side (shared/changed/only-left/only-right, per-side stats) and is reachable from the command palette. Home's Escape returns to the active workspace. All four use `useEscapeToClose` (Settings stops an Escape pressed inside one of its fields from reaching it, except in the empty search box; a non-empty search box clears on Escape instead). Settings focuses its heading on open; the global shortcut handler no longer special-cases Escape on the Dashboard. The header wordmark and its grid icon are one Home control (the duplicate Dashboard button was folded into it). `Ctrl+Alt+1…9` jumps to the Nth pane in the active workspace. The command palette is a 52rem, two-column-feeling surface with an interactive prefix legend, a selected-row preview panel and a footer hint/count; Usage adds a machine-scope bar above the ledger and a monthly budget meter driven by `settings.usageBudgetUsd`; the stat tiles, trend, rollup and quota follow the selected machine, not just the ledger. The trend chart ships a labelled y-axis with gridlines, a persistent model legend, a selected-day value, a screen-reader table, and a data-bearing aria-label; initial load uses stat/ledger skeletons, and attributed ledger rows can open their workspace. Usage shows "Updated Xm ago · source", marks tiles partial when a machine's fetch fails, and the budget meter reports month-to-date percent plus a projected month-end spend against an even pace. A failed workspace load renders `BootRecovery` (Retry / Open config folder) instead of an endless spinner. Home's "New workspace" action opens the shared NewWorkspaceDialog pre-filled with the current project/machine. The workspace toolbar shows the changed-file count from `store/workspaceGitSummary.ts` (fed by WorkspacePanel's own diff fetch) and opens the Diff tab on click. Settings and Usage share the `molecules/PageHeader` title block with Home, and Home rows share the `molecules/ListRow` primitive. Below its four status cards, Home has two zones: **Live** (`organisms/LiveSessions`), a table of every live agent session on every machine, and **Resume** (`organisms/ResumeList`), one searchable list of idle workspaces, every project and closed workspaces. See "Home: Live and Resume" below. The cards stay actionable (Needs you opens the queue, Projects turns on Resume's Projects filter, Running/Workspaces focus the sidebar). ProjectScreen's title is a real heading with a pencil-triggered edit mode, not an always-on input. Settings' vertical nav is grouped into General / System / About; modified values carry a reset affordance and explicit “This machine” / “All machines” scope labels. Its Keyboard tab supports per-shortcut remapping with conflict validation (`settings.shortcutOverrides`). ProjectScreen is split into Overview / Workspaces / Defaults tabs, defaulting to Overview; its workspace rows carry status, agent, folder and Open/Launch actions, and its settings card no longer sits as a permanent side rail. The project error state and the normal Back both use the single `onClose` back path. Forced-colours mode keeps pane status rings visible with a real outline, and status dots keep their colour cue. `Ctrl+Shift+A` opens the Attention Queue, and the header “Needs you” pill opens it too (the queue position still updates while a blocked session is focused).
 
 ### Home: Live and Resume
 

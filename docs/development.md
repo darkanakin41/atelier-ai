@@ -215,18 +215,22 @@ opens `SshHostDialog`; "Import" opens `ImportSshHostsDialog`, which calls
 The page header switches between **Machines** and **Profiles**
 (`SegmentedControl`). Profiles (`MachineProfilesView`) lists the machine
 profiles and edits the selected one in `ProfileEditor`: name, description,
-and its agents, each with a version rule (Latest, Stable or Pinned) and the
-command that installs it. Editing a profile installs nothing. See
-architecture.md → "Machine profiles and sync".
+its agents, each with a version rule (Latest, Stable or Pinned) and the
+command that installs it, and its MCP connectors, picked from the connector
+catalog. "New connector…" and each row's Edit open `ConnectorDialog`, which
+edits the catalog entry and stores its secret values in the OS keychain.
+Editing a profile installs nothing. See architecture.md → "Machine profiles
+and sync" and "MCP connectors".
 
 The `MachineDetail` header holds the machine's **Profile** select (one
 profile per machine, this machine included) and the **Sync N items** button.
 Sync opens `SyncReviewDialog`, which lists each exact command; a confirmed
 sync runs in `store/machineSync.ts` while the user keeps working elsewhere.
 The machine list shows each machine's profile and "N differ", "In sync" or
-"Syncing". The Agents tab carries the count of differences.
+"Syncing". The Agents and Connectors tabs each carry their count of
+differences.
 
-`MachineDetail` has five tabs:
+`MachineDetail` has six tabs:
 
 - **Overview** — reachability (from `useMachineReachability`), system and
   agent summary (from `detect_machine_agents`), the differences from the
@@ -248,6 +252,14 @@ The machine list shows each machine's profile and "N differ", "In sync" or
   `CLAUDE_CONFIG_DIR`). Adding one only records it; sign in by launching a
   session with it. Removing one leaves the folder on disk. See "Claude
   accounts" in `architecture.md`.
+- **Connectors** — `MachineConnectorsTab`: the user-scope MCP servers of
+  every Claude account on the machine (`useMachineConnectors`), one row per
+  connector (`lib/connectorRows.ts`) with its transport, command or URL,
+  where its secrets live, and its state: In sync, Missing, Differs, Needs
+  sign-in, Can't sync or Not in profile. A row offers Sync, Add to profile,
+  or Remove for a catalog connector no longer in the profile. Tests and
+  stories mock every connector command; never run them against a real
+  `~/.claude.json` or keychain.
 - **Defaults** — the default agent and the workspace root folder for new
   workspaces on this machine. A host stores them on its `SshHost`
   (`defaultAgentId`, `workspaceRoot`); this machine uses
