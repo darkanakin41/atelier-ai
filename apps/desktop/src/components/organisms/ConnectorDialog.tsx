@@ -31,11 +31,12 @@ type Props = {
   onOpenChange: (open: boolean) => void;
   initial?: ConnectorDefinition;
   catalog: ConnectorDefinition[];
-  onSave: (connector: ConnectorDefinition, values: Record<string, string>, removed: string[]) => Promise<void>;
+  onSave: (connector: ConnectorDefinition) => Promise<void>;
+  onSaveSecrets: (connector: ConnectorDefinition, values: Record<string, string>, removed: string[]) => Promise<void>;
 };
 
 // Mount it with a fresh key per opening so the fields start from `initial`.
-export function ConnectorDialog({ open, onOpenChange, initial, catalog, onSave }: Props) {
+export function ConnectorDialog({ open, onOpenChange, initial, catalog, onSave, onSaveSecrets }: Props) {
   const editing = initial !== undefined;
   const start = initial ?? emptyConnector();
   const [draft, setDraft] = useState(start);
@@ -44,6 +45,7 @@ export function ConnectorDialog({ open, onOpenChange, initial, catalog, onSave }
   const [stored, setStored] = useState<Record<string, SecretStatus>>({});
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
+  const [inCatalog, setInCatalog] = useState(editing);
   const transportId = useId();
   const authId = useId();
   const argsId = useId();
@@ -81,7 +83,7 @@ export function ConnectorDialog({ open, onOpenChange, initial, catalog, onSave }
     return !r.value && (status === "unbound" || (status === "stored" && retargeted));
   });
   const error =
-    connectorDraftError(connector, catalog, editing) ?? (draft.auth === "secret" ? secretRowsError(rows, usable) : null);
+    connectorDraftError(connector, catalog, inCatalog) ?? (draft.auth === "secret" ? secretRowsError(rows, usable) : null);
 
   function setTransport(transport: ConnectorTransport) {
     setDraft((d) => ({ ...d, transport, auth: transport === "stdio" && d.auth === "oauth" ? "none" : d.auth }));
@@ -98,11 +100,21 @@ export function ConnectorDialog({ open, onOpenChange, initial, catalog, onSave }
     setSaving(true);
     setSaveError(null);
     const { values, removed } = secretChanges(secretNames(start), draft.auth === "secret" ? rows : []);
+    // Catalog first: secrets bound to a target the catalog lacks are orphaned,
+    // while a catalog entry without its secrets shows them missing and recovers.
     try {
-      await onSave(connector, values, removed);
-      onOpenChange(false);
+      await onSave(connector);
+      setInCatalog(true);
     } catch (err) {
       setSaveError(parseError(err));
+      setSaving(false);
+      return;
+    }
+    try {
+      await onSaveSecrets(connector, values, removed);
+      onOpenChange(false);
+    } catch (err) {
+      setSaveError(`Saved ${connector.name}, but couldn't store its secrets: ${parseError(err)}`);
     } finally {
       setSaving(false);
     }
@@ -129,7 +141,7 @@ export function ConnectorDialog({ open, onOpenChange, initial, catalog, onSave }
                 label="Name"
                 value={draft.name}
                 placeholder="playwright"
-                disabled={editing}
+                disabled={inCatalog}
                 onChange={(name) => setDraft((d) => ({ ...d, name }))}
               />
               <div className="flex flex-col gap-2">

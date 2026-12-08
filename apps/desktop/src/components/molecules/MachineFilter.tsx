@@ -12,7 +12,6 @@ type Props = {
   compact?: boolean;
 };
 
-/** Narrows a list to one machine, with the item count per machine. */
 export function MachineFilter({ machines, total, value, onChange, compact }: Props) {
   const current = value ?? ALL;
   const labels: Record<string, string> = { [ALL]: `All ${total}` };

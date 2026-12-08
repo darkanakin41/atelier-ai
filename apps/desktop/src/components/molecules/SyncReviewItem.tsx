@@ -10,7 +10,6 @@ type Props = {
   onCheckedChange: (checked: boolean) => void;
 };
 
-/** One item of the sync review, ticked to run. */
 export function SyncReviewItem({ title, detail, monospace = true, checked, disabled, onCheckedChange }: Props) {
   const id = useId();
   return (

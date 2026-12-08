@@ -20,6 +20,7 @@ type Props = {
   sessions: LiveSession[];
   compact?: boolean;
   unreachable?: UnreachableMachine[];
+  probing?: string[];
   onRetryMachine?: (host: string) => void;
   onOpenMachines: () => void;
   onOpenAttentionQueue?: () => void;
@@ -34,6 +35,7 @@ export function LiveSessions({
   sessions,
   compact,
   unreachable = [],
+  probing = [],
   onRetryMachine,
   onOpenMachines,
   onOpenAttentionQueue,
@@ -96,6 +98,7 @@ export function LiveSessions({
           key={m.host}
           machine={m.host}
           reason={m.reason}
+          checking={probing.includes(m.host)}
           onRetry={() => onRetryMachine?.(m.host)}
           onOpenMachines={onOpenMachines}
         />

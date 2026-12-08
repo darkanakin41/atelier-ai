@@ -386,13 +386,25 @@ Machine profiles and sync (`src/commands/agent_sync.rs`, `lib/agentRecipes.json`
   step `{ agent, action, rule, version }`, never a command line: it builds
   the command from the same JSON (embedded with `include_str!`) and rejects
   an unknown agent, a rule the recipe lacks, a platform without an
-  installer, and a pinned version that is not a plain dotted version. The
+  installer, and a pinned version that is not a plain dotted version. It and
+  `set_claude_auto_updater` also refuse a `host` that is not an alias of the
+  SSH host registry (`ssh-hosts.json`, read in Rust by
+  `ensure_registered_host` in `ssh.rs`), so a compromised webview cannot run
+  a step on a machine it controls. The
   command runs under `sh -c` with `~/.local/bin` and `~/.opencode/bin` first
   on `PATH`, or under `powershell.exe -NonInteractive` on a Windows host.
-  Over SSH (`remote_step_command`), the script still runs in `sh`, so a fish
-  or csh login shell parses it, but first takes the `PATH` that
-  `"$SHELL" -l -i` prints, the same shell agent detection uses, so a Claude
-  Code installed through npm or nvm resolves. An agent step's stdin is `/dev/null`; connector
+  Over SSH (`remote_step_command`), the script still runs in `sh`. It
+  travels base64-encoded, and the login shell only parses
+  `sh -c '<decoder>'`: one single-quoted span with no backslash, which sh,
+  bash, zsh, fish and csh read the same way. The decoder tries `base64 -d`,
+  then `base64 -D` (old macOS), then `openssl base64 -d -A`, and leaves
+  stdin to the step. The script first takes the `PATH` that
+  `"$SHELL" -l -i` prints after an `ATELIER_PATH=` marker, the same shell
+  agent detection uses, so a Claude Code installed through npm or nvm
+  resolves. It keeps the plain `PATH` when that value is missing or has an
+  entry that is not absolute. The ssh client runs with `BatchMode=yes`: the
+  step runs in its own process group, where a password prompt would stop
+  it until the timeout, so a host that needs one fails at once. An agent step's stdin is `/dev/null`; connector
   steps use `run_streaming`'s stdin payload to pass secrets (see below). Each stdout/stderr line, cut at its
   last carriage return, is emitted as `agent-sync-output { id, line }`; the
   result carries the command, the exit code, whether it hit the 15-minute
@@ -400,17 +412,24 @@ Machine profiles and sync (`src/commands/agent_sync.rs`, `lib/agentRecipes.json`
   group (a process tree on Windows), and a timeout kills the whole group with
   the installer's children, through `kill(2)` on the negative pgid (libc) or `taskkill /T
   /F`. Over SSH the timeout kills the ssh client, which does not stop the
-  remote side, so the remote script runs under GNU `timeout -s KILL` (the
-  local limit plus 10 s), which kills its remote process group. A host
-  without `timeout` (stock macOS) runs the script without that limit, and
-  its installer may keep running after a local timeout. Atelier does not use
+  remote side, so the remote script runs under `timeout -s KILL` (the
+  local limit plus 10 s). GNU `timeout` kills the whole remote process
+  group; BusyBox `timeout` kills only the step's shell, so an installer's
+  children may outlive it. A host without `timeout` (stock macOS) runs the
+  script without that limit, and its installer may keep running after a
+  local timeout. Atelier does not use
   `ssh -tt` for this: a tty would echo the stdin payload, which carries
   connector secrets.
 - **Run state.** `store/machineSync.ts` (in memory) runs a machine's steps one
   at a time, keeps the running step's last output line, and records a
   failure's cause, command and output. Other machines stay usable; a failure
   does not stop the next step. It can cancel the queued steps, retry every
-  failed step or one, and dismiss the result. `MachineDetail` re-detects the
+  failed step or one, and dismiss the result. A connector step's retry runs
+  only the accounts its outcome listed in `failedAccounts`. A connector step
+  planned for a Claude Code version that a pin step of the same sync installs
+  carries `claudePin`; it fails without running unless that pin step is done,
+  since an older Claude Code may not be able to restore an entry the step
+  replaces (see "MCP connectors"). `MachineDetail` re-detects the
   agents and re-reads the connectors when a run finishes.
 
 MCP connectors (`src/commands/connectors.rs`, `src/commands/connector_secrets.rs`,
@@ -465,8 +484,10 @@ MCP connectors (`src/commands/connectors.rs`, `src/commands/connector_secrets.rs
   header value. Credentials in the args and the URL are masked with `••••`
   before they leave Rust: the value of a credential-named `--flag=value`,
   `--flag value` or `NAME=value` (token, secret, password, credential,
-  bearer, authorization, auth, pwd, pass, or a name ending in `key`), and
-  the userinfo and every query value of a URL, in an argument or in `url`.
+  bearer, authorization, cookie, auth, pwd, pass, or a name ending in `key`),
+  the value of a credential-named header given as `Name: value` after
+  `--header` or `-H` (`--header=Name: value` too), and the userinfo and every
+  query value of a URL, in an argument or in `url`.
   `mask_args` / `mask_url` in Rust and `maskArgs` / `maskUrl` in
   `lib/connectors.ts` implement the same rules and both check them against
   `packages/shared/src/fixtures/connectorMasking.json`. A local
@@ -493,14 +514,23 @@ MCP connectors (`src/commands/connectors.rs`, `src/commands/connector_secrets.rs
 - **Install.** `run_connector_sync_step(runId, host?, step)` takes the
   catalog entry, the accounts and the detected Claude Code version, validates
   every field (name, command, arguments, URL, env and header names, absolute
-  remote account folders), and runs `claude mcp add-json <name> - --scope
+  account folders, on this machine too), and runs `claude mcp add-json <name> - --scope
   user` per account with the JSON on stdin; the JSON always carries `type`.
   A `differs` account first runs `claude mcp remove <name> --scope user`.
   Before that, Atelier reads the account's current entry from its
   `.claude.json` (and fails the step if it cannot). If the add then fails, it
-  adds the old entry back with `claude mcp add-json` and the old JSON on
-  stdin; the output reports the failed add and whether the restore worked.
-  The old entry's env and header values are redacted too.
+  adds the old entry back with the same plan as the add: `claude mcp
+  add-json` with the old JSON on stdin, or, on a Claude Code too old for it,
+  `claude mcp add` (Legacy). Legacy would put the old env and header values
+  on the command line, so a replace whose current entry has any, or is of a
+  kind Atelier does not manage, is refused before anything runs, with
+  "Update Claude Code". The output reports the failed add and whether the
+  restore worked. The redaction list holds the keychain values and the old
+  entry's env and header values, longest first so a value that holds another
+  is masked whole; a backed-up value shorter than 4 characters (the `1` of
+  `DEBUG=1`) is not masked. The restore run also masks the old entry's
+  arguments and URL, and the credentials found in them, in its shown command
+  and its output.
   `add-json` from stdin needs Claude Code 2.1.327 or newer (an unknown
   version is assumed new enough). An older version falls back to `claude mcp
   add --scope user --transport http <name> <url>` or `claude mcp add --scope
@@ -509,7 +539,15 @@ MCP connectors (`src/commands/connectors.rs`, `src/commands/connector_secrets.rs
   Code". Each run unsets `CLAUDECODE`, `CLAUDE_CODE_ENTRYPOINT` and
   `CLAUDE_CODE_SSE_PORT`, so it works when Atelier itself was started from a
   Claude Code session, and sets `CLAUDE_CONFIG_DIR` per account. The timeout
-  is 2 minutes; the first failing account stops the step.
+  is 2 minutes. A failure in one account does not stop the step: every
+  account runs, and the outcome lists the failed ones in `failedAccounts`
+  (each with `replace` set to whether an entry is still there), so a retry
+  runs only those. The exit code is the first failure's, and `error` holds
+  why a command could not start, if one could not.
+- **Host check.** `read_machine_connectors`, `run_connector_sync_step` and
+  `remove_connector` refuse a `host` that is not an alias of the SSH host
+  registry (`ensure_registered_host`), so a compromised webview cannot send a
+  connector, its secret included, to a machine it controls.
 - **Sign-in.** Atelier registers an OAuth connector but cannot sign in. The
   drift shows "Needs sign-in" and the review lists it as an item it cannot
   tick; the user runs `/mcp` in Claude Code on that machine.

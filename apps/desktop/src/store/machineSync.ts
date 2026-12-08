@@ -1,8 +1,14 @@
 import { create } from "zustand";
-import { runAgentSyncStep, runConnectorSyncStep, setClaudeAutoUpdater, type AgentSyncOutcome } from "@/lib/agentSyncIpc";
+import {
+  runAgentSyncStep,
+  runConnectorSyncStep,
+  setClaudeAutoUpdater,
+  type AgentSyncOutcome,
+  type ConnectorSyncOutcome,
+} from "@/lib/agentSyncIpc";
 import { parseError } from "@/lib/error";
 import { omitKey } from "@/lib/omitKey";
-import { connectorStepRequest, stepRequest, type SyncStep } from "@/lib/profileDrift";
+import { connectorStepRequest, stepRequest, type ConnectorAccountTarget, type SyncStep } from "@/lib/profileDrift";
 import { useMachineProfiles } from "@/store/machineProfiles";
 
 type StepStatus = "queued" | "running" | "done" | "failed" | "cancelled";
@@ -14,11 +20,13 @@ export type SyncStepRun = {
   command?: string;
   output?: string;
   error?: string;
+  // A connector step's accounts to run again, when only some failed.
+  failedAccounts?: ConnectorAccountTarget[];
 };
 
 export type SyncRun = { profileName: string; startedAt: number; finishedAt?: number; steps: SyncStepRun[] };
 
-type StepResult = Pick<SyncStepRun, "status" | "command" | "output" | "error">;
+type StepResult = Pick<SyncStepRun, "status" | "command" | "output" | "error" | "failedAccounts">;
 
 // In memory only: a sync belongs to this session, and other machines stay
 // usable while one runs.
@@ -41,7 +49,11 @@ type RunnerStep = Extract<SyncStep, { kind: "agent" | "connector" }>;
 // Mirrors SYNC_TIMEOUT in agent_sync.rs and CONNECTOR_TIMEOUT in connectors.rs.
 const TIMEOUT_MINUTES: Record<RunnerStep["kind"], number> = { agent: 15, connector: 2 };
 
-function runOnMachine(step: RunnerStep, host: string | undefined, onLine: (line: string) => void): Promise<AgentSyncOutcome> {
+function runOnMachine(
+  step: RunnerStep,
+  host: string | undefined,
+  onLine: (line: string) => void,
+): Promise<AgentSyncOutcome & Partial<ConnectorSyncOutcome>> {
   const runId = crypto.randomUUID();
   return step.kind === "agent"
     ? runAgentSyncStep(runId, host, stepRequest(step), onLine)
@@ -56,13 +68,37 @@ async function runCommand(step: RunnerStep, host: string | undefined, onLine: (l
       status: "failed",
       command: outcome.command,
       output: outcome.output,
-      error: outcome.timedOut
-        ? `Stopped after ${TIMEOUT_MINUTES[step.kind]} minutes without finishing`
-        : `Exited with status ${outcome.exitCode ?? "unknown"}`,
+      failedAccounts: outcome.failedAccounts,
+      error:
+        outcome.error ??
+        (outcome.timedOut
+          ? `Stopped after ${TIMEOUT_MINUTES[step.kind]} minutes without finishing`
+          : `Exited with status ${outcome.exitCode ?? "unknown"}`),
     };
   } catch (err) {
     return { status: "failed", command: step.command, error: parseError(err) };
   }
+}
+
+// A connector step planned for a Claude Code that a pin step of this sync
+// installs must not run when that step was left out or failed: an older
+// Claude Code could not put back an entry the step replaces.
+function missingPin(step: SyncStep, steps: SyncStepRun[]): StepResult | null {
+  if (step.kind !== "connector" || step.claudePin === undefined) return null;
+  const pinned = steps.some(
+    ({ step: s, status }) =>
+      s.kind === "agent" && s.agentId === "claude" && s.rule.kind === "pinned" && s.rule.version === step.claudePin && status === "done",
+  );
+  if (pinned) return null;
+  return {
+    status: "failed",
+    command: step.command,
+    error: `Claude Code ${step.claudePin} was not installed in this sync, so ${step.connector.name} was not changed`,
+  };
+}
+
+function retryStep({ step, failedAccounts }: SyncStepRun): SyncStep {
+  return step.kind === "connector" && failedAccounts ? { ...step, accounts: failedAccounts } : step;
 }
 
 async function runAutoUpdater(step: Extract<SyncStep, { kind: "auto-updater" }>, hostKey: string, host: string | undefined): Promise<StepResult> {
@@ -118,9 +154,10 @@ export const useMachineSync = create<State>((set, get) => {
         const { step } = run.steps[index];
         updateStep(hostKey, token, index, { status: "running", lastLine: undefined, error: undefined, output: undefined });
         const result =
-          step.kind === "auto-updater"
+          missingPin(step, run.steps) ??
+          (step.kind === "auto-updater"
             ? await runAutoUpdater(step, hostKey, host)
-            : await runCommand(step, host, (line) => updateStep(hostKey, token, index, { lastLine: line }));
+            : await runCommand(step, host, (line) => updateStep(hostKey, token, index, { lastLine: line })));
         updateStep(hostKey, token, index, result);
       }
     } finally {
@@ -148,7 +185,7 @@ export const useMachineSync = create<State>((set, get) => {
       const run = get().runs[hostKey];
       if (!run) return;
       const retried = (s: SyncStepRun) => s.status === "failed" && (stepId === undefined || s.step.id === stepId);
-      const steps = run.steps.map((s): SyncStepRun => (retried(s) ? { step: s.step, status: "queued" } : s));
+      const steps = run.steps.map((s): SyncStepRun => (retried(s) ? { step: retryStep(s), status: "queued" } : s));
       set({ runs: { ...get().runs, [hostKey]: { ...run, steps, startedAt: Date.now(), finishedAt: undefined } } });
       await runQueued(hostKey, host, tokenFor(hostKey));
     },

@@ -8,7 +8,6 @@ import {
   deleteConnectorSecret,
   readMachineConnectors,
   removeConnector,
-  setConnectorSecret,
   updateConnectorSecrets,
 } from "./connectorIpc";
 import { emptyConnector, type ConnectorDefinition } from "./connectors";
@@ -39,7 +38,7 @@ describe("connector IPC", () => {
 
   it("stores a secret with the definition it is bound to, deletes and checks secrets by name", async () => {
     invoke.mockResolvedValue(undefined);
-    await setConnectorSecret(GITHUB, "A", "ghp_x");
+    await updateConnectorSecrets(GITHUB, { A: "ghp_x" }, []);
     expect(invoke).toHaveBeenCalledWith("set_connector_secret", { connector: GITHUB, key: "A", value: "ghp_x" });
     await deleteConnectorSecret("github", "A");
     expect(invoke).toHaveBeenLastCalledWith("delete_connector_secret", { connector: "github", key: "A" });

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type ComponentProps } from "react";
 import { Layers, MoreHorizontal, Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
@@ -35,13 +35,23 @@ type Props = {
   machineNames: string[];
   catalog: ConnectorDefinition[];
   onSave: (profile: MachineProfile) => Promise<void>;
-  onSaveConnector: (connector: ConnectorDefinition, values: Record<string, string>, removed: string[]) => Promise<void>;
+  onSaveConnector: (connector: ConnectorDefinition) => Promise<void>;
+  onSaveConnectorSecrets: ComponentProps<typeof ConnectorDialog>["onSaveSecrets"];
   onDelete: () => void;
 };
 
 type ConnectorEdit = { seq: number; connector?: ConnectorDefinition };
 
-export function ProfileEditor({ profile, others, machineNames, catalog, onSave, onSaveConnector, onDelete }: Props) {
+export function ProfileEditor({
+  profile,
+  others,
+  machineNames,
+  catalog,
+  onSave,
+  onSaveConnector,
+  onSaveConnectorSecrets,
+  onDelete,
+}: Props) {
   const [draft, setDraft] = useState(profile);
   const [saving, setSaving] = useState(false);
   const [editing, setEditing] = useState<ConnectorEdit | null>(null);
@@ -57,8 +67,8 @@ export function ProfileEditor({ profile, others, machineNames, catalog, onSave, 
     setDraft((d) => (d.connectors.some((c) => c.name === name) ? d : { ...d, connectors: [...d.connectors, { name }] }));
   }
 
-  async function saveConnector(connector: ConnectorDefinition, values: Record<string, string>, removed: string[]) {
-    await onSaveConnector(connector, values, removed);
+  async function saveConnector(connector: ConnectorDefinition) {
+    await onSaveConnector(connector);
     addConnector(connector.name);
   }
   const claudePinned = draft.agents.some((a) => a.agentId === "claude" && a.rule.kind === "pinned");
@@ -262,6 +272,7 @@ export function ProfileEditor({ profile, others, machineNames, catalog, onSave, 
           initial={editing.connector}
           catalog={catalog}
           onSave={saveConnector}
+          onSaveSecrets={onSaveConnectorSecrets}
         />
       )}
 

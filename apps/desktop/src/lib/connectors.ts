@@ -188,7 +188,7 @@ export function connectorInstallPlan(def: ConnectorDefinition, claudeVersion: st
   return { kind: "legacy", command };
 }
 
-export const MASK = "••••";
+const MASK = "••••";
 
 // The same rules as commands/connectors.rs, checked against
 // packages/shared/src/fixtures/connectorMasking.json on both sides.
@@ -197,13 +197,13 @@ function isCredentialName(name: string): boolean {
   return (
     ["auth", "pwd", "pass"].includes(n) ||
     n.endsWith("key") ||
-    ["token", "secret", "passw", "credential", "bearer", "authorization"].some((w) => n.includes(w))
+    ["token", "secret", "passw", "credential", "bearer", "authorization", "cookie"].some((w) => n.includes(w))
   );
 }
 
 // Masks the userinfo and every query value of a URL; anything else is kept as
 // written, so the result compares equal with the one Rust returns.
-export function maskUrl(value: string): string {
+function maskUrl(value: string): string {
   if (!/^[A-Za-z][A-Za-z0-9+.-]*:\/\//.test(value)) return value;
   const start = value.indexOf("://") + 3;
   const found = value.slice(start).search(/[/?#]/);
@@ -229,12 +229,28 @@ export function maskUrl(value: string): string {
   return value.slice(0, start) + authority + rest;
 }
 
+function isHeaderFlag(arg: string): boolean {
+  return arg === "--header" || arg === "-H";
+}
+
+// `Name: value`, its value masked when the name is credential-like.
+function maskHeader(header: string): string {
+  const colon = header.indexOf(":");
+  if (colon === -1) return header;
+  const name = header.slice(0, colon);
+  const rest = header.slice(colon + 1);
+  const value = rest.trimStart();
+  if (!HEADER_NAME_PATTERN.test(name) || !isCredentialName(name) || !value.trim()) return header;
+  return `${name}:${rest.slice(0, rest.length - value.length)}${MASK}`;
+}
+
 function maskArg(arg: string): string {
   const eq = arg.indexOf("=");
   if (eq !== -1) {
     const name = arg.slice(0, eq);
     const value = arg.slice(eq + 1);
     if (/^[A-Za-z0-9_.-]+$/.test(name)) {
+      if (isHeaderFlag(name)) return `${name}=${maskHeader(value)}`;
       return `${name}=${isCredentialName(name) && value ? MASK : maskUrl(value)}`;
     }
   }
@@ -242,14 +258,20 @@ function maskArg(arg: string): string {
 }
 
 // Masks what looks like a credential in a server's arguments: the value of a
-// credential-named --flag=value, --flag value or NAME=value, and the userinfo
-// and query values of a URL.
-export function maskArgs(args: string[]): string[] {
+// credential-named --flag=value, --flag value or NAME=value, of a
+// credential-named header after --header or -H, and the userinfo and query
+// values of a URL.
+function maskArgs(args: string[]): string[] {
   let maskNext = false;
+  let headerNext = false;
   return args.map((arg) => {
-    const masked = maskNext && !arg.startsWith("-");
+    const [secret, header] = [maskNext, headerNext];
+    maskNext = headerNext = false;
+    if (!arg.startsWith("-") && secret) return MASK;
+    if (!arg.startsWith("-") && header) return maskHeader(arg);
     maskNext = arg.startsWith("-") && !arg.includes("=") && isCredentialName(arg);
-    return masked ? MASK : maskArg(arg);
+    headerNext = isHeaderFlag(arg);
+    return maskArg(arg);
   });
 }
 

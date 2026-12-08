@@ -42,6 +42,7 @@ beforeAll(() => {
 function setup(props: Partial<Parameters<typeof ProfileEditor>[0]> = {}) {
   const onSave = vi.fn().mockResolvedValue(undefined);
   const onSaveConnector = vi.fn().mockResolvedValue(undefined);
+  const onSaveConnectorSecrets = vi.fn().mockResolvedValue(undefined);
   const onDelete = vi.fn();
   ipc.connectorSecretsStatus.mockResolvedValue({ GITHUB_TOKEN: "stored" });
   render(
@@ -52,11 +53,12 @@ function setup(props: Partial<Parameters<typeof ProfileEditor>[0]> = {}) {
       catalog={[GITHUB, SENTRY]}
       onSave={onSave}
       onSaveConnector={onSaveConnector}
+      onSaveConnectorSecrets={onSaveConnectorSecrets}
       onDelete={onDelete}
       {...props}
     />,
   );
-  return { onSave, onSaveConnector, onDelete, user: userEvent.setup() };
+  return { onSave, onSaveConnector, onSaveConnectorSecrets, onDelete, user: userEvent.setup() };
 }
 
 describe("ProfileEditor", () => {
@@ -151,7 +153,7 @@ describe("ProfileEditor", () => {
   });
 
   it("creates a catalog entry with its secret and adds it to the profile", async () => {
-    const { onSaveConnector, user } = setup();
+    const { onSaveConnector, onSaveConnectorSecrets, user } = setup();
     await user.click(screen.getByRole("button", { name: "Add from catalog" }));
     await user.click(screen.getByRole("menuitem", { name: "New connector…" }));
     const dialog = screen.getByRole("dialog", { name: "New connector" });
@@ -164,21 +166,39 @@ describe("ProfileEditor", () => {
     expect(within(dialog).getByRole("alert")).toHaveTextContent("Enter a value for LINEAR_KEY");
     await user.type(within(dialog).getByLabelText("Value of LINEAR_KEY"), "lin_secret");
     await user.click(within(dialog).getByRole("button", { name: "Add connector" }));
-    expect(onSaveConnector).toHaveBeenCalledWith(
-      { ...emptyConnector(), name: "linear", command: "npx", args: ["-y", "linear-mcp"], envVars: ["LINEAR_KEY"], auth: "secret" },
-      { LINEAR_KEY: "lin_secret" },
-      [],
-    );
+    const linear = {
+      ...emptyConnector(),
+      name: "linear",
+      command: "npx",
+      args: ["-y", "linear-mcp"],
+      envVars: ["LINEAR_KEY"],
+      auth: "secret",
+    };
+    expect(onSaveConnector).toHaveBeenCalledWith(linear);
+    expect(onSaveConnectorSecrets).toHaveBeenCalledWith(linear, { LINEAR_KEY: "lin_secret" }, []);
     expect(screen.getByRole("row", { name: /linear/ })).toBeInTheDocument();
   });
 
   it("edits a catalog entry and keeps a stored secret when its value is left empty", async () => {
-    const { onSaveConnector, user } = setup();
+    const { onSaveConnector, onSaveConnectorSecrets, user } = setup();
     await user.click(screen.getByRole("button", { name: "Edit github" }));
     const dialog = screen.getByRole("dialog", { name: "Edit github" });
     expect(within(dialog).getByLabelText("Name")).toBeDisabled();
     expect(await within(dialog).findByPlaceholderText("Stored in the keychain")).toHaveValue("");
     await user.click(within(dialog).getByRole("button", { name: "Save connector" }));
-    expect(onSaveConnector).toHaveBeenCalledWith(GITHUB, {}, []);
+    expect(onSaveConnector).toHaveBeenCalledWith(GITHUB);
+    expect(onSaveConnectorSecrets).toHaveBeenCalledWith(GITHUB, {}, []);
+  });
+
+  it("adds a new connector to the profile once its catalog entry is saved, even if storing its secrets fails", async () => {
+    const { user } = setup({ onSaveConnectorSecrets: vi.fn().mockRejectedValue(new Error("The keychain is locked")) });
+    await user.click(screen.getByRole("button", { name: "Add from catalog" }));
+    await user.click(screen.getByRole("menuitem", { name: "New connector…" }));
+    const dialog = screen.getByRole("dialog", { name: "New connector" });
+    await user.type(within(dialog).getByLabelText("Name"), "linear");
+    await user.type(within(dialog).getByLabelText("Command"), "npx");
+    await user.click(within(dialog).getByRole("button", { name: "Add connector" }));
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent("couldn't store its secrets");
+    expect(screen.getByRole("row", { name: /linear/, hidden: true })).toBeInTheDocument();
   });
 });

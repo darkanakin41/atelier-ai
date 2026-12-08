@@ -9,7 +9,6 @@ type Props = {
   className?: string;
 };
 
-/** A row of label / value / detail cells in one bordered strip. */
 export function StatStrip({ items, stale, className }: Props) {
   return (
     <dl

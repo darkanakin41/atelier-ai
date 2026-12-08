@@ -1,4 +1,4 @@
-import { AGENTS, type AgentId } from "@/lib/agents";
+import { agentLabel, type AgentId } from "@/lib/agents";
 import {
   agentDocsUrl,
   pinDisablesAutoUpdater,
@@ -36,13 +36,14 @@ export type DriftItem =
       accounts: ConnectorAccountTarget[];
       fields: string[];
       claudeVersion: string | null;
+      claudePin?: string;
       blocked: string | null;
     }
   | { kind: "connector-sign-in"; name: string; transport: string; configDirs: string[] }
   | { kind: "connector-extra"; installed: InstalledConnector; configDirs: string[]; inCatalog: boolean };
 
 // replace: the account has another entry under the connector's name.
-type ConnectorAccountTarget = { configDir: string; replace: boolean };
+export type ConnectorAccountTarget = { configDir: string; replace: boolean };
 
 export type SyncStep =
   | {
@@ -61,6 +62,9 @@ export type SyncStep =
       connector: ConnectorDefinition;
       accounts: ConnectorAccountTarget[];
       claudeVersion: string | null;
+      // The version a pin step of the same sync must install first: the plan
+      // relies on it.
+      claudePin?: string;
       title: string;
       command: string;
     };
@@ -84,7 +88,8 @@ type DriftInput = {
   connectors?: AccountConnectors[];
 };
 
-type ClaudeState = { version: string | null; blocked: string | null };
+// pin: the pinned version the sync installs before the connector steps.
+type ClaudeState = { version: string | null; blocked: string | null; pin?: string };
 
 const AUTO_UPDATER_AGENT: AgentId = "claude";
 
@@ -117,24 +122,39 @@ function autoUpdaterDrift({ profile, accountDirs, autoUpdater }: DriftInput): Dr
 // Claude Code the same sync installs as Latest or Stable, so a new one.
 function claudeState(profile: MachineProfile, agents: MachineAgentRow[]): ClaudeState {
   const wanted = profile.agents.find((a) => a.agentId === AUTO_UPDATER_AGENT);
-  if (wanted?.rule.kind === "pinned") return { version: wanted.rule.version, blocked: null };
   const row = agents.find((r) => r.id === AUTO_UPDATER_AGENT);
+  if (wanted?.rule.kind === "pinned") {
+    const { version } = wanted.rule;
+    return row?.installed && row.version === version ? { version, blocked: null } : { version, blocked: null, pin: version };
+  }
   if (row?.installed) return { version: row.version, blocked: null };
   if (wanted) return { version: null, blocked: null };
   return { version: null, blocked: "Install Claude Code on this machine first" };
 }
 
+// An older Claude Code puts a replaced entry back with `claude mcp add`,
+// which would take its env and header values as arguments: sync refuses it.
+function planBlock(def: ConnectorDefinition, claudeVersion: string | null, replacesValues: boolean): string | null {
+  const plan = connectorInstallPlan(def, claudeVersion);
+  if (plan.kind === "blocked") return plan.reason;
+  if (plan.kind === "legacy" && replacesValues) {
+    return `The ${def.name} entry there now has env or header values Claude Code ${claudeVersion} couldn't put back should the update fail. Update Claude Code, then sync again.`;
+  }
+  return null;
+}
+
 function connectorDrift(def: ConnectorDefinition, accounts: AccountConnectors[], claude: ClaudeState): DriftItem | null {
   const targets: ConnectorAccountTarget[] = [];
   const fields = new Set<string>();
+  let replacesValues = false;
   for (const account of accounts) {
     const found = account.servers.find((s) => s.name === def.name);
     const differs = found ? connectorDiffers(def, found) : [];
     differs.forEach((f) => fields.add(f));
     if (!found || differs.length > 0) targets.push({ configDir: account.configDir, replace: !!found });
+    if (found && differs.length > 0 && found.envKeys.length + found.headerKeys.length > 0) replacesValues = true;
   }
   if (targets.length > 0) {
-    const plan = connectorInstallPlan(def, claude.version);
     return {
       kind: "connector",
       state: targets.some((t) => t.replace) ? "differs" : "missing",
@@ -142,7 +162,8 @@ function connectorDrift(def: ConnectorDefinition, accounts: AccountConnectors[],
       accounts: targets,
       fields: [...fields],
       claudeVersion: claude.version,
-      blocked: claude.blocked ?? (plan.kind === "blocked" ? plan.reason : null),
+      ...(claude.pin === undefined ? {} : { claudePin: claude.pin }),
+      blocked: claude.blocked ?? planBlock(def, claude.version, replacesValues),
     };
   }
   if (def.auth !== "oauth") return null;
@@ -255,6 +276,7 @@ function connectorStep(item: Extract<DriftItem, { kind: "connector" }>): SyncSte
     connector: item.connector,
     accounts: item.accounts,
     claudeVersion: item.claudeVersion,
+    ...(item.claudePin === undefined ? {} : { claudePin: item.claudePin }),
     title: `${item.state === "missing" ? "Add" : "Update"} connector ${name}${where}`,
     command: replace ? `claude mcp remove ${name} --scope user, then ${plan.command}` : plan.command,
   };
@@ -276,7 +298,7 @@ function itemStep(item: DriftItem, platform: SyncPlatform): SyncStep | null {
     };
   }
   if (item.kind !== "missing" && item.kind !== "version") return null;
-  const label = AGENTS[item.agentId].label;
+  const label = agentLabel(item.agentId);
   if (item.kind === "missing") {
     return agentStep(item.agentId, "install", item.rule, platform, `Install ${label} (${ruleLabel(item.rule)})`);
   }
@@ -295,7 +317,7 @@ export function driftSteps(items: DriftItem[], platform: SyncPlatform): SyncStep
 }
 
 export function updateStep(agentId: AgentId, rule: AgentVersionRule, platform: SyncPlatform): SyncStep | null {
-  return agentStep(agentId, "update", rule, platform, `Update ${AGENTS[agentId].label} (${ruleLabel(rule)})`);
+  return agentStep(agentId, "update", rule, platform, `Update ${agentLabel(agentId)} (${ruleLabel(rule)})`);
 }
 
 export function stepRequest(step: Extract<SyncStep, { kind: "agent" }>): AgentSyncRequest {
@@ -346,7 +368,7 @@ export function driftRowText(item: DriftItem): { section: string; title: string;
     case "missing":
       return {
         section: "Agent",
-        title: AGENTS[item.agentId].label,
+        title: agentLabel(item.agentId),
         detail: `Not installed · profile wants ${ruleLabel(item.rule)}`,
         status: "Missing",
       };
@@ -354,7 +376,7 @@ export function driftRowText(item: DriftItem): { section: string; title: string;
       const target = item.rule.kind === "pinned" ? item.rule.version : ruleLabel(item.rule);
       return {
         section: "Agent",
-        title: AGENTS[item.agentId].label,
+        title: agentLabel(item.agentId),
         detail: `${item.installed ?? "Unknown version"} → ${target}`,
         status: "Update",
       };
@@ -362,7 +384,7 @@ export function driftRowText(item: DriftItem): { section: string; title: string;
     case "extra":
       return {
         section: "Agent",
-        title: AGENTS[item.agentId].label,
+        title: agentLabel(item.agentId),
         detail: `Installed${item.version ? ` ${item.version}` : ""} · not in profile`,
         status: "Not in profile",
       };
@@ -391,7 +413,7 @@ export function reviewNote(item: DriftItem, machineName: string): { key: string;
       return item.manual
         ? {
             key: `agent:${item.agentId}`,
-            title: `${AGENTS[item.agentId].label} needs a manual install`,
+            title: `${agentLabel(item.agentId)} needs a manual install`,
             detail: `Atelier has no installer it can run here. Follow ${agentDocsUrl(item.agentId)}`,
           }
         : null;

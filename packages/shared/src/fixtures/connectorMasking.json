@@ -15,7 +15,16 @@
       "out": ["--url=https://••••@h.dev/mcp?token=••••&x=••••"]
     },
     { "in": ["mcp-remote", "https://mcp.dev/sse?key=abc#frag"], "out": ["mcp-remote", "https://mcp.dev/sse?key=••••#frag"] },
-    { "in": ["postgres://admin:hunter2@db:5432/app"], "out": ["postgres://••••@db:5432/app"] }
+    { "in": ["postgres://admin:hunter2@db:5432/app"], "out": ["postgres://••••@db:5432/app"] },
+    { "in": ["--header", "Authorization: Bearer xyz"], "out": ["--header", "Authorization: ••••"] },
+    { "in": ["-H", "X-Api-Key: abc"], "out": ["-H", "X-Api-Key: ••••"] },
+    { "in": ["--header=Authorization: Bearer xyz"], "out": ["--header=Authorization: ••••"] },
+    { "in": ["--header", "Cookie:session=1"], "out": ["--header", "Cookie:••••"] },
+    { "in": ["--header", "Accept: text/event-stream"], "out": ["--header", "Accept: text/event-stream"] },
+    { "in": ["--header", "Authorization:  "], "out": ["--header", "Authorization:  "] },
+    { "in": ["-H", "--token", "t"], "out": ["-H", "--token", "••••"] },
+    { "in": ["Authorization: Bearer xyz"], "out": ["Authorization: Bearer xyz"] },
+    { "in": ["--cookie", "sid=1"], "out": ["--cookie", "••••"] }
   ],
   "urls": [
     { "in": "https://mcp.sentry.dev/mcp", "out": "https://mcp.sentry.dev/mcp" },

@@ -8,8 +8,6 @@ import {
   connectorInstallPlan,
   connectorTarget,
   emptyConnector,
-  maskArgs,
-  maskUrl,
   normalizeConnectors,
   sameTarget,
   secretChanges,
@@ -229,8 +227,14 @@ describe("connectorDiffers", () => {
 
 describe("masking", () => {
   it("agrees with the samples the Rust side checks", () => {
-    for (const { in: input, out } of masking.args) expect(maskArgs(input)).toEqual(out);
-    for (const { in: input, out } of masking.urls) expect(maskUrl(input)).toBe(out);
+    for (const { in: input, out } of masking.args) {
+      const def = { ...playwright, args: input };
+      expect(connectorDiffers(def, installed(def, { args: out })), input.join(" ")).toEqual([]);
+    }
+    for (const { in: input, out } of masking.urls) {
+      const def = { ...sentry, url: input };
+      expect(connectorDiffers(def, installed(def, { url: out })), input).toEqual([]);
+    }
   });
 });
 

@@ -2,8 +2,9 @@ use crate::commands::agents::{hide_window, INSTALL_DIRS};
 use crate::commands::claude_config_dir::{local_config_home, profile_dir, remote_config_home};
 use crate::commands::id_validation::is_safe_id;
 use crate::commands::remote_file::write_remote_file;
-use crate::commands::ssh::{shell_quote, ssh_exec, ssh_run};
+use crate::commands::ssh::{ensure_registered_host, shell_quote, ssh_exec_opts, ssh_run};
 use crate::AppError;
+use base64::{engine::general_purpose::STANDARD, Engine};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use std::collections::{HashMap, VecDeque};
@@ -94,17 +95,17 @@ impl AgentSyncOutcome {
         Self { command, exit_code, timed_out, output }
     }
 
-    #[cfg(test)]
+    #[cfg(all(test, unix))]
     pub(crate) fn exit_code(&self) -> Option<i32> {
         self.exit_code
     }
 
-    #[cfg(test)]
+    #[cfg(all(test, unix))]
     pub(crate) fn command(&self) -> &str {
         &self.command
     }
 
-    #[cfg(test)]
+    #[cfg(all(test, unix))]
     pub(crate) fn output(&self) -> &str {
         &self.output
     }
@@ -177,27 +178,43 @@ fn windows_script(command: &str) -> String {
     format!("$env:Path = \"{dirs}\" + $env:Path; {command}")
 }
 
-/// The ssh argument for a remote step. The script runs in `sh` so a fish or
-/// csh login shell still parses it, with the PATH the user's interactive
-/// login shell sets, as agent detection sees it, so an npm or nvm install
-/// resolves. Killing the local ssh client leaves the remote side running, so
-/// GNU `timeout`, where the host has it, kills the remote process group. A
-/// tty (`ssh -tt`) would hang the remote side up too, but it would echo the
-/// stdin payload, which carries connector secrets.
+/// The ssh argument for a remote step. The login shell may be fish or csh,
+/// so all it parses is `sh -c '<decoder>'` with no backslash or nested quote;
+/// the step travels base64-encoded and runs in `sh`. It first takes the PATH
+/// the user's interactive login shell sets, as agent detection sees it, so an
+/// npm or nvm install resolves; a marker skips rc-file noise, and a value
+/// whose entries are not all absolute keeps the plain PATH. Killing the local
+/// ssh client leaves the remote side running, so `timeout`, where the host
+/// has it, kills the remote step: GNU `timeout` kills its whole process
+/// group, BusyBox `timeout` only the step's shell. A tty (`ssh -tt`) would
+/// hang the remote side up too, but it would echo the stdin payload, which
+/// carries connector secrets.
 pub(crate) fn remote_step_command(command: &str, timeout: Duration) -> String {
-    let login_path = "p=\"$(\"$SHELL\" -l -i -c 'printf \"%s\\n\" \"$PATH\"' </dev/null 2>/dev/null | tail -n 1)\"; \
-                      if [ -n \"$p\" ]; then PATH=\"$p\"; fi; ";
+    let login_path = "p=\"$(\"$SHELL\" -l -i -c 'printf \"ATELIER_PATH=%s\\n\" \"$PATH\"' </dev/null 2>/dev/null \
+                      | sed -n 's/^ATELIER_PATH=//p' | tail -n 1)\"; \
+                      case \"$p\" in /*) case \":$p\" in *:[!/:]*) ;; *) PATH=\"$p\" ;; esac ;; esac; ";
     let script = shell_quote(&format!("{login_path}{}", posix_script(command)));
     let limit = (timeout + REMOTE_GRACE).as_secs();
     let guarded = format!(
         "if command -v timeout >/dev/null 2>&1; then exec timeout -s KILL {limit} sh -c {script}; fi; exec sh -c {script}"
     );
-    format!("sh -c {}", shell_quote(&guarded))
+    let encoded = STANDARD.encode(guarded);
+    format!(
+        "sh -c 'b={encoded}; s=\"$(printf %s \"$b\" | base64 -d 2>/dev/null || printf %s \"$b\" | base64 -D 2>/dev/null \
+         || printf %s \"$b\" | openssl base64 -d -A)\" && exec sh -c \"$s\"'"
+    )
+}
+
+/// A sync step runs in its own process group, where an ssh password prompt
+/// on the terminal would stop the step until the timeout, and in the app
+/// nothing could answer it: `BatchMode=yes` fails fast instead.
+pub(crate) fn remote_step_process(host: &str, command: &str, timeout: Duration) -> Command {
+    ssh_exec_opts(host, &remote_step_command(command, timeout), &["-o", "BatchMode=yes"])
 }
 
 fn step_process(host: Option<&str>, command: &str) -> Command {
     match host {
-        Some(host) => ssh_exec(host, &remote_step_command(command, SYNC_TIMEOUT)),
+        Some(host) => remote_step_process(host, command, SYNC_TIMEOUT),
         None if cfg!(target_os = "windows") => {
             let mut cmd = Command::new("powershell.exe");
             cmd.args(["-NoLogo", "-NoProfile", "-NonInteractive", "-Command", &windows_script(command)]);
@@ -401,6 +418,7 @@ pub async fn run_agent_sync_step(
     if !is_safe_id(&run_id) {
         return Err("Invalid sync run id".to_string());
     }
+    ensure_registered_host(host.as_deref())?;
     let platform = if host.is_none() && cfg!(target_os = "windows") { Platform::Windows } else { Platform::Posix };
     let command = recipe_command(&step, platform)?;
     tauri::async_runtime::spawn_blocking(move || {
@@ -430,6 +448,7 @@ pub async fn set_claude_auto_updater(
     if host.is_some() && profile_dir(config_dir.as_deref()).is_some_and(|dir| !dir.starts_with('/')) {
         return Err(AppError::parse("A remote account folder must be an absolute path"));
     }
+    ensure_registered_host(host.as_deref()).map_err(AppError::parse)?;
     tauri::async_runtime::spawn_blocking(move || match host {
         None => set_local_auto_updater(config_dir.as_deref(), disabled),
         Some(host) => {
@@ -542,23 +561,38 @@ mod tests {
     }
 
     #[test]
-    fn a_remote_step_runs_through_sh_over_ssh() {
+    fn a_remote_step_runs_through_sh_over_ssh_without_prompting() {
         let cmd = step_process(Some("forge"), "claude update");
         let args: Vec<String> = cmd.get_args().map(|a| a.to_string_lossy().into_owned()).collect();
         assert_eq!(cmd.get_program(), "ssh");
+        let batch = args.iter().position(|a| a == "BatchMode=yes").expect("BatchMode=yes present");
+        assert!(batch < args.iter().position(|a| a == "BatchMode=no").unwrap());
         let host_at = args.iter().position(|a| a == "--").unwrap() + 1;
         assert_eq!(args[host_at], "forge");
         assert_eq!(args[host_at + 1], remote_step_command("claude update", SYNC_TIMEOUT));
     }
 
+    fn decoded_step(remote: &str) -> String {
+        let encoded = remote.strip_prefix("sh -c 'b=").unwrap().split(';').next().unwrap();
+        String::from_utf8(STANDARD.decode(encoded).unwrap()).unwrap()
+    }
+
     #[test]
     fn a_remote_step_takes_the_login_shell_path_and_a_remote_time_limit() {
-        let remote = remote_step_command("claude update", Duration::from_secs(60));
-        assert!(remote.starts_with("sh -c '"));
-        assert!(remote.contains("exec timeout -s KILL 70 sh -c"));
-        assert!(remote.contains("$SHELL"));
-        assert!(remote.contains(" -l -i -c "));
-        assert!(remote.contains("claude update"));
+        let step = decoded_step(&remote_step_command("claude update", Duration::from_secs(60)));
+        assert!(step.contains("exec timeout -s KILL 70 sh -c"));
+        assert!(step.contains("$SHELL"));
+        assert!(step.contains(" -l -i -c "));
+        assert!(step.contains("claude update"));
+    }
+
+    #[test]
+    fn the_login_shell_parses_one_single_quoted_span_without_backslashes() {
+        let remote = remote_step_command("atelier-fake-agent \"it's\" \\ done", Duration::from_secs(60));
+        assert!(remote.starts_with("sh -c '") && remote.ends_with('\''));
+        assert_eq!(remote.matches('\'').count(), 2);
+        assert!(!remote.contains('\\'));
+        assert!(!remote.contains('\n'));
     }
 
     #[cfg(unix)]
@@ -576,8 +610,39 @@ mod tests {
         std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).unwrap();
     }
 
-    /// Runs the remote command as the remote login shell would, with a fake
-    /// `$SHELL` whose PATH holds a tool the plain PATH lacks.
+    /// A fake `$SHELL` that runs its `-c` script with a PATH holding a tool
+    /// the plain PATH lacks, between the noise rc files print.
+    #[cfg(unix)]
+    fn fake_login_shell(dir: &Path, login_path: &str) -> PathBuf {
+        let shell = dir.join("fake-shell");
+        executable(
+            &shell,
+            &format!("#!/bin/sh\necho 'motd noise'\nPATH='{login_path}' /bin/sh -c \"$4\"\necho 'logout junk'\n"),
+        );
+        shell
+    }
+
+    #[cfg(unix)]
+    fn run_remote_step(
+        login: &str,
+        dir: &Path,
+        shell: &Path,
+        command: &str,
+        stdin: Option<Vec<u8>>,
+    ) -> (StreamOutcome, Vec<String>) {
+        let mut cmd = Command::new(login);
+        cmd.arg("-c")
+            .arg(remote_step_command(command, Duration::from_secs(30)))
+            .env("SHELL", shell)
+            .env("HOME", dir)
+            .env("PATH", "/usr/bin:/bin");
+        let mut lines = Vec::new();
+        let outcome = run_streaming(cmd, stdin, Duration::from_secs(20), |l| lines.push(l.to_string())).unwrap();
+        (outcome, lines)
+    }
+
+    /// Runs the remote command as each login shell found here would, since
+    /// sshd hands it to the user's login shell, which may be fish or csh.
     #[cfg(unix)]
     #[test]
     fn a_remote_step_resolves_a_binary_only_the_login_shell_path_has() {
@@ -585,32 +650,55 @@ mod tests {
         let bin = dir.join("bin");
         std::fs::create_dir(&bin).unwrap();
         executable(&bin.join("atelier-fake-agent"), "#!/bin/sh\necho \"agent ran with '$1'\"\n");
+        let shell = fake_login_shell(&dir, &format!("{}:/usr/bin:/bin", bin.display()));
+        let logins = ["/bin/sh", "bash", "zsh", "fish", "csh", "tcsh"];
+        let available: Vec<&str> =
+            logins.into_iter().filter(|login| Command::new(login).arg("-c").arg("true").output().is_ok()).collect();
+        assert!(available.contains(&"/bin/sh"));
+        for login in available {
+            let (outcome, lines) = run_remote_step(login, &dir, &shell, "atelier-fake-agent \"it's\"", None);
+            assert_eq!(outcome.exit_code, Some(0), "{login}: {lines:?}");
+            assert_eq!(lines, vec!["agent ran with 'it's'"], "{login}");
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_remote_step_leaves_stdin_to_the_step() {
+        let dir = scratch("stdin");
+        let shell = fake_login_shell(&dir, "/usr/bin:/bin");
+        let payload = b"{\"type\":\"stdio\"}\n".to_vec();
+        let (outcome, lines) = run_remote_step("sh", &dir, &shell, "cat", Some(payload));
+        assert_eq!(outcome.exit_code, Some(0));
+        assert_eq!(lines, vec!["{\"type\":\"stdio\"}"]);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_remote_step_keeps_the_plain_path_when_the_login_shell_path_is_not_a_path() {
+        let dir = scratch("garbage-path");
         let shell = dir.join("fake-shell");
-        executable(&shell, &format!("#!/bin/sh\necho 'motd noise'\necho '{}:/usr/bin:/bin'\n", bin.display()));
-        let mut cmd = Command::new("sh");
-        cmd.arg("-c")
-            .arg(remote_step_command("atelier-fake-agent \"it's\"", Duration::from_secs(30)))
-            .env("SHELL", &shell)
-            .env("HOME", &dir)
-            .env("PATH", "/usr/bin:/bin");
-        let mut lines = Vec::new();
-        let outcome = run_streaming(cmd, None, Duration::from_secs(20), |l| lines.push(l.to_string())).unwrap();
-        assert_eq!(outcome.exit_code, Some(0), "{lines:?}");
-        assert_eq!(lines, vec!["agent ran with 'it's'"]);
+        executable(&shell, "#!/bin/sh\necho 'ATELIER_PATH=/usr/bin:garbage here'\necho 'logout junk'\n");
+        let (outcome, lines) = run_remote_step("sh", &dir, &shell, "echo \"$PATH\"", None);
+        assert_eq!(outcome.exit_code, Some(0));
+        assert_eq!(lines, vec![format!("{h}/.local/bin:{h}/.opencode/bin:/usr/bin:/bin", h = dir.display())]);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_remote_step_ignores_what_the_login_shell_prints_around_the_path() {
+        let dir = scratch("noisy-path");
+        let shell = fake_login_shell(&dir, "/opt/tools/bin:/usr/bin:/bin");
+        let (outcome, lines) = run_remote_step("sh", &dir, &shell, "echo \"$PATH\"", None);
+        assert_eq!(outcome.exit_code, Some(0));
+        assert_eq!(lines, vec![format!("{h}/.local/bin:{h}/.opencode/bin:/opt/tools/bin:/usr/bin:/bin", h = dir.display())]);
     }
 
     #[cfg(unix)]
     #[test]
     fn a_remote_step_keeps_the_plain_path_when_the_login_shell_prints_nothing() {
         let dir = scratch("no-shell");
-        let mut cmd = Command::new("sh");
-        cmd.arg("-c")
-            .arg(remote_step_command("echo \"$PATH\"", Duration::from_secs(30)))
-            .env("SHELL", dir.join("missing-shell"))
-            .env("HOME", &dir)
-            .env("PATH", "/usr/bin:/bin");
-        let mut lines = Vec::new();
-        let outcome = run_streaming(cmd, None, Duration::from_secs(20), |l| lines.push(l.to_string())).unwrap();
+        let (outcome, lines) = run_remote_step("sh", &dir, &dir.join("missing-shell"), "echo \"$PATH\"", None);
         assert_eq!(outcome.exit_code, Some(0));
         assert_eq!(lines, vec![format!("{h}/.local/bin:{h}/.opencode/bin:/usr/bin:/bin", h = dir.display())]);
     }

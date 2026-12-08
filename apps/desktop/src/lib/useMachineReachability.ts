@@ -19,15 +19,31 @@ function without<T>(record: Record<string, T>, key: string): Record<string, T> {
   return next;
 }
 
+// Shared by every mounted instance: an SSH process cannot be cancelled, so a
+// host keeps one probe until it settles and later callers join that probe.
+const runningProbes = new Map<string, Promise<unknown>>();
+
+function sshProbe(host: string): Promise<unknown> {
+  const existing = runningProbes.get(host);
+  if (existing) return existing;
+  const ssh = readRemoteAccount(host);
+  runningProbes.set(host, ssh);
+  ssh.then(
+    () => runningProbes.delete(host),
+    () => runningProbes.delete(host),
+  );
+  return ssh;
+}
+
 // Probes each SSH host once over SSH; a host whose probe fails stays
-// unreachable until a retry succeeds. A host is never probed again while its
-// SSH process still runs, even after the wait for it timed out.
+// unreachable until a retry succeeds. A probe that outlives the timeout marks
+// the host unreachable, stays in `probing`, and its late result still counts.
 export function useMachineReachability(hosts: string[]) {
   const [reasons, setReasons] = useState<Record<string, string>>({});
   const [lastSeenAt, setLastSeenAt] = useState<Record<string, number>>({});
   const [inFlight, setInFlight] = useState<Record<string, true>>({});
   const mounted = useRef(true);
-  const running = useRef(new Set<string>());
+  const watching = useRef(new Set<string>());
   const settled = useRef(new Set<string>());
   const signature = hosts.join(",");
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -41,24 +57,22 @@ export function useMachineReachability(hosts: string[]) {
   }, []);
 
   const probe = useCallback((host: string) => {
-    if (running.current.has(host)) return;
-    running.current.add(host);
+    if (watching.current.has(host)) return;
+    watching.current.add(host);
     setInFlight((current) => ({ ...current, [host]: true }));
-    const ssh = readRemoteAccount(host);
-    ssh.then(
-      () => running.current.delete(host),
-      () => running.current.delete(host),
-    );
-    withTimeout(ssh, PROBE_TIMEOUT_MS)
+    const ssh = sshProbe(host);
+    const fail = (err: unknown) => {
+      if (mounted.current) setReasons((current) => ({ ...current, [host]: unreachableReason(err) }));
+    };
+    withTimeout(ssh, PROBE_TIMEOUT_MS).catch(fail);
+    ssh
       .then(() => {
         if (!mounted.current) return;
         setReasons((current) => without(current, host));
         setLastSeenAt((current) => ({ ...current, [host]: Date.now() }));
-      })
-      .catch((err: unknown) => {
-        if (mounted.current) setReasons((current) => ({ ...current, [host]: unreachableReason(err) }));
-      })
+      }, fail)
       .finally(() => {
+        watching.current.delete(host);
         settled.current.add(host);
         if (mounted.current) setInFlight((current) => without(current, host));
       });

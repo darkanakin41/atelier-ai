@@ -18,7 +18,6 @@ function restingLine({ status, turnMs, lastTurnMs }: Activity): { text: string; 
   return { text: "Waiting for a prompt" };
 }
 
-/** What a live session is doing now: the pending request, or its turn timing. */
 export function LiveSessionActivity({ session }: Props) {
   const { status, attention, waitingMs, background, scheduled } = session;
 

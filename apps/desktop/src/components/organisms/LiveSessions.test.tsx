@@ -216,6 +216,11 @@ describe("LiveSessions", () => {
     expect(props.onOpenMachines).toHaveBeenCalledTimes(1);
   });
 
+  it("disables Retry while the previous probe of that machine still runs", () => {
+    setup({ unreachable: [{ host: "nas", reason: "SSH timed out" }], probing: ["nas"] });
+    expect(within(screen.getByRole("alert")).getByRole("button", { name: "Still checking…" })).toBeDisabled();
+  });
+
   describe("compact", () => {
     it("drops the status, agent and running columns and moves actions into a menu", async () => {
       const user = userEvent.setup();

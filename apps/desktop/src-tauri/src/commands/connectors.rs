@@ -1,5 +1,5 @@
 use crate::commands::agent_sync::{
-    read_if_exists, remote_read_command, remote_step_command, run_streaming, AgentSyncOutcome, StreamOutcome,
+    read_if_exists, remote_read_command, remote_step_process, run_streaming, AgentSyncOutcome, StreamOutcome,
     SyncOutputLine, SYNC_OUTPUT_EVENT,
 };
 use crate::commands::agents::{hide_window, local_agent_path};
@@ -10,12 +10,13 @@ use crate::commands::connector_secrets::{
     delete_secret, load_secrets, secret_status, store_secret, Keychain, SecretStatus, SecretStore,
 };
 use crate::commands::id_validation::is_safe_id;
-use crate::commands::ssh::{shell_quote, ssh_exec, ssh_run};
+use crate::commands::ssh::{ensure_registered_host, shell_quote, ssh_run};
 use crate::commands::usage::{cat_forcing_newline, split_marked, ssh_capture, FILE_MARKER};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
 use std::collections::{HashMap, HashSet};
+use std::path::Path;
 use std::process::Command;
 use std::time::Duration;
 use tauri::{AppHandle, Emitter};
@@ -25,6 +26,9 @@ const ADD_JSON_MIN_VERSION: [u64; 3] = [2, 1, 327];
 const CONNECTOR_TIMEOUT: Duration = Duration::from_secs(2 * 60);
 const TAIL_LINES: usize = 40;
 const REDACTED: &str = "••••";
+/// A shorter value read back from an entry (a "1" in DEBUG=1) is not masked:
+/// it would garble the output and is unlikely to be a secret.
+const MIN_BACKED_UP_LEN: usize = 4;
 /// Set inside a Claude Code session. `claude mcp add-json` refuses to run
 /// nested, so the runner drops them even when Atelier itself was started
 /// from a Claude Code terminal.
@@ -75,7 +79,7 @@ pub struct ConnectorDefinition {
     auth: Auth,
 }
 
-#[derive(Deserialize, Debug, Clone)]
+#[derive(Deserialize, Serialize, Debug, Clone, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct AccountTarget {
     /// "" = the default ~/.claude account.
@@ -127,13 +131,39 @@ struct Invocation {
     stdin: Option<String>,
 }
 
+/// Puts back the entry a replace removed, should the new one fail to install.
+#[derive(Debug, PartialEq)]
+struct Restore {
+    invocation: Invocation,
+    /// The step's secrets, plus the entry's arguments and URL its command and
+    /// output may show.
+    redacted: Vec<String>,
+}
+
 /// One account's commands, in order.
 #[derive(Debug, PartialEq)]
 struct AccountRun {
-    config_dir: String,
+    target: AccountTarget,
     invocations: Vec<Invocation>,
-    /// Puts back the entry a replace removed, should the new one fail to install.
-    restore: Option<Invocation>,
+    restore: Option<Restore>,
+}
+
+/// A step's result. `failedAccounts` lists the accounts to run again, each
+/// with `replace` as its entry now stands; `error` is why a command couldn't
+/// start, when one couldn't.
+#[derive(Serialize, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct ConnectorOutcome {
+    #[serde(flatten)]
+    outcome: AgentSyncOutcome,
+    failed_accounts: Vec<AccountTarget>,
+    error: Option<String>,
+}
+
+struct Failure {
+    exit_code: Option<i32>,
+    timed_out: bool,
+    error: Option<String>,
 }
 
 fn is_valid_name(name: &str) -> bool {
@@ -330,7 +360,7 @@ fn remote_script(invocation: &Invocation, config_dir: &str) -> String {
 }
 
 fn remote_process(host: &str, invocation: &Invocation, config_dir: &str) -> Command {
-    ssh_exec(host, &remote_step_command(&remote_script(invocation, config_dir), CONNECTOR_TIMEOUT))
+    remote_step_process(host, &remote_script(invocation, config_dir), CONNECTOR_TIMEOUT)
 }
 
 fn local_process(claude: &str, invocation: &Invocation, config_dir: &str) -> Command {
@@ -347,14 +377,25 @@ fn local_process(claude: &str, invocation: &Invocation, config_dir: &str) -> Com
     cmd
 }
 
+/// What to mask, longest first so a value that holds another is masked whole.
+/// Keychain secrets are kept whatever their length.
+fn redaction_list(keychain: impl IntoIterator<Item = String>, backed_up: impl IntoIterator<Item = String>) -> Vec<String> {
+    let backed_up = backed_up.into_iter().filter(|v| v.chars().count() >= MIN_BACKED_UP_LEN);
+    let mut list: Vec<String> = keychain.into_iter().chain(backed_up).filter(|v| !v.is_empty()).collect();
+    list.sort_by(|a, b| b.len().cmp(&a.len()).then_with(|| a.cmp(b)));
+    list.dedup();
+    list
+}
+
 /// Masks every secret value in a line of output before it leaves Rust, both
 /// as typed and as it reads inside JSON, where `"` and `\` are escaped.
-fn redact(line: &str, secrets: &[&str]) -> String {
-    secrets.iter().filter(|s| !s.is_empty()).fold(line.to_string(), |acc, secret| {
+/// `secrets` comes from `redaction_list`.
+fn redact(line: &str, secrets: &[String]) -> String {
+    secrets.iter().fold(line.to_string(), |acc, secret| {
         let quoted = serde_json::to_string(secret).unwrap_or_default();
         let escaped = &quoted[1..quoted.len() - 1];
-        let acc = if escaped != *secret { acc.replace(escaped, REDACTED) } else { acc };
-        acc.replace(secret, REDACTED)
+        let acc = if escaped != secret { acc.replace(escaped, REDACTED) } else { acc };
+        acc.replace(secret.as_str(), REDACTED)
     })
 }
 
@@ -362,68 +403,113 @@ fn succeeded(outcome: &StreamOutcome) -> bool {
     !outcome.timed_out && outcome.exit_code == Some(0)
 }
 
-/// Runs one invocation; records its shown command and its redacted tail.
+fn failure(result: &Result<StreamOutcome, String>) -> Option<Failure> {
+    match result {
+        Ok(outcome) if succeeded(outcome) => None,
+        Ok(outcome) => Some(Failure { exit_code: outcome.exit_code, timed_out: outcome.timed_out, error: None }),
+        Err(e) => Some(Failure { exit_code: None, timed_out: false, error: Some(e.clone()) }),
+    }
+}
+
+/// Runs one invocation; records its shown command and its redacted tail. An
+/// error starting it is added to the output too.
 fn run_invocation(
     invocation: &Invocation,
     config_dir: &str,
-    secrets: &[&str],
+    secrets: &[String],
     process: &dyn Fn(&Invocation, &str) -> Command,
     on_line: &mut dyn FnMut(&str),
     commands: &mut Vec<String>,
     tail: &mut Vec<String>,
 ) -> Result<StreamOutcome, String> {
-    commands.push(display(invocation, config_dir));
+    commands.push(redact(&display(invocation, config_dir), secrets));
     let stdin = invocation.stdin.as_ref().map(|s| s.as_bytes().to_vec());
-    let outcome = run_streaming(process(invocation, config_dir), stdin, CONNECTOR_TIMEOUT, |line| {
+    let result = run_streaming(process(invocation, config_dir), stdin, CONNECTOR_TIMEOUT, |line| {
         on_line(&redact(line, secrets));
-    })
-    .map_err(|e| redact(&e, secrets))?;
-    tail.extend(outcome.tail.iter().map(|l| redact(l, secrets)));
-    Ok(outcome)
-}
-
-/// Runs each account's commands in order and stops at the first failure.
-/// When a replace removed the old entry and the new one then failed, the old
-/// entry is added back. Every line, the tail and any error are redacted.
-fn run_accounts(
-    accounts: &[AccountRun],
-    secrets: &[&str],
-    process: &dyn Fn(&Invocation, &str) -> Command,
-    mut on_line: impl FnMut(&str),
-) -> Result<AgentSyncOutcome, String> {
-    let mut commands = Vec::new();
-    let mut tail: Vec<String> = Vec::new();
-    for account in accounts {
-        let dir = account.config_dir.as_str();
-        for (i, invocation) in account.invocations.iter().enumerate() {
-            let outcome = run_invocation(invocation, dir, secrets, process, &mut on_line, &mut commands, &mut tail)?;
-            if succeeded(&outcome) {
-                continue;
-            }
-            if let Some(restore) = account.restore.as_ref().filter(|_| i > 0) {
-                let note = match run_invocation(restore, dir, secrets, process, &mut on_line, &mut commands, &mut tail) {
-                    Ok(restored) if succeeded(&restored) => "Restored the entry that was there before.".to_string(),
-                    Ok(restored) if restored.timed_out => {
-                        "Couldn't restore the entry that was there before: it timed out.".to_string()
-                    }
-                    Ok(restored) => format!(
-                        "Couldn't restore the entry that was there before: exit code {}.",
-                        restored.exit_code.map_or("unknown".to_string(), |c| c.to_string())
-                    ),
-                    Err(e) => format!("Couldn't restore the entry that was there before: {e}"),
-                };
-                on_line(&note);
-                tail.push(note);
-            }
-            return Ok(AgentSyncOutcome::new(commands.join("\n"), outcome.exit_code, outcome.timed_out, &tail, TAIL_LINES));
+    });
+    match result {
+        Ok(outcome) => {
+            tail.extend(outcome.tail.iter().map(|l| redact(l, secrets)));
+            Ok(outcome)
+        }
+        Err(e) => {
+            let e = redact(&e, secrets);
+            on_line(&e);
+            tail.push(e.clone());
+            Err(e)
         }
     }
-    Ok(AgentSyncOutcome::new(commands.join("\n"), Some(0), false, &tail, TAIL_LINES))
+}
+
+/// Runs one account's commands in order, up to the first failure. When a
+/// replace removed the old entry and the new one then failed, the old entry
+/// is added back. On a failure, also says whether the account still has an
+/// entry under the name.
+fn run_account(
+    account: &AccountRun,
+    secrets: &[String],
+    process: &dyn Fn(&Invocation, &str) -> Command,
+    on_line: &mut dyn FnMut(&str),
+    commands: &mut Vec<String>,
+    tail: &mut Vec<String>,
+) -> Option<(Failure, bool)> {
+    let dir = account.target.config_dir.as_str();
+    for (i, invocation) in account.invocations.iter().enumerate() {
+        let result = run_invocation(invocation, dir, secrets, process, on_line, commands, tail);
+        let Some(failed) = failure(&result) else { continue };
+        let removed = account.target.replace && i > 0;
+        let Some(restore) = account.restore.as_ref().filter(|_| removed) else {
+            return Some((failed, !removed && account.target.replace));
+        };
+        let restored = run_invocation(&restore.invocation, dir, &restore.redacted, process, on_line, commands, tail);
+        let note = match &restored {
+            Ok(r) if succeeded(r) => "Restored the entry that was there before.".to_string(),
+            Ok(r) if r.timed_out => "Couldn't restore the entry that was there before: it timed out.".to_string(),
+            Ok(r) => format!(
+                "Couldn't restore the entry that was there before: exit code {}.",
+                r.exit_code.map_or("unknown".to_string(), |c| c.to_string())
+            ),
+            Err(e) => format!("Couldn't restore the entry that was there before: {e}"),
+        };
+        on_line(&note);
+        tail.push(note);
+        return Some((failed, failure(&restored).is_none()));
+    }
+    None
+}
+
+/// Runs every account, even after one fails: each has its own .claude.json,
+/// so a failure in one says nothing of the next, and the outcome lists the
+/// failed ones for a retry to reach only them. The exit code is the first
+/// failure's. Every line, command, the tail and any error are redacted.
+fn run_accounts(
+    accounts: &[AccountRun],
+    secrets: &[String],
+    process: &dyn Fn(&Invocation, &str) -> Command,
+    mut on_line: impl FnMut(&str),
+) -> ConnectorOutcome {
+    let mut commands = Vec::new();
+    let mut tail: Vec<String> = Vec::new();
+    let mut first: Option<Failure> = None;
+    let mut failed_accounts = Vec::new();
+    for account in accounts {
+        if let Some((failed, still_there)) = run_account(account, secrets, process, &mut on_line, &mut commands, &mut tail) {
+            failed_accounts.push(AccountTarget { config_dir: account.target.config_dir.clone(), replace: still_there });
+            first.get_or_insert(failed);
+        }
+    }
+    let (exit_code, timed_out, error) = first.map_or((Some(0), false, None), |f| (f.exit_code, f.timed_out, f.error));
+    ConnectorOutcome {
+        outcome: AgentSyncOutcome::new(commands.join("\n"), exit_code, timed_out, &tail, TAIL_LINES),
+        failed_accounts,
+        error,
+    }
 }
 
 fn validate_config_dirs<'a>(host: Option<&str>, dirs: impl IntoIterator<Item = &'a String>) -> Result<(), String> {
-    if host.is_some() && dirs.into_iter().any(|d| profile_dir(Some(d)).is_some_and(|d| !d.starts_with('/'))) {
-        return Err("A remote account folder must be an absolute path".to_string());
+    let absolute = |dir: &str| if host.is_some() { dir.starts_with('/') } else { Path::new(dir).is_absolute() };
+    if dirs.into_iter().any(|d| profile_dir(Some(d)).is_some_and(|d| !absolute(d))) {
+        return Err("An account folder must be an absolute path".to_string());
     }
     Ok(())
 }
@@ -446,6 +532,65 @@ fn entry_values(entry: &Value) -> Vec<String> {
         .collect()
 }
 
+fn has_values(entry: &Value) -> bool {
+    ["env", "headers"].iter().any(|key| entry.get(key).and_then(Value::as_object).is_some_and(|o| !o.is_empty()))
+}
+
+/// A backed-up entry as the definition the legacy `claude mcp add` takes.
+fn backed_up_definition(name: &str, entry: &Value) -> Option<ConnectorDefinition> {
+    let transport = match entry.get("type").and_then(Value::as_str).unwrap_or("stdio") {
+        "stdio" => Transport::Stdio,
+        "http" => Transport::Http,
+        "sse" => Transport::Sse,
+        _ => return None,
+    };
+    let text = |key: &str| entry.get(key).and_then(Value::as_str).map(str::to_string);
+    let (command, url) = match transport {
+        Transport::Stdio => (text("command")?, String::new()),
+        Transport::Http | Transport::Sse => (String::new(), text("url")?),
+    };
+    Some(ConnectorDefinition {
+        name: name.to_string(),
+        transport,
+        command,
+        args: json_strings(entry.get("args")),
+        url,
+        env_vars: Vec::new(),
+        headers: Vec::new(),
+        auth: Auth::None,
+    })
+}
+
+/// Puts the entry back with the same plan as the add: an older Claude Code
+/// has no add-json, and its `mcp add` would take env and header values as
+/// arguments, so a replace that would need that is refused before anything runs.
+fn restore_for(step: &ConnectorSyncStep, entry: Value, plan: Plan, redacted: &[String]) -> Result<Restore, String> {
+    let name = &step.connector.name;
+    let invocation = match plan {
+        Plan::AddJson => add_json_invocation(name, entry.to_string()),
+        Plan::Legacy => {
+            let refused = |why: &str| {
+                format!(
+                    "{name} can't be updated with Claude Code {}: the entry there now {why}, which it couldn't put back should the update fail. Update Claude Code, then sync again.",
+                    step.claude_version.as_deref().unwrap_or("?")
+                )
+            };
+            if has_values(&entry) {
+                return Err(refused("has env or header values"));
+            }
+            let def = backed_up_definition(name, &entry).ok_or_else(|| refused("is of a kind Atelier doesn't manage"))?;
+            add_invocation(&def, Plan::Legacy, &HashMap::new())
+        }
+    };
+    let args = json_strings(entry.get("args"));
+    let url = entry.get("url").and_then(Value::as_str).unwrap_or_default().to_string();
+    let mut parts = Vec::new();
+    mask_args_into(&args, &mut parts);
+    mask_url_into(&url, &mut parts);
+    let shown = args.into_iter().chain([url]).chain(parts);
+    Ok(Restore { invocation, redacted: redaction_list(redacted.iter().cloned(), shown) })
+}
+
 /// Builds every account's commands for one sync step, from the validated
 /// definition and the keychain values. `backup` reads an account's current
 /// entry, which a replace keeps to restore. The returned values are every
@@ -459,19 +604,24 @@ fn sync_plan(
     let plan = plan(&step.connector, step.claude_version.as_deref())?;
     let secrets =
         load_secrets(store, &step.connector.name, secret_names(&step.connector), &target_fingerprint(&step.connector))?;
-    let mut redacted: Vec<String> = secrets.values().cloned().collect();
-    let mut accounts = Vec::new();
-    for account in &step.accounts {
-        let previous = if account.replace { backup(&account.config_dir)? } else { None };
-        if let Some(entry) = &previous {
-            redacted.extend(entry_values(entry));
-        }
-        accounts.push(AccountRun {
-            config_dir: account.config_dir.clone(),
-            invocations: account_invocations(&step.connector, account.replace, plan, &secrets),
-            restore: previous.map(|entry| add_json_invocation(&step.connector.name, entry.to_string())),
-        });
-    }
+    let backups = step
+        .accounts
+        .iter()
+        .map(|a| if a.replace { backup(&a.config_dir) } else { Ok(None) })
+        .collect::<Result<Vec<_>, String>>()?;
+    let redacted = redaction_list(secrets.values().cloned(), backups.iter().flatten().flat_map(entry_values));
+    let accounts = step
+        .accounts
+        .iter()
+        .zip(backups)
+        .map(|(account, previous)| {
+            Ok(AccountRun {
+                target: account.clone(),
+                invocations: account_invocations(&step.connector, account.replace, plan, &secrets),
+                restore: previous.map(|entry| restore_for(step, entry, plan, &redacted)).transpose()?,
+            })
+        })
+        .collect::<Result<Vec<_>, String>>()?;
     Ok((accounts, redacted))
 }
 
@@ -521,7 +671,7 @@ fn is_credential_name(name: &str) -> bool {
     let n: String = name.chars().filter(char::is_ascii_alphanumeric).map(|c| c.to_ascii_lowercase()).collect();
     matches!(n.as_str(), "auth" | "pwd" | "pass")
         || n.ends_with("key")
-        || ["token", "secret", "passw", "credential", "bearer", "authorization"].iter().any(|w| n.contains(w))
+        || ["token", "secret", "passw", "credential", "bearer", "authorization", "cookie"].iter().any(|w| n.contains(w))
 }
 
 fn is_url_like(value: &str) -> bool {
@@ -531,8 +681,9 @@ fn is_url_like(value: &str) -> bool {
 }
 
 /// Masks the userinfo and every query value of a URL; anything else is kept
-/// as written, so the result compares equal across languages.
-fn mask_url(value: &str) -> String {
+/// as written, so the result compares equal across languages. Each masked
+/// value is added to `found`.
+fn mask_url_into(value: &str, found: &mut Vec<String>) -> String {
     if !is_url_like(value) {
         return value.to_string();
     }
@@ -540,7 +691,10 @@ fn mask_url(value: &str) -> String {
     let end = value[start..].find(['/', '?', '#']).map_or(value.len(), |i| start + i);
     let authority = &value[start..end];
     let authority = match authority.rfind('@') {
-        Some(at) => format!("{REDACTED}{}", &authority[at..]),
+        Some(at) => {
+            found.push(authority[..at].to_string());
+            format!("{REDACTED}{}", &authority[at..])
+        }
         None => authority.to_string(),
     };
     let rest = &value[end..];
@@ -551,7 +705,10 @@ fn mask_url(value: &str) -> String {
             let masked = rest[q + 1..stop]
                 .split('&')
                 .map(|p| match p.find('=') {
-                    Some(eq) if eq + 1 < p.len() => format!("{}{REDACTED}", &p[..=eq]),
+                    Some(eq) if eq + 1 < p.len() => {
+                        found.push(p[eq + 1..].to_string());
+                        format!("{}{REDACTED}", &p[..=eq])
+                    }
                     _ => p.to_string(),
                 })
                 .collect::<Vec<_>>()
@@ -563,31 +720,70 @@ fn mask_url(value: &str) -> String {
     format!("{}{authority}{rest}", &value[..start])
 }
 
-fn mask_arg(arg: &str) -> String {
+fn mask_url(value: &str) -> String {
+    mask_url_into(value, &mut Vec::new())
+}
+
+fn is_header_flag(arg: &str) -> bool {
+    arg == "--header" || arg == "-H"
+}
+
+/// `Name: value`, its value masked when the name is credential-like.
+fn mask_header_into(header: &str, found: &mut Vec<String>) -> String {
+    let Some((name, rest)) = header.split_once(':') else { return header.to_string() };
+    let value = rest.trim_start();
+    if !is_valid_header_name(name) || !is_credential_name(name) || value.trim().is_empty() {
+        return header.to_string();
+    }
+    found.push(value.to_string());
+    format!("{name}:{}{REDACTED}", &rest[..rest.len() - value.len()])
+}
+
+fn mask_arg_into(arg: &str, found: &mut Vec<String>) -> String {
     if let Some((name, value)) = arg.split_once('=') {
         if !name.is_empty() && name.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | '-')) {
-            let value = if is_credential_name(name) && !value.is_empty() { REDACTED.to_string() } else { mask_url(value) };
+            let value = if is_header_flag(name) {
+                mask_header_into(value, found)
+            } else if is_credential_name(name) && !value.is_empty() {
+                found.push(value.to_string());
+                REDACTED.to_string()
+            } else {
+                mask_url_into(value, found)
+            };
             return format!("{name}={value}");
         }
     }
-    mask_url(arg)
+    mask_url_into(arg, found)
 }
 
 /// Masks what looks like a credential in a server's arguments: the value of a
-/// credential-named `--flag=value`, `--flag value` or `NAME=value`, and the
-/// userinfo and query values of a URL.
-fn mask_args(args: &[String]) -> Vec<String> {
+/// credential-named `--flag=value`, `--flag value` or `NAME=value`, of a
+/// credential-named header after `--header` or `-H`, and the userinfo and
+/// query values of a URL. Each masked value is added to `found`.
+fn mask_args_into(args: &[String], found: &mut Vec<String>) -> Vec<String> {
     let mut masked = Vec::with_capacity(args.len());
     let mut mask_next = false;
+    let mut header_next = false;
     for arg in args {
-        if std::mem::take(&mut mask_next) && !arg.starts_with('-') {
-            masked.push(REDACTED.to_string());
+        let (secret, header) = (std::mem::take(&mut mask_next), std::mem::take(&mut header_next));
+        if !arg.starts_with('-') && (secret || header) {
+            if secret {
+                found.push(arg.clone());
+                masked.push(REDACTED.to_string());
+            } else {
+                masked.push(mask_header_into(arg, found));
+            }
             continue;
         }
         mask_next = arg.starts_with('-') && !arg.contains('=') && is_credential_name(arg);
-        masked.push(mask_arg(arg));
+        header_next = is_header_flag(arg);
+        masked.push(mask_arg_into(arg, found));
     }
     masked
+}
+
+fn mask_args(args: &[String]) -> Vec<String> {
+    mask_args_into(args, &mut Vec::new())
 }
 
 /// The user-scope servers of one account: `mcpServers` at the top of its
@@ -691,6 +887,7 @@ pub async fn read_machine_connectors(
     host: Option<String>,
     config_dirs: Vec<String>,
 ) -> Result<Vec<AccountConnectors>, String> {
+    ensure_registered_host(host.as_deref())?;
     validate_config_dirs(host.as_deref(), &config_dirs)?;
     tauri::async_runtime::spawn_blocking(move || match host {
         None => Ok(config_dirs.iter().map(|dir| local_account_report(dir)).collect()),
@@ -722,20 +919,20 @@ pub async fn run_connector_sync_step(
     run_id: String,
     host: Option<String>,
     step: ConnectorSyncStep,
-) -> Result<AgentSyncOutcome, String> {
+) -> Result<ConnectorOutcome, String> {
     if !is_safe_id(&run_id) {
         return Err("Invalid sync run id".to_string());
     }
+    ensure_registered_host(host.as_deref())?;
     validate_config_dirs(host.as_deref(), step.accounts.iter().map(|a| &a.config_dir))?;
     tauri::async_runtime::spawn_blocking(move || {
         let name = step.connector.name.clone();
         let backup = |dir: &str| existing_entry(&read_claude_json(host.as_deref(), dir)?, &name);
         let (accounts, secrets) = sync_plan(&step, &Keychain, &backup)?;
-        let secrets: Vec<&str> = secrets.iter().map(String::as_str).collect();
         let process = process_for(host)?;
-        run_accounts(&accounts, &secrets, process.as_ref(), |line| {
+        Ok(run_accounts(&accounts, &secrets, process.as_ref(), |line| {
             let _ = app.emit(SYNC_OUTPUT_EVENT, SyncOutputLine { id: &run_id, line });
-        })
+        }))
     })
     .await
     .map_err(|e| e.to_string())?
@@ -748,18 +945,23 @@ pub async fn remove_connector(
     host: Option<String>,
     name: String,
     config_dirs: Vec<String>,
-) -> Result<AgentSyncOutcome, String> {
+) -> Result<ConnectorOutcome, String> {
     if !is_valid_name(&name) {
         return Err("A connector name uses letters, digits, - and _ only".to_string());
     }
+    ensure_registered_host(host.as_deref())?;
     validate_config_dirs(host.as_deref(), &config_dirs)?;
     tauri::async_runtime::spawn_blocking(move || {
         let accounts: Vec<AccountRun> = config_dirs
             .into_iter()
-            .map(|config_dir| AccountRun { config_dir, invocations: vec![remove_invocation(&name)], restore: None })
+            .map(|config_dir| AccountRun {
+                target: AccountTarget { config_dir, replace: false },
+                invocations: vec![remove_invocation(&name)],
+                restore: None,
+            })
             .collect();
         let process = process_for(host)?;
-        run_accounts(&accounts, &[], process.as_ref(), |_| {})
+        Ok(run_accounts(&accounts, &[], process.as_ref(), |_| {}))
     })
     .await
     .map_err(|e| e.to_string())?
@@ -815,6 +1017,7 @@ pub async fn connector_secrets_status(connector: ConnectorDefinition) -> Result<
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::commands::agent_sync::remote_step_command;
     use crate::commands::connector_secrets::tests::MemoryStore;
     use serde_json::json;
 
@@ -959,7 +1162,7 @@ mod tests {
         )
         .unwrap();
         for account in &accounts {
-            let dir = account.config_dir.as_str();
+            let dir = account.target.config_dir.as_str();
             for invocation in &account.invocations {
                 assert!(invocation.args.iter().all(|a| !a.contains(TOKEN)));
                 assert!(!display(invocation, dir).contains(TOKEN));
@@ -1003,7 +1206,7 @@ mod tests {
         let cmd = remote_process("forge", &inv, "/home/u/work");
         let last = cmd.get_args().last().unwrap().to_string_lossy().into_owned();
         assert_eq!(last, remote_step_command(&remote_script(&inv, "/home/u/work"), CONNECTOR_TIMEOUT));
-        assert!(last.contains("timeout -s KILL 130 sh -c"));
+        assert!(cmd.get_args().any(|a| a == "BatchMode=yes"));
     }
 
     #[test]
@@ -1023,37 +1226,50 @@ mod tests {
 
     #[test]
     fn redact_masks_every_secret() {
-        assert_eq!(redact(&format!("env {TOKEN} and {TOKEN}"), &[TOKEN]), "env •••• and ••••");
-        assert_eq!(redact("nothing", &[""]), "nothing");
+        let secrets = redaction_list([TOKEN.to_string(), String::new()], []);
+        assert_eq!(redact(&format!("env {TOKEN} and {TOKEN}"), &secrets), "env •••• and ••••");
+        assert_eq!(redact("nothing", &secrets), "nothing");
+    }
+
+    #[test]
+    fn redaction_masks_the_longest_secret_first_and_skips_short_backed_up_values() {
+        let list = redaction_list(["abc".to_string(), "x".to_string()], ["abcdef".to_string(), "abc".to_string(), "1".to_string()]);
+        assert_eq!(list, vec!["abcdef", "abc", "x"]);
+        assert_eq!(redact("abcdef abc", &list), "•••• ••••");
+        let backed_up = json!({ "env": { "DEBUG": "1", "TOKEN": "ghp_1abc" } });
+        let list = redaction_list([], entry_values(&backed_up));
+        assert_eq!(redact(r#"{"DEBUG":"1","TOKEN":"ghp_1abc"} 1 ok"#, &list), r#"{"DEBUG":"1","TOKEN":"••••"} 1 ok"#);
     }
 
     #[test]
     fn redact_masks_a_secret_as_it_reads_inside_json() {
         let secret = r#"pa"ss\word"#;
+        let secrets = vec![secret.to_string()];
         let json = json!({ "env": { "KEY": secret } }).to_string();
         assert!(json.contains(r#"pa\"ss\\word"#));
-        assert_eq!(redact(&json, &[secret]), r#"{"env":{"KEY":"••••"}}"#);
-        assert_eq!(redact(&format!("raw {secret}"), &[secret]), "raw ••••");
+        assert_eq!(redact(&json, &secrets), r#"{"env":{"KEY":"••••"}}"#);
+        assert_eq!(redact(&format!("raw {secret}"), &secrets), "raw ••••");
     }
 
     #[cfg(unix)]
     #[test]
     fn run_accounts_never_emits_a_secret_even_when_claude_echoes_it() {
-        let (accounts, values) = sync_plan(
+        let (accounts, secrets) = sync_plan(
             &step(github(), None, &[("", true), ("/w", false)]),
             &github_store(),
             &|_| Ok(None),
         )
         .unwrap();
-        let secrets: Vec<&str> = values.iter().map(String::as_str).collect();
         let fake = |inv: &Invocation, dir: &str| {
             let mut cmd = Command::new("sh");
             cmd.arg("-c").arg(format!("echo \"{} in [{dir}]\"; cat; echo", inv.args.join(" ")));
             cmd
         };
         let mut lines = Vec::new();
-        let outcome = run_accounts(&accounts, &secrets, &fake, |l| lines.push(l.to_string())).unwrap();
+        let result = run_accounts(&accounts, &secrets, &fake, |l| lines.push(l.to_string()));
+        let outcome = &result.outcome;
         assert_eq!(outcome.exit_code(), Some(0));
+        assert_eq!(result.failed_accounts, vec![]);
         assert!(lines.iter().any(|l| l.contains("\"GITHUB_TOKEN\":\"••••\"")));
         assert!(lines.iter().all(|l| !l.contains(TOKEN)));
         assert!(!outcome.output().contains(TOKEN));
@@ -1062,21 +1278,81 @@ mod tests {
     }
 
     #[cfg(unix)]
+    fn removals(dirs: &[&str]) -> Vec<AccountRun> {
+        dirs.iter()
+            .map(|d| AccountRun {
+                target: AccountTarget { config_dir: d.to_string(), replace: false },
+                invocations: vec![remove_invocation("a")],
+                restore: None,
+            })
+            .collect()
+    }
+
+    #[cfg(unix)]
     #[test]
-    fn run_accounts_stops_at_the_first_failure() {
-        let accounts: Vec<AccountRun> = ["", "/w"]
-            .iter()
-            .map(|d| AccountRun { config_dir: d.to_string(), invocations: vec![remove_invocation("a")], restore: None })
-            .collect();
-        let fail = |_: &Invocation, _: &str| {
+    fn run_accounts_runs_every_account_and_lists_the_failed_ones() {
+        let flaky = |_: &Invocation, dir: &str| {
             let mut cmd = Command::new("sh");
-            cmd.arg("-c").arg("echo 'No MCP server found'; exit 1");
+            cmd.arg("-c").arg(if dir == "/w" { "echo 'No MCP server found'; exit 1" } else { "echo ok" });
             cmd
         };
-        let outcome = run_accounts(&accounts, &[], &fail, |_| {}).unwrap();
-        assert_eq!(outcome.exit_code(), Some(1));
-        assert_eq!(outcome.command().lines().count(), 1);
-        assert_eq!(outcome.output(), "No MCP server found");
+        let result = run_accounts(&removals(&["/w", "", "/x"]), &[], &flaky, |_| {});
+        assert_eq!(result.outcome.exit_code(), Some(1));
+        assert_eq!(result.outcome.command().lines().count(), 3);
+        assert_eq!(result.failed_accounts, vec![AccountTarget { config_dir: "/w".into(), replace: false }]);
+        assert_eq!(result.error, None);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_retry_of_the_failed_accounts_runs_only_those() {
+        let (accounts, secrets) =
+            sync_plan(&step(github(), None, &[("", false), ("/w", false)]), &github_store(), &no_backup).unwrap();
+        let first = |_: &Invocation, dir: &str| {
+            let mut cmd = Command::new("sh");
+            cmd.arg("-c").arg(if dir == "/w" { "cat >/dev/null; exit 1" } else { "cat >/dev/null" });
+            cmd
+        };
+        let result = run_accounts(&accounts, &secrets, &first, |_| {});
+        assert_eq!(result.failed_accounts, vec![AccountTarget { config_dir: "/w".into(), replace: false }]);
+        let retry = ConnectorSyncStep { accounts: result.failed_accounts, ..step(github(), None, &[]) };
+        let (accounts, secrets) = sync_plan(&retry, &github_store(), &no_backup).unwrap();
+        let reached = std::cell::RefCell::new(Vec::new());
+        let record = |_: &Invocation, dir: &str| {
+            reached.borrow_mut().push(dir.to_string());
+            let mut cmd = Command::new("sh");
+            cmd.arg("-c").arg("cat >/dev/null");
+            cmd
+        };
+        let result = run_accounts(&accounts, &secrets, &record, |_| {});
+        assert_eq!(result.outcome.exit_code(), Some(0));
+        assert_eq!(*reached.borrow(), vec!["/w"]);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_command_that_cannot_start_fails_its_account_with_the_error() {
+        let missing = |_: &Invocation, _: &str| Command::new("/nonexistent/claude");
+        let mut lines = Vec::new();
+        let result = run_accounts(&removals(&["", "/w"]), &[], &missing, |l| lines.push(l.to_string()));
+        assert_eq!(result.outcome.exit_code(), None);
+        assert_eq!(result.failed_accounts.len(), 2);
+        let error = result.error.unwrap();
+        assert!(result.outcome.output().contains(&error));
+        assert!(lines.contains(&error));
+    }
+
+    #[test]
+    fn the_outcome_keeps_the_agent_sync_shape_and_adds_the_failed_accounts() {
+        let result = ConnectorOutcome {
+            outcome: AgentSyncOutcome::new("c".into(), Some(1), false, &["x".to_string()], TAIL_LINES),
+            failed_accounts: vec![AccountTarget { config_dir: "/w".into(), replace: true }],
+            error: None,
+        };
+        assert_eq!(
+            serde_json::to_value(&result).unwrap(),
+            json!({ "command": "c", "exitCode": 1, "timedOut": false, "output": "x", "failedAccounts": [{ "configDir": "/w", "replace": true }], "error": null })
+        );
     }
 
     const OLD_TOKEN: &str = "ghp_OldSecret456";
@@ -1097,7 +1373,7 @@ mod tests {
     #[test]
     fn a_replace_keeps_the_current_entry_to_restore_and_redacts_its_values() {
         let (accounts, values) = replaced_github();
-        let restore = accounts[0].restore.as_ref().unwrap();
+        let restore = &accounts[0].restore.as_ref().unwrap().invocation;
         assert_eq!(restore.args, vec!["mcp", "add-json", "github", "-", "--scope", "user"]);
         let restored: Value = serde_json::from_str(restore.stdin.as_deref().unwrap()).unwrap();
         assert_eq!(restored["env"]["GITHUB_TOKEN"], OLD_TOKEN);
@@ -1148,10 +1424,11 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn a_failed_add_after_a_remove_restores_the_previous_entry() {
-        let (accounts, values) = replaced_github();
-        let secrets: Vec<&str> = values.iter().map(String::as_str).collect();
+        let (accounts, secrets) = replaced_github();
         let mut lines = Vec::new();
-        let outcome = run_accounts(&accounts, &secrets, &scripted(1, 0), |l| lines.push(l.to_string())).unwrap();
+        let result = run_accounts(&accounts, &secrets, &scripted(1, 0), |l| lines.push(l.to_string()));
+        assert_eq!(result.failed_accounts, vec![AccountTarget { config_dir: "/w".into(), replace: true }]);
+        let outcome = &result.outcome;
         assert_eq!(outcome.exit_code(), Some(1));
         assert_eq!(outcome.command().lines().count(), 3);
         assert!(outcome.output().contains("add failed"));
@@ -1164,9 +1441,10 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn a_failed_restore_is_reported_beside_the_failed_add() {
-        let (accounts, values) = replaced_github();
-        let secrets: Vec<&str> = values.iter().map(String::as_str).collect();
-        let outcome = run_accounts(&accounts, &secrets, &scripted(1, 2), |_| {}).unwrap();
+        let (accounts, secrets) = replaced_github();
+        let result = run_accounts(&accounts, &secrets, &scripted(1, 2), |_| {});
+        assert_eq!(result.failed_accounts, vec![AccountTarget { config_dir: "/w".into(), replace: false }]);
+        let outcome = &result.outcome;
         assert_eq!(outcome.exit_code(), Some(1));
         assert!(outcome.output().contains("add failed"));
         assert!(outcome.output().ends_with("Couldn't restore the entry that was there before: exit code 2."));
@@ -1175,9 +1453,8 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn a_successful_replace_restores_nothing() {
-        let (accounts, values) = replaced_github();
-        let secrets: Vec<&str> = values.iter().map(String::as_str).collect();
-        let outcome = run_accounts(&accounts, &secrets, &scripted(0, 0), |_| {}).unwrap();
+        let (accounts, secrets) = replaced_github();
+        let outcome = run_accounts(&accounts, &secrets, &scripted(0, 0), |_| {}).outcome;
         assert_eq!(outcome.exit_code(), Some(0));
         assert_eq!(outcome.command().lines().count(), 2);
         assert!(!outcome.output().contains("Restored"));
@@ -1192,9 +1469,89 @@ mod tests {
             cmd.arg("-c").arg("exit 1");
             cmd
         };
-        let outcome = run_accounts(&accounts, &[], &fail, |_| {}).unwrap();
-        assert_eq!(outcome.exit_code(), Some(1));
-        assert_eq!(outcome.command().lines().count(), 1);
+        let result = run_accounts(&accounts, &[], &fail, |_| {});
+        assert_eq!(result.outcome.exit_code(), Some(1));
+        assert_eq!(result.outcome.command().lines().count(), 1);
+        assert_eq!(result.failed_accounts, vec![AccountTarget { config_dir: "/w".into(), replace: true }]);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn an_add_that_cannot_start_after_a_remove_still_restores() {
+        let (accounts, secrets) = replaced_github();
+        let calls = std::cell::Cell::new(0);
+        let process = |_: &Invocation, _: &str| {
+            calls.set(calls.get() + 1);
+            match calls.get() {
+                2 => Command::new("/nonexistent/claude"),
+                _ => {
+                    let mut cmd = Command::new("sh");
+                    cmd.arg("-c").arg("cat >/dev/null");
+                    cmd
+                }
+            }
+        };
+        let result = run_accounts(&accounts, &secrets, &process, |_| {});
+        assert_eq!(calls.get(), 3);
+        assert!(result.error.is_some());
+        assert!(result.outcome.output().ends_with("Restored the entry that was there before."));
+        assert_eq!(result.failed_accounts, vec![AccountTarget { config_dir: "/w".into(), replace: true }]);
+    }
+
+    fn legacy_replace(old: Value) -> Result<(Vec<AccountRun>, Vec<String>), String> {
+        sync_plan(&step(sentry(), Some("2.1.40"), &[("/w", true)]), &MemoryStore::default(), &|_| Ok(Some(old.clone())))
+    }
+
+    #[test]
+    fn an_older_claude_restores_with_the_legacy_add() {
+        let (accounts, _) = legacy_replace(json!({ "type": "http", "url": "https://old.dev/mcp" })).unwrap();
+        let restore = &accounts[0].restore.as_ref().unwrap().invocation;
+        assert_eq!(restore.args, vec!["mcp", "add", "--scope", "user", "--transport", "http", "sentry", "https://old.dev/mcp"]);
+        assert_eq!(restore.stdin, None);
+        let (accounts, _) = legacy_replace(json!({ "command": "node", "args": ["s.js"] })).unwrap();
+        let restore = &accounts[0].restore.as_ref().unwrap().invocation;
+        assert_eq!(restore.args, vec!["mcp", "add", "--scope", "user", "sentry", "--", "node", "s.js"]);
+    }
+
+    #[test]
+    fn an_older_claude_refuses_a_replace_it_could_not_undo() {
+        let err = legacy_replace(json!({ "type": "http", "url": "https://old.dev", "headers": { "Authorization": "Bearer x" } }))
+            .unwrap_err();
+        assert!(err.contains("has env or header values"));
+        assert!(err.contains("2.1.40"));
+        assert!(!err.contains("Bearer x"));
+        let err = legacy_replace(json!({ "type": "ws", "url": "wss://old.dev" })).unwrap_err();
+        assert!(err.contains("of a kind Atelier doesn't manage"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_restore_masks_the_backed_up_arguments_and_url() {
+        let old = json!({ "command": "npx", "args": ["db-mcp", "--api-key", "k-12345", "postgres://u:hunter2@db/app"] });
+        let (accounts, secrets) = legacy_replace(old).unwrap();
+        let restore = accounts[0].restore.as_ref().unwrap();
+        for value in ["k-12345", "u:hunter2", "postgres://u:hunter2@db/app", "db-mcp"] {
+            assert!(restore.redacted.contains(&value.to_string()), "{value}");
+        }
+        assert!(!secrets.contains(&"db-mcp".to_string()));
+        let calls = std::cell::Cell::new(0);
+        let process = |inv: &Invocation, _: &str| {
+            calls.set(calls.get() + 1);
+            let script = match calls.get() {
+                1 => "exit 0",
+                2 => "exit 1",
+                _ => "echo \"restored with $*\"",
+            };
+            let mut cmd = Command::new("sh");
+            cmd.arg("-c").arg(script).arg("sh").args(&inv.args);
+            cmd
+        };
+        let result = run_accounts(&accounts, &secrets, &process, |_| {});
+        assert!(result.outcome.output().contains("restored with"), "{}", result.outcome.output());
+        for leaked in ["k-12345", "hunter2"] {
+            assert!(!result.outcome.output().contains(leaked));
+            assert!(!result.outcome.command().contains(leaked));
+        }
     }
 
     #[test]
@@ -1308,7 +1665,18 @@ mod tests {
     fn remote_account_folders_must_be_absolute() {
         assert!(validate_config_dirs(Some("forge"), &["~/w".to_string()]).is_err());
         assert!(validate_config_dirs(Some("forge"), &["".to_string(), "/w".to_string()]).is_ok());
-        assert!(validate_config_dirs(None, &["C:\\w".to_string()]).is_ok());
+    }
+
+    #[test]
+    fn local_account_folders_must_be_absolute() {
+        let absolute = std::env::temp_dir().to_string_lossy().into_owned();
+        assert!(validate_config_dirs(None, &["".to_string(), absolute]).is_ok());
+        assert_eq!(
+            validate_config_dirs(None, &["w".to_string()]),
+            Err("An account folder must be an absolute path".to_string())
+        );
+        assert!(validate_config_dirs(None, &["../w".to_string()]).is_err());
+        assert!(validate_config_dirs(None, &["~/w".to_string()]).is_err());
     }
 
     #[test]
@@ -1382,6 +1750,17 @@ mod tests {
         for case in samples["urls"].as_array().unwrap() {
             assert_eq!(mask_url(case["in"].as_str().unwrap()), case["out"].as_str().unwrap());
         }
+    }
+
+    #[test]
+    fn masking_reports_each_masked_value() {
+        let mut found = Vec::new();
+        let args: Vec<String> = ["--token", "t-1", "--header", "Authorization: Bearer xyz", "A_KEY=k", "https://u:p@h.dev?q=v"]
+            .iter()
+            .map(|s| s.to_string())
+            .collect();
+        mask_args_into(&args, &mut found);
+        assert_eq!(found, vec!["t-1", "Bearer xyz", "k", "u:p", "v"]);
     }
 
     #[test]

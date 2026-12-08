@@ -261,6 +261,7 @@ export function Dashboard({ onClose, onOpenProject, onOpenFolder, onOpenRemoteFo
       sessions={liveSessions}
       compact={compact}
       unreachable={reachability.unreachable}
+      probing={reachability.probing}
       onRetryMachine={reachability.retry}
       onOpenMachines={onOpenMachines}
       onOpenAttentionQueue={onOpenAttentionQueue}

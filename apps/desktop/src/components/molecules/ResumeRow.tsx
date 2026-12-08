@@ -24,7 +24,6 @@ type Props = {
   onDismiss?: () => void;
 };
 
-/** One recent workspace, project or closed workspace to get back to. */
 export function ResumeRow({ item, layout = "table", onOpen, onDismiss }: Props) {
   const kind = KIND[item.kind];
   const Icon = kind.icon;

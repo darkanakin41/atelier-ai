@@ -1,9 +1,13 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import type { AgentSyncRequest, ConnectorSyncRequest } from "@/lib/profileDrift";
+import type { AgentSyncRequest, ConnectorAccountTarget, ConnectorSyncRequest } from "@/lib/profileDrift";
 import type { MachineHost } from "@/lib/machineList";
 
 export type AgentSyncOutcome = { command: string; exitCode: number | null; timedOut: boolean; output: string };
+
+// failedAccounts: the accounts to run again, `replace` set as each entry now
+// stands. error: why a command couldn't start, when one couldn't.
+export type ConnectorSyncOutcome = AgentSyncOutcome & { failedAccounts: ConnectorAccountTarget[]; error: string | null };
 
 const OUTPUT_EVENT = "agent-sync-output";
 
@@ -37,9 +41,9 @@ export function runConnectorSyncStep(
   host: MachineHost,
   step: ConnectorSyncRequest,
   onLine: (line: string) => void,
-): Promise<AgentSyncOutcome> {
+): Promise<ConnectorSyncOutcome> {
   return withSyncOutput(runId, onLine, () =>
-    invoke<AgentSyncOutcome>("run_connector_sync_step", { runId, host: host ?? null, step }),
+    invoke<ConnectorSyncOutcome>("run_connector_sync_step", { runId, host: host ?? null, step }),
   );
 }
 

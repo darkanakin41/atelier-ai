@@ -169,6 +169,68 @@ describe("connector steps", () => {
   });
 });
 
+describe("connector accounts and pins", () => {
+  const TWO: SyncStep = {
+    ...PLAYWRIGHT,
+    accounts: [
+      { configDir: "", replace: false },
+      { configDir: "/w", replace: true },
+    ],
+  } as SyncStep;
+  const PINNED: SyncStep = { ...PLAYWRIGHT, claudePin: "2.1.40" } as SyncStep;
+
+  it("retries a partly failed connector step in the failed accounts only", async () => {
+    ipc.runConnectorSyncStep
+      .mockResolvedValueOnce({
+        command: "x",
+        exitCode: 1,
+        timedOut: false,
+        output: "add failed",
+        failedAccounts: [{ configDir: "/w", replace: false }],
+        error: null,
+      })
+      .mockResolvedValueOnce({ ...ok("x"), failedAccounts: [], error: null });
+    await useMachineSync.getState().start("forge", "forge", "Workstation", [TWO]);
+    expect(run().steps[0]).toMatchObject({ status: "failed", error: "Exited with status 1" });
+    await useMachineSync.getState().retryFailed("forge", "forge");
+    expect(ipc.runConnectorSyncStep.mock.calls[1][2].accounts).toEqual([{ configDir: "/w", replace: false }]);
+    expect(run().steps[0].status).toBe("done");
+  });
+
+  it("names why a connector command couldn't start", async () => {
+    ipc.runConnectorSyncStep.mockResolvedValue({
+      command: "x",
+      exitCode: null,
+      timedOut: false,
+      output: "",
+      failedAccounts: [{ configDir: "", replace: false }],
+      error: "No such file or directory",
+    });
+    await useMachineSync.getState().start("forge", "forge", "Workstation", [PLAYWRIGHT]);
+    expect(run().steps[0]).toMatchObject({ status: "failed", error: "No such file or directory" });
+  });
+
+  it("leaves a connector alone when the pin it relies on was not queued", async () => {
+    await useMachineSync.getState().start("forge", "forge", "Workstation", [PINNED]);
+    expect(ipc.runConnectorSyncStep).not.toHaveBeenCalled();
+    expect(run().steps[0]).toMatchObject({
+      status: "failed",
+      error: "Claude Code 2.1.40 was not installed in this sync, so playwright was not changed",
+    });
+  });
+
+  it("leaves a connector alone when its pin step failed, and runs it once the pin is in place", async () => {
+    ipc.runAgentSyncStep.mockResolvedValueOnce({ command: "x", exitCode: 1, timedOut: false, output: "" }).mockResolvedValueOnce(ok("x"));
+    ipc.runConnectorSyncStep.mockResolvedValue({ ...ok("x"), failedAccounts: [], error: null });
+    await useMachineSync.getState().start("forge", "forge", "Workstation", [INSTALL, PINNED]);
+    expect(ipc.runConnectorSyncStep).not.toHaveBeenCalled();
+    expect(run().steps.map((s) => s.status)).toEqual(["failed", "failed"]);
+    await useMachineSync.getState().retryFailed("forge", "forge");
+    expect(ipc.runConnectorSyncStep).toHaveBeenCalledTimes(1);
+    expect(run().steps.map((s) => s.status)).toEqual(["done", "done"]);
+  });
+});
+
 describe("cancelRemaining", () => {
   it("cancels the queued steps but lets the running one finish", async () => {
     let finish: (v: unknown) => void = () => {};

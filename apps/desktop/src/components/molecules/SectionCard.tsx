@@ -8,7 +8,6 @@ type Props = {
   className?: string;
 };
 
-/** A bordered card with a titled header row and an optional action on its right. */
 export function SectionCard({ title, actions, children, className }: Props) {
   const titleId = useId();
   return (

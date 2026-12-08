@@ -286,7 +286,7 @@ export function MachineDetail({
           {unreachable && (
             <Button size="sm" onClick={retry} disabled={retrying} className="gap-1.5">
               <RefreshCw className="size-3.5" aria-hidden="true" />
-              {retrying ? "Retrying…" : "Retry connection"}
+              {retrying ? "Still checking…" : "Retry connection"}
             </Button>
           )}
           <DropdownMenu>

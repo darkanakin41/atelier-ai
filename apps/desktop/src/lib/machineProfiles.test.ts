@@ -1,4 +1,5 @@
 import { describe, it, expect } from "vitest";
+import type { AgentId } from "@/lib/agents";
 import { emptyConnector, type ConnectorDefinition } from "@/lib/connectors";
 import {
   agentsNotInProfile,
@@ -106,6 +107,8 @@ describe("profileDraftError", () => {
   it("needs a plain version for each pin", () => {
     const draft: MachineProfile = { ...WORKSTATION, agents: [{ agentId: "claude", rule: { kind: "pinned", version: "latest" } }] };
     expect(profileDraftError(draft, [], CATALOG)).toBe("Pin Claude Code to a version such as 2.1.40");
+    const ghost = { ...draft, agents: [{ agentId: "ghost" as AgentId, rule: { kind: "pinned" as const, version: "x" } }] };
+    expect(profileDraftError(ghost, [], CATALOG)).toBe("Pin ghost to a version such as 2.1.40");
   });
 
   it("needs each connector in the catalog", () => {

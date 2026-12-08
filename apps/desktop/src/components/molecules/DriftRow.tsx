@@ -9,7 +9,6 @@ type Props = {
   children?: ReactNode;
 };
 
-/** One line of a machine's differences from its profile, or of a sync run. */
 export function DriftRow({ section, title, detail, trailing, children }: Props) {
   return (
     <li className="flex items-start gap-4 border-b border-border px-4 py-3 last:border-b-0">

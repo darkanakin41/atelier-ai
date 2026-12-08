@@ -103,10 +103,8 @@ export function MachineProfilesView({ machines }: Props) {
           others={profiles}
           machineNames={machinesUsing(selected.id)}
           catalog={catalog}
-          onSaveConnector={async (connector, values, removed) => {
-            await updateConnectorSecrets(connector, values, removed);
-            await saveConnector(connector);
-          }}
+          onSaveConnector={saveConnector}
+          onSaveConnectorSecrets={updateConnectorSecrets}
           onSave={async (profile) => {
             await runWithToast(() => saveProfile(profile), "Profile saved", "Couldn't save the profile");
           }}

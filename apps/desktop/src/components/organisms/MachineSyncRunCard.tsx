@@ -36,7 +36,6 @@ function copyCommand(command: string) {
     .catch(() => toast.error("Couldn't copy the command"));
 }
 
-/** The steps of a machine's sync, with the output of each failure. */
 export function MachineSyncRunCard({ run, onRetry }: Props) {
   return (
     <SectionCard title={`Differences from ${run.profileName}`}>

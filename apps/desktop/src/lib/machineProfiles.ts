@@ -1,4 +1,4 @@
-import { AGENTS, type AgentId } from "@/lib/agents";
+import { AGENTS, agentLabel, type AgentId } from "@/lib/agents";
 import { isValidVersion, versionRulesFor, type AgentVersionRule } from "@/lib/agentInstall";
 import type { ConnectorDefinition, ProfileConnector } from "@/lib/connectors";
 
@@ -82,7 +82,7 @@ export function profileDraftError(
     return `Another profile is already called ${name}`;
   }
   const badPin = draft.agents.find((a) => a.rule.kind === "pinned" && !isValidVersion(a.rule.version.trim()));
-  if (badPin) return `Pin ${AGENTS[badPin.agentId].label} to a version such as 2.1.40`;
+  if (badPin) return `Pin ${agentLabel(badPin.agentId)} to a version such as 2.1.40`;
   const gone = draft.connectors.find((c) => !catalog.some((d) => d.name === c.name));
   if (gone) return `${gone.name} is no longer in the connector catalog; remove it`;
   return null;

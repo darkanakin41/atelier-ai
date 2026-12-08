@@ -14,7 +14,6 @@ type Props = {
   inputRef?: Ref<HTMLInputElement>;
 };
 
-/** A labelled monospace text input with its validation message underneath. */
 export function TextField({ label, value, onChange, onBlur, placeholder, error, disabled, inputRef }: Props) {
   const id = useId();
   return (

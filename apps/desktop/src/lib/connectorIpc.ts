@@ -1,5 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
-import type { AgentSyncOutcome } from "@/lib/agentSyncIpc";
+import type { ConnectorSyncOutcome } from "@/lib/agentSyncIpc";
 import { secretNames, type AccountConnectors, type ConnectorDefinition } from "@/lib/connectors";
 import type { MachineHost } from "@/lib/machineList";
 
@@ -7,13 +7,13 @@ export function readMachineConnectors(host: MachineHost, configDirs: string[]): 
   return invoke<AccountConnectors[]>("read_machine_connectors", { host: host ?? null, configDirs });
 }
 
-export function removeConnector(host: MachineHost, name: string, configDirs: string[]): Promise<AgentSyncOutcome> {
-  return invoke<AgentSyncOutcome>("remove_connector", { host: host ?? null, name, configDirs });
+export function removeConnector(host: MachineHost, name: string, configDirs: string[]): Promise<ConnectorSyncOutcome> {
+  return invoke<ConnectorSyncOutcome>("remove_connector", { host: host ?? null, name, configDirs });
 }
 
 // The value goes one way, into the OS keychain; nothing reads it back. Rust
 // binds it to the definition's command or URL, and the sync sends it there only.
-export function setConnectorSecret(connector: ConnectorDefinition, key: string, value: string): Promise<void> {
+function setConnectorSecret(connector: ConnectorDefinition, key: string, value: string): Promise<void> {
   return invoke<void>("set_connector_secret", { connector, key, value });
 }
 
@@ -32,8 +32,8 @@ export async function connectorSecretsStatus(connector: ConnectorDefinition): Pr
   return Object.fromEntries(keys.map((key, i) => [key, status[i] ?? "missing"]));
 }
 
-// Stores the typed values first, so a catalog entry never names a secret the
-// keychain lacks because of a half-finished save.
+// Call only after the catalog entry is saved: each value is bound to the entry's
+// current command or URL, so storing first could bind it to a target the catalog lacks.
 export async function updateConnectorSecrets(
   connector: ConnectorDefinition,
   values: Record<string, string>,

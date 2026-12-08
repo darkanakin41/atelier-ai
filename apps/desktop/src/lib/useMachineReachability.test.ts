@@ -90,7 +90,7 @@ describe("useMachineReachability", () => {
     expect(invoke.mock.calls.map(([, args]) => args.host)).toEqual(["forge", "nas"]);
   });
 
-  it("does not probe a host again while its SSH process still runs, even past the timeout", async () => {
+  it("keeps a host probing past the timeout and accepts its late success", async () => {
     vi.useFakeTimers();
     let resolve: (value: unknown) => void = () => {};
     invoke.mockResolvedValue({ status: "ok" });
@@ -99,18 +99,50 @@ describe("useMachineReachability", () => {
       initialProps: { hosts: ["nas"] },
     });
 
-    act(() => result.current.retry("nas"));
     await act(() => vi.advanceTimersByTimeAsync(15_000));
     expect(result.current.unreachable).toEqual([{ host: "nas", reason: "SSH timed out" }]);
+    expect(result.current.probing).toEqual(["nas"]);
 
     rerender({ hosts: ["nas", "forge"] });
     act(() => result.current.retry("nas"));
     expect(invoke.mock.calls.filter(([, args]) => args.host === "nas")).toHaveLength(1);
 
     await act(async () => resolve({ status: "ok" }));
+    expect(result.current.unreachable).toEqual([]);
+    expect(result.current.probing).toEqual([]);
+
     await act(async () => result.current.retry("nas"));
     expect(invoke.mock.calls.filter(([, args]) => args.host === "nas")).toHaveLength(2);
-    expect(result.current.unreachable).toEqual([]);
     vi.useRealTimers();
+  });
+
+  it("accepts a late failure with its own reason", async () => {
+    vi.useFakeTimers();
+    let reject: (reason: string) => void = () => {};
+    invoke.mockReturnValueOnce(new Promise((_, r) => (reject = r)));
+    const { result } = renderHook(() => useMachineReachability(["nas"]));
+
+    await act(() => vi.advanceTimersByTimeAsync(15_000));
+    expect(result.current.unreachable).toEqual([{ host: "nas", reason: "SSH timed out" }]);
+
+    await act(async () => reject("Connection refused"));
+    expect(result.current.unreachable).toEqual([{ host: "nas", reason: "Connection refused" }]);
+    expect(result.current.probing).toEqual([]);
+    vi.useRealTimers();
+  });
+
+  it("shares one probe per host across mounted instances and remounts", async () => {
+    let resolve: (value: unknown) => void = () => {};
+    invoke.mockReturnValueOnce(new Promise((r) => (resolve = r)));
+    const first = renderHook(() => useMachineReachability(["nas"]));
+    const second = renderHook(() => useMachineReachability(["nas"]));
+    first.unmount();
+    const remounted = renderHook(() => useMachineReachability(["nas"]));
+    expect(invoke).toHaveBeenCalledTimes(1);
+    expect(second.result.current.probing).toEqual(["nas"]);
+
+    act(() => resolve({ status: "ok" }));
+    await waitFor(() => expect(remounted.result.current.lastSeenAt).toHaveProperty("nas"));
+    expect(second.result.current.lastSeenAt).toHaveProperty("nas");
   });
 });

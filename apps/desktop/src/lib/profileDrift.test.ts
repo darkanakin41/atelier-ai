@@ -1,4 +1,5 @@
 import { describe, it, expect } from "vitest";
+import type { AgentId } from "@/lib/agents";
 import { machineAgentRows } from "@/lib/machineAgents";
 import type { MachineProfile } from "@/lib/machineProfiles";
 import { emptyConnector, type AccountConnectors, type ConnectorDefinition, type InstalledConnector } from "@/lib/connectors";
@@ -413,6 +414,28 @@ describe("connector drift", () => {
     ]);
   });
 
+  it("marks connectors that rely on the pin step, and only while the pin is not installed", () => {
+    const connectors = [account("", [])];
+    const pinned = profile([{ agentId: "claude", rule: { kind: "pinned", version: "2.1.400" } }], ["playwright"]);
+    const [, item] = computeDrift({ ...base, catalog, profile: pinned, agents: rows({ claude: "2.1.40" }), connectors });
+    expect(item).toMatchObject({ kind: "connector", claudePin: "2.1.400" });
+    expect(driftSteps([item], "posix")[0]).toMatchObject({ kind: "connector", claudePin: "2.1.400" });
+    const [inPlace] = computeDrift({ ...base, catalog, profile: pinned, agents: rows({ claude: "2.1.400" }), connectors });
+    expect(inPlace).toMatchObject({ kind: "connector", claudeVersion: "2.1.400" });
+    expect(inPlace).not.toHaveProperty("claudePin");
+  });
+
+  it("blocks replacing an entry with env or header values on a Claude Code too old for add-json", () => {
+    const old = rows({ claude: "2.1.40" });
+    const keyed = [account("", [server(playwright, { args: ["old"], envKeys: ["API_KEY"] })])];
+    const [item] = computeDrift({ ...base, catalog, profile: withConnectors(["playwright"]), agents: old, connectors: keyed });
+    expect(item).toMatchObject({ kind: "connector", state: "differs", blocked: expect.stringContaining("env or header values") });
+    const plain = [account("", [server(playwright, { args: ["old"] })])];
+    expect(computeDrift({ ...base, catalog, profile: withConnectors(["playwright"]), agents: old, connectors: plain })).toMatchObject([
+      { kind: "connector", state: "differs", blocked: null },
+    ]);
+  });
+
   it("treats a Claude Code the same sync installs as Latest as new, so secrets can go on stdin", () => {
     const connectors = [account("", [])];
     const latest = profile([{ agentId: "claude", rule: { kind: "latest" } }], ["github"]);
@@ -420,6 +443,15 @@ describe("connector drift", () => {
       { kind: "missing", agentId: "claude" },
       { kind: "connector", claudeVersion: null, blocked: null },
     ]);
+  });
+});
+
+describe("an agent the app no longer knows", () => {
+  it("is named by its id", () => {
+    const ghost = "ghost" as AgentId;
+    expect(driftRowText({ kind: "missing", agentId: ghost, rule: { kind: "latest" }, manual: false }).title).toBe("ghost");
+    expect(driftRowText({ kind: "version", agentId: ghost, rule: { kind: "latest" }, installed: "1", manual: false }).title).toBe("ghost");
+    expect(driftRowText({ kind: "extra", agentId: ghost, version: null }).title).toBe("ghost");
   });
 });
 

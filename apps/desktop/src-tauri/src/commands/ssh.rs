@@ -143,6 +143,39 @@ pub fn configured_host_options(host: &str) -> HostOptions {
         .unwrap_or_default()
 }
 
+fn registered_aliases_in(hosts: &serde_json::Value) -> Vec<String> {
+    hosts
+        .as_array()
+        .map(|rows| {
+            rows.iter()
+                .filter_map(|row| row.get("alias").and_then(serde_json::Value::as_str).map(str::to_string))
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// A host sent by the webview must be one the user registered, so a
+/// compromised webview can't push a connector secret or an install to a
+/// machine it controls. `None` is this machine.
+pub(crate) fn require_registered_host(aliases: &[String], host: Option<&str>) -> Result<(), String> {
+    match host {
+        Some(host) if !aliases.iter().any(|alias| alias == host) => {
+            Err(format!("{host} is not a registered SSH host"))
+        }
+        _ => Ok(()),
+    }
+}
+
+/// [`require_registered_host`] against the current Settings → SSH Hosts registry.
+pub fn ensure_registered_host(host: Option<&str>) -> Result<(), String> {
+    let aliases = SSH_HOSTS_STORE
+        .get()
+        .and_then(|store| store.get("hosts"))
+        .map(|hosts| registered_aliases_in(&hosts))
+        .unwrap_or_default();
+    require_registered_host(&aliases, host)
+}
+
 /// `-o HostName=… -o User=… -o Port=…` for whichever fields are set, so a host
 /// whose alias isn't in `~/.ssh/config` still reaches the machine the user
 /// entered, then `-i <path> -o IdentitiesOnly=yes`, so ssh offers only that
@@ -1366,6 +1399,27 @@ mod tests {
     fn ssh_exec_with_host_options_omits_them_without_any() {
         let args = args_of(&ssh_exec_with_host_options("prod", "echo hi", &[], &HostOptions::default()));
         assert!(!args.iter().any(|a| a == "-i" || a == "IdentitiesOnly=yes" || a.starts_with("HostName=")));
+    }
+
+    #[test]
+    fn registered_aliases_in_reads_each_row_alias_and_skips_malformed_rows() {
+        let hosts = serde_json::json!([{ "alias": "lab" }, { "hostname": "x" }, { "alias": 3 }, { "alias": "prod" }]);
+        assert_eq!(registered_aliases_in(&hosts), vec!["lab".to_string(), "prod".to_string()]);
+        assert!(registered_aliases_in(&serde_json::json!({ "alias": "lab" })).is_empty());
+    }
+
+    #[test]
+    fn require_registered_host_accepts_this_machine_and_registered_aliases_only() {
+        let aliases = vec!["lab".to_string(), "prod".to_string()];
+        assert!(require_registered_host(&aliases, None).is_ok());
+        assert!(require_registered_host(&[], None).is_ok());
+        assert!(require_registered_host(&aliases, Some("prod")).is_ok());
+        assert_eq!(
+            require_registered_host(&aliases, Some("evil")),
+            Err("evil is not a registered SSH host".to_string())
+        );
+        assert!(require_registered_host(&aliases, Some("Prod")).is_err());
+        assert!(require_registered_host(&[], Some("prod")).is_err());
     }
 
     #[test]

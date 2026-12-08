@@ -37,7 +37,6 @@ function isEditable(target: EventTarget | null): boolean {
   return target.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName);
 }
 
-/** One searchable list of recent workspaces, projects and closed workspaces to get back to. */
 export function ResumeList({ items, filter, onFilterChange, layout = "table", onOpen, onDismiss }: Props) {
   const headingId = useId();
   const searchId = useId();

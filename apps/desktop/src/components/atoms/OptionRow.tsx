@@ -9,7 +9,6 @@ type Props = {
   children: ReactNode;
 };
 
-/** A row of a single-select listbox, roving its tab stop to the selected row. */
 export function OptionRow({ selected, onSelect, onKeyDown, rowRef, children }: Props) {
   return (
     <div

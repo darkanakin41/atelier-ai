@@ -36,13 +36,34 @@ beforeEach(() => {
 });
 
 function setup(props: Partial<Parameters<typeof ConnectorDialog>[0]> = {}) {
-  const onSave = vi.fn().mockResolvedValue(undefined);
+  const onSave = props.onSave ?? vi.fn().mockResolvedValue(undefined);
+  const onSaveSecrets = props.onSaveSecrets ?? vi.fn().mockResolvedValue(undefined);
   const onOpenChange = vi.fn();
-  render(
-    <ConnectorDialog open onOpenChange={onOpenChange} catalog={[GITHUB, SENTRY]} onSave={onSave} {...props} />,
+  const ui = (catalog: ConnectorDefinition[]) => (
+    <ConnectorDialog
+      open
+      onOpenChange={onOpenChange}
+      catalog={catalog}
+      onSave={onSave}
+      onSaveSecrets={onSaveSecrets}
+      {...props}
+    />
   );
+  const { rerender } = render(ui([GITHUB, SENTRY]));
   const dialog = screen.getByRole("dialog");
-  return { onSave: props.onSave ?? onSave, onOpenChange, dialog, user: userEvent.setup() };
+  function expectSaved(connector: ConnectorDefinition, values: Record<string, string>, removed: string[]) {
+    expect(onSave).toHaveBeenCalledWith(connector);
+    expect(onSaveSecrets).toHaveBeenCalledWith(connector, values, removed);
+  }
+  return {
+    onSave,
+    onSaveSecrets,
+    expectSaved,
+    onOpenChange,
+    dialog,
+    setCatalog: (catalog: ConnectorDefinition[]) => rerender(ui(catalog)),
+    user: userEvent.setup(),
+  };
 }
 
 async function choose(user: ReturnType<typeof userEvent.setup>, dialog: HTMLElement, field: string, option: string) {
@@ -52,7 +73,7 @@ async function choose(user: ReturnType<typeof userEvent.setup>, dialog: HTMLElem
 
 describe("ConnectorDialog", () => {
   it("adds an http connector with its secret headers", async () => {
-    const { onSave, onOpenChange, dialog, user } = setup();
+    const { expectSaved, onOpenChange, dialog, user } = setup();
     await user.type(within(dialog).getByLabelText("Name"), "linear");
     await choose(user, dialog, "Transport", "http");
     expect(within(dialog).queryByLabelText("Command")).not.toBeInTheDocument();
@@ -61,7 +82,7 @@ describe("ConnectorDialog", () => {
     await user.type(within(dialog).getByLabelText("Header name"), "Authorization");
     await user.type(within(dialog).getByLabelText("Value of Authorization"), "Bearer abc");
     await user.click(within(dialog).getByRole("button", { name: "Add connector" }));
-    expect(onSave).toHaveBeenCalledWith(
+    expectSaved(
       {
         ...emptyConnector(),
         name: "linear",
@@ -77,14 +98,14 @@ describe("ConnectorDialog", () => {
   });
 
   it("adds an http connector with OAuth and explains the per-machine sign-in", async () => {
-    const { onSave, dialog, user } = setup();
+    const { expectSaved, dialog, user } = setup();
     await user.type(within(dialog).getByLabelText("Name"), "notion");
     await choose(user, dialog, "Transport", "http");
     await user.type(within(dialog).getByLabelText("URL"), "https://mcp.notion.com/mcp");
     await choose(user, dialog, "Auth", "OAuth");
     expect(within(dialog).getByText(/you sign in once per machine with \/mcp/)).toBeInTheDocument();
     await user.click(within(dialog).getByRole("button", { name: "Add connector" }));
-    expect(onSave).toHaveBeenCalledWith(
+    expectSaved(
       { ...emptyConnector(), name: "notion", transport: "http", url: "https://mcp.notion.com/mcp", auth: "oauth" },
       {},
       [],
@@ -92,13 +113,13 @@ describe("ConnectorDialog", () => {
   });
 
   it("turns OAuth into no auth when the transport switches to stdio", async () => {
-    const { onSave, dialog, user } = setup({ initial: SENTRY });
+    const { expectSaved, dialog, user } = setup({ initial: SENTRY });
     await choose(user, dialog, "Transport", "stdio");
     expect(within(dialog).getByRole("combobox", { name: "Auth" })).toHaveTextContent("None");
     expect(within(dialog).queryByText(/sign in once per machine/)).not.toBeInTheDocument();
     await user.type(within(dialog).getByLabelText("Command"), "sentry-mcp");
     await user.click(within(dialog).getByRole("button", { name: "Save connector" }));
-    expect(onSave).toHaveBeenCalledWith({ ...emptyConnector(), name: "sentry", command: "sentry-mcp" }, {}, []);
+    expectSaved({ ...emptyConnector(), name: "sentry", command: "sentry-mcp" }, {}, []);
   });
 
   it("shows the draft error and disables submit for an invalid URL", async () => {
@@ -123,18 +144,56 @@ describe("ConnectorDialog", () => {
     expect(within(dialog).getByRole("button", { name: "Save connector" })).toBeDisabled();
   });
 
-  it("shows the save error and stays open when saving fails", async () => {
-    const onSave = vi.fn().mockRejectedValue(new Error("The keychain is locked"));
-    const { onOpenChange, dialog, user } = setup({ initial: GITHUB, onSave });
+  it("stores no secret and stays open when the catalog save fails", async () => {
+    const onSave = vi.fn().mockRejectedValue(new Error("disk full"));
+    const { onSaveSecrets, onOpenChange, dialog, user } = setup({ initial: GITHUB, onSave });
     await within(dialog).findByPlaceholderText("Stored in the keychain");
     await user.click(within(dialog).getByRole("button", { name: "Save connector" }));
-    expect(await within(dialog).findByRole("alert")).toHaveTextContent("The keychain is locked");
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent("disk full");
+    expect(onSaveSecrets).not.toHaveBeenCalled();
     expect(onOpenChange).not.toHaveBeenCalledWith(false);
     expect(within(dialog).getByRole("button", { name: "Save connector" })).toBeEnabled();
   });
 
+  it("saves the catalog entry before its secrets", async () => {
+    const order: string[] = [];
+    const onSave = vi.fn(async () => void order.push("catalog"));
+    const onSaveSecrets = vi.fn(async () => void order.push("secrets"));
+    const { dialog, user } = setup({ initial: GITHUB, onSave, onSaveSecrets });
+    await within(dialog).findByPlaceholderText("Stored in the keychain");
+    await user.click(within(dialog).getByRole("button", { name: "Save connector" }));
+    expect(order).toEqual(["catalog", "secrets"]);
+  });
+
+  it("keeps a new connector open to enter its secrets again when storing them fails after the catalog save", async () => {
+    const onSaveSecrets = vi
+      .fn()
+      .mockRejectedValueOnce(new Error("The keychain is locked"))
+      .mockResolvedValueOnce(undefined);
+    const linear = { ...emptyConnector(), name: "linear", command: "npx", envVars: ["LINEAR_KEY"], auth: "secret" as const };
+    const { onSave, onOpenChange, dialog, user, setCatalog } = setup({ onSaveSecrets });
+    await user.type(within(dialog).getByLabelText("Name"), "linear");
+    await user.type(within(dialog).getByLabelText("Command"), "npx");
+    await choose(user, dialog, "Auth", "Secrets");
+    await user.type(within(dialog).getByLabelText("Variable name"), "LINEAR_KEY");
+    await user.type(within(dialog).getByLabelText("Value of LINEAR_KEY"), "lin_secret");
+    await user.click(within(dialog).getByRole("button", { name: "Add connector" }));
+
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(
+      "Saved linear, but couldn't store its secrets: The keychain is locked",
+    );
+    expect(onSave).toHaveBeenCalledWith(linear);
+    expect(onOpenChange).not.toHaveBeenCalledWith(false);
+    expect(within(dialog).getByLabelText("Name")).toBeDisabled();
+
+    setCatalog([GITHUB, SENTRY, linear]);
+    await user.click(within(dialog).getByRole("button", { name: "Add connector" }));
+    expect(onSaveSecrets).toHaveBeenLastCalledWith(linear, { LINEAR_KEY: "lin_secret" }, []);
+    expect(onOpenChange).toHaveBeenCalledWith(false);
+  });
+
   it("removes a secret row and drops its name from the keychain on save", async () => {
-    const { onSave, dialog, user } = setup({ initial: GITHUB });
+    const { expectSaved, dialog, user } = setup({ initial: GITHUB });
     await within(dialog).findByPlaceholderText("Stored in the keychain");
     await user.click(within(dialog).getByRole("button", { name: "Add variable" }));
     await user.type(within(dialog).getAllByLabelText("Variable name")[1], "GH_TOKEN");
@@ -142,7 +201,7 @@ describe("ConnectorDialog", () => {
     await user.click(within(dialog).getByRole("button", { name: "Remove GITHUB_TOKEN" }));
     expect(within(dialog).queryByDisplayValue("GITHUB_TOKEN")).not.toBeInTheDocument();
     await user.click(within(dialog).getByRole("button", { name: "Save connector" }));
-    expect(onSave).toHaveBeenCalledWith({ ...GITHUB, envVars: ["GH_TOKEN"] }, { GH_TOKEN: "ghp_new" }, ["GITHUB_TOKEN"]);
+    expectSaved({ ...GITHUB, envVars: ["GH_TOKEN"] }, { GH_TOKEN: "ghp_new" }, ["GITHUB_TOKEN"]);
   });
 
   it("treats secrets as not stored when the keychain status cannot be read", async () => {
@@ -170,7 +229,7 @@ describe("ConnectorDialog", () => {
   });
 
   it("asks for every secret again once the command changes, and saves them for the new one", async () => {
-    const { onSave, dialog, user } = setup({ initial: GITHUB });
+    const { expectSaved, dialog, user } = setup({ initial: GITHUB });
     await within(dialog).findByPlaceholderText("Stored in the keychain");
     await user.clear(within(dialog).getByLabelText("Command"));
     await user.type(within(dialog).getByLabelText("Command"), "bunx");
@@ -181,7 +240,7 @@ describe("ConnectorDialog", () => {
     await user.type(within(dialog).getByLabelText("Value of GITHUB_TOKEN"), "ghp_again");
     expect(within(dialog).queryByText(/The command or URL changed/)).not.toBeInTheDocument();
     await user.click(within(dialog).getByRole("button", { name: "Save connector" }));
-    expect(onSave).toHaveBeenCalledWith({ ...GITHUB, command: "bunx" }, { GITHUB_TOKEN: "ghp_again" }, []);
+    expectSaved({ ...GITHUB, command: "bunx" }, { GITHUB_TOKEN: "ghp_again" }, []);
   });
 
   it("asks for a secret again once the arguments are reordered", async () => {
@@ -204,11 +263,11 @@ describe("ConnectorDialog", () => {
   it("keeps stored header secrets when an http server switches to sse on the same URL", async () => {
     const api: ConnectorDefinition = { ...SENTRY, name: "api", headers: ["Authorization"], auth: "secret" };
     ipc.connectorSecretsStatus.mockResolvedValue({ Authorization: "stored" });
-    const { onSave, dialog, user } = setup({ initial: api });
+    const { expectSaved, dialog, user } = setup({ initial: api });
     await within(dialog).findByPlaceholderText("Stored in the keychain");
     await choose(user, dialog, "Transport", "sse");
     expect(within(dialog).getByLabelText("Value of Authorization")).toHaveAttribute("placeholder", "Stored in the keychain");
     await user.click(within(dialog).getByRole("button", { name: "Save connector" }));
-    expect(onSave).toHaveBeenCalledWith({ ...api, transport: "sse" }, {}, []);
+    expectSaved({ ...api, transport: "sse" }, {}, []);
   });
 });
