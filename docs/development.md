@@ -149,6 +149,8 @@ For `init`, we used `-t vite -b radix -p nova -y -f` once at scaffold time — s
 
 4. **If the new agent mints its own session id** (rather than accepting one Atelier assigns, the way Claude accepts `--session-id`), it can't use `sessionResume`/`ClaudeSessionArg` — that path only works when Atelier can dictate the id upfront. Instead, give it `discoverSessionFlag` (the flag that resumes an *existing* session by id) and a Rust command that discovers the agent's own most-recently-active session id from wherever it stores them on disk, called from `usePtySession.ts`'s async launch effect right before spawn (not from `buildCommand`, which stays synchronous). See Pi's integration for the pattern: `AGENTS.pi.capabilities.discoverSessionFlag` in `agents.ts`, `commands::pi_session::discover_pi_session` in Rust, and the discovery step in `usePtySession.ts`.
 
+5. **If Atelier should install it**, add an entry to `apps/desktop/src/lib/agentRecipes.json`: the docs link, the version rules the vendor installer supports, and per platform (`posix`, `windows`) an `install` command per rule (`{version}` is the pinned version) and an optional `update` command. Without a platform entry the agent is a manual install there; `manualCommand` is the hint shown instead. The Rust side embeds the same file (`commands/agent_sync.rs`), so the review dialog shows exactly what runs. Add the installer's binary folder to `INSTALL_DIRS` in `commands/agents.rs` when it is not on a non-login PATH.
+
 ### A new Tauri command
 
 1. Add a `#[tauri::command]` function in `src-tauri/src/lib.rs`.
@@ -210,19 +212,37 @@ a badge when it is unreachable or has sessions waiting. With no host it shows
 opens `SshHostDialog`; "Import" opens `ImportSshHostsDialog`, which calls
 `read_ssh_hosts` and lets the user check off the not-yet-registered hosts.
 
+The page header switches between **Machines** and **Profiles**
+(`SegmentedControl`). Profiles (`MachineProfilesView`) lists the machine
+profiles and edits the selected one in `ProfileEditor`: name, description,
+and its agents, each with a version rule (Latest, Stable or Pinned) and the
+command that installs it. Editing a profile installs nothing. See
+architecture.md → "Machine profiles and sync".
+
+The `MachineDetail` header holds the machine's **Profile** select (one
+profile per machine, this machine included) and the **Sync N items** button.
+Sync opens `SyncReviewDialog`, which lists each exact command; a confirmed
+sync runs in `store/machineSync.ts` while the user keeps working elsewhere.
+The machine list shows each machine's profile and "N differ", "In sync" or
+"Syncing". The Agents tab carries the count of differences.
+
 `MachineDetail` has five tabs:
 
 - **Overview** — reachability (from `useMachineReachability`), system and
-  agent summary (from `detect_machine_agents`), workspaces on the machine with
-  "New workspace here". An unreachable host shows the SSH cause and
-  "Retry connection".
+  agent summary (from `detect_machine_agents`), the differences from the
+  profile (`MachineDriftCard`; during and after a sync, `SyncRunBanner` and
+  `MachineSyncRunCard`), and the workspaces on the machine with "New
+  workspace here". An unreachable host shows the SSH cause and
+  "Retry connection" instead of Sync.
 - **Connection** — `SshHostForm` inline (alias/hostname/user/port/identity
   file). Its **Test connection** runs `test_ssh_connection` (see
   architecture.md → "SSH host identity file and connection test"). Saving
   never depends on the test; an invalid identity file blocks the save
   (`validate_ssh_identity_file`). "Remove machine" asks for confirmation and
   names the workspaces that lose their machine.
-- **Agents** — the installed agent CLIs with version and path, read-only.
+- **Agents** — the installed agent CLIs with version and path. With a
+  profile, each row shows the profile's rule, and an installed Latest or
+  Stable agent offers **Update** (through the same review).
 - **Accounts** — the machine's current Claude login and its managed Claude
   accounts (name + absolute config folder, passed to a pane as
   `CLAUDE_CONFIG_DIR`). Adding one only records it; sign in by launching a
