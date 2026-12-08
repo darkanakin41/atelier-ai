@@ -263,7 +263,7 @@ pub async fn test_ssh_connection(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::commands::ssh::TempIdentityFile;
+    use crate::commands::ssh::{TempIdentityFile, SSH_CONNECT_TIMEOUT_SECS};
 
     #[cfg(unix)]
     fn exit_status(code: i32) -> ExitStatus {
@@ -347,8 +347,9 @@ mod tests {
         let args = args_of(&probe_ssh_command("prod", &options, "claude"));
         let dd = args.iter().position(|a| a == "--").unwrap();
         let before_host = &args[..dd];
+        let connect_timeout = format!("ConnectTimeout={SSH_CONNECT_TIMEOUT_SECS}");
         for opt in [
-            "BatchMode=yes", "ControlMaster=no", "ControlPath=none", "ConnectTimeout=5", "IdentitiesOnly=yes",
+            "BatchMode=yes", "ControlMaster=no", "ControlPath=none", &connect_timeout, "IdentitiesOnly=yes",
             "HostName=10.0.0.1", "User=deploy", "Port=2222",
         ] {
             assert!(before_host.iter().any(|a| a == opt), "missing {opt}");

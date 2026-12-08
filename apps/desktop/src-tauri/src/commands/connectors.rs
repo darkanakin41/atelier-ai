@@ -554,10 +554,12 @@ fn run_account(
         let removed = account.target.replace && i > 0;
         let restore = account.restore.as_ref().filter(|_| removed);
         if restore.is_some() && failed.timed_out && !after_timeout.is_zero() {
-            on_line(&format!(
+            let wait = format!(
                 "Waiting {} s for the timed-out add to stop on the host before restoring the entry that was there before.",
                 after_timeout.as_secs()
-            ));
+            );
+            on_line(&wait);
+            tail.push(wait);
             std::thread::sleep(after_timeout);
         }
         let restored = restore
@@ -959,6 +961,15 @@ fn is_quote(c: char) -> bool {
     c == '\'' || c == '"'
 }
 
+/// A command's credential as output would echo it: without the quotes the
+/// shell strips.
+fn push_unquoted(found: &mut Vec<String>, value: &str) {
+    let value = value.trim_matches(is_quote);
+    if !value.is_empty() {
+        found.push(value.to_string());
+    }
+}
+
 /// The header word of a command, whatever its name: the value after the
 /// first colon is masked, or the whole word when it has no colon. Quotes
 /// around the word stay as written.
@@ -969,17 +980,20 @@ fn mask_command_header_into(header: &str, found: &mut Vec<String>) -> String {
         return header.to_string();
     }
     let trail = &header[header.trim_end_matches(is_quote).len()..];
-    found.push(secret.to_string());
+    push_unquoted(found, secret);
     format!("{}{REDACTED}{trail}", &header[..header.len() - trail.len() - secret.len()])
 }
 
-/// `--header=Name: value` or `-HName: value`, its header masked.
+/// `--header=Name: value`, or `-H` with anything attached, its header
+/// masked. Failing closed, `-H<rest>` counts as a header whatever `rest`
+/// is: `-H" Authorization: Bearer tok"` splits into words whose first holds
+/// no header.
 fn mask_attached_command_header_into(word: &str, found: &mut Vec<String>) -> Option<String> {
     if let Some((flag, header)) = word.split_once('=').filter(|(flag, _)| is_header_flag(flag)) {
         return Some(format!("{flag}={}", mask_command_header_into(header, found)));
     }
     word.strip_prefix("-H")
-        .filter(|header| is_header(header.trim_start_matches(is_quote)))
+        .filter(|header| !header.is_empty())
         .map(|header| format!("-H{}", mask_command_header_into(header, found)))
 }
 
@@ -1021,7 +1035,7 @@ fn mask_command_into(command: &str, found: &mut Vec<String>) -> String {
             in_header = true;
             *out = mask_command_header_into(word, found);
         } else if in_header {
-            found.push(word.clone());
+            push_unquoted(found, word);
             *out = REDACTED.to_string();
         }
     }
@@ -1783,6 +1797,10 @@ mod tests {
             json!({ "command": "node --header='X-Api-Key:k-12345'" }),
             json!({ "command": "node --header X-Trace:k-12345" }),
             json!({ "command": "node -H'X-Trace:k-12345'" }),
+            json!({ "command": "node -H\" Authorization: Bearer k-12345\"" }),
+            json!({ "command": "node -Hk-12345" }),
+            json!({ "command": "node -H 127.0.0.1" }),
+            json!({ "command": "node -Hlocalhost:8080" }),
         ] {
             let err = legacy_replace(old.clone()).unwrap_err();
             assert!(err.contains("has a credential in its command, arguments or URL"), "{old}");
@@ -1879,6 +1897,29 @@ mod tests {
         let output = result.outcome.output();
         assert!(output.contains("TOKEN=••••"), "{output}");
         assert!(!output.contains("ab1"), "{output}");
+    }
+
+    #[test]
+    fn a_command_header_credential_is_found_without_its_quotes() {
+        let mut found = Vec::new();
+        mask_command_into("node --header Authorization:\"k-1\" -H X-Trace: 'k-2' \" -H'k-3'", &mut found);
+        for bare in ["k-1", "k-2", "k-3"] {
+            assert!(found.contains(&bare.to_string()), "{found:?}");
+        }
+        assert!(!found.iter().any(|v| v.is_empty() || v == "'k-2'"), "{found:?}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_restore_output_masks_a_quoted_command_header_value_where_it_reads_bare() {
+        let (accounts, secrets) = add_json_replace(json!({ "command": "node --header Authorization:\"k-12345\" -H X-Trace: 'k-67890'" }));
+        let process = steps(|call| match call {
+            2 => sh("cat >/dev/null; exit 1"),
+            3 => sh("cat >/dev/null; echo 'sent k-12345 and k-67890'"),
+            _ => sh("cat >/dev/null"),
+        });
+        let output = run_accounts(&accounts, &secrets, &process, None, Duration::ZERO, |_| {}).outcome.output().to_string();
+        assert!(output.contains("sent •••• and ••••"), "{output}");
     }
 
     #[cfg(unix)]
@@ -1982,13 +2023,27 @@ mod tests {
         let mut lines = Vec::new();
         let result = run_accounts(&accounts, &secrets, &process, None, wait, |l| lines.push(l.to_string()));
         assert!(restore_started.get().unwrap() >= add_ended.get().unwrap() + wait);
-        assert!(lines.iter().any(|l| l
-            == "Waiting 1 s for the timed-out add to stop on the host before restoring the entry that was there before."));
+        let waiting = "Waiting 1 s for the timed-out add to stop on the host before restoring the entry that was there before.";
+        assert!(lines.iter().any(|l| l == waiting));
+        assert!(result.outcome.output().contains(waiting), "{}", result.outcome.output());
         let outcome = serde_json::to_value(&result).unwrap();
         assert_eq!(outcome["exitCode"], Value::Null);
         assert_eq!(outcome["timedOut"], true);
         assert!(result.outcome.output().ends_with("Restored the entry that was there before."));
         assert_eq!(result.failed_accounts, vec![AccountTarget { config_dir: "/w".into(), replace: true }]);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_local_timed_out_add_restores_without_a_wait_line() {
+        let (accounts, secrets) = replaced_github();
+        let process = steps(|call| if call == 2 { sh("exec sleep 30") } else { sh("cat >/dev/null") });
+        let mut lines = Vec::new();
+        let result = run_accounts(&accounts, &secrets, &process, None, Duration::ZERO, |l| lines.push(l.to_string()));
+        assert_eq!(serde_json::to_value(&result).unwrap()["timedOut"], true);
+        assert!(!lines.iter().any(|l| l.starts_with("Waiting")));
+        assert!(!result.outcome.output().contains("Waiting"));
+        assert!(result.outcome.output().ends_with("Restored the entry that was there before."));
     }
 
     #[cfg(unix)]

@@ -306,13 +306,16 @@ function maskCommandHeader(header: string): string {
   return `${header.slice(0, header.length - trail.length - secret.length)}${MASK}${trail}`;
 }
 
-// `--header=Name: value` or `-HName: value`, its header masked.
+// `--header=Name: value`, or -H with anything attached, its header masked.
+// Failing closed, -H<rest> counts as a header whatever rest is:
+// `-H" Authorization: Bearer tok"` splits into words whose first holds no
+// header.
 function maskAttachedCommandHeader(word: string): string | null {
   const eq = word.indexOf("=");
   if (eq !== -1 && isHeaderFlag(word.slice(0, eq))) {
     return `${word.slice(0, eq + 1)}${maskCommandHeader(word.slice(eq + 1))}`;
   }
-  if (word.startsWith("-H") && isHeader(word.slice(2).replace(/^['"]+/, ""))) {
+  if (word.startsWith("-H") && word.length > 2) {
     return `-H${maskCommandHeader(word.slice(2))}`;
   }
   return null;

@@ -504,12 +504,16 @@ MCP connectors (`src/commands/connectors.rs`, `src/commands/connector_secrets.rs
   a header value can hold spaces (`--header Authorization: Bearer tok`),
   and the split cannot tell where it ends, so it fails closed, whatever the
   header's name: in the header word (the word after `--header` or `-H`, or
-  the value of an attached `--header=…`, `-H=…` or `-HName:…`), with any
-  quotes around it ignored, the part after the first colon is masked, or
-  the whole word when it has no colon (`--header 'Authorization:tok'`,
+  the value of an attached `--header=…`, `-H=…`, or anything attached to
+  `-H`, such as `-HName:…`, `-Htok` or the `"` of `-H" Name: tok"`), with
+  any quotes around it ignored, the part after the first colon is masked,
+  or the whole word when it has no colon (`--header 'Authorization:tok'`,
   `--header=X-Trace:abc`), and every word after it up to the next word
-  starting with `-` is masked too. Each masked value counts as a credential
-  for the Legacy restore refusal below. Only the command is masked this
+  starting with `-` is masked too. Each masked value, without its quotes,
+  counts as a credential for the Legacy restore refusal below and is
+  masked in the restore output. Failing closed, a `-H` that is no
+  credential, such as `-H 127.0.0.1` or `-Hlocalhost:8080`, is masked
+  too, and blocks a Legacy restore. Only the command is masked this
   way; `args` keep the credential-named header rule above.
   `mask_args` / `mask_url` / `mask_command` in Rust and `maskArgs` /
   `maskUrl` / `maskCommand` in `lib/connectors.ts` implement the same rules,
