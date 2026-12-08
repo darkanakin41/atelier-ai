@@ -6,6 +6,8 @@ import { NoRemoteMachines } from "@/components/molecules/NoRemoteMachines";
 import { Button } from "@/components/ui/button";
 import { MachineList } from "@/components/organisms/MachineList";
 import { MachineDetail } from "@/components/organisms/MachineDetail";
+import { MachineProfilesView } from "@/components/organisms/MachineProfilesView";
+import { SegmentedControl } from "@/components/molecules/SegmentedControl";
 import { SshHostDialog } from "@/components/organisms/SshHostDialog";
 import { ImportSshHostsDialog } from "@/components/organisms/ImportSshHostsDialog";
 import {
@@ -20,6 +22,11 @@ import { useConfirm } from "@/lib/useConfirm";
 import { runWithToast } from "@/lib/runWithToast";
 import { useSshHosts } from "@/store/sshHosts";
 import { useWorkspaces } from "@/store/workspaces";
+import { useMachineProfiles } from "@/store/machineProfiles";
+import { useMachineSync } from "@/store/machineSync";
+
+const VIEWS = ["machines", "profiles"] as const;
+const VIEW_LABELS = { machines: "Machines", profiles: "Profiles" };
 
 type Props = {
   onClose: () => void;
@@ -39,6 +46,11 @@ export function MachinesScreen({ onClose, onOpenWorkspace, onNewWorkspace, start
   const [query, setQuery] = useState("");
   const [adding, setAdding] = useState(startAdding);
   const [importing, setImporting] = useState(false);
+  const [view, setView] = useState<(typeof VIEWS)[number]>("machines");
+  const profiles = useMachineProfiles((s) => s.profiles);
+  const assignments = useMachineProfiles((s) => s.assignments);
+  const runs = useMachineSync((s) => s.runs);
+  const driftCounts = useMachineSync((s) => s.driftCounts);
   const { confirm, confirmDialogJsx } = useConfirm();
 
   const aliases = useMemo(() => hosts.map((h) => h.alias), [hosts]);
@@ -53,9 +65,23 @@ export function MachinesScreen({ onClose, onOpenWorkspace, onNewWorkspace, start
     [entries, reachability],
   );
 
+  const machineProfiles = useMemo(
+    () =>
+      Object.fromEntries(
+        entries.flatMap((e) => {
+          const profile = profiles.find((p) => p.id === assignments[e.key]);
+          if (!profile) return [];
+          const run = runs[e.key];
+          return [[e.key, { name: profile.name, syncing: !!run && run.finishedAt === undefined, drift: driftCounts[e.key] }]];
+        }),
+      ),
+    [entries, profiles, assignments, runs, driftCounts],
+  );
+
   const selected = entries.find((e) => e.key === selectedKey) ?? entries[0];
   const selectedHost = hosts.find((h) => h.alias === selected.host);
   const unreachableCount = reachability.unreachable.length;
+  const outOfSyncCount = Object.entries(driftCounts).filter(([key, count]) => count > 0 && key in machineProfiles).length;
   const noRemotes = hosts.length === 0;
 
   async function handleRemove() {
@@ -101,11 +127,21 @@ export function MachinesScreen({ onClose, onOpenWorkspace, onNewWorkspace, start
           title="Machines"
           meta={[
             plural(entries.length, "machine"),
+            plural(profiles.length, "profile"),
             plural(workspaces.length, "workspace"),
+            ...(outOfSyncCount > 0 ? [`${outOfSyncCount} out of sync`] : []),
             ...(unreachableCount > 0 ? [`${unreachableCount} unreachable`] : []),
           ].join(" · ")}
           actions={
-            !noRemotes && (
+            <>
+              <SegmentedControl
+                ariaLabel="Machines or profiles"
+                value={view}
+                options={VIEWS}
+                labels={VIEW_LABELS}
+                onChange={setView}
+              />
+              {!noRemotes && (
               <>
                 <Button variant="outline" size="sm" onClick={() => setImporting(true)} className="gap-1.5">
                   <Download className="size-3.5" aria-hidden="true" />
@@ -116,15 +152,20 @@ export function MachinesScreen({ onClose, onOpenWorkspace, onNewWorkspace, start
                   Add machine
                 </Button>
               </>
-            )
+              )}
+            </>
           }
         />
 
+        {view === "profiles" ? (
+          <MachineProfilesView machines={entries.map((e) => ({ key: e.key, name: e.name }))} />
+        ) : (
         <div className="flex min-h-0 flex-1 overflow-hidden rounded-lg border border-border bg-card">
           <div className="flex w-80 shrink-0 flex-col border-r border-border @max-[60rem]:w-58">
             <MachineList
               entries={entries}
               connections={connections}
+              profiles={machineProfiles}
               selectedKey={selected.key}
               onSelect={setSelectedKey}
               query={query}
@@ -144,6 +185,7 @@ export function MachinesScreen({ onClose, onOpenWorkspace, onNewWorkspace, start
             onNewWorkspace={() => onNewWorkspace(selected.host)}
           />
         </div>
+        )}
       </div>
 
       <SshHostDialog open={adding} onOpenChange={setAdding} secondaryActions={importButton} />

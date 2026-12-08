@@ -143,6 +143,16 @@ describe("retryFailed", () => {
     expect(run().steps.map((s) => s.status)).toEqual(["done", "done"]);
     expect(run().steps[1].error).toBeUndefined();
   });
+
+  it("runs only the named failed step again", async () => {
+    ipc.runAgentSyncStep.mockResolvedValue({ command: "x", exitCode: 1, timedOut: false, output: "" });
+    await useMachineSync.getState().start("forge", "forge", "Workstation", [INSTALL, OPENCODE]);
+    ipc.runAgentSyncStep.mockClear();
+    ipc.runAgentSyncStep.mockResolvedValue(ok(OPENCODE.command));
+    await useMachineSync.getState().retryFailed("forge", "forge", "agent:opencode");
+    expect(ipc.runAgentSyncStep).toHaveBeenCalledTimes(1);
+    expect(run().steps.map((s) => s.status)).toEqual(["failed", "done"]);
+  });
 });
 
 describe("dismiss", () => {
@@ -158,6 +168,8 @@ describe("setDriftCount", () => {
   it("remembers each machine's drift for the list", () => {
     useMachineSync.getState().setDriftCount("forge", 3);
     expect(useMachineSync.getState().driftCounts).toEqual({ forge: 3 });
+    useMachineSync.getState().setDriftCount("forge", null);
+    expect(useMachineSync.getState().driftCounts).toEqual({});
   });
 });
 

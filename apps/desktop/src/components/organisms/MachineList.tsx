@@ -4,6 +4,7 @@ import { Chip } from "@/components/atoms/Chip";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { MachineListRow } from "@/components/molecules/MachineListRow";
+import { nextOptionIndex } from "@/lib/listboxNavigation";
 import {
   connectionDisplay,
   filterMachines,
@@ -13,9 +14,13 @@ import {
   type MachineEntry,
 } from "@/lib/machineList";
 
+const NO_PROFILES = {};
+
 type Props = {
   entries: MachineEntry[];
   connections: Record<string, MachineConnection>;
+  // Per machine key, when it has a profile: the profile's name and the sync state.
+  profiles?: Record<string, { name: string; syncing: boolean; drift?: number }>;
   selectedKey: string;
   onSelect: (key: string) => void;
   query: string;
@@ -24,22 +29,14 @@ type Props = {
   footer?: ReactNode;
 };
 
-export function MachineList({ entries, connections, selectedKey, onSelect, query, onQueryChange, footer }: Props) {
+export function MachineList({ entries, connections, profiles = NO_PROFILES, selectedKey, onSelect, query, onQueryChange, footer }: Props) {
   const rowRefs = useRef<Record<string, HTMLDivElement | null>>({});
   const visible = filterMachines(entries, query);
 
   function move(event: KeyboardEvent<HTMLDivElement>, index: number) {
-    const target =
-      event.key === "ArrowDown"
-        ? visible[index + 1]
-        : event.key === "ArrowUp"
-          ? visible[index - 1]
-          : event.key === "Home"
-            ? visible[0]
-            : event.key === "End"
-              ? visible[visible.length - 1]
-              : undefined;
-    if (!target) return;
+    const next = nextOptionIndex(event.key, index, visible.length);
+    if (next === null) return;
+    const target = visible[next];
     event.preventDefault();
     onSelect(target.key);
     rowRefs.current[target.key]?.focus();
@@ -73,7 +70,8 @@ export function MachineList({ entries, connections, selectedKey, onSelect, query
         <div role="listbox" aria-label="Machines" className="flex min-h-0 flex-col gap-1 overflow-y-auto">
           {visible.map((entry, index) => {
             const connection = connections[entry.key] ?? { state: "checking" };
-            const badge = machineRowBadge(entry, connection);
+            const profile = profiles[entry.key];
+            const badge = machineRowBadge(entry, connection, profile);
             return (
               <MachineListRow
                 key={entry.key}
@@ -84,7 +82,7 @@ export function MachineList({ entries, connections, selectedKey, onSelect, query
                 name={entry.name}
                 address={entry.address}
                 dot={connectionDisplay(connection)}
-                detail={machineRowDetail(entry)}
+                detail={profile?.name ?? machineRowDetail(entry)}
                 badge={
                   badge && (
                     <Chip tone={badge.tone} variant="filled" className="rounded-sm px-1.5 font-mono">

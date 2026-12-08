@@ -204,6 +204,12 @@ vi.mock("@/store/sshHosts", () => ({
   useSshHosts: (sel: (s: typeof mockSshHosts) => unknown) => sel(mockSshHosts),
 }));
 
+vi.mock("@/store/machineProfiles", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/store/machineProfiles")>();
+  actual.useMachineProfiles.setState({ load: vi.fn(async () => {}) });
+  return actual;
+});
+
 const mockRemoteBrowsePaths = vi.hoisted(() => ({ load: vi.fn(), paths: {} as Record<string, string[]> }));
 vi.mock("@/store/remoteBrowsePaths", () => ({
   useRemoteBrowsePaths: (sel: (s: typeof mockRemoteBrowsePaths) => unknown) => sel(mockRemoteBrowsePaths),

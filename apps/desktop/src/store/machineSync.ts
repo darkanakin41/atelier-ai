@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import { runAgentSyncStep, setClaudeAutoUpdater } from "@/lib/agentSyncIpc";
 import { parseError } from "@/lib/error";
+import { omitKey } from "@/lib/omitKey";
 import { stepRequest, type SyncStep } from "@/lib/profileDrift";
 import { useMachineProfiles } from "@/store/machineProfiles";
 
@@ -27,10 +28,12 @@ type State = {
   // hostKey → how many items differ from its profile, as last checked.
   driftCounts: Record<string, number>;
   start: (hostKey: string, host: string | undefined, profileName: string, steps: SyncStep[]) => Promise<void>;
-  retryFailed: (hostKey: string, host: string | undefined) => Promise<void>;
+  // Without a step id, every failed step runs again.
+  retryFailed: (hostKey: string, host: string | undefined, stepId?: string) => Promise<void>;
   cancelRemaining: (hostKey: string) => void;
   dismiss: (hostKey: string) => void;
-  setDriftCount: (hostKey: string, count: number) => void;
+  // null: the machine has no profile, so nothing to compare.
+  setDriftCount: (hostKey: string, count: number | null) => void;
 };
 
 async function runAgent(step: Extract<SyncStep, { kind: "agent" }>, host: string | undefined, onLine: (line: string) => void): Promise<StepResult> {
@@ -100,10 +103,11 @@ export const useMachineSync = create<State>((set, get) => {
       await runQueued(hostKey, host);
     },
 
-    retryFailed: async (hostKey, host) => {
+    retryFailed: async (hostKey, host, stepId) => {
       const run = get().runs[hostKey];
       if (!run) return;
-      const steps = run.steps.map((s): SyncStepRun => (s.status === "failed" ? { step: s.step, status: "queued" } : s));
+      const retried = (s: SyncStepRun) => s.status === "failed" && (stepId === undefined || s.step.id === stepId);
+      const steps = run.steps.map((s): SyncStepRun => (retried(s) ? { step: s.step, status: "queued" } : s));
       set({ runs: { ...get().runs, [hostKey]: { ...run, steps, startedAt: Date.now(), finishedAt: undefined } } });
       await runQueued(hostKey, host);
     },
@@ -121,8 +125,9 @@ export const useMachineSync = create<State>((set, get) => {
     },
 
     setDriftCount: (hostKey, count) => {
-      if (get().driftCounts[hostKey] === count) return;
-      set({ driftCounts: { ...get().driftCounts, [hostKey]: count } });
+      const counts = get().driftCounts;
+      if (count === null ? !(hostKey in counts) : counts[hostKey] === count) return;
+      set({ driftCounts: count === null ? omitKey(counts, hostKey) : { ...counts, [hostKey]: count } });
     },
   };
 });

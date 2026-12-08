@@ -1,9 +1,13 @@
 import { describe, it, expect } from "vitest";
 import {
   agentsNotInProfile,
+  newProfileName,
   normalizeProfiles,
+  profileChanges,
   profileDraftError,
   profileSummary,
+  profileUsage,
+  joinNames,
   ruleLabel,
   type MachineProfile,
 } from "./machineProfiles";
@@ -91,5 +95,45 @@ describe("profileDraftError", () => {
 describe("agentsNotInProfile", () => {
   it("lists the agents a profile can still add, in catalog order", () => {
     expect(agentsNotInProfile(WORKSTATION)).toEqual(["codex", "pi"]);
+  });
+});
+
+describe("profileChanges", () => {
+  it("counts the fields and agents that differ from the saved profile", () => {
+    expect(profileChanges(WORKSTATION, WORKSTATION)).toEqual({ count: 0, agents: [] });
+    const draft: MachineProfile = {
+      ...WORKSTATION,
+      name: "Laptop",
+      agents: [
+        { agentId: "claude", rule: { kind: "pinned", version: "2.1.40" } },
+        { agentId: "codex", rule: { kind: "latest" } },
+      ],
+    };
+    expect(profileChanges(WORKSTATION, draft)).toEqual({ count: 4, agents: ["claude", "codex"] });
+  });
+});
+
+describe("joinNames", () => {
+  it("joins one, two or more names in a sentence", () => {
+    expect(joinNames(["forge"])).toBe("forge");
+    expect(joinNames(["This machine", "forge"])).toBe("This machine and forge");
+    expect(joinNames(["a", "b", "c"])).toBe("a, b and c");
+  });
+});
+
+describe("profileUsage", () => {
+  it("names the machines that use the profile", () => {
+    expect(profileUsage([])).toBe("Not used by any machine");
+    expect(profileUsage(["forge"])).toBe("Used by forge");
+    expect(profileUsage(["This machine", "forge", "atlas"])).toBe("Used by This machine, forge and atlas");
+  });
+});
+
+describe("newProfileName", () => {
+  it("picks the first free name", () => {
+    expect(newProfileName([])).toBe("New profile");
+    expect(newProfileName([{ ...WORKSTATION, name: "New profile" }, { ...WORKSTATION, name: "New profile 2" }])).toBe(
+      "New profile 3",
+    );
   });
 });

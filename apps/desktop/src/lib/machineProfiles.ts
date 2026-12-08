@@ -72,6 +72,41 @@ export function profileDraftError(draft: MachineProfile, others: MachineProfile[
   return null;
 }
 
+function sameRule(a: AgentVersionRule, b: AgentVersionRule): boolean {
+  return a.kind === b.kind && (a.kind !== "pinned" || (b.kind === "pinned" && a.version === b.version));
+}
+
+// `agents` lists the draft's agents that are new or have another rule; a
+// removed agent counts as a change but has no row to mark.
+export function profileChanges(saved: MachineProfile, draft: MachineProfile): { count: number; agents: AgentId[] } {
+  const agents = draft.agents
+    .filter((a) => {
+      const before = saved.agents.find((s) => s.agentId === a.agentId);
+      return !before || !sameRule(before.rule, a.rule);
+    })
+    .map((a) => a.agentId);
+  const removed = saved.agents.filter((s) => !draft.agents.some((a) => a.agentId === s.agentId)).length;
+  const fields = [saved.name !== draft.name, saved.description !== draft.description].filter(Boolean).length;
+  return { count: fields + agents.length + removed, agents };
+}
+
+export function joinNames(names: string[]): string {
+  const last = names[names.length - 1];
+  return names.length === 1 ? last : `${names.slice(0, -1).join(", ")} and ${last}`;
+}
+
+export function profileUsage(machineNames: string[]): string {
+  return machineNames.length === 0 ? "Not used by any machine" : `Used by ${joinNames(machineNames)}`;
+}
+
+export function newProfileName(profiles: MachineProfile[]): string {
+  const taken = new Set(profiles.map((p) => p.name));
+  for (let n = 1; ; n++) {
+    const name = n === 1 ? "New profile" : `New profile ${n}`;
+    if (!taken.has(name)) return name;
+  }
+}
+
 export function agentsNotInProfile(profile: MachineProfile): AgentId[] {
   return AGENT_IDS.filter((id) => !profile.agents.some((a) => a.agentId === id));
 }

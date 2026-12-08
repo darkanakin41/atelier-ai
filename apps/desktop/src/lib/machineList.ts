@@ -114,13 +114,17 @@ export function machineRowDetail(entry: Pick<MachineEntry, "running" | "workspac
   return undefined;
 }
 
+// drift: items that differ from the machine's profile, undefined until checked.
 export function machineRowBadge(
   entry: Pick<MachineEntry, "blocked">,
   connection: MachineConnection,
+  sync?: { syncing: boolean; drift?: number },
 ): { tone: ChipTone; label: string } | null {
   if (connection.state === "unreachable") return { tone: "danger", label: "Unreachable" };
   if (entry.blocked > 0) return { tone: "warning", label: `${entry.blocked} ${entry.blocked === 1 ? "needs" : "need"} you` };
-  return null;
+  if (sync?.syncing) return { tone: "success", label: "Syncing" };
+  if (sync?.drift === undefined) return null;
+  return sync.drift > 0 ? { tone: "info", label: `${sync.drift} differ` } : { tone: "muted", label: "In sync" };
 }
 
 export function filterMachines<E extends { name: string; address: string }>(entries: E[], query: string): E[] {

@@ -127,6 +127,15 @@ describe("machineRowBadge", () => {
   it("shows nothing for a calm machine", () => {
     expect(machineRowBadge({ blocked: 0 }, { state: "checking" })).toBeNull();
   });
+
+  it("shows a running sync, then the drift from the profile once checked", () => {
+    const online = { state: "online", lastSeenAt: 1 } as const;
+    expect(machineRowBadge({ blocked: 0 }, online, { syncing: true, drift: 2 })).toEqual({ tone: "success", label: "Syncing" });
+    expect(machineRowBadge({ blocked: 0 }, online, { syncing: false, drift: 3 })).toEqual({ tone: "info", label: "3 differ" });
+    expect(machineRowBadge({ blocked: 0 }, online, { syncing: false, drift: 0 })).toEqual({ tone: "muted", label: "In sync" });
+    expect(machineRowBadge({ blocked: 0 }, online, { syncing: false })).toBeNull();
+    expect(machineRowBadge({ blocked: 1 }, online, { syncing: true })).toEqual({ tone: "warning", label: "1 needs you" });
+  });
 });
 
 describe("reachabilityDetail", () => {

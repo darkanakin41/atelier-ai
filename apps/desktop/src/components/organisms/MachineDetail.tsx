@@ -1,5 +1,6 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { MoreHorizontal, RefreshCw } from "lucide-react";
+import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
@@ -8,6 +9,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { Chip } from "@/components/atoms/Chip";
 import { MachineIndicator } from "@/components/atoms/MachineIndicator";
 import { StatusDot } from "@/components/atoms/StatusDot";
 import { TruncatedText } from "@/components/atoms/TruncatedText";
@@ -16,9 +18,20 @@ import { MachineConnectionTab } from "@/components/organisms/MachineConnectionTa
 import { MachineAgentsTab } from "@/components/organisms/MachineAgentsTab";
 import { MachineAccountsTab } from "@/components/organisms/MachineAccountsTab";
 import { MachineDefaultsTab } from "@/components/organisms/MachineDefaultsTab";
+import { MachineDriftCard } from "@/components/organisms/MachineDriftCard";
+import { MachineSyncRunCard } from "@/components/organisms/MachineSyncRunCard";
+import { SyncReviewDialog } from "@/components/organisms/SyncReviewDialog";
+import { ProfileSelect } from "@/components/molecules/ProfileSelect";
+import { SyncRunBanner } from "@/components/molecules/SyncRunBanner";
 import { detectMachineAgents } from "@/lib/machineAgents";
-import { connectionDisplay, type MachineConnection, type MachineEntry } from "@/lib/machineList";
+import { connectionDisplay, plural, type MachineConnection, type MachineEntry } from "@/lib/machineList";
+import { ruleLabel } from "@/lib/machineProfiles";
+import { driftSteps, updateStep, type DriftItem, type SyncStep } from "@/lib/profileDrift";
+import { useMachineDrift } from "@/lib/useMachineDrift";
 import { useMachineQuery } from "@/lib/useMachineQuery";
+import type { AgentId } from "@/lib/agents";
+import { useMachineProfiles } from "@/store/machineProfiles";
+import { syncSummary, useMachineSync } from "@/store/machineSync";
 import type { PaneNode } from "@/lib/workspaceTypes";
 import type { RegisteredSshHost } from "@/store/sshHosts";
 
@@ -31,6 +44,14 @@ const MACHINE_TABS = [
 ] as const;
 
 type MachineTabId = (typeof MACHINE_TABS)[number]["id"];
+
+type ManualItem = Extract<DriftItem, { kind: "missing" | "version" }>;
+
+type Review = { id: number; steps: SyncStep[]; manual: ManualItem[] };
+
+function isManual(item: DriftItem): item is ManualItem {
+  return (item.kind === "missing" || item.kind === "version") && item.manual;
+}
 
 type Props = {
   entry: MachineEntry<{ id: string; name: string; folder: string; remoteHost?: string }>;
@@ -57,10 +78,118 @@ export function MachineDetail({
   onNewWorkspace,
 }: Props) {
   const [tab, setTab] = useState<MachineTabId>("overview");
+  const [review, setReview] = useState<Review | null>(null);
   const agents = useMachineQuery(entry.host, detectMachineAgents);
+  const drift = useMachineDrift(entry.host, agents.data);
+  const profiles = useMachineProfiles((s) => s.profiles);
+  const assign = useMachineProfiles((s) => s.assign);
+  const saveProfile = useMachineProfiles((s) => s.saveProfile);
+  const run = useMachineSync((s) => s.runs[drift.hostKey]);
+  const startSync = useMachineSync((s) => s.start);
+  const retryFailed = useMachineSync((s) => s.retryFailed);
+  const cancelRemaining = useMachineSync((s) => s.cancelRemaining);
+  const dismissRun = useMachineSync((s) => s.dismiss);
   const status = connectionDisplay(connection);
   const unreachable = connection.state === "unreachable";
   const subtitle = [entry.address, agents.data?.os].filter(Boolean).join(" · ");
+  const { profile, platform, items, steps, hostKey } = drift;
+  const summary = run ? syncSummary(run) : undefined;
+  const syncing = summary?.state === "running";
+
+  const reload = agents.reload;
+  const handledFinish = useRef(run?.finishedAt);
+  const reviewSeq = useRef(0);
+  useEffect(() => {
+    if (run?.finishedAt === undefined || run.finishedAt === handledFinish.current) return;
+    handledFinish.current = run.finishedAt;
+    reload();
+  }, [run?.finishedAt, reload]);
+
+  function openReview(reviewSteps: SyncStep[], manual: ManualItem[] = []) {
+    reviewSeq.current += 1;
+    if (reviewSteps.length > 0) setReview({ id: reviewSeq.current, steps: reviewSteps, manual });
+  }
+
+  function confirmSync(chosen: SyncStep[]) {
+    setReview(null);
+    if (profile) void startSync(hostKey, entry.host, profile.name, chosen);
+  }
+
+  function addToProfile(agentId: AgentId) {
+    if (!profile) return;
+    saveProfile({ ...profile, agents: [...profile.agents, { agentId, rule: { kind: "latest" } }] }).catch(() =>
+      toast.error("Couldn't update the profile"),
+    );
+  }
+
+  const updatable = (profile?.agents ?? [])
+    .filter((a) => a.rule.kind !== "pinned" && updateStep(a.agentId, a.rule, platform) !== null)
+    .map((a) => a.agentId);
+
+  function update(agentId: AgentId) {
+    const rule = profile?.agents.find((a) => a.agentId === agentId)?.rule;
+    const step = rule && updateStep(agentId, rule, platform);
+    if (step) openReview([step]);
+  }
+
+  function syncButton() {
+    if (unreachable || !profile) return null;
+    if (syncing) {
+      return (
+        <Button size="sm" variant="secondary" disabled className="gap-1.5">
+          <RefreshCw className="size-3.5 animate-spin" aria-hidden="true" />
+          Syncing…
+        </Button>
+      );
+    }
+    if (summary?.state === "failed") {
+      return (
+        <Button size="sm" className="gap-1.5" onClick={() => void retryFailed(hostKey, entry.host)}>
+          <RefreshCw className="size-3.5" aria-hidden="true" />
+          Retry {plural(summary.failed, "item")}
+        </Button>
+      );
+    }
+    if (steps.length === 0) return null;
+    return (
+      <Button size="sm" className="gap-1.5" onClick={() => openReview(steps, items.filter(isManual))}>
+        <RefreshCw className="size-3.5" aria-hidden="true" />
+        Sync {plural(steps.length, "item")}
+      </Button>
+    );
+  }
+
+  const profileSection =
+    run && summary ? (
+      <>
+        <SyncRunBanner
+          machineName={entry.name}
+          profileName={run.profileName}
+          state={summary.state}
+          current={summary.current}
+          total={summary.total}
+          failed={summary.failed}
+          startedAt={run.startedAt}
+          canCancel={run.steps.some((s) => s.status === "queued")}
+          onCancelRemaining={() => cancelRemaining(hostKey)}
+          onDismiss={() => dismissRun(hostKey)}
+        />
+        <MachineSyncRunCard run={run} onRetry={(stepId) => void retryFailed(hostKey, entry.host, stepId)} />
+      </>
+    ) : (
+      !unreachable && (
+        <MachineDriftCard
+          machineName={entry.name}
+          profileName={profile?.name}
+          status={agents.status}
+          items={items}
+          syncBusy={syncing}
+          onSyncItem={(item) => openReview(driftSteps([item], platform))}
+          onAddToProfile={(item) => addToProfile(item.agentId)}
+          onRecheck={agents.reload}
+        />
+      )
+    );
 
   function retry() {
     onRetry();
@@ -70,7 +199,7 @@ export function MachineDetail({
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col bg-background">
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2 px-6 py-4 @max-[60rem]:px-4 @max-[60rem]:py-3">
-        <div className="flex min-w-0 flex-1 items-center gap-3">
+        <div className="flex min-w-48 flex-1 items-center gap-3">
           <MachineIndicator host={entry.host} className="size-6 shrink-0 text-muted-foreground" decorative />
           <div className="min-w-0">
             <h2 className="truncate text-lg font-semibold">{entry.name}</h2>
@@ -82,6 +211,14 @@ export function MachineDetail({
             <StatusDot tone={status.tone} />
             {status.label}
           </span>
+          <ProfileSelect
+            id={`machine-profile-${entry.key}`}
+            profiles={profiles}
+            value={profile?.id}
+            disabled={syncing}
+            onChange={(id) => void assign(hostKey, id ?? null)}
+          />
+          {syncButton()}
           {unreachable && (
             <Button size="sm" onClick={retry} disabled={retrying} className="gap-1.5">
               <RefreshCw className="size-3.5" aria-hidden="true" />
@@ -113,8 +250,13 @@ export function MachineDetail({
           className="h-9 w-full shrink-0 justify-start gap-1 border-b border-border px-6 @max-[60rem]:gap-0 @max-[60rem]:px-4"
         >
           {MACHINE_TABS.map(({ id, label }) => (
-            <TabsTrigger key={id} value={id} className="flex-none px-3 after:bg-primary @max-[60rem]:px-2">
+            <TabsTrigger key={id} value={id} className="flex-none gap-1.5 px-3 after:bg-primary @max-[60rem]:px-2">
               {label}
+              {id === "agents" && items.length > 0 && (
+                <Chip tone="info" variant="outline" className="min-h-0 px-1.5 py-0 font-mono" aria-label={`${items.length} differ`}>
+                  {items.length}
+                </Chip>
+              )}
             </TabsTrigger>
           ))}
         </TabsList>
@@ -128,6 +270,7 @@ export function MachineDetail({
               onEditConnection={() => setTab("connection")}
               onOpenWorkspace={onOpenWorkspace}
               onNewWorkspace={onNewWorkspace}
+              profileSection={profileSection}
             />
           </TabsContent>
           <TabsContent value="connection">
@@ -140,6 +283,14 @@ export function MachineDetail({
               report={agents.data}
               error={agents.error}
               onRecheck={agents.reload}
+              profile={
+                profile && {
+                  rules: Object.fromEntries(profile.agents.map((a) => [a.agentId, ruleLabel(a.rule)])),
+                  updatable,
+                  busy: syncing,
+                  onUpdate: update,
+                }
+              }
             />
           </TabsContent>
           <TabsContent value="accounts">
@@ -150,6 +301,21 @@ export function MachineDetail({
           </TabsContent>
         </div>
       </Tabs>
+
+      {review && profile && (
+        <SyncReviewDialog
+          key={review.id}
+          open
+          onOpenChange={(open) => !open && setReview(null)}
+          machineName={entry.name}
+          host={entry.host}
+          profileName={profile.name}
+          steps={review.steps}
+          manual={review.manual}
+          liveSessions={entry.liveSessions}
+          onConfirm={confirmSync}
+        />
+      )}
     </div>
   );
 }

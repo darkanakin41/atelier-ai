@@ -31,6 +31,25 @@ describe("MachineAgentsTab", () => {
     expect(screen.getAllByRole("row")).toHaveLength(5);
   });
 
+  it("shows each agent's profile rule and offers Update where a newer release can be fetched", async () => {
+    const onUpdate = vi.fn();
+    render(
+      <MachineAgentsTab
+        machineName="forge"
+        status="ready"
+        report={REPORT}
+        onRecheck={vi.fn()}
+        profile={{ rules: { claude: "Latest" }, updatable: ["claude"], busy: false, onUpdate }}
+      />,
+    );
+    const claude = screen.getByRole("row", { name: /Claude Code/ });
+    expect(within(claude).getByText("Latest")).toBeInTheDocument();
+    expect(within(screen.getByRole("row", { name: /Pi Coding Agent/ })).getByText("Not in profile")).toBeInTheDocument();
+    expect(within(screen.getByRole("row", { name: /OpenCode/ })).queryByRole("button")).not.toBeInTheDocument();
+    await userEvent.click(within(claude).getByRole("button", { name: "Update Claude Code" }));
+    expect(onUpdate).toHaveBeenCalledWith("claude");
+  });
+
   it("explains a failed check and checks again on request", async () => {
     const onRecheck = vi.fn();
     render(<MachineAgentsTab machineName="nas" status="error" error="SSH timed out" onRecheck={onRecheck} />);

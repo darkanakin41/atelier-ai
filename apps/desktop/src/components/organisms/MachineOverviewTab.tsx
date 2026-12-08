@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { AlertTriangle, Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Chip } from "@/components/atoms/Chip";
@@ -21,6 +22,8 @@ type Props = {
   onEditConnection: () => void;
   onOpenWorkspace: (workspaceId: string) => void;
   onNewWorkspace: () => void;
+  // How the machine differs from its profile, or the sync in progress.
+  profileSection?: ReactNode;
 };
 
 export function MachineOverviewTab({
@@ -31,6 +34,7 @@ export function MachineOverviewTab({
   onEditConnection,
   onOpenWorkspace,
   onNewWorkspace,
+  profileSection,
 }: Props) {
   const reachable = connectionDisplay(connection);
   const unknown = agents.status === "loading" ? "Checking…" : "Unknown";
@@ -89,6 +93,8 @@ export function MachineOverviewTab({
           Agents and system stay unknown while the machine is unreachable. Retry the connection once it is back.
         </p>
       )}
+
+      {profileSection}
 
       <SectionCard
         title={`Workspaces on ${entry.name}`}

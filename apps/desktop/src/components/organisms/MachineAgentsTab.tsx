@@ -5,7 +5,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { TruncatedText } from "@/components/atoms/TruncatedText";
 import { ErrorBanner } from "@/components/molecules/ErrorBanner";
 import { SectionCard } from "@/components/molecules/SectionCard";
-import { AGENTS } from "@/lib/agents";
+import { AGENTS, type AgentId } from "@/lib/agents";
 import { machineAgentRows, type MachineAgents } from "@/lib/machineAgents";
 
 type Props = {
@@ -14,11 +14,19 @@ type Props = {
   report?: MachineAgents;
   error?: string;
   onRecheck: () => void;
+  // The machine's profile, when it has one: each agent's rule label, and the
+  // agents Update can bring to a newer release (Latest or Stable, installed).
+  profile?: {
+    rules: Partial<Record<AgentId, string>>;
+    updatable: AgentId[];
+    busy: boolean;
+    onUpdate: (agentId: AgentId) => void;
+  };
 };
 
 const HEADER = "px-4 py-2 text-left font-mono text-micro font-medium tracking-[0.08em] text-subtle-foreground uppercase";
 
-export function MachineAgentsTab({ machineName, status, report, error, onRecheck }: Props) {
+export function MachineAgentsTab({ machineName, status, report, error, onRecheck, profile }: Props) {
   const rows = report ? machineAgentRows(report) : [];
   return (
     <div className="flex flex-col gap-4">
@@ -38,7 +46,13 @@ export function MachineAgentsTab({ machineName, status, report, error, onRecheck
               <th scope="col" className={HEADER}>Agent</th>
               <th scope="col" className={HEADER}>State</th>
               <th scope="col" className={HEADER}>Version</th>
+              {profile && <th scope="col" className={HEADER}>Profile</th>}
               <th scope="col" className={HEADER}>Path</th>
+              {profile && (
+                <th scope="col">
+                  <span className="sr-only">Actions</span>
+                </th>
+              )}
             </tr>
           </thead>
           <tbody>
@@ -46,7 +60,7 @@ export function MachineAgentsTab({ machineName, status, report, error, onRecheck
               Object.values(AGENTS).map((agent) => (
                 <tr key={agent.label} className="h-11 border-b border-border last:border-b-0">
                   <td className="px-4 font-medium">{agent.label}</td>
-                  <td className="px-4" colSpan={3}>
+                  <td className="px-4" colSpan={profile ? 5 : 3}>
                     <Skeleton className="h-3 w-40" />
                   </td>
                 </tr>
@@ -71,14 +85,34 @@ export function MachineAgentsTab({ machineName, status, report, error, onRecheck
                   )}
                 </td>
                 <td className="px-4 font-mono text-xs">{row.version ?? (row.installed ? "Unknown" : "")}</td>
+                {profile && (
+                  <td className="px-4 text-xs text-muted-foreground">
+                    {profile.rules[row.id] ?? "Not in profile"}
+                  </td>
+                )}
                 <td className="max-w-0 px-4">
                   {row.path && <TruncatedText value={row.path} className="font-mono text-xs text-subtle-foreground" />}
                 </td>
+                {profile && (
+                  <td className="px-4 text-right">
+                    {row.installed && profile.updatable.includes(row.id) && (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        disabled={profile.busy}
+                        onClick={() => profile.onUpdate(row.id)}
+                        aria-label={`Update ${row.label}`}
+                      >
+                        Update
+                      </Button>
+                    )}
+                  </td>
+                )}
               </tr>
             ))}
             {status === "error" && (
               <tr>
-                <td colSpan={4} className="px-4 py-3 text-xs text-subtle-foreground">
+                <td colSpan={profile ? 6 : 4} className="px-4 py-3 text-xs text-subtle-foreground">
                   No result. Check again once the machine answers.
                 </td>
               </tr>
