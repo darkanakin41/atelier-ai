@@ -502,9 +502,15 @@ MCP connectors (`src/commands/connectors.rs`, `src/commands/connector_secrets.rs
   and the other Unicode spaces), each masked as an argument, with the
   whitespace kept as written, so `TOKEN=x node` hides `x`. In the command,
   a header value can hold spaces (`--header Authorization: Bearer tok`),
-  and the split cannot tell where it ends, so it fails closed: every word after a header (after `--header`
-  or `-H`, or attached as `--header=Name:` or `-HName:`) up to the next word
-  starting with `-` is masked, whatever the header's name.
+  and the split cannot tell where it ends, so it fails closed, whatever the
+  header's name: in the header word (the word after `--header` or `-H`, or
+  the value of an attached `--header=…`, `-H=…` or `-HName:…`), with any
+  quotes around it ignored, the part after the first colon is masked, or
+  the whole word when it has no colon (`--header 'Authorization:tok'`,
+  `--header=X-Trace:abc`), and every word after it up to the next word
+  starting with `-` is masked too. Each masked value counts as a credential
+  for the Legacy restore refusal below. Only the command is masked this
+  way; `args` keep the credential-named header rule above.
   `mask_args` / `mask_url` / `mask_command` in Rust and `maskArgs` /
   `maskUrl` / `maskCommand` in `lib/connectors.ts` implement the same rules,
   and both check them against `packages/shared/src/fixtures/connectorMasking.json`. A local
@@ -546,11 +552,15 @@ MCP connectors (`src/commands/connectors.rs`, `src/commands/connector_secrets.rs
   arguments or URL (anything `mask_command` / `mask_args` / `mask_url`
   would mask), or is of a kind Atelier does not manage, is refused before
   anything runs, with "Update Claude Code". The reasons are checked in that
-  order. On an SSH host, when the add timed out, the restore waits 15
-  seconds first (`REMOTE_OVERRUN`: the remote `timeout` grace of 10 s plus
-  the ssh connection setup), so the remote add is dead before the restore
-  writes the same `.claude.json`; a host without GNU `timeout` gets no such
-  guarantee (see "Runner"). The output reports the failed add and whether
+  order. On an SSH host, when the add timed out, the restore first says it
+  is waiting, then waits 15 seconds (`REMOTE_OVERRUN`: the remote `timeout`
+  grace of 10 s plus the ssh `ConnectTimeout` of 5 s,
+  `SSH_CONNECT_TIMEOUT_SECS`), so that the remote add has likely stopped
+  before the restore writes the same `.claude.json`. The wait is best
+  effort: `ConnectTimeout` bounds the TCP connect and the banner, not
+  authentication or the remote shell's startup, so after a slow login the
+  remote add can still run when the restore starts. A host without GNU
+  `timeout` gets no such guarantee (see "Runner"). The output reports the failed add and whether
   the restore worked: "didn't finish" when it ran and failed, "couldn't
   start" when it never started. The redaction list holds the keychain
   values and the old entry's env and header values, longest first so a

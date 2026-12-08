@@ -265,6 +265,14 @@ pub fn ssh_exec_opts(host: &str, remote_cmd: &str, extra_opts: &[&str]) -> Comma
     ssh_exec_with_host_options(host, remote_cmd, extra_opts, &configured_host_options(host))
 }
 
+/// Bounds the TCP connect and the server banner, not authentication or the
+/// remote shell's startup.
+pub const SSH_CONNECT_TIMEOUT_SECS: u64 = 5;
+
+fn connect_timeout_opt() -> String {
+    format!("ConnectTimeout={SSH_CONNECT_TIMEOUT_SECS}")
+}
+
 pub fn ssh_exec_with_host_options(
     host: &str,
     remote_cmd: &str,
@@ -275,7 +283,7 @@ pub fn ssh_exec_with_host_options(
     cmd.args(extra_opts);
     cmd.args(host_option_args(options));
     cmd.args([
-        "-o", "ConnectTimeout=5",
+        "-o", &connect_timeout_opt(),
         "-o", "BatchMode=no",
         "-o", "StrictHostKeyChecking=accept-new",
         "--",
@@ -501,7 +509,7 @@ fn ssh_forward_command_with_host_options(
     cmd.args(host_option_args(options));
     cmd.args([
         "-N",
-        "-o", "ConnectTimeout=5",
+        "-o", &connect_timeout_opt(),
         "-o", "StrictHostKeyChecking=accept-new",
         "-L", &forward_opt,
         "--",
@@ -512,8 +520,8 @@ fn ssh_forward_command_with_host_options(
 }
 
 /// How long to wait for the forward to come up (connect-probe the local port)
-/// before giving up — matches the `ConnectTimeout=5` passed to ssh itself.
-const FORWARD_READY_TIMEOUT: Duration = Duration::from_secs(5);
+/// before giving up — matches the `ConnectTimeout` passed to ssh itself.
+const FORWARD_READY_TIMEOUT: Duration = Duration::from_secs(SSH_CONNECT_TIMEOUT_SECS);
 const FORWARD_READY_POLL_INTERVAL: Duration = Duration::from_millis(50);
 
 /// Spawn the forward and block until it's ready (see `wait_for_forward_ready`).

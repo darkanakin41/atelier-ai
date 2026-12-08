@@ -292,14 +292,36 @@ function maskArgs(args: string[]): string[] {
 // both keeps the split the same as mask_command_into in commands/connectors.rs.
 const COMMAND_SPACE = /([\s\u0085]+)/;
 
-function hasAttachedHeader(word: string): boolean {
+const QUOTES = /^['"]+|['"]+$/g;
+
+// The header word of a command, whatever its name: the value after the first
+// colon is masked, or the whole word when it has no colon. Quotes around the
+// word stay as written.
+function maskCommandHeader(header: string): string {
+  const core = header.replace(QUOTES, "");
+  const colon = core.indexOf(":");
+  const secret = colon === -1 ? core : core.slice(colon + 1);
+  if (!secret) return header;
+  const trail = header.slice(header.replace(/['"]+$/, "").length);
+  return `${header.slice(0, header.length - trail.length - secret.length)}${MASK}${trail}`;
+}
+
+// `--header=Name: value` or `-HName: value`, its header masked.
+function maskAttachedCommandHeader(word: string): string | null {
   const eq = word.indexOf("=");
-  return attachedHeader(word) !== null || (eq !== -1 && isHeaderFlag(word.slice(0, eq)));
+  if (eq !== -1 && isHeaderFlag(word.slice(0, eq))) {
+    return `${word.slice(0, eq + 1)}${maskCommandHeader(word.slice(eq + 1))}`;
+  }
+  if (word.startsWith("-H") && isHeader(word.slice(2).replace(/^['"]+/, ""))) {
+    return `-H${maskCommandHeader(word.slice(2))}`;
+  }
+  return null;
 }
 
 // The whitespace between words is kept as written. A header value may hold
-// spaces, and the split can't tell where it ends, so every word after a
-// header up to the next word starting with - is masked.
+// spaces, and the split can't tell where it ends, so the header's value is
+// masked whatever its name, and so is every word after it up to the next word
+// starting with -.
 function maskCommand(command: string): string {
   const parts = command.split(COMMAND_SPACE).filter((p) => p !== "");
   const isWord = (part: string) => !COMMAND_SPACE.test(part[0]);
@@ -310,10 +332,13 @@ function maskCommand(command: string): string {
   words.forEach((word, i) => {
     if (word.startsWith("-")) {
       headerNext = isHeaderFlag(word);
-      inHeader = hasAttachedHeader(word);
+      const attached = maskAttachedCommandHeader(word);
+      inHeader = attached !== null;
+      if (attached !== null) masked[i] = attached;
     } else if (headerNext) {
       headerNext = false;
       inHeader = true;
+      masked[i] = maskCommandHeader(word);
     } else if (inHeader) {
       masked[i] = MASK;
     }

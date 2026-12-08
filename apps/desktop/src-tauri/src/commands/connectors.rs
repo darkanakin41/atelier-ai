@@ -553,7 +553,11 @@ fn run_account(
         let Some(failed) = failure(&result) else { continue };
         let removed = account.target.replace && i > 0;
         let restore = account.restore.as_ref().filter(|_| removed);
-        if restore.is_some() && failed.timed_out {
+        if restore.is_some() && failed.timed_out && !after_timeout.is_zero() {
+            on_line(&format!(
+                "Waiting {} s for the timed-out add to stop on the host before restoring the entry that was there before.",
+                after_timeout.as_secs()
+            ));
             std::thread::sleep(after_timeout);
         }
         let restored = restore
@@ -951,18 +955,42 @@ fn is_command_space(c: char) -> bool {
     c.is_whitespace() || c == '\u{feff}'
 }
 
-/// `--header=Name: value` or `-HName: value`.
-fn has_attached_header(word: &str) -> bool {
-    attached_header(word).is_some() || word.split_once('=').is_some_and(|(name, _)| is_header_flag(name))
+fn is_quote(c: char) -> bool {
+    c == '\'' || c == '"'
+}
+
+/// The header word of a command, whatever its name: the value after the
+/// first colon is masked, or the whole word when it has no colon. Quotes
+/// around the word stay as written.
+fn mask_command_header_into(header: &str, found: &mut Vec<String>) -> String {
+    let core = header.trim_matches(is_quote);
+    let secret = core.split_once(':').map_or(core, |(_, value)| value);
+    if secret.is_empty() {
+        return header.to_string();
+    }
+    let trail = &header[header.trim_end_matches(is_quote).len()..];
+    found.push(secret.to_string());
+    format!("{}{REDACTED}{trail}", &header[..header.len() - trail.len() - secret.len()])
+}
+
+/// `--header=Name: value` or `-HName: value`, its header masked.
+fn mask_attached_command_header_into(word: &str, found: &mut Vec<String>) -> Option<String> {
+    if let Some((flag, header)) = word.split_once('=').filter(|(flag, _)| is_header_flag(flag)) {
+        return Some(format!("{flag}={}", mask_command_header_into(header, found)));
+    }
+    word.strip_prefix("-H")
+        .filter(|header| is_header(header.trim_start_matches(is_quote)))
+        .map(|header| format!("-H{}", mask_command_header_into(header, found)))
 }
 
 /// A stdio command lands on argv like an argument, and may be written as
 /// `TOKEN=x node`: each word is masked as an argument, and the whitespace
 /// between words is kept as written. A header value may hold spaces
-/// (`--header Authorization: Bearer tok`), so every word after a header up
-/// to the next word starting with `-` is masked: the split can't tell where
-/// the header ends, and a credential must not escape. `maskCommand` in
-/// lib/connectors.ts does the same.
+/// (`--header Authorization: Bearer tok`), so the header's value is masked
+/// whatever its name, and so is every word after it up to the next word
+/// starting with `-`: the split can't tell where the header ends, and a
+/// credential must not escape. `maskCommand` in lib/connectors.ts does the
+/// same.
 fn mask_command_into(command: &str, found: &mut Vec<String>) -> String {
     let mut parts: Vec<&str> = Vec::new();
     let (mut start, mut prev_space) = (0, false);
@@ -984,9 +1012,14 @@ fn mask_command_into(command: &str, found: &mut Vec<String>) -> String {
     for (word, out) in words.iter().zip(masked.iter_mut()) {
         if word.starts_with('-') {
             header_next = is_header_flag(word);
-            in_header = has_attached_header(word);
+            let attached = mask_attached_command_header_into(word, found);
+            in_header = attached.is_some();
+            if let Some(attached) = attached {
+                *out = attached;
+            }
         } else if std::mem::take(&mut header_next) {
             in_header = true;
+            *out = mask_command_header_into(word, found);
         } else if in_header {
             found.push(word.clone());
             *out = REDACTED.to_string();
@@ -1746,6 +1779,10 @@ mod tests {
             json!({ "type": "sse", "url": "https://me:pw@old.dev/sse" }),
             json!({ "command": "npx mcp-remote https://old.dev --header Authorization: Bearer k-12345" }),
             json!({ "command": "node\t--token\nk-12345" }),
+            json!({ "command": "node s.js --header 'Authorization:k-12345'" }),
+            json!({ "command": "node --header='X-Api-Key:k-12345'" }),
+            json!({ "command": "node --header X-Trace:k-12345" }),
+            json!({ "command": "node -H'X-Trace:k-12345'" }),
         ] {
             let err = legacy_replace(old.clone()).unwrap_err();
             assert!(err.contains("has a credential in its command, arguments or URL"), "{old}");
@@ -1942,8 +1979,11 @@ mod tests {
             }
         };
         let wait = Duration::from_secs(1);
-        let result = run_accounts(&accounts, &secrets, &process, None, wait, |_| {});
+        let mut lines = Vec::new();
+        let result = run_accounts(&accounts, &secrets, &process, None, wait, |l| lines.push(l.to_string()));
         assert!(restore_started.get().unwrap() >= add_ended.get().unwrap() + wait);
+        assert!(lines.iter().any(|l| l
+            == "Waiting 1 s for the timed-out add to stop on the host before restoring the entry that was there before."));
         let outcome = serde_json::to_value(&result).unwrap();
         assert_eq!(outcome["exitCode"], Value::Null);
         assert_eq!(outcome["timedOut"], true);
@@ -1956,8 +1996,11 @@ mod tests {
     fn only_a_timed_out_add_waits_before_the_restore() {
         let (accounts, secrets) = replaced_github();
         let started = std::time::Instant::now();
-        let result = run_accounts(&accounts, &secrets, &scripted(1, 0), None, Duration::from_secs(60), |_| {});
+        let mut lines = Vec::new();
+        let result =
+            run_accounts(&accounts, &secrets, &scripted(1, 0), None, Duration::from_secs(60), |l| lines.push(l.to_string()));
         assert!(started.elapsed() < Duration::from_secs(30));
+        assert!(!lines.iter().any(|l| l.starts_with("Waiting")));
         assert!(result.outcome.output().ends_with("Restored the entry that was there before."));
     }
 

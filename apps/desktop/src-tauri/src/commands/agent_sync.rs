@@ -2,7 +2,9 @@ use crate::commands::agents::{hide_window, INSTALL_DIRS};
 use crate::commands::claude_config_dir::{local_config_home, profile_dir, remote_config_home};
 use crate::commands::id_validation::is_safe_id;
 use crate::commands::remote_file::write_remote_file;
-use crate::commands::ssh::{ensure_registered_host, shell_quote, ssh_exec_batch, ssh_run, HostCheck};
+use crate::commands::ssh::{
+    ensure_registered_host, shell_quote, ssh_exec_batch, ssh_run, HostCheck, SSH_CONNECT_TIMEOUT_SECS,
+};
 use crate::AppError;
 use base64::{engine::general_purpose::STANDARD, Engine};
 use serde::{Deserialize, Serialize};
@@ -33,10 +35,13 @@ const AUTO_UPDATER_KEY: &str = "DISABLE_AUTOUPDATER";
 /// The remote limit trails the local one, so a step that runs long is
 /// reported as timed out locally rather than as killed remotely.
 const REMOTE_GRACE: Duration = Duration::from_secs(10);
-/// How long a remote step may outlive its local timeout where the host has
-/// GNU `timeout`: the grace, plus the ssh connection setup (`ConnectTimeout=5`)
-/// that starts the remote limit later than the local one.
-pub(crate) const REMOTE_OVERRUN: Duration = Duration::from_secs(REMOTE_GRACE.as_secs() + 5);
+/// How long a restore waits, best effort, for a timed-out remote step to stop
+/// where the host has GNU `timeout`: the grace, plus the ssh `ConnectTimeout`
+/// that can start the remote limit later than the local one. `ConnectTimeout`
+/// bounds the TCP connect and the banner, not authentication or the remote
+/// shell's startup, so after a slow login the remote step may still run when
+/// the wait ends.
+pub(crate) const REMOTE_OVERRUN: Duration = Duration::from_secs(REMOTE_GRACE.as_secs() + SSH_CONNECT_TIMEOUT_SECS);
 
 #[derive(Deserialize, Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[serde(rename_all = "lowercase")]
