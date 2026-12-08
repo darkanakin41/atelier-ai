@@ -11,7 +11,6 @@ import {
   connectorDiffers,
   connectorInstallPlan,
   connectorTarget,
-  hasMaskedCredential,
   secretNames,
   type AccountConnectors,
   type ConnectorDefinition,
@@ -139,7 +138,7 @@ function claudeState(profile: MachineProfile, agents: MachineAgentRow[]): Claude
 // credentials would replace the real ones, and other kinds can't be rebuilt.
 function legacyRestoreProblem(found: InstalledConnector): string | null {
   if (found.envKeys.length + found.headerKeys.length > 0) return "has env or header values";
-  if (hasMaskedCredential(found)) return "has a credential in its command, arguments or URL";
+  if (found.hasCredential) return "has a credential in its command, arguments or URL";
   const rebuildable =
     found.transport === "stdio" ? found.command !== null : ["http", "sse"].includes(found.transport) && found.url !== null;
   return rebuildable ? null : "is of a kind Atelier doesn't manage";

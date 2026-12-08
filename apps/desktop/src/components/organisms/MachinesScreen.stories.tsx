@@ -90,6 +90,7 @@ function server(def: ConnectorDefinition, signedIn: boolean | null = null): Inst
     envKeys: def.envVars,
     headerKeys: def.headers,
     signedIn,
+    hasCredential: false,
   };
 }
 

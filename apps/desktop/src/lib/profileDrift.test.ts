@@ -289,6 +289,7 @@ function server(def: ConnectorDefinition, patch: Partial<InstalledConnector> = {
     envKeys: def.envVars,
     headerKeys: def.headers,
     signedIn: null,
+    hasCredential: false,
     ...patch,
   };
 }
@@ -446,11 +447,11 @@ describe("connector drift", () => {
     expect(blockedBy(server(playwright, { transport: "ws", command: null, url: "wss://x" }))).toContain("a kind Atelier doesn't manage");
     expect(blockedBy(server(playwright, { args: ["old"], command: null }))).toContain("a kind Atelier doesn't manage");
     expect(blockedBy(server(sentry, { transport: "sse", url: null }))).toContain("a kind Atelier doesn't manage");
-    expect(blockedBy(server(playwright, { args: ["--token", "••••"] }))).toBe(
+    expect(blockedBy(server(playwright, { args: ["--token", "••••"], hasCredential: true }))).toBe(
       "The playwright entry there now has a credential in its command, arguments or URL, which Claude Code 2.1.40 couldn't put back should the update fail. Update Claude Code, then sync again.",
     );
-    expect(blockedBy(server(sentry, { url: "https://mcp.sentry.dev/mcp?key=••••" }))).toContain("a credential in its command, arguments or URL");
-    expect(blockedBy(server(playwright, { command: "TOKEN=•••• node" }))).toContain("a credential in its command, arguments or URL");
+    expect(blockedBy(server(sentry, { url: "https://mcp.sentry.dev/mcp?key=••••", hasCredential: true }))).toContain("a credential in its command, arguments or URL");
+    expect(blockedBy(server(playwright, { command: "TOKEN=•••• node", hasCredential: true }))).toContain("a credential in its command, arguments or URL");
     expect(blockedBy(server(sentry, { url: "https://mcp.sentry.dev/other" }))).toBeNull();
   });
 
@@ -460,13 +461,13 @@ describe("connector drift", () => {
       const [item] = computeDrift({ ...base, catalog, profile: withConnectors([installed.name]), agents: old, connectors: [account("", [installed])] });
       return item.kind === "connector" ? item.blocked : undefined;
     };
-    const wsWithCredential = server(playwright, { transport: "ws", command: null, url: "wss://x?token=••••" });
+    const wsWithCredential = server(playwright, { transport: "ws", command: null, url: "wss://x?token=••••", hasCredential: true });
     expect(blockedBy(wsWithCredential)).toContain("a credential in its command, arguments or URL");
     expect(blockedBy({ ...wsWithCredential, headerKeys: ["Authorization"] })).toContain("env or header values");
   });
 
   it("replaces any entry with add-json, which puts it back as it was", () => {
-    const connectors = [account("", [server(playwright, { transport: "ws", command: null, args: ["--token", "••••"], envKeys: ["K"] })])];
+    const connectors = [account("", [server(playwright, { transport: "ws", command: null, args: ["--token", "••••"], envKeys: ["K"], hasCredential: true })])];
     expect(
       computeDrift({ ...base, catalog, profile: withConnectors(["playwright"]), agents: claude, connectors }),
     ).toMatchObject([{ kind: "connector", state: "differs", blocked: null }]);

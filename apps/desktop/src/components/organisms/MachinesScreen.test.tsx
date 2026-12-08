@@ -292,6 +292,7 @@ describe("MachinesScreen profiles and sync", () => {
       envKeys: [],
       headerKeys: [],
       signedIn: false,
+      hasCredential: false,
     };
     useMachineProfiles.setState({
       profiles: [{ ...PINNED, agents: [], connectors: [{ name: "playwright" }, { name: "sentry" }] }],

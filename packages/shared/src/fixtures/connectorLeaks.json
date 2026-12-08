@@ -239,5 +239,14 @@
   { "command": "node -HSNTNL=abc:def", "secret": "SNTNL" },
   { "command": "node -HAPI_KEY=SNTNL:def", "secret": "SNTNL" },
   { "command": "node -H--token=xSNTNL:y", "secret": "SNTNL" },
-  { "command": "curl -H 'API_KEY=SNTNL:def' srv", "secret": "SNTNL" }
+  { "command": "curl -H 'API_KEY=SNTNL:def' srv", "secret": "SNTNL" },
+  { "command": "node -sHAuthorization: Bearer SNTNL", "secret": "SNTNL" },
+  { "command": "node -sH'X-Upstream: Bearer SNTNL'", "secret": "SNTNL" },
+  { "command": "node -sHX-Session:SNTNL", "secret": "SNTNL" },
+  { "args": ["-sH", "Authorization: Bearer SNTNL"], "secret": "SNTNL" },
+  { "args": ["-sHAuthorization: Bearer SNTNL"], "secret": "SNTNL" },
+  { "command": "node --token zq9", "secret": "zq9" },
+  { "args": ["--api-key", "Q7"], "secret": "Q7" },
+  { "url": "https://h.dev/mcp?token=j3x", "secret": "j3x" },
+  { "command": "TOKEN=v5 node", "secret": "v5" }
 ]

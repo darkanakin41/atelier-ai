@@ -441,8 +441,10 @@ Machine profiles and sync (`src/commands/agent_sync.rs`, `lib/agentRecipes.json`
   replaces (see "MCP connectors"). `MachineDetail` re-detects the
   agents and re-reads the connectors when a run finishes.
 
-MCP connectors (`src/commands/connectors.rs`, `src/commands/connector_secrets.rs`,
-`lib/connectors.ts`, `lib/connectorIpc.ts`, `lib/connectorRows.ts`):
+MCP connectors (`src/commands/connectors.rs`,
+`src/commands/connector_masking.rs`, `src/commands/connector_secrets.rs`,
+`lib/connectors.ts`, `lib/connectorMasking.ts`, `lib/connectorIpc.ts`,
+`lib/connectorRows.ts`):
 
 - **Scope.** Atelier manages MCP servers at Claude Code **user scope** only
   (`--scope user`). Project `.mcp.json` files and plugin marketplaces are out
@@ -497,9 +499,10 @@ MCP connectors (`src/commands/connectors.rs`, `src/commands/connector_secrets.rs
   authorization, cookie, auth, pwd, pass, or a name ending in `key`),
   including a `--flag value` written as one argument (`"--token tok"`);
   the value of a credential-named header given as `Name: value` after
-  `--header` or `-H`, attached as `--header=Name: value` or curl's
-  `-HName: value`, or written in the same argument as the flag
-  (`"--header Name: value"`), with spaces allowed before the colon; and
+  `--header`, `-H` or short flags ending in `H` (`-sH`), attached as
+  `--header=Name: value` or curl's `-HName: value` or `-sHName: value`, or
+  written in the same argument as the flag (`"--header Name: value"`),
+  with spaces allowed before the colon; and
   the userinfo and every query and fragment value of a URL
   (`?token=…`, `#access_token=…`), in an argument or in `url`, read the
   widest way URL parsers read it. An argument is read as a URL from its
@@ -548,10 +551,13 @@ MCP connectors (`src/commands/connectors.rs`, `src/commands/connector_secrets.rs
   (`--token "-abc"`, `--token \-abc`); an unprotected `-abc` is a flag and
   is kept. On top of those, a header in a command fails closed, whatever
   its name: the argument after `--header`, `-H` or short flags ending in
-  `H` (`-sH`, `-vsH`), and the header attached to `--header=`, `-H=` or
-  `-H` or written after one of those flags and a space in the same
-  argument (anything attached to `-H` counts, such as `-Htok` or
-  `-Hlocalhost:8080`), is masked after its first colon and the spaces
+  `H` (`-sH`, `-vsH`), and the header attached to `--header=`, `-H=`, `-H`
+  or short flags ending in `H` or written after one of those flags and a
+  space in the same argument (anything attached to `-H` or `-sH` counts,
+  such as `-Htok`, `-Hlocalhost:8080` or `-sHX-Session:abc`; only curl
+  short options that take no value may come before the `H`, since one
+  that takes a value takes the rest, so `-XHEAD` and `-DHOME` are no
+  header), is masked after its first colon and the spaces
   after it, or whole when no header name (letters, digits and `-`) comes
   before its first colon (`-HAPI_KEY=abc:def`, `-H:tok`). An unquoted
   space may have split the header's value (`--header
@@ -579,15 +585,21 @@ MCP connectors (`src/commands/connectors.rs`, `src/commands/connector_secrets.rs
   that only an expansion produces is not seen. The header rule that
   ignores the name applies to the command only; `args` keep the
   credential-named header rule above.
-  `mask_args` / `mask_url` / `mask_command` in Rust and `maskArgs` /
-  `maskUrl` / `maskCommand` in `lib/connectors.ts` implement the same
-  rules, and both check them against
-  `packages/shared/src/fixtures/connectorMasking.json`. Both also check
+  `mask_args_into` / `mask_url_into` / `mask_command_into` in
+  `src/commands/connector_masking.rs` and `maskArgs` / `maskUrl` /
+  `maskCommand` in `lib/connectorMasking.ts` implement the same rules, and
+  both check them against
+  `packages/shared/src/fixtures/connectorMasking.json`, the values each
+  finds included where a sample lists them. Both also check
   `packages/shared/src/fixtures/connectorLeaks.json`, every spelling that
-  ever leaked, with its credential: it must not show, and Rust must find
-  it so a Legacy restore is refused. Add every new leak spelling there. A
+  ever leaked, with its credential: it must not show, Rust must find it so
+  a Legacy restore is refused, and the restore output must hide it in each
+  line that holds it. Add every new leak spelling there. A
   local `.claude.json` that exists but cannot be read is an error for that
   account, not an account without connectors.
+  `hasCredential` says whether a non-empty credential was masked in the
+  command, the args or the URL, as the Legacy restore refusal counts it:
+  the empty userinfo of `https://@h` shows a mask but holds none.
   `signedIn` is `true` or `false` from a non-empty `accessToken` in
   `mcpOAuth`, and `null` (unknown) when the credentials file is missing, as
   on macOS where Claude Code uses the Keychain. Atelier never writes
@@ -600,8 +612,8 @@ MCP connectors (`src/commands/connectors.rs`, `src/commands/connector_secrets.rs
   compares them with the masked installed ones, so a credential changed
   inside them is not seen as drift. Installed servers not in the
   profile are `connector-extra` with "Add to profile" (a server not in the
-  catalog joins it as it is, without values). A server whose arguments or
-  URL were masked is refused with a message (`connectorImportError`): the
+  catalog joins it as it is, without values). A server with
+  `hasCredential` is refused with a message (`connectorImportError`): the
   mask would be stored as a real value, so the user adds it to the catalog
   by hand. A connector that needs Claude Code on
   a machine without it is blocked. The order of steps is agents, then
@@ -621,25 +633,29 @@ MCP connectors (`src/commands/connectors.rs`, `src/commands/connector_secrets.rs
   JSON on stdin, or, on a Claude Code too old for it, `claude mcp add`
   (Legacy). Legacy takes the old entry as arguments, so a replace whose
   current entry has env or header values, has a credential in its command,
-  arguments or URL (anything `mask_command` / `mask_args` / `mask_url`
-  would mask), or is of a kind Atelier does not manage, is refused before
-  anything runs, with "Update Claude Code". The reasons are checked in that
-  order. On an SSH host, when the add timed out, the restore first says it
-  is waiting, then waits 15 seconds (`REMOTE_OVERRUN`: the remote `timeout`
-  grace of 10 s plus the ssh `ConnectTimeout` of 5 s,
+  arguments or URL (anything `mask_command_into` / `mask_args_into` /
+  `mask_url_into` would mask), or is of a kind Atelier does not manage,
+  is refused before anything runs, with "Update Claude Code". The reasons
+  are checked in that order. On an SSH host, when the add timed out, the
+  restore first says it is waiting, then waits 15 seconds
+  (`REMOTE_OVERRUN`: the remote `timeout` grace of 10 s plus the ssh
+  `ConnectTimeout` of 5 s,
   `SSH_CONNECT_TIMEOUT_SECS`), so that the remote add has likely stopped
   before the restore writes the same `.claude.json`. The wait is best
   effort: `ConnectTimeout` bounds the TCP connect and the banner, not
   authentication or the remote shell's startup, so after a slow login the
   remote add can still run when the restore starts. A host without GNU
   `timeout` gets no such guarantee (see "Runner"). The output reports the failed add and whether
-  the restore worked: "didn't finish" when it ran and failed, "couldn't
-  start" when it never started. The redaction list holds the keychain
-  values and the old entry's env and header values, longest first so a
-  value that holds another is masked whole; a backed-up value shorter than
-  4 characters (the `1` of `DEBUG=1`) is not masked. The restore run also
-  masks the credentials found in the old entry's command, arguments and URL
-  (the URL userinfo included) in its shown command and its output. One of 4
+  the restore worked: "failed" when it ran and exited with an error,
+  "didn't finish" when it timed out, "couldn't start" when it never
+  started. The redaction list holds the keychain values and the old
+  entry's env and header values, longest first so a value that holds
+  another is masked whole, and, as output is masked line by line, each
+  line of one that spans lines; a backed-up value shorter than 4
+  characters (the `1` of `DEBUG=1`) is not masked. The account's remove,
+  add and restore runs also mask the credentials found in the old entry's
+  command, arguments and URL (the URL userinfo included) in their shown
+  commands and their output. One of 4
   characters or more is masked wherever it appears; a shorter one only
   where it stands alone (not next to a letter, digit, `_` or `-`), so a
   `TOKEN=x` does not turn "already exists" into "already e••••ists".

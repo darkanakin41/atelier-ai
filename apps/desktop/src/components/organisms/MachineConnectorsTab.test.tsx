@@ -17,6 +17,7 @@ const CONTEXT7: InstalledConnector = {
   envKeys: [],
   headerKeys: [],
   signedIn: null,
+  hasCredential: false,
 };
 const MISSING: DriftItem = {
   kind: "connector",

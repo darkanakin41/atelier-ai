@@ -3,6 +3,9 @@ use crate::commands::agent_sync::{
     SyncOutputLine, RELATIVE_ACCOUNT_FOLDER, REMOTE_OVERRUN, SYNC_OUTPUT_EVENT,
 };
 use crate::commands::agents::{hide_window, local_agent_path};
+use crate::commands::connector_masking::{
+    is_valid_header_name, mask_args_into, mask_command_into, mask_url_into, REDACTED,
+};
 use crate::commands::claude_config_dir::{
     local_claude_json, local_credentials_path, profile_dir, remote_claude_json, remote_credentials_path,
 };
@@ -18,7 +21,6 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
 use std::collections::{HashMap, HashSet};
-use std::ops::Range;
 use std::process::Command;
 use std::time::Duration;
 use tauri::{AppHandle, Emitter};
@@ -33,7 +35,6 @@ const CONNECTOR_TIMEOUT: Duration = Duration::from_secs(10);
 /// The read of an account's entry before an add and after a failure.
 const REMOTE_READ_TIMEOUT: Duration = Duration::from_secs(30);
 const TAIL_LINES: usize = 40;
-const REDACTED: &str = "••••";
 /// A shorter value read back from an entry (a "1" in DEBUG=1) is not masked:
 /// it would garble the output and is unlikely to be a secret.
 const MIN_BACKED_UP_LEN: usize = 4;
@@ -116,6 +117,9 @@ pub struct InstalledConnector {
     env_keys: Vec<String>,
     header_keys: Vec<String>,
     signed_in: Option<bool>,
+    /// Whether a non-empty credential was masked in the command, arguments
+    /// or URL, as `restore_for` counts it for an older Claude Code.
+    has_credential: bool,
 }
 
 #[derive(Serialize, Debug, PartialEq)]
@@ -195,10 +199,6 @@ fn is_valid_name(name: &str) -> bool {
 fn is_valid_env_name(name: &str) -> bool {
     name.chars().next().is_some_and(|c| c.is_ascii_alphabetic() || c == '_')
         && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
-}
-
-fn is_valid_header_name(name: &str) -> bool {
-    !name.is_empty() && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
 }
 
 fn is_web_url(url: &str) -> bool {
@@ -399,11 +399,23 @@ fn local_process(claude: &str, invocation: &Invocation, config_dir: &str) -> Com
     cmd
 }
 
+/// `values`, plus each line of one that spans lines, as output is masked
+/// line by line.
+fn with_lines(values: impl IntoIterator<Item = String>) -> Vec<String> {
+    let values: Vec<String> = values.into_iter().collect();
+    let lines: Vec<String> = values
+        .iter()
+        .filter(|value| value.contains('\n'))
+        .flat_map(|value| value.lines().filter(|line| !line.is_empty()).map(str::to_string))
+        .collect();
+    values.into_iter().chain(lines).collect()
+}
+
 /// What to mask, longest first so a value that holds another is masked whole.
-/// Keychain secrets are kept whatever their length.
+/// Keychain secrets, and each of their lines, are kept whatever their length.
 fn redaction_list(keychain: impl IntoIterator<Item = String>, backed_up: impl IntoIterator<Item = String>) -> Vec<String> {
-    let backed_up = backed_up.into_iter().filter(|v| v.chars().count() >= MIN_BACKED_UP_LEN);
-    let mut list: Vec<String> = keychain.into_iter().chain(backed_up).filter(|v| !v.is_empty()).collect();
+    let backed_up = with_lines(backed_up).into_iter().filter(|v| v.chars().count() >= MIN_BACKED_UP_LEN);
+    let mut list: Vec<String> = with_lines(keychain).into_iter().chain(backed_up).filter(|v| !v.is_empty()).collect();
     list.sort_by(|a, b| b.len().cmp(&a.len()).then_with(|| a.cmp(b)));
     list.dedup();
     list
@@ -415,15 +427,20 @@ fn json_escaped(value: &str) -> String {
     quoted[1..quoted.len() - 1].to_string()
 }
 
-/// Masks every secret value in a line of output before it leaves Rust, both
-/// as typed and as it reads inside JSON. `secrets` comes from
-/// `redaction_list`.
-fn redact(line: &str, secrets: &[String]) -> String {
-    secrets.iter().fold(line.to_string(), |acc, secret| {
-        let escaped = json_escaped(secret);
-        let acc = if escaped != *secret { acc.replace(&escaped, REDACTED) } else { acc };
-        acc.replace(secret.as_str(), REDACTED)
+/// `line` with each of `values` masked by `replace`, as typed and as it
+/// reads inside JSON.
+fn redact_with(line: &str, values: &[String], replace: impl Fn(&str, &str) -> String) -> String {
+    values.iter().filter(|value| !value.is_empty()).fold(line.to_string(), |acc, value| {
+        let escaped = json_escaped(value);
+        let acc = if escaped != *value { replace(&acc, &escaped) } else { acc };
+        replace(&acc, value)
     })
+}
+
+/// Masks every secret value in a line of output before it leaves Rust.
+/// `secrets` comes from `redaction_list`.
+fn redact(line: &str, secrets: &[String]) -> String {
+    redact_with(line, secrets, |text, secret| text.replace(secret, REDACTED))
 }
 
 fn is_word_char(c: char) -> bool {
@@ -447,14 +464,10 @@ fn replace_whole_word(text: &str, word: &str) -> String {
     out
 }
 
-/// Masks each of `words` where it stands alone, as typed and inside JSON,
-/// but not where it is part of a longer word.
+/// Masks each of `words` where it stands alone, but not where it is part of
+/// a longer word.
 fn redact_whole_words(line: &str, words: &[String]) -> String {
-    words.iter().filter(|w| !w.is_empty()).fold(line.to_string(), |acc, word| {
-        let escaped = json_escaped(word);
-        let acc = if escaped != *word { replace_whole_word(&acc, &escaped) } else { acc };
-        replace_whole_word(&acc, word)
-    })
+    redact_with(line, words, replace_whole_word)
 }
 
 fn succeeded(outcome: &StreamOutcome) -> bool {
@@ -516,7 +529,7 @@ fn restore_note(name: &str, restored: &Result<StreamOutcome, String>, present: b
     let (why, outcome) = match restored {
         Ok(r) if succeeded(r) => return "Restored the entry that was there before.".to_string(),
         Ok(r) if r.timed_out => ("it timed out".to_string(), "didn't finish"),
-        Ok(r) => (format!("exit code {}", r.exit_code.map_or("unknown".to_string(), |c| c.to_string())), "didn't finish"),
+        Ok(r) => (format!("exit code {}", r.exit_code.map_or("unknown".to_string(), |c| c.to_string())), "failed"),
         Err(e) => (e.trim_end_matches('.').to_string(), "couldn't start"),
     };
     if present {
@@ -550,7 +563,10 @@ fn run_account(
     tail: &mut Vec<String>,
 ) -> Option<(Failure, bool)> {
     let dir = account.target.config_dir.as_str();
-    let mask = |line: &str| redact(line, secrets);
+    let mask = |line: &str| match &account.restore {
+        Some(restore) => restore.mask(&redact(line, secrets)),
+        None => redact(line, secrets),
+    };
     for (i, invocation) in account.invocations.iter().enumerate() {
         let result = run_invocation(invocation, dir, &mask, process, on_line, commands, tail);
         let Some(failed) = failure(&result) else { continue };
@@ -701,10 +717,7 @@ fn backed_up_definition(name: &str, entry: &Value) -> Option<ConnectorDefinition
 /// command, arguments or URL, is refused before anything runs.
 fn restore_for(step: &ConnectorSyncStep, entry: Value, plan: Plan, redacted: &[String]) -> Result<Restore, String> {
     let name = &step.connector.name;
-    let (mut credentials, mut written) = (Vec::new(), Vec::new());
-    mask_command_into(entry.get("command").and_then(Value::as_str).unwrap_or_default(), &mut credentials, &mut written);
-    mask_args_into(&json_strings(entry.get("args")), &mut credentials);
-    mask_url_into(entry.get("url").and_then(Value::as_str).unwrap_or_default(), &mut credentials);
+    let MaskedEntry { found: credentials, written, .. } = mask_entry(&entry);
     let invocation = match plan {
         Plan::AddJson => add_json_invocation(name, entry.to_string()),
         Plan::Legacy => {
@@ -724,14 +737,8 @@ fn restore_for(step: &ConnectorSyncStep, entry: Value, plan: Plan, redacted: &[S
             add_invocation(&def, Plan::Legacy, &HashMap::new())
         }
     };
-    let lines: Vec<String> = credentials
-        .iter()
-        .chain(&written)
-        .filter(|value| value.contains('\n'))
-        .flat_map(|value| value.lines().filter(|line| !line.is_empty()).map(str::to_string))
-        .collect();
     let (whole_words, credentials): (Vec<String>, Vec<String>) =
-        credentials.into_iter().chain(written).chain(lines).partition(|c| c.chars().count() < MIN_BACKED_UP_LEN);
+        with_lines(credentials.into_iter().chain(written)).into_iter().partition(|c| c.chars().count() < MIN_BACKED_UP_LEN);
     Ok(Restore {
         name: name.clone(),
         invocation,
@@ -801,6 +808,26 @@ fn bounded_read(cmd: Command, timeout: Duration) -> Result<String, String> {
     Ok(out.stdout)
 }
 
+/// An entry's command, arguments and URL masked as `parse_installed` shows
+/// them, with the credentials found in them and the command's spellings of
+/// those (`mask_command_into`).
+struct MaskedEntry {
+    command: Option<String>,
+    args: Vec<String>,
+    url: Option<String>,
+    found: Vec<String>,
+    written: Vec<String>,
+}
+
+fn mask_entry(entry: &Value) -> MaskedEntry {
+    let (mut found, mut written) = (Vec::new(), Vec::new());
+    let text = |key: &str| entry.get(key).and_then(Value::as_str);
+    let command = text("command").map(|command| mask_command_into(command, &mut found, &mut written));
+    let args = mask_args_into(&json_strings(entry.get("args")), &mut found);
+    let url = text("url").map(|url| mask_url_into(url, &mut found));
+    MaskedEntry { command, args, url, found, written }
+}
+
 fn json_strings(value: Option<&Value>) -> Vec<String> {
     value
         .and_then(Value::as_array)
@@ -829,556 +856,6 @@ fn signed_in_servers(credentials: &str) -> Option<HashSet<String>> {
     )
 }
 
-/// The same rules as `isCredentialName` in lib/connectors.ts, checked against
-/// packages/shared/src/fixtures/connectorMasking.json on both sides.
-fn is_credential_name(name: &str) -> bool {
-    let n: String = name.chars().filter(char::is_ascii_alphanumeric).map(|c| c.to_ascii_lowercase()).collect();
-    matches!(n.as_str(), "auth" | "pwd" | "pass")
-        || n.ends_with("key")
-        || ["token", "secret", "passw", "credential", "bearer", "authorization", "cookie"].iter().any(|w| n.contains(w))
-}
-
-/// Schemes a URL parser reads with or without their slashes, and with `\`
-/// for `/` after the scheme.
-const SPECIAL_SCHEMES: [&str; 6] = ["http", "https", "ws", "wss", "ftp", "file"];
-
-/// Where a URL's authority starts, after its scheme or nested schemes
-/// (`jdbc:mysql://`), and whether it has one; without one, where the rest
-/// starts (`mailto:a?x=1`).
-fn url_start(value: &str) -> Option<(usize, bool)> {
-    let mut pos = 0;
-    loop {
-        let rest = &value[pos..];
-        let len = rest.find(|c: char| !is_scheme_char(c)).unwrap_or(rest.len());
-        let scheme = &rest[..len];
-        if !scheme.starts_with(|c: char| c.is_ascii_alphabetic()) || !rest[len..].starts_with(':') {
-            return (pos > 0).then_some((pos, false));
-        }
-        pos += len + 1;
-        let after = &value[pos..];
-        if SPECIAL_SCHEMES.iter().any(|special| scheme.eq_ignore_ascii_case(special)) {
-            return Some((value.len() - after.trim_start_matches(['/', '\\']).len(), true));
-        }
-        if after.starts_with("//") {
-            return Some((pos + 2, true));
-        }
-    }
-}
-
-fn is_scheme_char(c: char) -> bool {
-    c.is_ascii_alphanumeric() || matches!(c, '+' | '.' | '-')
-}
-
-/// Where each URL with an authority starts inside `text`, past its first
-/// character: a scheme after a character no scheme holds, as in
-/// `psql postgresql://u:p@h` or `x,https://u:p@h`. A scheme chain is read
-/// once, so the scan stays linear.
-fn inner_url_starts(text: &str) -> Vec<usize> {
-    let mut starts = Vec::new();
-    let (mut i, mut after_scheme_char) = (0, true);
-    while let Some(c) = text[i..].chars().next() {
-        if !after_scheme_char && c.is_ascii_alphabetic() {
-            if let Some((past, authority)) = url_start(&text[i..]) {
-                if authority {
-                    starts.push(i);
-                }
-                i += past;
-                after_scheme_char = false;
-                continue;
-            }
-        }
-        after_scheme_char = is_scheme_char(c);
-        i += c.len_utf8();
-    }
-    starts
-}
-
-/// `ranges` sorted, with those that overlap joined.
-fn merged(mut ranges: Vec<Range<usize>>) -> Vec<Range<usize>> {
-    ranges.sort_by_key(|range| (range.start, range.end));
-    let mut out: Vec<Range<usize>> = Vec::with_capacity(ranges.len());
-    for range in ranges {
-        match out.last_mut() {
-            Some(last) if range.start < last.end || *last == range => last.end = last.end.max(range.end),
-            _ => out.push(range),
-        }
-    }
-    out
-}
-
-/// The URL secrets of an argument: of a URL that starts it, read to its
-/// end, and of each URL that starts inside it (`inner_url_starts`), read up
-/// to the next space, quote or URL.
-fn text_url_secrets(text: &str) -> Vec<Range<usize>> {
-    let starts = inner_url_starts(text);
-    let mut secrets = url_secrets(text);
-    for (k, &start) in starts.iter().enumerate() {
-        let stop = starts.get(k + 1).copied().unwrap_or(text.len());
-        let end = text[start..stop]
-            .find(|c: char| is_command_space(c) || matches!(c, '\'' | '"' | '`'))
-            .map_or(stop, |i| start + i);
-        secrets.extend(shifted(url_secrets(&text[start..end]), start));
-    }
-    merged(secrets)
-}
-
-/// The value of each `key=value` pair of a query or fragment in `span`.
-fn pair_values(value: &str, span: Range<usize>, secrets: &mut Vec<Range<usize>>) {
-    let mut at = span.start;
-    for pair in value[span].split('&') {
-        if let Some(eq) = pair.find('=').filter(|eq| eq + 1 < pair.len()) {
-            secrets.push(at + eq + 1..at + pair.len());
-        }
-        at += pair.len() + 1;
-    }
-}
-
-/// Where the userinfo and every query or fragment value of a URL sit;
-/// anything else is kept as written, so the masked result compares equal
-/// across languages. It takes the widest reading URL parsers give: a scheme
-/// may nest (`jdbc:mysql://`), a query or fragment counts without an
-/// authority too, Oracle's `jdbc:oracle:thin:user/password@` has a
-/// userinfo, leading control characters and spaces are skipped, a tab or
-/// line break anywhere is dropped, a special scheme needs no slashes and
-/// takes `\` for them, and the userinfo runs to the last `@` before the
-/// first `/`, `?` or `#`, a `\` included. So `\rhttps://u:p@h`,
-/// `ht\ttps://u:p@h`, `https:\\u:p@h` and `https://u:p\ss@h` all mask. The
-/// ranges point at `value` as written.
-fn url_secrets(value: &str) -> Vec<Range<usize>> {
-    let lead = value.len() - value.trim_start_matches(|c: char| c <= ' ').len();
-    let mut url = String::with_capacity(value.len());
-    let mut at = Vec::with_capacity(value.len() + 1);
-    for (i, c) in value[lead..].char_indices().filter(|(_, c)| !matches!(c, '\t' | '\n' | '\r')) {
-        at.extend((0..c.len_utf8()).map(|k| lead + i + k));
-        url.push(c);
-    }
-    at.push(value.len());
-    parsed_url_secrets(&url)
-        .into_iter()
-        .map(|secret| if secret.is_empty() { at[secret.start]..at[secret.start] } else { at[secret.start]..at[secret.end - 1] + 1 })
-        .collect()
-}
-
-fn parsed_url_secrets(value: &str) -> Vec<Range<usize>> {
-    let Some((start, authority)) = url_start(value) else { return Vec::new() };
-    let thin = !authority && value[..start - 1].rsplit(':').next().is_some_and(|scheme| scheme.eq_ignore_ascii_case("thin"));
-    let stops: &[char] = if thin { &['?', '#'] } else { &['/', '?', '#'] };
-    let end = if authority || thin { value[start..].find(stops).map_or(value.len(), |i| start + i) } else { start };
-    let mut secrets: Vec<Range<usize>> = value[start..end].rfind('@').map(|at| start..start + at).into_iter().collect();
-    let hash = value[end..].find('#').map_or(value.len(), |h| end + h);
-    if let Some(q) = value[end..hash].find('?') {
-        pair_values(value, end + q + 1..hash, &mut secrets);
-    }
-    if hash < value.len() {
-        pair_values(value, hash + 1..value.len(), &mut secrets);
-    }
-    secrets
-}
-
-/// `text` with each of `spans`, in order, replaced by the mask.
-fn masked(text: &str, spans: &[Range<usize>]) -> String {
-    let mut out = String::with_capacity(text.len());
-    let mut last = 0;
-    for span in spans {
-        out.push_str(&text[last..span.start]);
-        out.push_str(REDACTED);
-        last = span.end;
-    }
-    out.push_str(&text[last..]);
-    out
-}
-
-/// `value` masked at `secrets`; each non-empty masked value is added to
-/// `found`, as an empty one (the userinfo of `https://@h`) holds nothing.
-fn masked_into(value: &str, secrets: &[Range<usize>], found: &mut Vec<String>) -> String {
-    found.extend(secrets.iter().filter(|secret| !secret.is_empty()).map(|secret| value[secret.clone()].to_string()));
-    masked(value, secrets)
-}
-
-fn shifted(secrets: impl IntoIterator<Item = Range<usize>>, by: usize) -> Vec<Range<usize>> {
-    secrets.into_iter().map(|secret| secret.start + by..secret.end + by).collect()
-}
-
-fn mask_url_into(value: &str, found: &mut Vec<String>) -> String {
-    masked_into(value, &url_secrets(value), found)
-}
-
-fn mask_url(value: &str) -> String {
-    mask_url_into(value, &mut Vec::new())
-}
-
-/// The spaces trimmed or split on inside one argument, wider than the
-/// shell's separators so that `--token<NBSP>tok` still reads as a flag and
-/// its value. Rust and JavaScript disagree on two whitespace characters;
-/// counting both keeps the trims the same as in lib/connectors.ts.
-fn is_command_space(c: char) -> bool {
-    c.is_whitespace() || c == '\u{feff}'
-}
-
-fn is_header_flag(arg: &str) -> bool {
-    arg == "--header" || arg == "-H"
-}
-
-fn is_header(text: &str) -> bool {
-    text.split_once(':').is_some_and(|(name, _)| is_valid_header_name(name.trim_end_matches(is_command_space)))
-}
-
-/// The header of `-HName: value`, curl's attached short form.
-fn attached_header(arg: &str) -> Option<&str> {
-    arg.strip_prefix("-H").filter(|header| is_header(header))
-}
-
-/// The value of `Name: value`, past the first colon and the spaces after it.
-fn header_value(header: &str) -> Option<Range<usize>> {
-    let (_, rest) = header.split_once(':')?;
-    let value = rest.trim_start_matches(is_command_space);
-    (!value.is_empty()).then(|| header.len() - value.len()..header.len())
-}
-
-/// The value of `Name: value` when the name is credential-like. Spaces
-/// before the colon are allowed.
-fn header_secret(header: &str) -> Option<Range<usize>> {
-    let credential = header.split_once(':').is_some_and(|(name, _)| is_credential_name(name));
-    if is_header(header) && credential {
-        header_value(header)
-    } else {
-        None
-    }
-}
-
-/// A flag and its value written as one argument with a space between, as
-/// in `--token tok`: the flag, and where the value starts.
-fn spaced_flag(arg: &str) -> Option<(&str, usize)> {
-    let (flag, rest) = arg.split_once(is_command_space)?;
-    let value = rest.trim_start_matches(is_command_space);
-    (flag.starts_with('-') && !value.is_empty()).then(|| (flag, arg.len() - value.len()))
-}
-
-fn arg_secrets(arg: &str) -> Vec<Range<usize>> {
-    if let Some(header) = attached_header(arg) {
-        return shifted(header_secret(header), 2);
-    }
-    if let Some((flag, at)) = spaced_flag(arg) {
-        if is_header_flag(flag) {
-            return shifted(header_secret(&arg[at..]), at);
-        }
-        if !flag.contains('=') && is_credential_name(flag) {
-            return vec![at..arg.len()];
-        }
-    }
-    if let Some((name, value)) = arg.split_once('=') {
-        if !name.is_empty() && name.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | '-')) {
-            let secrets = if is_header_flag(name) {
-                header_secret(value).into_iter().collect()
-            } else if is_credential_name(name) && !value.is_empty() {
-                vec![0..value.len()]
-            } else {
-                text_url_secrets(value)
-            };
-            return shifted(secrets, name.len() + 1);
-        }
-    }
-    text_url_secrets(arg)
-}
-
-/// Where a credential sits in each of a server's arguments: the value of a
-/// credential-named `--flag=value`, `--flag value` (in one argument or two)
-/// or `NAME=value`, of a credential-named header after `--header` or `-H` or
-/// attached as `-HName: value`, and the userinfo and query values of a URL.
-/// Each argument comes with whether it is a flag, which ends a
-/// `--flag value` before its value.
-fn args_secrets<'a>(args: impl IntoIterator<Item = (&'a str, bool)>) -> Vec<Vec<Range<usize>>> {
-    let (mut mask_next, mut header_next) = (false, false);
-    args.into_iter()
-        .map(|(arg, flag)| {
-            let (secret, header) = (std::mem::take(&mut mask_next), std::mem::take(&mut header_next));
-            if !flag && secret {
-                return vec![0..arg.len()];
-            }
-            if !flag && header {
-                return header_secret(arg).into_iter().collect();
-            }
-            let name = arg.split(is_command_space).next().unwrap_or(arg);
-            mask_next = name.starts_with('-')
-                && !name.contains('=')
-                && attached_header(arg).is_none()
-                && is_credential_name(name);
-            header_next = is_header_flag(arg);
-            arg_secrets(arg)
-        })
-        .collect()
-}
-
-/// Masks what `args_secrets` finds; each masked value is added to `found`.
-fn mask_args_into(args: &[String], found: &mut Vec<String>) -> Vec<String> {
-    let secrets = args_secrets(args.iter().map(|arg| (arg.as_str(), arg.starts_with('-'))));
-    args.iter().zip(secrets).map(|(arg, secrets)| masked_into(arg, &secrets, found)).collect()
-}
-
-/// A character of a command argument: where it starts in the argument's
-/// value, the text it was written as in the command (several characters for
-/// an escape), and the quoted or unquoted run it was written in.
-struct CommandChar {
-    at: usize,
-    source: Range<usize>,
-    run: usize,
-}
-
-/// `flag`: the argument starts with a `-` that no quote or backslash
-/// protects.
-#[derive(Default)]
-struct CommandArg {
-    value: String,
-    chars: Vec<CommandChar>,
-    flag: bool,
-}
-
-impl CommandArg {
-    fn push(&mut self, c: char, source: Range<usize>, run: usize, protected: bool) {
-        if self.chars.is_empty() {
-            self.flag = c == '-' && !protected;
-        }
-        self.chars.push(CommandChar { at: self.value.len(), source, run });
-        self.value.push(c);
-    }
-}
-
-#[derive(Clone, Copy, PartialEq)]
-enum Quote {
-    Single,
-    Double,
-    AnsiC,
-}
-
-/// The character an escape inside `$'...'` stands for, and how many
-/// characters it takes after the backslash. Unknown escapes stay as written,
-/// and a code point no `char` can hold reads as U+FFFD. As bash pairs each
-/// backslash with the next character before decoding, `\c` before a quote
-/// or a lone backslash stays as written, so the quote still closes, and
-/// `\c\\` is one escape.
-fn ansi_c_escape(after: &[(usize, char)]) -> Option<(char, usize)> {
-    let first = after.first()?.1;
-    let simple = match first {
-        '\\' | '\'' | '"' => Some(first),
-        'n' => Some('\n'),
-        't' => Some('\t'),
-        'r' => Some('\r'),
-        'a' => Some('\u{7}'),
-        'b' => Some('\u{8}'),
-        'e' | 'E' => Some('\u{1b}'),
-        'f' => Some('\u{c}'),
-        'v' => Some('\u{b}'),
-        '?' => Some('?'),
-        _ => None,
-    };
-    if let Some(c) = simple {
-        return Some((c, 1));
-    }
-    if first == 'c' {
-        let rest: Vec<char> = after.iter().skip(1).take(2).map(|(_, c)| *c).collect();
-        return match rest[..] {
-            ['\\', '\\', ..] => Some(('\u{1c}', 3)),
-            [control, ..] if control.is_ascii() && !matches!(control, '\'' | '\\') => {
-                let code = if control == '?' { 0x7f } else { control.to_ascii_uppercase() as u8 & 0x1f };
-                Some((char::from(code), 2))
-            }
-            _ => None,
-        };
-    }
-    let (radix, max, skip) = match first {
-        'x' => (16, 2, 1),
-        'u' => (16, 4, 1),
-        'U' => (16, 8, 1),
-        '0'..='7' => (8, 3, 0),
-        _ => return None,
-    };
-    let digits: String = after[skip..].iter().map(|(_, c)| *c).take_while(|c| c.is_digit(radix)).take(max).collect();
-    let code = u32::from_str_radix(&digits, radix).ok()?;
-    Some((char::from_u32(code).unwrap_or('\u{fffd}'), skip + digits.len()))
-}
-
-/// Splits a command into arguments as a shell does, without expanding `$`:
-/// a space, tab or newline outside quotes separates arguments (other
-/// Unicode spaces, as for bash, stay inside one), `'...'` is literal,
-/// `"..."` and `$"..."` take the escapes `\"`, `\\`, `\$` and `` \` ``,
-/// `$'...'` takes bash's escapes (`\n`, `\t`, `\e`, `\cX`, `\xHH`,
-/// `\uHHHH`, `\UHHHHHHHH`, octal `\NNN` and the others of
-/// `ansi_c_escape`), a backslash outside quotes escapes the next character,
-/// a backslash before a line break (outside quotes or in `"..."`) joins the
-/// lines, and parts written side by side make one argument. An
-/// unterminated quote runs to the end of the command.
-fn split_command(command: &str) -> Vec<CommandArg> {
-    let chars: Vec<(usize, char)> = command.char_indices().collect();
-    let char_at = |k: usize| chars.get(k).map(|(_, c)| *c);
-    let mut args = Vec::new();
-    let mut arg: Option<CommandArg> = None;
-    let (mut quote, mut run, mut k) = (None, 0, 0);
-    while let Some(&(i, c)) = chars.get(k) {
-        let next = char_at(k + 1);
-        let joins = c == '\\' && matches!(quote, None | Some(Quote::Double));
-        let line_break = match (next, char_at(k + 2)) {
-            (Some('\n'), _) => 2,
-            (Some('\r'), Some('\n')) => 3,
-            _ => 0,
-        };
-        if joins && line_break > 0 {
-            k += line_break;
-            continue;
-        }
-        let opens = match (quote, c, next) {
-            (None, '\'', _) => Some((Quote::Single, 1)),
-            (None, '"', _) => Some((Quote::Double, 1)),
-            (None, '$', Some('\'')) => Some((Quote::AnsiC, 2)),
-            (None, '$', Some('"')) => Some((Quote::Double, 2)),
-            _ => None,
-        };
-        if let Some((opened, len)) = opens {
-            quote = Some(opened);
-            run += 1;
-            arg.get_or_insert_with(CommandArg::default);
-            k += len;
-            continue;
-        }
-        let closes = matches!((quote, c), (Some(Quote::Single | Quote::AnsiC), '\'') | (Some(Quote::Double), '"'));
-        if closes {
-            quote = None;
-            run += 1;
-            k += 1;
-            continue;
-        }
-        if quote.is_none() && matches!(c, ' ' | '\t' | '\n') {
-            args.extend(arg.take());
-            k += 1;
-            continue;
-        }
-        let escaped = match (quote, c, next) {
-            (None, '\\', Some(n)) => Some((n, 1)),
-            (Some(Quote::Double), '\\', Some(n)) if matches!(n, '"' | '\\' | '$' | '`') => Some((n, 1)),
-            (Some(Quote::AnsiC), '\\', _) => ansi_c_escape(&chars[k + 1..]),
-            _ => None,
-        };
-        let (value, len) = escaped.map_or((c, 1), |(value, taken)| (value, 1 + taken));
-        let end = chars.get(k + len).map_or(command.len(), |(j, _)| *j);
-        arg.get_or_insert_with(CommandArg::default).push(value, i..end, run, quote.is_some() || len > 1);
-        k += len;
-    }
-    args.extend(arg);
-    args
-}
-
-/// `--header`, `-H`, or short flags ending in `H`, such as `-sH`.
-fn is_command_header_flag(arg: &str) -> bool {
-    arg == "--header"
-        || arg.strip_prefix('-').is_some_and(|flags| flags.ends_with('H') && flags.chars().all(|c| c.is_ascii_alphabetic()))
-}
-
-/// The header attached to `--header=`, `-H=` or `-H`, or written after a
-/// header flag and a space in the same argument, and where it starts.
-/// Failing closed, anything attached to `-H` counts.
-fn attached_command_header(arg: &str) -> Option<(usize, &str)> {
-    if let Some((flag, header)) = arg.split_once('=').filter(|(flag, _)| is_header_flag(flag)) {
-        return Some((flag.len() + 1, header));
-    }
-    if let Some((_, at)) = spaced_flag(arg).filter(|(flag, _)| is_command_header_flag(flag)) {
-        return Some((at, &arg[at..]));
-    }
-    arg.strip_prefix("-H").filter(|header| !header.is_empty()).map(|header| (2, header))
-}
-
-/// A command header's value whatever its name: past the first colon, or,
-/// failing closed, the whole header when no header name comes before a
-/// colon (`API_KEY=abc:def`).
-fn command_header_secret(header: &str) -> Option<Range<usize>> {
-    if is_header(header) {
-        header_value(header)
-    } else {
-        (!header.trim_matches(is_command_space).is_empty()).then(|| 0..header.len())
-    }
-}
-
-/// `args_secrets`, plus a header rule that fails closed: a header given to
-/// `--header`, `-H` or `-sH` in the next argument or in the same one is
-/// masked whatever its name, and an unquoted space may have split its value
-/// (`--header Authorization: Bearer tok`), so every argument after it is
-/// masked whole up to the next flag (`CommandArg::flag`). Failing closed,
-/// a header flag starts the run even when it was masked whole as a
-/// credential's value (`--no-token "-H" "Authorization: tok"`), and then
-/// keeps its whole mask.
-fn command_secrets(args: &[CommandArg]) -> Vec<Vec<Range<usize>>> {
-    let mut secrets = args_secrets(args.iter().map(|arg| (arg.value.as_str(), arg.flag)));
-    let (mut header_next, mut in_header) = (false, false);
-    for (arg, secrets) in args.iter().zip(secrets.iter_mut()) {
-        let value = arg.value.as_str();
-        if !arg.flag && std::mem::take(&mut header_next) {
-            in_header = true;
-            *secrets = command_header_secret(value).into_iter().collect();
-        } else if !arg.flag && in_header {
-            *secrets = vec![0..value.len()];
-        } else {
-            header_next = is_command_header_flag(value);
-            let attached = attached_command_header(value);
-            in_header = attached.is_some();
-            if let Some((at, header)) = attached.filter(|_| *secrets != [0..value.len()]) {
-                *secrets = shifted(command_header_secret(header), at);
-            }
-        }
-    }
-    secrets
-}
-
-/// A stdio command lands on argv like arguments, and may be written as
-/// `TOKEN=x node`: it is split as a shell would (`split_command`) and
-/// masked by `command_secrets`. The command is kept as written, quotes,
-/// escapes and whitespace included; a masked value is replaced by the mask
-/// once per quoted or unquoted run it was written in, so `"a"b` masks as
-/// `"••••"••••`, and an empty one (the userinfo of `https://@h`) gets the
-/// mask where it stands, as in `mask_args`. Each non-empty masked value is
-/// added to `found` as the server would receive it, and to `written` as the
-/// command spells it when that differs (`a"b` for `ab`). `maskCommand` in
-/// lib/connectors.ts does the same.
-fn mask_command_into(command: &str, found: &mut Vec<String>, written: &mut Vec<String>) -> String {
-    let args = split_command(command);
-    let mut spans: Vec<Range<usize>> = Vec::new();
-    for (arg, secrets) in args.iter().zip(command_secrets(&args)) {
-        let mut k = 0;
-        for secret in secrets {
-            while arg.chars.get(k).is_some_and(|c| c.at < secret.start) {
-                k += 1;
-            }
-            if secret.is_empty() {
-                let at = arg.chars.get(k).map(|c| c.source.start).or_else(|| arg.chars.last().map(|c| c.source.end));
-                spans.extend(at.map(|at| at..at));
-                continue;
-            }
-            let value = &arg.value[secret.clone()];
-            found.push(value.to_string());
-            let source_start = arg.chars[k].source.start;
-            let mut run = None;
-            while let Some(c) = arg.chars.get(k).filter(|c| c.at < secret.end) {
-                match spans.last_mut() {
-                    Some(span) if run == Some(c.run) => span.end = c.source.end,
-                    _ => spans.push(c.source.clone()),
-                }
-                run = Some(c.run);
-                k += 1;
-            }
-            let source = &command[source_start..arg.chars[k - 1].source.end];
-            if source != value {
-                written.push(source.to_string());
-            }
-        }
-    }
-    masked(command, &spans)
-}
-
-fn mask_command(command: &str) -> String {
-    mask_command_into(command, &mut Vec::new(), &mut Vec::new())
-}
-
-fn mask_args(args: &[String]) -> Vec<String> {
-    mask_args_into(args, &mut Vec::new())
-}
-
 /// The user-scope servers of one account: `mcpServers` at the top of its
 /// .claude.json. Env and header values are dropped here and credentials in
 /// the command, the arguments or the URL are masked, so they never reach the
@@ -1393,8 +870,7 @@ fn parse_installed(claude_json: &str, credentials: Option<&str>) -> Result<Vec<I
     let mut list: Vec<InstalledConnector> = servers
         .iter()
         .map(|(name, entry)| {
-            let command = entry.get("command").and_then(Value::as_str).map(mask_command);
-            let url = entry.get("url").and_then(Value::as_str).map(mask_url);
+            let MaskedEntry { command, args, url, found, .. } = mask_entry(entry);
             let transport = entry
                 .get("type")
                 .and_then(Value::as_str)
@@ -1406,8 +882,9 @@ fn parse_installed(claude_json: &str, credentials: Option<&str>) -> Result<Vec<I
                 signed_in: if remote { signed_in.as_ref().map(|s| s.contains(name)) } else { None },
                 transport,
                 command,
-                args: mask_args(&json_strings(entry.get("args"))),
+                args,
                 url,
+                has_credential: !found.is_empty(),
                 env_keys: json_keys(entry.get("env")),
                 header_keys: json_keys(entry.get("headers")),
             }
@@ -2135,19 +1612,37 @@ mod tests {
 
     #[test]
     fn no_known_leak_spelling_shows_its_credential_or_hides_it_from_the_restore() {
-        let mut leaks = Vec::new();
+        let (mut leaks, mut short_rows) = (Vec::new(), 0);
         for row in leak_rows() {
             let secret = row["secret"].as_str().unwrap();
-            let (mut found, mut written) = (Vec::new(), Vec::new());
-            let command = mask_command_into(row["command"].as_str().unwrap_or_default(), &mut found, &mut written);
-            let args = mask_args_into(&json_strings(row.get("args")), &mut found);
-            let url = mask_url_into(row["url"].as_str().unwrap_or_default(), &mut found);
-            let shown = [command, args.join(" "), url].join(" ");
-            if shown.contains(secret) || !found.iter().chain(&written).any(|value| value.contains(secret)) {
-                leaks.push(format!("{row} -> {shown:?} {found:?}"));
+            let entry = leak_entry(&row);
+            let masked = mask_entry(&entry);
+            let shown = [masked.command.unwrap_or_default(), masked.args.join(" "), masked.url.unwrap_or_default()].join(" ");
+            if shown.contains(secret) || !masked.found.iter().chain(&masked.written).any(|value| value.contains(secret)) {
+                leaks.push(format!("{row} -> {shown:?} {:?}", masked.found));
+            }
+            let (accounts, _) = add_json_replace(entry.clone());
+            let restore = accounts[0].restore.as_ref().unwrap();
+            let whole_word = restore.whole_words.iter().any(|word| word == secret);
+            short_rows += usize::from(whole_word);
+            let standing_alone = whole_word.then(|| format!("sent {secret} now"));
+            let args = json_strings(entry.get("args"));
+            let json = entry.to_string();
+            let lines = [entry["command"].as_str(), entry["url"].as_str(), Some(json.as_str()), standing_alone.as_deref()]
+                .into_iter()
+                .flatten()
+                .chain(args.iter().map(String::as_str))
+                .flat_map(str::lines)
+                .filter(|line| line.contains(secret))
+                .map(|line| restore.mask(line))
+                .filter(|line| line.contains(secret))
+                .collect::<Vec<_>>();
+            if !lines.is_empty() {
+                leaks.push(format!("{row} restore shows {lines:?}"));
             }
         }
         assert!(leaks.is_empty(), "{leaks:#?}");
+        assert!(short_rows >= 4, "{short_rows}");
     }
 
     #[test]
@@ -2240,24 +1735,6 @@ mod tests {
     }
 
     #[test]
-    fn a_command_credential_is_found_as_the_server_receives_it() {
-        let mut found = Vec::new();
-        mask_command_into(
-            "TOKEN=\"k\\\"4\"\\ x node --header Authorization:\"k-1\" -H X-Trace: 'k-2' -H'k-3' --token \"\" s",
-            &mut found,
-            &mut Vec::new(),
-        );
-        assert_eq!(found, vec!["k\"4 x", "k-1", "k-2", "k-3"]);
-    }
-
-    #[test]
-    fn a_command_credential_is_found_without_line_joins_or_ansi_c_quoting() {
-        let mut found = Vec::new();
-        mask_command_into("node --token=\\\ntok --api-key $'t\\x6fk' --header \"X: \\\r\nv\" --verbose https://@h", &mut found, &mut Vec::new());
-        assert_eq!(found, vec!["tok", "tok", "v"]);
-    }
-
-    #[test]
     fn a_command_credential_is_redacted_as_the_command_spells_it_too() {
         let (accounts, _) = add_json_replace(json!({ "command": "TOKEN=\"k-1\"2345 node --token $'k\\x2d6789'" }));
         let redacted = &accounts[0].restore.as_ref().unwrap().redacted;
@@ -2291,16 +1768,6 @@ mod tests {
         assert!(output.contains("sent ••••") && output.contains("then ••••"), "{output}");
     }
 
-    #[test]
-    fn ansi_c_quoting_decodes_bash_escapes() {
-        let mut found = Vec::new();
-        mask_command_into("node --token $'a\\a\\b\\e\\E\\f\\v\\?\\cA\\c?\\ch'", &mut found, &mut Vec::new());
-        assert_eq!(found, vec!["a\u{7}\u{8}\u{1b}\u{1b}\u{c}\u{b}?\u{1}\u{7f}\u{8}"]);
-        let mut found = Vec::new();
-        mask_command_into("node --token $'\\c\\\\a' --api-key $'a\\c' x", &mut found, &mut Vec::new());
-        assert_eq!(found, vec!["\u{1c}a", "a\\c"]);
-    }
-
     #[cfg(unix)]
     #[test]
     fn the_restore_output_masks_a_command_credential_as_written() {
@@ -2312,29 +1779,6 @@ mod tests {
         });
         let output = run_accounts(&accounts, &secrets, &process, None, Duration::ZERO, |_| {}).outcome.output().to_string();
         assert!(output.contains("ran ••••"), "{output}");
-    }
-
-    #[test]
-    fn masking_a_long_command_with_many_credentials_stays_linear() {
-        let command = format!("node https://h/?{}", "a=1&".repeat(30_000));
-        let start = std::time::Instant::now();
-        let masked = mask_command(&command);
-        assert!(start.elapsed() < Duration::from_secs(1), "{:?}", start.elapsed());
-        assert_eq!(masked.matches(REDACTED).count(), 30_000);
-    }
-
-    #[test]
-    fn finding_urls_inside_a_long_argument_stays_linear() {
-        for (text, masks) in [
-            (format!("x{}", "a:".repeat(60_000)), 0),
-            (format!("x{}", ",https://u:p@h".repeat(10_000)), 10_000),
-            (format!("x{}", "=a:b:c".repeat(20_000)), 0),
-        ] {
-            let start = std::time::Instant::now();
-            let masked = mask_args(&[text]);
-            assert!(start.elapsed() < Duration::from_secs(1), "{:?}", start.elapsed());
-            assert_eq!(masked[0].matches(REDACTED).count(), masks);
-        }
     }
 
     #[cfg(unix)]
@@ -2549,7 +1993,7 @@ mod tests {
             _ => sh("cat >/dev/null"),
         });
         let result = run_accounts(&accounts, &secrets, &process, Some(&|_| Err("denied".into())), Duration::ZERO, |_| {});
-        assert!(result.outcome.output().ends_with(&format!("The restore didn't finish (exit code 1). {MAYBE_NOT_THE_OLD_ONE}")));
+        assert!(result.outcome.output().ends_with(&format!("The restore failed (exit code 1). {MAYBE_NOT_THE_OLD_ONE}")));
         assert_eq!(result.failed_accounts, vec![AccountTarget { config_dir: "/w".into(), replace: true }]);
     }
 
@@ -2843,33 +2287,67 @@ mod tests {
         assert_eq!(serde_json::to_string(&SecretStatus::Unbound).unwrap(), "\"unbound\"");
     }
 
-    const MASKING: &str = include_str!("../../../../../packages/shared/src/fixtures/connectorMasking.json");
-
     #[test]
-    fn masking_agrees_with_the_shared_samples() {
-        let samples: Value = serde_json::from_str(MASKING).unwrap();
-        for case in samples["args"].as_array().unwrap() {
-            let input: Vec<String> = serde_json::from_value(case["in"].clone()).unwrap();
-            let expected: Vec<String> = serde_json::from_value(case["out"].clone()).unwrap();
-            assert_eq!(mask_args(&input), expected, "{input:?}");
+    fn each_line_of_a_secret_that_spans_lines_is_redacted() {
+        let list = redaction_list(["k-1\nab".to_string()], ["h-12345\r\nh-67890".to_string(), "x\nlongline".to_string()]);
+        for value in ["k-1\nab", "k-1", "ab", "h-12345", "h-67890", "longline"] {
+            assert!(list.contains(&value.to_string()), "{value} {list:?}");
         }
-        for case in samples["urls"].as_array().unwrap() {
-            assert_eq!(mask_url(case["in"].as_str().unwrap()), case["out"].as_str().unwrap());
-        }
-        for case in samples["commands"].as_array().unwrap() {
-            assert_eq!(mask_command(case["in"].as_str().unwrap()), case["out"].as_str().unwrap());
-        }
+        assert!(!list.contains(&"x".to_string()), "{list:?}");
     }
 
     #[test]
-    fn masking_reports_each_masked_value() {
-        let mut found = Vec::new();
-        let args: Vec<String> = ["--token", "t-1", "--header", "Authorization: Bearer xyz", "A_KEY=k", "https://u:p@h.dev?q=v"]
-            .iter()
-            .map(|s| s.to_string())
-            .collect();
-        mask_args_into(&args, &mut found);
-        assert_eq!(found, vec!["t-1", "Bearer xyz", "k", "u:p", "v"]);
+    fn a_failed_restore_says_it_failed() {
+        let failed = Ok(StreamOutcome { exit_code: Some(1), timed_out: false, tail: vec![] });
+        assert!(restore_note("github", &failed, true).starts_with("The restore failed (exit code 1). "));
+        assert_eq!(restore_note("github", &failed, false), "Couldn't restore the entry that was there before: exit code 1.");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_add_output_masks_the_credentials_of_the_entry_it_replaces() {
+        let (accounts, secrets) = add_json_replace(json!({ "command": "node --token ab1 --api-key k-12345" }));
+        let process = steps(|call| match call {
+            2 => sh("cat >/dev/null; echo 'add saw ab1 and k-12345'"),
+            _ => sh("cat >/dev/null; echo 'remove saw ab1 and k-12345'"),
+        });
+        let output = run_accounts(&accounts, &secrets, &process, None, Duration::ZERO, |_| {}).outcome.output().to_string();
+        assert!(output.contains("remove saw •••• and ••••"), "{output}");
+        assert!(output.contains("add saw •••• and ••••"), "{output}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_timed_out_add_with_nothing_to_restore_does_not_wait() {
+        let (accounts, secrets) = sync_plan(&step(github(), None, &[("/w", true)]), &github_store(), &|_| Ok(None)).unwrap();
+        let process = steps(|call| if call == 2 { sh("exec sleep 30") } else { sh("cat >/dev/null") });
+        let started = std::time::Instant::now();
+        let mut lines = Vec::new();
+        let result = run_accounts(&accounts, &secrets, &process, None, Duration::from_secs(60), |l| lines.push(l.to_string()));
+        assert!(started.elapsed() < CONNECTOR_TIMEOUT + Duration::from_secs(15), "{:?}", started.elapsed());
+        assert!(!lines.iter().any(|l| l.starts_with("Waiting")), "{lines:?}");
+        assert_eq!(serde_json::to_value(&result).unwrap()["timedOut"], true);
+    }
+
+    #[test]
+    fn a_bounded_read_that_cannot_start_says_so() {
+        let err = bounded_read(Command::new("/nonexistent/ssh"), Duration::from_secs(10)).unwrap_err();
+        assert!(err.starts_with("Couldn't start ssh"), "{err}");
+    }
+
+    #[test]
+    fn parse_installed_says_whether_a_credential_was_masked() {
+        let claude_json = json!({ "mcpServers": {
+            "empty": { "type": "http", "url": "https://@h.dev" },
+            "keyed": { "type": "http", "url": "https://h.dev?key=k" },
+            "plain": { "command": "node", "args": ["s.js"] }
+        } })
+        .to_string();
+        let servers = parse_installed(&claude_json, None).unwrap();
+        let has = |n: &str| servers.iter().find(|s| s.name == n).unwrap().has_credential;
+        assert_eq!(servers[0].url.as_deref(), Some("https://••••@h.dev"));
+        assert!(!has("empty") && has("keyed") && !has("plain"));
+        assert_eq!(serde_json::to_value(&servers[1]).unwrap()["hasCredential"], true);
     }
 
     #[test]

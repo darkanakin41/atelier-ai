@@ -80,6 +80,7 @@ describe("useMachineDrift", () => {
       envKeys: [],
       headerKeys: [],
       signedIn: null,
+      hasCredential: false,
     };
     const synced: AccountConnectors[] = [{ configDir: "", servers: [playwright], error: null }];
     const { rerender } = renderHook(({ report, connectors }: Reads) => useMachineDrift("forge", report, connectors), {

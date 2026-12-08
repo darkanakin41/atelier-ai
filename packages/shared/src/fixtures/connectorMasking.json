@@ -54,7 +54,11 @@
     { "in": ["-c", "psql postgresql://u:pw1@h/db"], "out": ["-c", "psql postgresql://••••@h/db"] },
     { "in": ["--dsn=x,https://u:pw1@h"], "out": ["--dsn=x,https://••••@h"] },
     { "in": ["jdbc:oracle:thin:scott/tiger@h:1521:orcl"], "out": ["jdbc:oracle:thin:••••@h:1521:orcl"] },
-    { "in": ["-c", "node localhost:8080 node:fs C:\\tools\\srv.exe mailto:a@b"], "out": ["-c", "node localhost:8080 node:fs C:\\tools\\srv.exe mailto:a@b"] }
+    { "in": ["-c", "node localhost:8080 node:fs C:\\tools\\srv.exe mailto:a@b"], "out": ["-c", "node localhost:8080 node:fs C:\\tools\\srv.exe mailto:a@b"] },
+    { "in": ["--token", "t-1", "--header", "Authorization: Bearer xyz", "A_KEY=k", "https://u:p@h.dev?q=v"], "out": ["--token", "••••", "--header", "Authorization: ••••", "A_KEY=••••", "https://••••@h.dev?q=••••"], "found": ["t-1", "Bearer xyz", "k", "u:p", "v"] },
+    { "in": ["-sH", "Authorization: Bearer tok"], "out": ["-sH", "Authorization: ••••"], "found": ["Bearer tok"] },
+    { "in": ["-sHAuthorization: Bearer tok"], "out": ["-sHAuthorization: ••••"], "found": ["Bearer tok"] },
+    { "in": ["-sH", "X-Trace: abc"], "out": ["-sH", "X-Trace: abc"], "found": [] }
   ],
   "urls": [
     { "in": "https://mcp.sentry.dev/mcp", "out": "https://mcp.sentry.dev/mcp" },
@@ -67,6 +71,8 @@
     { "in": "https://a.dev/p@th?x=1", "out": "https://a.dev/p@th?x=••••" },
     { "in": "https://a.dev/mcp?token=••••", "out": "https://a.dev/mcp?token=••••" },
     { "in": "not a url", "out": "not a url" },
+    { "in": "https://u:p@h/?a=1&b=&c=3#t=x", "out": "https://••••@h/?a=••••&b=&c=••••#t=••••", "found": ["u:p", "1", "3", "x"] },
+    { "in": "https://@h", "out": "https://••••@h", "found": [] },
     { "in": "jdbc:oracle:thin:scott/tiger@//h:1521/svc", "out": "jdbc:oracle:thin:••••@//h:1521/svc" },
     { "in": "jdbc:sqlserver://u:p@h?x=1", "out": "jdbc:sqlserver://••••@h?x=••••" },
     { "in": "https://h#access_token=t&state=s", "out": "https://h#access_token=••••&state=••••" },
@@ -234,6 +240,20 @@
     { "in": "curl -H 'API_KEY=abc:def' srv", "out": "curl -H '••••' ••••" },
     { "in": "curl --header=X_Key:abc srv", "out": "curl --header=•••• ••••" },
     { "in": "curl -HX-Api-Key:abc srv", "out": "curl -HX-Api-Key:•••• ••••" },
+    { "in": "TOKEN=\"k\\\"4\"\\ x node --header Authorization:\"k-1\" -H X-Trace: 'k-2' -H'k-3' --token \"\" s", "out": "TOKEN=\"••••\"•••• node --header Authorization:\"••••\" -H X-Trace: '••••' -H'••••' --token \"\" s", "found": ["k\"4 x", "k-1", "k-2", "k-3"], "written": ["k\\\"4\"\\ x"] },
+    { "in": "node --token=\\\ntok --api-key $'t\\x6fk' --header \"X: \\\r\nv\" --verbose https://@h", "out": "node --token=\\\n•••• --api-key $'••••' --header \"X: \\\r\n••••\" --verbose https://••••@h", "found": ["tok", "tok", "v"], "written": ["t\\x6fk"] },
+    { "in": "node --token $'a\\a\\b\\e\\E\\f\\v\\?\\cA\\c?\\ch'", "out": "node --token $'••••'", "found": ["a\u0007\b\u001b\u001b\f\u000b?\u0001\u007f\b"], "written": ["a\\a\\b\\e\\E\\f\\v\\?\\cA\\c?\\ch"] },
+    { "in": "node --token $'\\c\\\\a' --api-key $'a\\c' x", "out": "node --token $'••••' --api-key $'••••' x", "found": ["\u001ca", "a\\c"], "written": ["\\c\\\\a"] },
+    { "in": "node --token $'\\U0001F600\\u00e9\\101\\x41'", "out": "node --token $'••••'", "found": ["\ud83d\ude00\u00e9AA"], "written": ["\\U0001F600\\u00e9\\101\\x41"] },
+    { "in": "node -sHAuthorization: Bearer tok", "out": "node -sHAuthorization: •••• ••••", "found": ["Bearer", "tok"] },
+    { "in": "node -sH'X-Upstream: Bearer tok'", "out": "node -sH'X-Upstream: ••••'", "found": ["Bearer tok"] },
+    { "in": "node -sHX-Session:abc srv", "out": "node -sHX-Session:•••• ••••", "found": ["abc", "srv"] },
+    { "in": "curl -XHEAD https://h", "out": "curl -XHEAD https://h", "found": [] },
+    { "in": "curl -sXHEAD https://h", "out": "curl -sXHEAD https://h", "found": [] },
+    { "in": "curl -DHOME", "out": "curl -DHOME", "found": [] },
+    { "in": "curl -vsHX-Session:abc srv", "out": "curl -vsHX-Session:•••• ••••", "found": ["abc", "srv"] },
+    { "in": "curl -kLH 'X-Trace: abc' srv", "out": "curl -kLH 'X-Trace: ••••' ••••", "found": ["abc", "srv"] },
+    { "in": "java -Dhttp.proxyHost=h -sv --verbose s.jar", "out": "java -Dhttp.proxyHost=h -sv --verbose s.jar", "found": [] },
     { "in": "", "out": "" }
   ]
 }

@@ -1096,4 +1096,17 @@ mod tests {
         assert!(set_auto_updater_disabled(&mut settings, true));
         assert_eq!(settings, json!({ "env": { "DISABLE_AUTOUPDATER": "1" } }));
     }
+
+    #[test]
+    fn a_remote_overrun_is_the_grace_plus_the_ssh_connect_timeout() {
+        assert_eq!(REMOTE_OVERRUN, REMOTE_GRACE + Duration::from_secs(SSH_CONNECT_TIMEOUT_SECS));
+    }
+
+    #[test]
+    fn a_remote_account_folder_must_be_a_posix_absolute_path() {
+        assert!(is_remote_absolute_dir("/home/me/.claude"));
+        for dir in [r"C:\x", "C:/x", r"\\h\s", "~/w", "w", ""] {
+            assert!(!is_remote_absolute_dir(dir), "accepted {dir:?}");
+        }
+    }
 }

@@ -1727,4 +1727,17 @@ mod tests {
         let args = args_of(&ssh_forward_command_with_host_options("host", 15000, 5173, &HostOptions::default()));
         assert!(!args.iter().any(|a| a == "-i" || a == "IdentitiesOnly=yes" || a.starts_with("HostName=")));
     }
+
+    #[test]
+    fn exec_and_forward_commands_bound_the_connect_with_the_shared_timeout() {
+        let connect_timeout = format!("ConnectTimeout={SSH_CONNECT_TIMEOUT_SECS}");
+        for args in [
+            args_of(&ssh_exec_with_host_options("prod", "echo hi", &[], &HostOptions::default())),
+            args_of(&ssh_forward_command_with_host_options("prod", 15000, 5173, &HostOptions::default())),
+        ] {
+            let dd = args.iter().position(|a| a == "--").unwrap();
+            let i = args[..dd].iter().position(|a| *a == connect_timeout).expect("ConnectTimeout before the host");
+            assert_eq!(args[i - 1], "-o");
+        }
+    }
 }
