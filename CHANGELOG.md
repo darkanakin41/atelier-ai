@@ -1,3 +1,43 @@
+## [2.46.0](https://github.com/darkanakin41/atelier-ai/compare/v2.45.1...v2.46.0) (2026-12-08)
+
+### Features
+
+* **desktop:** add connectors to profiles, drift and the machine detail ([0ac339f](https://github.com/darkanakin41/atelier-ai/commit/0ac339f024249268d2fbfb905488f7ec1f286fc4))
+* **desktop:** add machine profiles, drift and the sync runner ([3bc63cc](https://github.com/darkanakin41/atelier-ai/commit/3bc63cc9cb3a0c3ed61053fe34aae014b85a1c66)), closes [#8](https://github.com/darkanakin41/atelier-ai/issues/8)
+* **desktop:** add the profiles view, drift card and sync flow to machines ([49b4108](https://github.com/darkanakin41/atelier-ai/commit/49b4108d37871c982bdad579b472c81594b102dc))
+* **desktop:** choose the agent per session ([3edce8d](https://github.com/darkanakin41/atelier-ai/commit/3edce8d9eef56b923bf281b8e2923e3dc6f8b573)), closes [#5](https://github.com/darkanakin41/atelier-ai/issues/5)
+* **desktop:** define MCP connector catalog entries and install plans ([a831e2f](https://github.com/darkanakin41/atelier-ai/commit/a831e2ffd57cf2820559217faf8adaeae94ee82c))
+* **desktop:** detect the agent clis installed on a machine ([93ce828](https://github.com/darkanakin41/atelier-ai/commit/93ce8284abaf52e0646153e6d7c6d64160a71e9e)), closes [#8](https://github.com/darkanakin41/atelier-ai/issues/8)
+* **desktop:** hide empty projects from the sidebar ([4f1a37d](https://github.com/darkanakin41/atelier-ai/commit/4f1a37dedf96cfd25e5b34199fd3bb71fadf984d)), closes [#4](https://github.com/darkanakin41/atelier-ai/issues/4)
+* **desktop:** read, install and remove user-scope MCP connectors ([9cf45ea](https://github.com/darkanakin41/atelier-ai/commit/9cf45eaa759661170e35a7fe5d67b3dbe54b4bf5))
+* **desktop:** remove the run, config and skills tabs and the jetbrains action ([2f45392](https://github.com/darkanakin41/atelier-ai/commit/2f453920da25287f4b66e14005d4eb169b293f32)), closes [#3](https://github.com/darkanakin41/atelier-ai/issues/3)
+* **desktop:** rework home into live and resume ([04c720b](https://github.com/darkanakin41/atelier-ai/commit/04c720bef60935fd07bdc5357a2618becfb8a016)), closes [#6](https://github.com/darkanakin41/atelier-ai/issues/6)
+* **desktop:** rework machines into one list and detail screen ([9421f98](https://github.com/darkanakin41/atelier-ai/commit/9421f9826456f8b452baf04e4c82e1d801079131)), closes [#8](https://github.com/darkanakin41/atelier-ai/issues/8)
+* **desktop:** run agent install and update steps from recipes ([5ba34ec](https://github.com/darkanakin41/atelier-ai/commit/5ba34ec25fb6c301155b2870042d26526bed88ee)), closes [#8](https://github.com/darkanakin41/atelier-ai/issues/8)
+
+### Bug Fixes
+
+* **desktop:** address the fourth pre-merge review ([a6109a9](https://github.com/darkanakin41/atelier-ai/commit/a6109a9cce0ec61221eedcefcbb104b945a38680))
+* **desktop:** address the pre-merge review findings ([fc8915b](https://github.com/darkanakin41/atelier-ai/commit/fc8915ba3955e8b8fda0b7aa05845054dce26626))
+* **desktop:** address the second pre-merge review ([5f90fdc](https://github.com/darkanakin41/atelier-ai/commit/5f90fdcc7aa29ef049b8622942a26a9b9d8d668e))
+* **desktop:** address the third pre-merge review ([2db10af](https://github.com/darkanakin41/atelier-ai/commit/2db10af4f76f789d3b9ca40c4136145ac980a3d5))
+* **desktop:** keep a session working while its subagent runs ([38c67ad](https://github.com/darkanakin41/atelier-ai/commit/38c67addb0b27e22b24040c5851555e005fa3d76)), closes [#9](https://github.com/darkanakin41/atelier-ai/issues/9)
+
+### Documentation
+
+* **changelog:** sync v2.45.1 [skip ci] ([2d534a4](https://github.com/darkanakin41/atelier-ai/commit/2d534a4ee3449e5ab15ff2f3bd2fe2b778438815))
+* describe machine profiles, drift and the sync runner ([ba2dc24](https://github.com/darkanakin41/atelier-ai/commit/ba2dc24acdadc765e8f982734082f9c00fbe88b8)), closes [#8](https://github.com/darkanakin41/atelier-ai/issues/8)
+* describe MCP connectors in machine profiles ([dbaf6ff](https://github.com/darkanakin41/atelier-ai/commit/dbaf6fff92c3fa44ed7d3d9aed02a58bb840aeb0)), closes [#7](https://github.com/darkanakin41/atelier-ai/issues/7)
+* **design:** add the operator persona used for the design mockups ([d28f454](https://github.com/darkanakin41/atelier-ai/commit/d28f454acf3370e4548a9332fc1a55d043fed525))
+
+### Code Refactors
+
+* **desktop:** read each live session's own agent on home ([c51432b](https://github.com/darkanakin41/atelier-ai/commit/c51432b135d61e26b33a7c576165419a9180db9c))
+
+### Tests
+
+* **desktop:** pin restore output masking of a command credential ([a18a12b](https://github.com/darkanakin41/atelier-ai/commit/a18a12bba5e8bfca1d2774ec97a69cdaa822b383))
+
 ## [2.45.1](https://github.com/darkanakin41/atelier-ai/compare/v2.45.0...v2.45.1) (2026-12-07)
 
 ### Bug Fixes
