@@ -873,8 +873,10 @@ fn masked(text: &str, spans: &[Range<usize>]) -> String {
     out
 }
 
+/// `value` masked at `secrets`; each non-empty masked value is added to
+/// `found`, as an empty one (the userinfo of `https://@h`) holds nothing.
 fn masked_into(value: &str, secrets: &[Range<usize>], found: &mut Vec<String>) -> String {
-    found.extend(secrets.iter().map(|secret| value[secret.clone()].to_string()));
+    found.extend(secrets.iter().filter(|secret| !secret.is_empty()).map(|secret| value[secret.clone()].to_string()));
     masked(value, secrets)
 }
 
@@ -890,12 +892,18 @@ fn mask_url(value: &str) -> String {
     mask_url_into(value, &mut Vec::new())
 }
 
+/// Rust and JavaScript disagree on two whitespace characters; counting both
+/// keeps the split and the trims the same as in lib/connectors.ts.
+fn is_command_space(c: char) -> bool {
+    c.is_whitespace() || c == '\u{feff}'
+}
+
 fn is_header_flag(arg: &str) -> bool {
     arg == "--header" || arg == "-H"
 }
 
 fn is_header(text: &str) -> bool {
-    text.split_once(':').is_some_and(|(name, _)| is_valid_header_name(name.trim_end()))
+    text.split_once(':').is_some_and(|(name, _)| is_valid_header_name(name.trim_end_matches(is_command_space)))
 }
 
 /// The header of `-HName: value`, curl's attached short form.
@@ -906,8 +914,8 @@ fn attached_header(arg: &str) -> Option<&str> {
 /// The value of `Name: value`, past the first colon and the spaces after it.
 fn header_value(header: &str) -> Option<Range<usize>> {
     let (_, rest) = header.split_once(':')?;
-    let value = rest.trim_start();
-    (!value.trim().is_empty()).then(|| header.len() - value.len()..header.len())
+    let value = rest.trim_start_matches(is_command_space);
+    (!value.is_empty()).then(|| header.len() - value.len()..header.len())
 }
 
 /// The value of `Name: value` when the name is credential-like. Spaces
@@ -921,21 +929,25 @@ fn header_secret(header: &str) -> Option<Range<usize>> {
     }
 }
 
-/// The value of a credential-named flag written in the same argument after
-/// a space, as in `--token tok`.
-fn spaced_flag_value(arg: &str) -> Option<Range<usize>> {
-    let (name, rest) = arg.split_once(is_command_space)?;
+/// A flag and its value written as one argument with a space between, as
+/// in `--token tok`: the flag, and where the value starts.
+fn spaced_flag(arg: &str) -> Option<(&str, usize)> {
+    let (flag, rest) = arg.split_once(is_command_space)?;
     let value = rest.trim_start_matches(is_command_space);
-    let credential = name.starts_with('-') && !name.contains('=') && is_credential_name(name);
-    (credential && !value.is_empty()).then(|| arg.len() - value.len()..arg.len())
+    (flag.starts_with('-') && !value.is_empty()).then(|| (flag, arg.len() - value.len()))
 }
 
 fn arg_secrets(arg: &str) -> Vec<Range<usize>> {
     if let Some(header) = attached_header(arg) {
         return shifted(header_secret(header), 2);
     }
-    if let Some(value) = spaced_flag_value(arg) {
-        return vec![value];
+    if let Some((flag, at)) = spaced_flag(arg) {
+        if is_header_flag(flag) {
+            return shifted(header_secret(&arg[at..]), at);
+        }
+        if !flag.contains('=') && is_credential_name(flag) {
+            return vec![at..arg.len()];
+        }
     }
     if let Some((name, value)) = arg.split_once('=') {
         if !name.is_empty() && name.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | '-')) {
@@ -953,11 +965,11 @@ fn arg_secrets(arg: &str) -> Vec<Range<usize>> {
 }
 
 /// Where a credential sits in each of a server's arguments: the value of a
-/// credential-named `--flag=value`, `--flag value` or `NAME=value`, of a
-/// credential-named header after `--header` or `-H` or attached as
-/// `-HName: value`, and the userinfo and query values of a URL. Each
-/// argument comes with whether it is a flag, which ends a `--flag value`
-/// before its value.
+/// credential-named `--flag=value`, `--flag value` (in one argument or two)
+/// or `NAME=value`, of a credential-named header after `--header` or `-H` or
+/// attached as `-HName: value`, and the userinfo and query values of a URL.
+/// Each argument comes with whether it is a flag, which ends a
+/// `--flag value` before its value.
 fn args_secrets<'a>(args: impl IntoIterator<Item = (&'a str, bool)>) -> Vec<Vec<Range<usize>>> {
     let (mut mask_next, mut header_next) = (false, false);
     args.into_iter()
@@ -969,8 +981,11 @@ fn args_secrets<'a>(args: impl IntoIterator<Item = (&'a str, bool)>) -> Vec<Vec<
             if !flag && header {
                 return header_secret(arg).into_iter().collect();
             }
-            mask_next =
-                arg.starts_with('-') && !arg.contains('=') && attached_header(arg).is_none() && is_credential_name(arg);
+            let name = arg.split(is_command_space).next().unwrap_or(arg);
+            mask_next = name.starts_with('-')
+                && !name.contains('=')
+                && attached_header(arg).is_none()
+                && is_credential_name(name);
             header_next = is_header_flag(arg);
             arg_secrets(arg)
         })
@@ -983,81 +998,127 @@ fn mask_args_into(args: &[String], found: &mut Vec<String>) -> Vec<String> {
     args.iter().zip(secrets).map(|(arg, secrets)| masked_into(arg, &secrets, found)).collect()
 }
 
-/// Rust and JavaScript disagree on two whitespace characters; counting both
-/// keeps the split the same as `maskCommand` in lib/connectors.ts.
-fn is_command_space(c: char) -> bool {
-    c.is_whitespace() || c == '\u{feff}'
-}
-
 /// A character of a command argument: where it starts in the argument's
-/// value, the text it was written as in the command (two characters for an
-/// escape), the quoted or unquoted run it was written in, and whether a
-/// quote or a backslash protects it.
+/// value, the text it was written as in the command (several characters for
+/// an escape), and the quoted or unquoted run it was written in.
 struct CommandChar {
     at: usize,
     source: Range<usize>,
     run: usize,
-    quoted: bool,
 }
 
+/// `flag`: the argument starts with a `-` that no quote or backslash
+/// protects.
 #[derive(Default)]
 struct CommandArg {
     value: String,
     chars: Vec<CommandChar>,
+    flag: bool,
 }
 
 impl CommandArg {
-    fn push(&mut self, c: char, source: Range<usize>, run: usize, quoted: bool) {
-        self.chars.push(CommandChar { at: self.value.len(), source, run, quoted });
+    fn push(&mut self, c: char, source: Range<usize>, run: usize, protected: bool) {
+        if self.chars.is_empty() {
+            self.flag = c == '-' && !protected;
+        }
+        self.chars.push(CommandChar { at: self.value.len(), source, run });
         self.value.push(c);
-    }
-
-    /// Starts with a `-` that no quote or backslash protects.
-    fn is_flag(&self) -> bool {
-        self.chars.first().is_some_and(|c| !c.quoted) && self.value.starts_with('-')
     }
 }
 
-/// Splits a command into arguments as a POSIX shell does, without expanding
-/// `$`: whitespace outside quotes separates arguments, `'...'` is literal,
-/// `"..."` takes the escapes `\"`, `\\`, `\$` and `` \` ``, a backslash
-/// outside quotes escapes the next character, and parts written side by side
-/// make one argument. An unterminated quote runs to the end of the command.
+#[derive(Clone, Copy, PartialEq)]
+enum Quote {
+    Single,
+    Double,
+    AnsiC,
+}
+
+/// The character an escape inside `$'...'` stands for, and how many
+/// characters it takes after the backslash. Unknown escapes stay as written.
+fn ansi_c_escape(after: &[(usize, char)]) -> Option<(char, usize)> {
+    let first = after.first()?.1;
+    let simple = match first {
+        '\\' | '\'' | '"' => Some(first),
+        'n' => Some('\n'),
+        't' => Some('\t'),
+        'r' => Some('\r'),
+        _ => None,
+    };
+    if let Some(c) = simple {
+        return Some((c, 1));
+    }
+    let (radix, max, skip) = match first {
+        'x' => (16, 2, 1),
+        'u' => (16, 4, 1),
+        '0'..='7' => (8, 3, 0),
+        _ => return None,
+    };
+    let digits: String = after[skip..].iter().map(|(_, c)| *c).take_while(|c| c.is_digit(radix)).take(max).collect();
+    let code = u32::from_str_radix(&digits, radix).ok()?;
+    Some((char::from_u32(code).unwrap_or('\u{fffd}'), skip + digits.len()))
+}
+
+/// Splits a command into arguments as a shell does, without expanding `$`:
+/// whitespace outside quotes separates arguments, `'...'` is literal,
+/// `"..."` takes the escapes `\"`, `\\`, `\$` and `` \` ``, `$'...'` takes
+/// `\\`, `\'`, `\"`, `\n`, `\t`, `\r`, `\xHH`, `\uHHHH` and octal `\NNN`, a
+/// backslash outside quotes escapes the next character, a backslash before
+/// a line break (outside quotes or in `"..."`) joins the lines, and parts
+/// written side by side make one argument. An unterminated quote runs to the
+/// end of the command.
 fn split_command(command: &str) -> Vec<CommandArg> {
+    let chars: Vec<(usize, char)> = command.char_indices().collect();
+    let char_at = |k: usize| chars.get(k).map(|(_, c)| *c);
     let mut args = Vec::new();
     let mut arg: Option<CommandArg> = None;
-    let (mut quote, mut run) = (None, 0);
-    let mut chars = command.char_indices().peekable();
-    while let Some((i, c)) = chars.next() {
-        match quote {
-            None if is_command_space(c) => {
-                args.extend(arg.take());
-                continue;
-            }
-            None if c == '\'' || c == '"' => {
-                quote = Some(c);
-                run += 1;
-                arg.get_or_insert_with(CommandArg::default);
-                continue;
-            }
-            Some(q) if c == q => {
-                quote = None;
-                run += 1;
-                continue;
-            }
-            _ => {}
-        }
-        let escapes = c == '\\'
-            && match quote {
-                None => chars.peek().is_some(),
-                Some('"') => chars.peek().is_some_and(|(_, next)| matches!(next, '"' | '\\' | '$' | '`')),
-                _ => false,
-            };
-        let (c, end, quoted) = match escapes.then(|| chars.next()).flatten() {
-            Some((j, escaped)) => (escaped, j + escaped.len_utf8(), true),
-            None => (c, i + c.len_utf8(), quote.is_some()),
+    let (mut quote, mut run, mut k) = (None, 0, 0);
+    while let Some(&(i, c)) = chars.get(k) {
+        let next = char_at(k + 1);
+        let joins = c == '\\' && matches!(quote, None | Some(Quote::Double));
+        let line_break = match (next, char_at(k + 2)) {
+            (Some('\n'), _) => 2,
+            (Some('\r'), Some('\n')) => 3,
+            _ => 0,
         };
-        arg.get_or_insert_with(CommandArg::default).push(c, i..end, run, quoted);
+        if joins && line_break > 0 {
+            k += line_break;
+            continue;
+        }
+        let opens = match (quote, c, next) {
+            (None, '\'', _) => Some((Quote::Single, 1)),
+            (None, '"', _) => Some((Quote::Double, 1)),
+            (None, '$', Some('\'')) => Some((Quote::AnsiC, 2)),
+            _ => None,
+        };
+        if let Some((opened, len)) = opens {
+            quote = Some(opened);
+            run += 1;
+            arg.get_or_insert_with(CommandArg::default);
+            k += len;
+            continue;
+        }
+        let closes = matches!((quote, c), (Some(Quote::Single | Quote::AnsiC), '\'') | (Some(Quote::Double), '"'));
+        if closes {
+            quote = None;
+            run += 1;
+            k += 1;
+            continue;
+        }
+        if quote.is_none() && is_command_space(c) {
+            args.extend(arg.take());
+            k += 1;
+            continue;
+        }
+        let escaped = match (quote, c, next) {
+            (None, '\\', Some(n)) => Some((n, 1)),
+            (Some(Quote::Double), '\\', Some(n)) if matches!(n, '"' | '\\' | '$' | '`') => Some((n, 1)),
+            (Some(Quote::AnsiC), '\\', _) => ansi_c_escape(&chars[k + 1..]),
+            _ => None,
+        };
+        let (value, len) = escaped.map_or((c, 1), |(value, taken)| (value, 1 + taken));
+        let end = chars.get(k + len).map_or(command.len(), |(j, _)| *j);
+        arg.get_or_insert_with(CommandArg::default).push(value, i..end, run, quote.is_some() || len > 1);
+        k += len;
     }
     args.extend(arg);
     args
@@ -1069,11 +1130,15 @@ fn is_command_header_flag(arg: &str) -> bool {
         || arg.strip_prefix('-').is_some_and(|flags| flags.ends_with('H') && flags.chars().all(|c| c.is_ascii_alphabetic()))
 }
 
-/// The header attached to `--header=`, `-H=` or `-H`, and where it starts.
+/// The header attached to `--header=`, `-H=` or `-H`, or written after a
+/// header flag and a space in the same argument, and where it starts.
 /// Failing closed, anything attached to `-H` counts.
 fn attached_command_header(arg: &str) -> Option<(usize, &str)> {
     if let Some((flag, header)) = arg.split_once('=').filter(|(flag, _)| is_header_flag(flag)) {
         return Some((flag.len() + 1, header));
+    }
+    if let Some((_, at)) = spaced_flag(arg).filter(|(flag, _)| is_command_header_flag(flag)) {
+        return Some((at, &arg[at..]));
     }
     arg.strip_prefix("-H").filter(|header| !header.is_empty()).map(|header| (2, header))
 }
@@ -1084,32 +1149,32 @@ fn command_header_secret(header: &str) -> Option<Range<usize>> {
     if header.contains(':') {
         header_value(header)
     } else {
-        (!header.trim().is_empty()).then(|| 0..header.len())
+        (!header.trim_matches(is_command_space).is_empty()).then(|| 0..header.len())
     }
 }
 
 /// `args_secrets`, plus a header rule that fails closed: a header given to
-/// `--header`, `-H` or `-sH` in the next argument or attached is masked
-/// whatever its name, and an unquoted space may have split its value
+/// `--header`, `-H` or `-sH` in the next argument or in the same one is
+/// masked whatever its name, and an unquoted space may have split its value
 /// (`--header Authorization: Bearer tok`), so every argument after it is
-/// masked whole up to the next flag (`CommandArg::is_flag`). A value
-/// already masked whole, such as the `"-Hx:y"` of `--token "-Hx:y"`, keeps
-/// its mask.
+/// masked whole up to the next flag (`CommandArg::flag`). An argument masked
+/// whole as a credential's value, such as the `"-H"` of `--token "-H"`, is
+/// no header flag.
 fn command_secrets(args: &[CommandArg]) -> Vec<Vec<Range<usize>>> {
-    let mut secrets = args_secrets(args.iter().map(|arg| (arg.value.as_str(), arg.is_flag())));
+    let mut secrets = args_secrets(args.iter().map(|arg| (arg.value.as_str(), arg.flag)));
     let (mut header_next, mut in_header) = (false, false);
     for (arg, secrets) in args.iter().zip(secrets.iter_mut()) {
         let value = arg.value.as_str();
-        if !arg.is_flag() && std::mem::take(&mut header_next) {
+        if !arg.flag && std::mem::take(&mut header_next) {
             in_header = true;
             *secrets = command_header_secret(value).into_iter().collect();
-        } else if !arg.is_flag() && in_header {
+        } else if !arg.flag && in_header {
             *secrets = vec![0..value.len()];
-        } else {
+        } else if arg.flag || *secrets != [0..value.len()] {
             header_next = is_command_header_flag(value);
             let attached = attached_command_header(value);
             in_header = attached.is_some();
-            if let Some((at, header)) = attached.filter(|_| *secrets != [0..value.len()]) {
+            if let Some((at, header)) = attached {
                 *secrets = shifted(command_header_secret(header), at);
             }
         }
@@ -1122,21 +1187,33 @@ fn command_secrets(args: &[CommandArg]) -> Vec<Vec<Range<usize>>> {
 /// masked by `command_secrets`. The command is kept as written, quotes,
 /// escapes and whitespace included; a masked value is replaced by the mask
 /// once per quoted or unquoted run it was written in, so `"a"b` masks as
-/// `"••••"••••`. Each masked value is added to `found` as the server would
-/// receive it. `maskCommand` in lib/connectors.ts does the same.
+/// `"••••"••••`, and an empty one (the userinfo of `https://@h`) gets the
+/// mask where it stands, as in `mask_args`. Each non-empty masked value is
+/// added to `found` as the server would receive it. `maskCommand` in
+/// lib/connectors.ts does the same.
 fn mask_command_into(command: &str, found: &mut Vec<String>) -> String {
     let args = split_command(command);
     let mut spans: Vec<Range<usize>> = Vec::new();
     for (arg, secrets) in args.iter().zip(command_secrets(&args)) {
-        for secret in secrets.into_iter().filter(|secret| !secret.is_empty()) {
+        let mut k = 0;
+        for secret in secrets {
+            while arg.chars.get(k).is_some_and(|c| c.at < secret.start) {
+                k += 1;
+            }
+            if secret.is_empty() {
+                let at = arg.chars.get(k).map(|c| c.source.start).or_else(|| arg.chars.last().map(|c| c.source.end));
+                spans.extend(at.map(|at| at..at));
+                continue;
+            }
             found.push(arg.value[secret.clone()].to_string());
             let mut run = None;
-            for c in arg.chars.iter().filter(|c| secret.contains(&c.at)) {
+            while let Some(c) = arg.chars.get(k).filter(|c| c.at < secret.end) {
                 match spans.last_mut() {
                     Some(span) if run == Some(c.run) => span.end = c.source.end,
                     _ => spans.push(c.source.clone()),
                 }
                 run = Some(c.run);
+                k += 1;
             }
         }
     }
@@ -1918,6 +1995,17 @@ mod tests {
             json!({ "command": "node --token '-k-12345'" }),
             json!({ "command": "node --token \\-k-12345" }),
             json!({ "command": "npx", "args": ["--token k-12345"] }),
+            json!({ "command": "node \\\n--token k-12345" }),
+            json!({ "command": "node -\\\nH 'Authorization: k-12345'" }),
+            json!({ "command": "API_\\\nKEY=k-12345 node" }),
+            json!({ "command": "node \"--header Authorization: Bearer k-12345\"" }),
+            json!({ "command": "node \"-sH Authorization: Bearer k-12345\"" }),
+            json!({ "command": "npx", "args": ["--header Authorization: Bearer k-12345"] }),
+            json!({ "command": "node $'--token' k-12345" }),
+            json!({ "command": "node $'\\x2d-token' k-12345" }),
+            json!({ "command": "node --token $'k-12345'" }),
+            json!({ "command": "node --header \"Authorization:\u{feff}k-12345\"" }),
+            json!({ "command": "node --header \"Authorization:\u{85}k-12345\"" }),
         ] {
             let err = legacy_replace(old.clone()).unwrap_err();
             assert!(err.contains("has a credential in its command, arguments or URL"), "{old}");
@@ -2024,6 +2112,22 @@ mod tests {
             &mut found,
         );
         assert_eq!(found, vec!["k\"4 x", "k-1", "k-2", "k-3"]);
+    }
+
+    #[test]
+    fn a_command_credential_is_found_without_line_joins_or_ansi_c_quoting() {
+        let mut found = Vec::new();
+        mask_command_into("node --token=\\\ntok --api-key $'t\\x6fk' --header \"X: \\\r\nv\" --verbose https://@h", &mut found);
+        assert_eq!(found, vec!["tok", "tok", "v"]);
+    }
+
+    #[test]
+    fn masking_a_long_command_with_many_credentials_stays_linear() {
+        let command = format!("node https://h/?{}", "a=1&".repeat(30_000));
+        let start = std::time::Instant::now();
+        let masked = mask_command(&command);
+        assert!(start.elapsed() < Duration::from_secs(1), "{:?}", start.elapsed());
+        assert_eq!(masked.matches(REDACTED).count(), 30_000);
     }
 
     #[cfg(unix)]
