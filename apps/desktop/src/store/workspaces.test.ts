@@ -47,7 +47,6 @@ const {
   findOrCreateProjectByFolder,
   useSessionStatusMap,
   useSessionUnreadMap,
-  useWorkspaceStatusSignatures,
   useOpenWorkspaceIds,
   useActiveSessionAccountId,
 } = await import("./workspaces");
@@ -4517,34 +4516,6 @@ describe("derived selectors avoid over-invalidation (#493)", () => {
     act(() => { useWorkspaces.getState().clearSessionUnread(wsId, sid); });
     expect(result.current).not.toBe(before);
     expect(result.current[sid]).toBe(false);
-  });
-
-  it("useWorkspaceStatusSignatures keeps the same reference on an unrelated field change, a new one on a real status transition", () => {
-    const { wsId, sid } = seedWorkspaceWithSession();
-    const { result } = renderHook(() => useWorkspaceStatusSignatures());
-    const before = result.current;
-    expect(before[wsId]).toBe("working:");
-
-    act(() => { useWorkspaces.getState().markShellReady(wsId, sid); });
-    expect(result.current).toBe(before);
-
-    act(() => { useWorkspaces.getState().applySessionEvent(wsId, sid, "blocked"); });
-    expect(result.current).not.toBe(before);
-    expect(result.current[wsId]).toBe("blocked:");
-  });
-
-  // collectBlockedRows (dashboardSections.ts) reads a blocked session's name
-  // to build its row — the signature must fold that in too, or a rename on
-  // an already-blocked session would leave the "Needs you" band showing a
-  // stale name (the regression a code-review pass on #493 caught).
-  it("useWorkspaceStatusSignatures also changes reference on a session rename, so Dashboard's blocked-row name can't go stale", () => {
-    const { wsId, sid } = seedWorkspaceWithSession();
-    const { result } = renderHook(() => useWorkspaceStatusSignatures());
-    const before = result.current;
-
-    act(() => { useWorkspaces.getState().renameSession(wsId, sid, "custom name"); });
-    expect(result.current).not.toBe(before);
-    expect(result.current[wsId]).toBe("working:custom name");
   });
 
   it("useOpenWorkspaceIds keeps the same reference across a session status tick in an already-open workspace", () => {

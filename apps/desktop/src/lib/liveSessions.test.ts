@@ -13,7 +13,6 @@ import {
   liveSessionSignatures,
   liveSessionsHeadline,
   machineLabel,
-  sessionAgentId,
   sortLiveSessions,
   statsTargetsOf,
   type LiveSessionContext,
@@ -74,12 +73,6 @@ function context(overrides: Partial<LiveSessionContext> = {}): LiveSessionContex
     ...overrides,
   };
 }
-
-describe("sessionAgentId", () => {
-  it("reads the agent of the session's workspace", () => {
-    expect(sessionAgentId(makeWorkspace({ agentId: "opencode" }), makeSession())).toBe("opencode");
-  });
-});
 
 describe("machineLabel", () => {
   it("names the local machine and keeps an SSH alias", () => {

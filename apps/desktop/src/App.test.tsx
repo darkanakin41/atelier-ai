@@ -125,7 +125,6 @@ vi.mock("@/store/workspaces", () => ({
   // empty result (same as an empty mockStore.layouts) is the correct default.
   useSessionStatusMap: () => ({}),
   useSessionUnreadMap: () => ({}),
-  useWorkspaceStatusSignatures: () => ({}),
   useOpenWorkspaceIds: () => [],
   useActiveSessionAccountId: () => undefined,
 }));

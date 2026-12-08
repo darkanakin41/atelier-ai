@@ -1,9 +1,10 @@
 import type { Workspace, WorkspaceLayout } from "@/store/workspaces";
 import type { Session, SessionAttention } from "@/lib/workspaceTypes";
 import type { BackgroundSource, SessionStatus } from "@/lib/sessionStatus";
-import { AGENTS, type AgentId } from "@/lib/agents";
+import { AGENTS } from "@/lib/agents";
 import { collectLeaves } from "@/lib/paneTree";
 import { sessionLabel } from "@/lib/sessionLabel";
+import { sessionAgentId } from "@/lib/sessionAgent";
 import { findProfile, hostKeyFor, type ClaudeProfile } from "@/lib/claudeProfiles";
 import { fmtSessionCost, statsSessionId, summarizeSessionStats, type SessionStats } from "@/lib/sessionStats";
 import { fmtTokens } from "@/lib/usage";
@@ -26,10 +27,6 @@ const STATUS_ORDER: Record<LiveStatus, number> = { blocked: 0, working: 1, done:
 
 // The one place Home reads which agent runs a session, so moving the agent
 // from the workspace to the pane only changes this function.
-export function sessionAgentId(workspace: Pick<Workspace, "agentId">, _session: Session): AgentId {
-  return workspace.agentId;
-}
-
 export function machineLabel(host?: string): string {
   return host ?? LOCAL_MACHINE;
 }
@@ -101,7 +98,7 @@ export function statsTargetsOf(
   profilesByHost: Record<string, ClaudeProfile[]>,
 ): StatsTarget[] {
   return targets.flatMap((target) => {
-    const statsId = statsSessionId(target.session, sessionAgentId(target.workspace, target.session));
+    const statsId = statsSessionId(target.session, sessionAgentId(target.session, target.workspace.agentId));
     if (!statsId) return [];
     return [{
       statsId,
@@ -121,7 +118,7 @@ export function accountTargetsOf(
 ): AccountTarget[] {
   const byKey = new Map<string, AccountTarget>();
   for (const target of targets) {
-    if (sessionAgentId(target.workspace, target.session) !== "claude") continue;
+    if (sessionAgentId(target.session, target.workspace.agentId) !== "claude") continue;
     const host = target.workspace.remoteHost;
     const configDir = configDirOf(target, profilesByHost);
     const key = accountWindowKey(host, configDir);
@@ -166,7 +163,7 @@ export type LiveSessionContext = {
 
 export function describeLiveSession(target: LiveSessionTarget, ctx: LiveSessionContext): LiveSession {
   const { workspace, session } = target;
-  const agentId = sessionAgentId(workspace, session);
+  const agentId = sessionAgentId(session, workspace.agentId);
   const profiles = ctx.profilesByHost[hostKeyFor(workspace.remoteHost)] ?? [];
   const profile = findProfile(profiles, session.launchOptions?.accountId);
   const statsId = statsSessionId(session, agentId);

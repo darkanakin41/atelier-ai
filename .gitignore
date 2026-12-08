@@ -54,3 +54,5 @@ test-results
 # Updater signing key pair, see docs/releasing.md
 .updater.key
 .updater.key.pub
+.playwright-mcp/
+.pnpm-store/

@@ -78,31 +78,6 @@ export const useBlockedSessionCount = () =>
     ),
   );
 
-// A per-workspace summary of its sessions' live status+name only (not the
-// rest of the pane tree — splits, sizes, liveCwd, shellReady, unread, …) —
-// #493: Dashboard's blocked/running/recent bands read exactly these two
-// fields (collectBlockedRows also needs a blocked session's display name),
-// but subscribing to the raw `layouts` tree re-rendered them on every
-// unrelated field tick (a liveCwd update on every cwd change, a shellReady
-// ping, …). Joined into one string per workspace (rather than an array) so
-// useShallow's one-level comparison — itself unaffected by every other
-// field — can tell an unrelated tick from a real transition without
-// deep-comparing. IMPORTANT: any field a dashboardSections.ts collector
-// reads must be folded in here too, or that collector's memo (keyed on this
-// signature, not on `layouts` itself — see Dashboard.tsx) will go stale.
-export const useWorkspaceStatusSignatures = () =>
-  useWorkspaces(
-    useShallow((s) => {
-      const sig: Record<string, string> = {};
-      for (const [workspaceId, layout] of Object.entries(s.layouts)) {
-        sig[workspaceId] = collectLeaves(layout.root)
-          .map((l) => `${l.session.status}:${l.session.name ?? ""}`)
-          .join(",");
-      }
-      return sig;
-    }),
-  );
-
 // Every session's live status, flattened across every workspace — #493:
 // CommandPalette/NotificationCenter only need a session's status, not the
 // rest of its pane-tree entry. Values are primitive strings, so useShallow's
