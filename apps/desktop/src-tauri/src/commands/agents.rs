@@ -1,4 +1,4 @@
-use crate::commands::ssh::{shell_quote, ssh_error_message, ssh_exec};
+use crate::commands::ssh::{ensure_registered_host, shell_quote, ssh_error_message, ssh_exec, HostCheck};
 use crate::commands::ssh_connection_test::{is_valid_binary_name, run_with_timeout};
 use serde::Serialize;
 use std::process::Command;
@@ -71,6 +71,11 @@ fn validate_binaries(binaries: &[String]) -> Result<(), String> {
         Some(bad) => Err(format!("Invalid agent binary name: {bad}")),
         None => Ok(()),
     }
+}
+
+fn check_detection_inputs(check_host: HostCheck, host: Option<&str>, binaries: &[String]) -> Result<(), String> {
+    check_host(host)?;
+    validate_binaries(binaries)
 }
 
 /// One line per binary (`marker binary TAB path TAB version`), then the OS.
@@ -198,7 +203,7 @@ fn detect_local_agents(binaries: &[String]) -> MachineAgents {
 /// is an SSH alias; `None` is this machine.
 #[tauri::command]
 pub async fn detect_machine_agents(host: Option<String>, binaries: Vec<String>) -> Result<MachineAgents, String> {
-    validate_binaries(&binaries)?;
+    check_detection_inputs(ensure_registered_host, host.as_deref(), &binaries)?;
     tauri::async_runtime::spawn_blocking(move || match host {
         Some(host) => detect_remote_agents(&host, &binaries),
         None => Ok(detect_local_agents(&binaries)),
@@ -304,5 +309,17 @@ mod tests {
         assert!(validate_binaries(&["claude".to_string(), "pi".to_string()]).is_ok());
         assert!(validate_binaries(&["claude; rm -rf ~".to_string()]).is_err());
         assert!(validate_binaries(&["-x".to_string()]).is_err());
+    }
+
+    #[test]
+    fn detection_on_an_unregistered_host_is_refused_before_anything_runs() {
+        let claude = ["claude".to_string()];
+        assert_eq!(
+            check_detection_inputs(ensure_registered_host, Some("forge"), &claude),
+            Err("forge is not a registered SSH host".to_string())
+        );
+        assert!(check_detection_inputs(ensure_registered_host, None, &claude).is_ok());
+        assert!(check_detection_inputs(|_| Ok(()), Some("forge"), &claude).is_ok());
+        assert!(check_detection_inputs(|_| Ok(()), Some("forge"), &["a;b".to_string()]).is_err());
     }
 }

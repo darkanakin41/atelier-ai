@@ -233,18 +233,31 @@ function isHeaderFlag(arg: string): boolean {
   return arg === "--header" || arg === "-H";
 }
 
-// `Name: value`, its value masked when the name is credential-like.
+function isHeader(text: string): boolean {
+  const colon = text.indexOf(":");
+  return colon !== -1 && HEADER_NAME_PATTERN.test(text.slice(0, colon).trimEnd());
+}
+
+// The header of `-HName: value`, curl's attached short form.
+function attachedHeader(arg: string): string | null {
+  return arg.startsWith("-H") && isHeader(arg.slice(2)) ? arg.slice(2) : null;
+}
+
+// `Name: value`, its value masked when the name is credential-like. Spaces
+// before the colon are kept as written.
 function maskHeader(header: string): string {
+  if (!isHeader(header)) return header;
   const colon = header.indexOf(":");
-  if (colon === -1) return header;
   const name = header.slice(0, colon);
   const rest = header.slice(colon + 1);
   const value = rest.trimStart();
-  if (!HEADER_NAME_PATTERN.test(name) || !isCredentialName(name) || !value.trim()) return header;
+  if (!isCredentialName(name) || !value.trim()) return header;
   return `${name}:${rest.slice(0, rest.length - value.length)}${MASK}`;
 }
 
 function maskArg(arg: string): string {
+  const header = attachedHeader(arg);
+  if (header !== null) return `-H${maskHeader(header)}`;
   const eq = arg.indexOf("=");
   if (eq !== -1) {
     const name = arg.slice(0, eq);
@@ -259,8 +272,8 @@ function maskArg(arg: string): string {
 
 // Masks what looks like a credential in a server's arguments: the value of a
 // credential-named --flag=value, --flag value or NAME=value, of a
-// credential-named header after --header or -H, and the userinfo and query
-// values of a URL.
+// credential-named header after --header or -H or attached as -HName: value,
+// and the userinfo and query values of a URL.
 function maskArgs(args: string[]): string[] {
   let maskNext = false;
   let headerNext = false;
@@ -269,7 +282,7 @@ function maskArgs(args: string[]): string[] {
     maskNext = headerNext = false;
     if (!arg.startsWith("-") && secret) return MASK;
     if (!arg.startsWith("-") && header) return maskHeader(arg);
-    maskNext = arg.startsWith("-") && !arg.includes("=") && isCredentialName(arg);
+    maskNext = arg.startsWith("-") && !arg.includes("=") && attachedHeader(arg) === null && isCredentialName(arg);
     headerNext = isHeaderFlag(arg);
     return maskArg(arg);
   });
@@ -311,9 +324,12 @@ export function sameTarget(a: ConnectorDefinition, b: ConnectorDefinition): bool
 
 // A server whose args or URL held a credential arrives masked; importing it
 // would store the mask as a real value.
+export function hasMaskedCredential(found: InstalledConnector): boolean {
+  return [...found.args, found.url ?? ""].some((v) => v.includes(MASK));
+}
+
 export function connectorImportError(found: InstalledConnector): string | null {
-  const masked = [...found.args, found.url ?? ""].some((v) => v.includes(MASK));
-  return masked
+  return hasMaskedCredential(found)
     ? `${found.name} has a credential in its arguments or URL, which Atelier doesn't read. Add it to the catalog by hand in Profiles.`
     : null;
 }

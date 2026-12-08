@@ -134,7 +134,7 @@ beforeAll(() => {
 });
 
 beforeEach(() => {
-  vi.clearAllMocks();
+  vi.resetAllMocks();
   store.saveProfile.mockResolvedValue(undefined);
   store.saveConnector.mockResolvedValue(undefined);
 });

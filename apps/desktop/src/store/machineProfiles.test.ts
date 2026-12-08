@@ -120,4 +120,12 @@ describe("saveConnector", () => {
     expect(useMachineProfiles.getState().connectors).toEqual([edited]);
     expect(mockSet).toHaveBeenLastCalledWith("connectors", [edited]);
   });
+
+  it("keeps the catalog unchanged when saving fails, so a retry still adds the connector", async () => {
+    mockSave.mockRejectedValueOnce(new Error("disk full"));
+    await expect(useMachineProfiles.getState().saveConnector(PLAYWRIGHT)).rejects.toThrow("disk full");
+    expect(useMachineProfiles.getState().connectors).toEqual([]);
+    await useMachineProfiles.getState().saveConnector(PLAYWRIGHT);
+    expect(useMachineProfiles.getState().connectors).toEqual([PLAYWRIGHT]);
+  });
 });

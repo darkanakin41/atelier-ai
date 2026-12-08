@@ -8,6 +8,7 @@ import {
   connectorInstallPlan,
   connectorTarget,
   emptyConnector,
+  hasMaskedCredential,
   normalizeConnectors,
   sameTarget,
   secretChanges,
@@ -260,6 +261,15 @@ describe("connectorImportError", () => {
       /^playwright has a credential in its arguments or URL/,
     );
     expect(connectorImportError(installed(sentry, { url: "https://••••@a.dev" }))).not.toBeNull();
+  });
+});
+
+describe("hasMaskedCredential", () => {
+  it("spots a mask in the arguments or the URL only", () => {
+    expect(hasMaskedCredential(installed(github))).toBe(false);
+    expect(hasMaskedCredential(installed(playwright, { args: ["-HAuthorization: ••••"] }))).toBe(true);
+    expect(hasMaskedCredential(installed(sentry, { url: "https://a.dev/mcp?token=••••" }))).toBe(true);
+    expect(hasMaskedCredential(installed(sentry, { url: null }))).toBe(false);
   });
 });
 

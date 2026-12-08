@@ -3,6 +3,7 @@ import { readRemoteAccount } from "@/lib/claudeAccount";
 import { withTimeout } from "@/lib/withTimeout";
 
 const PROBE_TIMEOUT_MS = 15_000;
+const PROBE_CEILING_MS = 120_000;
 
 export type UnreachableMachine = { host: string; reason: string };
 
@@ -20,13 +21,16 @@ function without<T>(record: Record<string, T>, key: string): Record<string, T> {
 }
 
 // Shared by every mounted instance: an SSH process cannot be cancelled, so a
-// host keeps one probe until it settles and later callers join that probe.
+// host keeps one probe until it settles and later callers join that probe. A
+// probe that never settles is given up after the ceiling, so Retry works again.
 const runningProbes = new Map<string, Promise<unknown>>();
 
 function sshProbe(host: string): Promise<unknown> {
   const existing = runningProbes.get(host);
   if (existing) return existing;
-  const ssh = readRemoteAccount(host);
+  const ssh = withTimeout(readRemoteAccount(host), PROBE_CEILING_MS).catch((err: unknown) => {
+    throw err instanceof Error && err.message === "timeout" ? new Error("SSH did not answer") : err;
+  });
   runningProbes.set(host, ssh);
   ssh.then(
     () => runningProbes.delete(host),
@@ -35,9 +39,14 @@ function sshProbe(host: string): Promise<unknown> {
   return ssh;
 }
 
+export function resetProbesForTest() {
+  runningProbes.clear();
+}
+
 // Probes each SSH host once over SSH; a host whose probe fails stays
 // unreachable until a retry succeeds. A probe that outlives the timeout marks
-// the host unreachable, stays in `probing`, and its late result still counts.
+// the host unreachable, stays in `probing` until the ceiling, and its late
+// result still counts.
 export function useMachineReachability(hosts: string[]) {
   const [reasons, setReasons] = useState<Record<string, string>>({});
   const [lastSeenAt, setLastSeenAt] = useState<Record<string, number>>({});

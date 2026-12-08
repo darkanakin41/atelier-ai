@@ -2,7 +2,7 @@ use crate::commands::agents::{hide_window, INSTALL_DIRS};
 use crate::commands::claude_config_dir::{local_config_home, profile_dir, remote_config_home};
 use crate::commands::id_validation::is_safe_id;
 use crate::commands::remote_file::write_remote_file;
-use crate::commands::ssh::{ensure_registered_host, shell_quote, ssh_exec_opts, ssh_run};
+use crate::commands::ssh::{ensure_registered_host, shell_quote, ssh_exec_batch, ssh_run, HostCheck};
 use crate::AppError;
 use base64::{engine::general_purpose::STANDARD, Engine};
 use serde::{Deserialize, Serialize};
@@ -183,16 +183,16 @@ fn windows_script(command: &str) -> String {
 /// the step travels base64-encoded and runs in `sh`. It first takes the PATH
 /// the user's interactive login shell sets, as agent detection sees it, so an
 /// npm or nvm install resolves; a marker skips rc-file noise, and a value
-/// whose entries are not all absolute keeps the plain PATH. Killing the local
-/// ssh client leaves the remote side running, so `timeout`, where the host
-/// has it, kills the remote step: GNU `timeout` kills its whole process
-/// group, BusyBox `timeout` only the step's shell. A tty (`ssh -tt`) would
+/// with an entry that is empty or not absolute keeps the plain PATH. Killing
+/// the local ssh client leaves the remote side running, so `timeout`, where
+/// the host has it, kills the remote step: GNU `timeout` kills its whole
+/// process group, BusyBox `timeout` only the step's shell. A tty (`ssh -tt`) would
 /// hang the remote side up too, but it would echo the stdin payload, which
 /// carries connector secrets.
 pub(crate) fn remote_step_command(command: &str, timeout: Duration) -> String {
     let login_path = "p=\"$(\"$SHELL\" -l -i -c 'printf \"ATELIER_PATH=%s\\n\" \"$PATH\"' </dev/null 2>/dev/null \
                       | sed -n 's/^ATELIER_PATH=//p' | tail -n 1)\"; \
-                      case \"$p\" in /*) case \":$p\" in *:[!/:]*) ;; *) PATH=\"$p\" ;; esac ;; esac; ";
+                      case \":$p\" in *:[!/]*|*:) ;; *) PATH=\"$p\" ;; esac; ";
     let script = shell_quote(&format!("{login_path}{}", posix_script(command)));
     let limit = (timeout + REMOTE_GRACE).as_secs();
     let guarded = format!(
@@ -209,7 +209,7 @@ pub(crate) fn remote_step_command(command: &str, timeout: Duration) -> String {
 /// on the terminal would stop the step until the timeout, and in the app
 /// nothing could answer it: `BatchMode=yes` fails fast instead.
 pub(crate) fn remote_step_process(host: &str, command: &str, timeout: Duration) -> Command {
-    ssh_exec_opts(host, &remote_step_command(command, timeout), &["-o", "BatchMode=yes"])
+    ssh_exec_batch(host, &remote_step_command(command, timeout))
 }
 
 fn step_process(host: Option<&str>, command: &str) -> Command {
@@ -380,10 +380,29 @@ pub(crate) fn read_if_exists(path: &Path) -> std::io::Result<String> {
     }
 }
 
+/// A local account folder from the webview. On Windows only a drive path
+/// counts: a UNC path (`\\host\share`) would make Atelier reach a network
+/// share, and Windows would offer it the user's credentials.
+pub(crate) fn is_local_absolute_dir(dir: &str) -> bool {
+    let path = Path::new(dir);
+    #[cfg(windows)]
+    {
+        use std::path::{Component, Prefix};
+        let on_drive = matches!(
+            path.components().next(),
+            Some(Component::Prefix(p)) if matches!(p.kind(), Prefix::Disk(_) | Prefix::VerbatimDisk(_))
+        );
+        if !on_drive {
+            return false;
+        }
+    }
+    path.is_absolute()
+}
+
 /// The account folder comes from the webview: it must be absolute and must
 /// already exist, as Claude Code creates it, never Atelier.
 fn local_settings_path(config_dir: Option<&str>) -> Result<PathBuf, AppError> {
-    if profile_dir(config_dir).is_some_and(|dir| !Path::new(dir).is_absolute()) {
+    if profile_dir(config_dir).is_some_and(|dir| !is_local_absolute_dir(dir)) {
         return Err(AppError::parse("An account folder must be an absolute path"));
     }
     let home = local_config_home(config_dir);
@@ -406,6 +425,22 @@ pub(crate) fn remote_read_command(path: &str) -> String {
     format!("[ -e {path} ] || exit 0; cat {path}")
 }
 
+/// Checks every input of `run_agent_sync_step` before it runs anything and
+/// returns the command to run.
+fn sync_step_command(
+    check_host: HostCheck,
+    run_id: &str,
+    host: Option<&str>,
+    step: &AgentSyncStep,
+) -> Result<String, String> {
+    if !is_safe_id(run_id) {
+        return Err("Invalid sync run id".to_string());
+    }
+    check_host(host)?;
+    let platform = if host.is_none() && cfg!(target_os = "windows") { Platform::Windows } else { Platform::Posix };
+    recipe_command(step, platform)
+}
+
 /// Runs one install or update step on this machine or an SSH host and streams
 /// each output line as an `agent-sync-output` event tagged with `run_id`.
 #[tauri::command]
@@ -415,12 +450,7 @@ pub async fn run_agent_sync_step(
     host: Option<String>,
     step: AgentSyncStep,
 ) -> Result<AgentSyncOutcome, String> {
-    if !is_safe_id(&run_id) {
-        return Err("Invalid sync run id".to_string());
-    }
-    ensure_registered_host(host.as_deref())?;
-    let platform = if host.is_none() && cfg!(target_os = "windows") { Platform::Windows } else { Platform::Posix };
-    let command = recipe_command(&step, platform)?;
+    let command = sync_step_command(ensure_registered_host, &run_id, host.as_deref(), &step)?;
     tauri::async_runtime::spawn_blocking(move || {
         let outcome = run_streaming(step_process(host.as_deref(), &command), None, SYNC_TIMEOUT, |line| {
             let _ = app.emit(SYNC_OUTPUT_EVENT, SyncOutputLine { id: &run_id, line });
@@ -436,6 +466,15 @@ pub async fn run_agent_sync_step(
     .map_err(|e| e.to_string())?
 }
 
+/// The checks `set_claude_auto_updater` makes before it reads or writes
+/// anything; a local folder is checked by `local_settings_path`.
+fn check_auto_updater_inputs(check_host: HostCheck, host: Option<&str>, config_dir: Option<&str>) -> Result<(), AppError> {
+    if host.is_some() && profile_dir(config_dir).is_some_and(|dir| !dir.starts_with('/')) {
+        return Err(AppError::parse("A remote account folder must be an absolute path"));
+    }
+    check_host(host).map_err(AppError::parse)
+}
+
 /// Sets or clears `env.DISABLE_AUTOUPDATER` in one Claude account's
 /// settings.json. Returns whether the file changed: `false` when disabling
 /// means the user had already set it.
@@ -445,10 +484,7 @@ pub async fn set_claude_auto_updater(
     config_dir: Option<String>,
     disabled: bool,
 ) -> Result<bool, AppError> {
-    if host.is_some() && profile_dir(config_dir.as_deref()).is_some_and(|dir| !dir.starts_with('/')) {
-        return Err(AppError::parse("A remote account folder must be an absolute path"));
-    }
-    ensure_registered_host(host.as_deref()).map_err(AppError::parse)?;
+    check_auto_updater_inputs(ensure_registered_host, host.as_deref(), config_dir.as_deref())?;
     tauri::async_runtime::spawn_blocking(move || match host {
         None => set_local_auto_updater(config_dir.as_deref(), disabled),
         Some(host) => {
@@ -630,12 +666,24 @@ mod tests {
         command: &str,
         stdin: Option<Vec<u8>>,
     ) -> (StreamOutcome, Vec<String>) {
+        run_remote_step_on_path(login, dir, shell, command, stdin, "/usr/bin:/bin")
+    }
+
+    #[cfg(unix)]
+    fn run_remote_step_on_path(
+        login: &str,
+        dir: &Path,
+        shell: &Path,
+        command: &str,
+        stdin: Option<Vec<u8>>,
+        path: &str,
+    ) -> (StreamOutcome, Vec<String>) {
         let mut cmd = Command::new(login);
         cmd.arg("-c")
             .arg(remote_step_command(command, Duration::from_secs(30)))
             .env("SHELL", shell)
             .env("HOME", dir)
-            .env("PATH", "/usr/bin:/bin");
+            .env("PATH", path);
         let mut lines = Vec::new();
         let outcome = run_streaming(cmd, stdin, Duration::from_secs(20), |l| lines.push(l.to_string())).unwrap();
         (outcome, lines)
@@ -682,6 +730,60 @@ mod tests {
         let (outcome, lines) = run_remote_step("sh", &dir, &shell, "echo \"$PATH\"", None);
         assert_eq!(outcome.exit_code, Some(0));
         assert_eq!(lines, vec![format!("{h}/.local/bin:{h}/.opencode/bin:/usr/bin:/bin", h = dir.display())]);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_remote_step_keeps_the_plain_path_when_a_login_shell_path_entry_is_empty_or_relative() {
+        let dir = scratch("bad-entries");
+        let plain = format!("{h}/.local/bin:{h}/.opencode/bin:/usr/bin:/bin", h = dir.display());
+        let login_paths = ["~/bin:/usr/bin", "bin:/usr/bin:/bin", "/usr/bin::/bin", "/usr/bin:/bin:", ":/usr/bin", ""];
+        for (i, login_path) in login_paths.into_iter().enumerate() {
+            let shell = dir.join(format!("fake-shell-{i}"));
+            executable(&shell, &format!("#!/bin/sh\necho 'ATELIER_PATH={login_path}'\n"));
+            let (outcome, lines) = run_remote_step("sh", &dir, &shell, "echo \"$PATH\"", None);
+            assert_eq!(outcome.exit_code, Some(0), "{login_path}");
+            assert_eq!(lines, vec![plain.clone()], "{login_path}");
+        }
+    }
+
+    #[cfg(unix)]
+    fn real_program(name: &str) -> Option<String> {
+        let out = Command::new("sh").arg("-c").arg(format!("command -v {name}")).output().ok()?;
+        let path = String::from_utf8_lossy(&out.stdout).trim().to_string();
+        (out.status.success() && path.starts_with('/')).then_some(path)
+    }
+
+    /// Runs `echo decoded` with a `base64` first on PATH that runs `body`.
+    #[cfg(unix)]
+    fn run_with_fake_base64(name: &str, body: &str) -> (StreamOutcome, Vec<String>) {
+        let dir = scratch(name);
+        let bin = dir.join("bin");
+        std::fs::create_dir(&bin).unwrap();
+        executable(&bin.join("base64"), body);
+        let shell = fake_login_shell(&dir, "/usr/bin:/bin");
+        run_remote_step_on_path("sh", &dir, &shell, "echo decoded", None, &format!("{}:/usr/bin:/bin", bin.display()))
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_remote_step_decodes_with_base64_capital_d_when_base64_d_fails() {
+        let real = real_program("base64").expect("base64 on PATH");
+        let (outcome, lines) =
+            run_with_fake_base64("base64-capital-d", &format!("#!/bin/sh\n[ \"$1\" = -D ] && exec {real} -d\nexit 1\n"));
+        assert_eq!(outcome.exit_code, Some(0), "{lines:?}");
+        assert_eq!(lines, vec!["decoded"]);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_remote_step_decodes_with_openssl_when_base64_cannot() {
+        if real_program("openssl").is_none() {
+            return;
+        }
+        let (outcome, lines) = run_with_fake_base64("base64-openssl", "#!/bin/sh\nexit 1\n");
+        assert_eq!(outcome.exit_code, Some(0), "{lines:?}");
+        assert_eq!(lines, vec!["decoded"]);
     }
 
     #[cfg(unix)]
@@ -866,6 +968,55 @@ mod tests {
             remote_read_command("'/w'/settings.json"),
             "[ -e '/w'/settings.json ] || exit 0; cat '/w'/settings.json"
         );
+    }
+
+    fn refuse_every_host(host: Option<&str>) -> Result<(), String> {
+        match host {
+            Some(host) => Err(format!("{host} is not a registered SSH host")),
+            None => Ok(()),
+        }
+    }
+
+    #[test]
+    fn a_sync_step_on_an_unregistered_host_is_refused_before_anything_runs() {
+        let latest = step("claude", SyncAction::Update, VersionRule::Latest, None);
+        assert_eq!(
+            sync_step_command(ensure_registered_host, "run-1", Some("forge"), &latest),
+            Err("forge is not a registered SSH host".to_string())
+        );
+        assert_eq!(sync_step_command(|_| Ok(()), "run-1", Some("forge"), &latest), Ok("claude update".to_string()));
+        assert!(sync_step_command(ensure_registered_host, "run-1", None, &latest).is_ok());
+    }
+
+    #[test]
+    fn a_sync_step_checks_its_run_id_and_version_too() {
+        let latest = step("claude", SyncAction::Update, VersionRule::Latest, None);
+        assert_eq!(sync_step_command(|_| Ok(()), "../x", None, &latest), Err("Invalid sync run id".to_string()));
+        let bad = step("claude", SyncAction::Install, VersionRule::Pinned, Some("$(id)"));
+        assert!(sync_step_command(|_| Ok(()), "run-1", Some("forge"), &bad).is_err());
+    }
+
+    #[test]
+    fn the_auto_updater_on_an_unregistered_host_is_refused_before_anything_runs() {
+        let err = check_auto_updater_inputs(ensure_registered_host, Some("forge"), Some("/home/u/w")).unwrap_err();
+        assert_eq!(err.message, "forge is not a registered SSH host");
+        assert!(check_auto_updater_inputs(refuse_every_host, None, Some("/home/u/w")).is_ok());
+        assert!(check_auto_updater_inputs(|_| Ok(()), Some("forge"), Some("/home/u/w")).is_ok());
+        let err = check_auto_updater_inputs(|_| Ok(()), Some("forge"), Some("~/w")).unwrap_err();
+        assert_eq!(err.message, "A remote account folder must be an absolute path");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_local_account_folder_on_windows_must_be_on_a_drive() {
+        assert!(is_local_absolute_dir(r"C:\Users\u\.claude-work"));
+        assert!(is_local_absolute_dir(r"\\?\C:\Users\u\.claude-work"));
+        assert!(!is_local_absolute_dir(r"\\host\share\claude"));
+        assert!(!is_local_absolute_dir(r"\\?\UNC\host\share\claude"));
+        assert!(!is_local_absolute_dir(r"\\.\pipe\claude"));
+        assert!(!is_local_absolute_dir(r"Users\u"));
+        let err = local_settings_path(Some(r"\\host\share\claude")).unwrap_err();
+        assert_eq!(err.message, "An account folder must be an absolute path");
     }
 
     #[test]

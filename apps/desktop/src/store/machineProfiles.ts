@@ -89,8 +89,10 @@ export const useMachineProfiles = create<State>((set, get) => {
       const connectors = current.some((c) => c.name === connector.name)
         ? current.map((c) => (c.name === connector.name ? connector : c))
         : [...current, connector];
-      set({ connectors });
+      // Persisted first: a catalog in memory that failed to save would make
+      // the retry of a new connector clash with its own name.
       await setPersisted(store, "connectors", connectors);
+      set({ connectors });
     },
   };
 });

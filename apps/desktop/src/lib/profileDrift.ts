@@ -11,6 +11,7 @@ import {
   connectorDiffers,
   connectorInstallPlan,
   connectorTarget,
+  hasMaskedCredential,
   secretNames,
   type AccountConnectors,
   type ConnectorDefinition,
@@ -132,27 +133,40 @@ function claudeState(profile: MachineProfile, agents: MachineAgentRow[]): Claude
   return { version: null, blocked: "Install Claude Code on this machine first" };
 }
 
-// An older Claude Code puts a replaced entry back with `claude mcp add`,
-// which would take its env and header values as arguments: sync refuses it.
-function planBlock(def: ConnectorDefinition, claudeVersion: string | null, replacesValues: boolean): string | null {
+// An older Claude Code puts a replaced entry back with `claude mcp add`, as
+// commands/connectors.rs restore_for does: that takes env and header values as
+// arguments, needs a stdio command or a remote URL, and would get the masked
+// credentials of the args and URL (hasMaskedCredential spots them) instead of
+// the real ones. Sync refuses such a replace.
+function legacyRestoreProblem(found: InstalledConnector): string | null {
+  if (found.envKeys.length + found.headerKeys.length > 0) return "has env or header values";
+  const rebuildable =
+    found.transport === "stdio" ? found.command !== null : ["http", "sse"].includes(found.transport) && found.url !== null;
+  if (!rebuildable) return "is of a kind Atelier doesn't manage";
+  if (hasMaskedCredential(found)) return "has a credential in its arguments or URL";
+  return null;
+}
+
+function planBlock(def: ConnectorDefinition, claudeVersion: string | null, replaced: InstalledConnector[]): string | null {
   const plan = connectorInstallPlan(def, claudeVersion);
   if (plan.kind === "blocked") return plan.reason;
-  if (plan.kind === "legacy" && replacesValues) {
-    return `The ${def.name} entry there now has env or header values Claude Code ${claudeVersion} couldn't put back should the update fail. Update Claude Code, then sync again.`;
-  }
-  return null;
+  if (plan.kind !== "legacy") return null;
+  const problem = replaced.map(legacyRestoreProblem).find((p) => p !== null);
+  return problem
+    ? `The ${def.name} entry there now ${problem}, which Claude Code ${claudeVersion} couldn't put back should the update fail. Update Claude Code, then sync again.`
+    : null;
 }
 
 function connectorDrift(def: ConnectorDefinition, accounts: AccountConnectors[], claude: ClaudeState): DriftItem | null {
   const targets: ConnectorAccountTarget[] = [];
   const fields = new Set<string>();
-  let replacesValues = false;
+  const replaced: InstalledConnector[] = [];
   for (const account of accounts) {
     const found = account.servers.find((s) => s.name === def.name);
     const differs = found ? connectorDiffers(def, found) : [];
     differs.forEach((f) => fields.add(f));
     if (!found || differs.length > 0) targets.push({ configDir: account.configDir, replace: !!found });
-    if (found && differs.length > 0 && found.envKeys.length + found.headerKeys.length > 0) replacesValues = true;
+    if (found && differs.length > 0) replaced.push(found);
   }
   if (targets.length > 0) {
     return {
@@ -163,7 +177,7 @@ function connectorDrift(def: ConnectorDefinition, accounts: AccountConnectors[],
       fields: [...fields],
       claudeVersion: claude.version,
       ...(claude.pin === undefined ? {} : { claudePin: claude.pin }),
-      blocked: claude.blocked ?? planBlock(def, claude.version, replacesValues),
+      blocked: claude.blocked ?? planBlock(def, claude.version, replaced),
     };
   }
   if (def.auth !== "oauth") return null;

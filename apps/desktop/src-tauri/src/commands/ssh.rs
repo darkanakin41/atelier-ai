@@ -154,10 +154,12 @@ fn registered_aliases_in(hosts: &serde_json::Value) -> Vec<String> {
         .unwrap_or_default()
 }
 
-/// A host sent by the webview must be one the user registered, so a
-/// compromised webview can't push a connector secret or an install to a
-/// machine it controls. `None` is this machine.
-pub(crate) fn require_registered_host(aliases: &[String], host: Option<&str>) -> Result<(), String> {
+/// A host sent by the webview must be one the user registered in Settings →
+/// SSH Hosts: an input guard against a wrong or stale host, so a step never
+/// reaches a machine the user no longer lists. It is not a defence against a
+/// compromised webview, which writes that registry itself. `None` is this
+/// machine.
+fn require_registered_host(aliases: &[String], host: Option<&str>) -> Result<(), String> {
     match host {
         Some(host) if !aliases.iter().any(|alias| alias == host) => {
             Err(format!("{host} is not a registered SSH host"))
@@ -166,7 +168,11 @@ pub(crate) fn require_registered_host(aliases: &[String], host: Option<&str>) ->
     }
 }
 
-/// [`require_registered_host`] against the current Settings → SSH Hosts registry.
+/// How a command checks the host the webview sent; tests pass their own.
+pub type HostCheck = fn(Option<&str>) -> Result<(), String>;
+
+/// [`require_registered_host`] against the current Settings → SSH Hosts
+/// registry; with no registry loaded, every remote host is refused.
 pub fn ensure_registered_host(host: Option<&str>) -> Result<(), String> {
     let aliases = SSH_HOSTS_STORE
         .get()
@@ -281,6 +287,12 @@ pub fn ssh_exec_with_host_options(
 
 pub fn ssh_exec(host: &str, remote_cmd: &str) -> Command {
     ssh_exec_opts(host, remote_cmd, &[])
+}
+
+/// An ssh command that fails at once rather than prompting, for a caller
+/// with no terminal to answer an auth prompt.
+pub fn ssh_exec_batch(host: &str, remote_cmd: &str) -> Command {
+    ssh_exec_opts(host, remote_cmd, &["-o", "BatchMode=yes"])
 }
 
 /// Escape a string for embedding inside single quotes in a POSIX shell command
@@ -790,7 +802,7 @@ pub(crate) fn ssh_run_with_multiplexing_fallback(
     control_path: &Path,
 ) -> Result<Output, String> {
     if MULTIPLEXING_BROKEN.load(Ordering::Relaxed) {
-        return ssh_exec_opts(host, remote_cmd, &["-o", "BatchMode=yes"])
+        return ssh_exec_batch(host, remote_cmd)
             .output()
             .map_err(|e| e.to_string());
     }
@@ -805,7 +817,7 @@ pub(crate) fn ssh_run_with_multiplexing_fallback(
         // one-off stale file from an install where multiplexing never works.
         MULTIPLEXING_BROKEN.store(true, Ordering::Relaxed);
         let _ = std::fs::remove_file(control_path);
-        return ssh_exec_opts(host, remote_cmd, &["-o", "BatchMode=yes"])
+        return ssh_exec_batch(host, remote_cmd)
             .output()
             .map_err(|e| e.to_string());
     }
@@ -1420,6 +1432,21 @@ mod tests {
         );
         assert!(require_registered_host(&aliases, Some("Prod")).is_err());
         assert!(require_registered_host(&[], Some("prod")).is_err());
+    }
+
+    #[test]
+    fn ensure_registered_host_without_a_registry_refuses_every_remote_host() {
+        assert!(SSH_HOSTS_STORE.get().is_none());
+        assert!(ensure_registered_host(None).is_ok());
+        assert_eq!(ensure_registered_host(Some("lab")), Err("lab is not a registered SSH host".to_string()));
+    }
+
+    #[test]
+    fn ssh_exec_batch_fails_fast_before_the_shared_options() {
+        let args = args_of(&ssh_exec_batch("lab", "echo hi"));
+        let batch = args.iter().position(|a| a == "BatchMode=yes").unwrap();
+        assert!(batch < args.iter().position(|a| a == "BatchMode=no").unwrap());
+        assert_eq!(&args[args.len() - 2..], ["lab", "echo hi"]);
     }
 
     #[test]

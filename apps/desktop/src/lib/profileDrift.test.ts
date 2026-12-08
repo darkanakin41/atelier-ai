@@ -436,6 +436,30 @@ describe("connector drift", () => {
     ]);
   });
 
+  it("blocks replacing an entry an older Claude Code could not put back as it was", () => {
+    const old = rows({ claude: "2.1.40" });
+    const blockedBy = (installed: InstalledConnector, name = installed.name) => {
+      const connectors = [account("", [installed])];
+      const [item] = computeDrift({ ...base, catalog, profile: withConnectors([name]), agents: old, connectors });
+      return item.kind === "connector" ? item.blocked : undefined;
+    };
+    expect(blockedBy(server(playwright, { transport: "ws", command: null, url: "wss://x" }))).toContain("a kind Atelier doesn't manage");
+    expect(blockedBy(server(playwright, { args: ["old"], command: null }))).toContain("a kind Atelier doesn't manage");
+    expect(blockedBy(server(sentry, { transport: "sse", url: null }))).toContain("a kind Atelier doesn't manage");
+    expect(blockedBy(server(playwright, { args: ["--token", "••••"] }))).toBe(
+      "The playwright entry there now has a credential in its arguments or URL, which Claude Code 2.1.40 couldn't put back should the update fail. Update Claude Code, then sync again.",
+    );
+    expect(blockedBy(server(sentry, { url: "https://mcp.sentry.dev/mcp?key=••••" }))).toContain("a credential in its arguments or URL");
+    expect(blockedBy(server(sentry, { url: "https://mcp.sentry.dev/other" }))).toBeNull();
+  });
+
+  it("replaces any entry with add-json, which puts it back as it was", () => {
+    const connectors = [account("", [server(playwright, { transport: "ws", command: null, args: ["--token", "••••"], envKeys: ["K"] })])];
+    expect(
+      computeDrift({ ...base, catalog, profile: withConnectors(["playwright"]), agents: claude, connectors }),
+    ).toMatchObject([{ kind: "connector", state: "differs", blocked: null }]);
+  });
+
   it("treats a Claude Code the same sync installs as Latest as new, so secrets can go on stdin", () => {
     const connectors = [account("", [])];
     const latest = profile([{ agentId: "claude", rule: { kind: "latest" } }], ["github"]);

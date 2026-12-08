@@ -24,7 +24,13 @@
     { "in": ["--header", "Authorization:  "], "out": ["--header", "Authorization:  "] },
     { "in": ["-H", "--token", "t"], "out": ["-H", "--token", "••••"] },
     { "in": ["Authorization: Bearer xyz"], "out": ["Authorization: Bearer xyz"] },
-    { "in": ["--cookie", "sid=1"], "out": ["--cookie", "••••"] }
+    { "in": ["--cookie", "sid=1"], "out": ["--cookie", "••••"] },
+    { "in": ["-HAuthorization: Bearer xyz", "next"], "out": ["-HAuthorization: ••••", "next"] },
+    { "in": ["-HX-Api-Key:abc"], "out": ["-HX-Api-Key:••••"] },
+    { "in": ["-HAccept: text/event-stream"], "out": ["-HAccept: text/event-stream"] },
+    { "in": ["--header", "Authorization : Bearer xyz"], "out": ["--header", "Authorization : ••••"] },
+    { "in": ["-H", "Authorization\t: Bearer xyz"], "out": ["-H", "Authorization\t: ••••"] },
+    { "in": ["--header=Authorization : Bearer xyz"], "out": ["--header=Authorization : ••••"] }
   ],
   "urls": [
     { "in": "https://mcp.sentry.dev/mcp", "out": "https://mcp.sentry.dev/mcp" },

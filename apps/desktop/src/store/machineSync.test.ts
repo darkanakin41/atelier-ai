@@ -229,6 +229,42 @@ describe("connector accounts and pins", () => {
     expect(ipc.runConnectorSyncStep).toHaveBeenCalledTimes(1);
     expect(run().steps.map((s) => s.status)).toEqual(["done", "done"]);
   });
+
+  it("leaves a connector alone when the pin step installed another version", async () => {
+    ipc.runAgentSyncStep.mockResolvedValue(ok("x"));
+    const otherPin = { ...PINNED, claudePin: "2.1.41" } as SyncStep;
+    await useMachineSync.getState().start("forge", "forge", "Workstation", [INSTALL, otherPin]);
+    expect(ipc.runConnectorSyncStep).not.toHaveBeenCalled();
+    expect(run().steps.map((s) => s.status)).toEqual(["done", "failed"]);
+  });
+
+  it("does not take another agent pinned at the same version for the Claude Code pin", async () => {
+    ipc.runAgentSyncStep.mockResolvedValue(ok("x"));
+    const opencodePinned: SyncStep = { ...OPENCODE, rule: { kind: "pinned", version: "2.1.40" } } as SyncStep;
+    await useMachineSync.getState().start("forge", "forge", "Workstation", [opencodePinned, PINNED]);
+    expect(ipc.runConnectorSyncStep).not.toHaveBeenCalled();
+    expect(run().steps.map((s) => s.status)).toEqual(["done", "failed"]);
+  });
+
+  it("leaves a connector alone on retry when its pin step was cancelled", async () => {
+    useMachineSync.setState({
+      runs: {
+        forge: {
+          profileName: "Workstation",
+          startedAt: 0,
+          finishedAt: 1,
+          steps: [
+            { step: INSTALL, status: "cancelled" },
+            { step: PINNED, status: "failed" },
+          ],
+        },
+      },
+    });
+    await useMachineSync.getState().retryFailed("forge", "forge");
+    expect(ipc.runAgentSyncStep).not.toHaveBeenCalled();
+    expect(ipc.runConnectorSyncStep).not.toHaveBeenCalled();
+    expect(run().steps.map((s) => s.status)).toEqual(["cancelled", "failed"]);
+  });
 });
 
 describe("cancelRemaining", () => {

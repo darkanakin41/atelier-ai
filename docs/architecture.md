@@ -320,8 +320,9 @@ Agent detection (`src/commands/agents.rs`):
   (`~/.local/bin`, `~/.opencode/bin`), then on `PATH`, because a
   non-interactive shell often lacks the installer's `PATH` entry. The remote
   check is one SSH round trip in a login shell with a 20s timeout; each
-  binary name is checked against the CLI-name character set first. The
-  Machines screen calls it through `lib/machineAgents.ts`. It is read-only:
+  binary name is checked against the CLI-name character set first, and a
+  `host` that is not a registered SSH alias is refused
+  (`check_detection_inputs`). The Machines screen calls it through `lib/machineAgents.ts`. It is read-only:
   it installs and updates nothing.
 
 Machine profiles and sync (`src/commands/agent_sync.rs`, `lib/agentRecipes.json`,
@@ -389,8 +390,15 @@ Machine profiles and sync (`src/commands/agent_sync.rs`, `lib/agentRecipes.json`
   installer, and a pinned version that is not a plain dotted version. It and
   `set_claude_auto_updater` also refuse a `host` that is not an alias of the
   SSH host registry (`ssh-hosts.json`, read in Rust by
-  `ensure_registered_host` in `ssh.rs`), so a compromised webview cannot run
-  a step on a machine it controls. The
+  `ensure_registered_host` in `ssh.rs`; with no registry loaded every remote
+  host is refused). The webview writes that registry, so this guards against
+  a wrong or stale host, not against a compromised webview. Each command's
+  checks sit in a plain function that takes the host check
+  (`sync_step_command`, `check_auto_updater_inputs`), so a test proves an
+  unregistered host is refused before anything runs. A local account folder
+  must be absolute, and on Windows on a drive: a UNC or `\\?\UNC\` path
+  (`is_local_absolute_dir`) is refused, since Windows would offer the
+  user's credentials to that share. The
   command runs under `sh -c` with `~/.local/bin` and `~/.opencode/bin` first
   on `PATH`, or under `powershell.exe -NonInteractive` on a Windows host.
   Over SSH (`remote_step_command`), the script still runs in `sh`. It
@@ -402,7 +410,8 @@ Machine profiles and sync (`src/commands/agent_sync.rs`, `lib/agentRecipes.json`
   `"$SHELL" -l -i` prints after an `ATELIER_PATH=` marker, the same shell
   agent detection uses, so a Claude Code installed through npm or nvm
   resolves. It keeps the plain `PATH` when that value is missing or has an
-  entry that is not absolute. The ssh client runs with `BatchMode=yes`: the
+  entry that is empty (`a::b`, a trailing `:`) or not absolute. The ssh
+  client runs with `BatchMode=yes` (`ssh_exec_batch`): the
   step runs in its own process group, where a password prompt would stop
   it until the timeout, so a host that needs one fails at once. An agent step's stdin is `/dev/null`; connector
   steps use `run_streaming`'s stdin payload to pass secrets (see below). Each stdout/stderr line, cut at its
@@ -486,7 +495,8 @@ MCP connectors (`src/commands/connectors.rs`, `src/commands/connector_secrets.rs
   `--flag value` or `NAME=value` (token, secret, password, credential,
   bearer, authorization, cookie, auth, pwd, pass, or a name ending in `key`),
   the value of a credential-named header given as `Name: value` after
-  `--header` or `-H` (`--header=Name: value` too), and the userinfo and every
+  `--header` or `-H` (`--header=Name: value` and curl's attached
+  `-HName: value` too; spaces before the colon are allowed), and the userinfo and every
   query value of a URL, in an argument or in `url`.
   `mask_args` / `mask_url` in Rust and `maskArgs` / `maskUrl` in
   `lib/connectors.ts` implement the same rules and both check them against
@@ -521,16 +531,18 @@ MCP connectors (`src/commands/connectors.rs`, `src/commands/connector_secrets.rs
   `.claude.json` (and fails the step if it cannot). If the add then fails, it
   adds the old entry back with the same plan as the add: `claude mcp
   add-json` with the old JSON on stdin, or, on a Claude Code too old for it,
-  `claude mcp add` (Legacy). Legacy would put the old env and header values
-  on the command line, so a replace whose current entry has any, or is of a
-  kind Atelier does not manage, is refused before anything runs, with
+  `claude mcp add` (Legacy). Legacy takes the old entry as arguments, so a
+  replace whose current entry has env or header values, has a credential in
+  its arguments or URL (anything `mask_args` / `mask_url` would mask), or is
+  of a kind Atelier does not manage, is refused before anything runs, with
   "Update Claude Code". The output reports the failed add and whether the
   restore worked. The redaction list holds the keychain values and the old
   entry's env and header values, longest first so a value that holds another
   is masked whole; a backed-up value shorter than 4 characters (the `1` of
-  `DEBUG=1`) is not masked. The restore run also masks the old entry's
-  arguments and URL, and the credentials found in them, in its shown command
-  and its output.
+  `DEBUG=1`) is not masked. The restore run also masks the credentials found
+  in the old entry's arguments and URL (the URL userinfo included) in its
+  shown command and its output; the rest of the arguments, the URL and
+  `--scope user` stay readable.
   `add-json` from stdin needs Claude Code 2.1.327 or newer (an unknown
   version is assumed new enough). An older version falls back to `claude mcp
   add --scope user --transport http <name> <url>` or `claude mcp add --scope
@@ -542,12 +554,19 @@ MCP connectors (`src/commands/connectors.rs`, `src/commands/connector_secrets.rs
   is 2 minutes. A failure in one account does not stop the step: every
   account runs, and the outcome lists the failed ones in `failedAccounts`
   (each with `replace` set to whether an entry is still there), so a retry
-  runs only those. The exit code is the first failure's, and `error` holds
-  why a command could not start, if one could not.
+  runs only those. A restore that fails because an entry "already
+  exists" (an add that timed out may still have gone through) counts as
+  present; a replace whose entry was already gone when the step read it, and
+  whose remove then fails, counts as absent, so the retry adds instead of
+  removing again. The exit code is the first failure's, and `error` holds
+  why a command could not start, if one could not, redacted like the output.
 - **Host check.** `read_machine_connectors`, `run_connector_sync_step` and
   `remove_connector` refuse a `host` that is not an alias of the SSH host
-  registry (`ensure_registered_host`), so a compromised webview cannot send a
-  connector, its secret included, to a machine it controls.
+  registry (`ensure_registered_host`) before they read or run anything, as
+  `detect_machine_agents` does. Their checks sit in `check_machine_accounts`,
+  `check_sync_step_inputs` and `check_removal_inputs`, which take the host
+  check, so tests prove each refuses an unregistered host. It guards against
+  a wrong or stale host: the webview writes the registry itself.
 - **Sign-in.** Atelier registers an OAuth connector but cannot sign in. The
   drift shows "Needs sign-in" and the review lists it as an item it cannot
   tick; the user runs `/mcp` in Claude Code on that machine.
@@ -775,7 +794,7 @@ Fullscreen is a transient view-only state held in `App` (`fullscreenSessionId`, 
 - **Live rows** come from `lib/liveSessions.ts`: `collectLiveSessionTargets` keeps agent panes that have not exited, `describeLiveSession` adds the turn timer, run time, cost and context from `store/sessionStats.ts`, and `sortLiveSessions` puts Needs you (longest wait first), then Working, Done and Idle. Above 12 sessions, idle rows fold behind "Show N idle sessions". The agent of a session is read only through `sessionAgentId`. Home re-renders on `liveSessionSignatures` (the pane fields the table reads), not on every `liveCwd` tick.
 - **Usage** is the estimated cost plus the used share of the login's 5-hour window (`lib/useFiveHourWindows.ts`, one `read_*_rate_limits` call per distinct host and account every 60s). Agents without Claude transcripts show "n/a". Only the active workspace's panes refresh their own stats, so `lib/useLiveStatsRefresh.ts` reads every live session once and keeps working ones fresh.
 - **Actions.** Row click or Enter focuses the session. A blocked row has an Answer button (key A) that opens the Attention Queue on that item (`App`'s `openAttentionQueueAt`); Home never approves. Interrupt (key I, working rows) sends Esc through `lib/sendToSession.ts`. Kill (key X) asks first, then closes the pane.
-- **Machines.** `lib/useMachineReachability.ts` probes each SSH host that has a workspace (on the Machines screen, every host) with `read_remote_claude_account`; a failed probe shows one line with the cause, Retry and Open Machines. It also keeps `lastSeenAt` per host (in memory, this session only) and the hosts being probed. The Live header filters by machine when sessions run on more than one.
+- **Machines.** `lib/useMachineReachability.ts` probes each SSH host that has a workspace (on the Machines screen, every host) with `read_remote_claude_account`; a failed probe shows one line with the cause, Retry and Open Machines. It also keeps `lastSeenAt` per host (in memory, this session only) and the hosts being probed. The probe is shared per host: every screen that asks for a host while its probe runs joins that one SSH call, a result that arrives after the 15s timeout still applies, and Retry is disabled and reads "Still checking…" while it runs. The Live header filters by machine when sessions run on more than one.
 - **Resume** comes from `lib/resumeItems.ts`: workspaces without a live agent session, every project (empty ones included), and history entries whose workspace was deleted, sorted by last activity. `/` focuses its search and Escape clears it; Delete on a closed row removes it from history.
 
 `App`'s `<header data-tauri-drag-region>` is the undecorated window's custom title bar. Above 1200px it is one row: left, sidebar toggle and the merged Home control (grid icon + ATELIER wordmark); centre, the `Breadcrumb` (from `computeBreadcrumbSegments`) with the machine as a trailing chip, inside a flex-1 filler marked `data-tauri-drag-region="deep"`; right, the workspace toolbar (`data-testid="workspace-toolbar"`, workspace view only), "Needs you" pill, notifications, Settings, shortcuts help, a persistent `⋯` overflow (Usage, Machines, Compare, New workspace, shortcuts) and `WindowControls`. Below 1200px (measured on the header, not the window) it becomes two rows: wordmark + breadcrumb title + window controls, then the navigation/actions row. The toolbar folds its icon buttons into its "Workspace actions" menu (`WorkspaceContextMenu`'s `extraActions`) when narrow or in the two-row layout. `Breadcrumb` caps at `min-w-8rem` so it never collapses to zero; when a trail has more than two segments the middle ones fold into a `⋯` menu, keeping the workspace and session. Quota moved out of the title bar into the status bar (`atoms/StatusBar`, 24px): active workspace, dirty summary, cwd, blocked count, model, session count, session stats and the quota badge.

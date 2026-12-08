@@ -21,6 +21,16 @@ function defaultInvoke(cmd: string): Promise<unknown> {
 const mockOpenDialog = vi.hoisted(() => vi.fn());
 vi.mock("@tauri-apps/plugin-dialog", () => ({ open: mockOpenDialog }));
 
+type Reachability = ReturnType<typeof import("@/lib/useMachineReachability").useMachineReachability>;
+const reachabilityOverride = vi.hoisted(() => ({ value: null as Reachability | null }));
+vi.mock("@/lib/useMachineReachability", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/useMachineReachability")>();
+  return {
+    ...actual,
+    useMachineReachability: (hosts: string[]) => reachabilityOverride.value ?? actual.useMachineReachability(hosts),
+  };
+});
+
 beforeAll(() => {
   Element.prototype.hasPointerCapture = () => false;
   Element.prototype.setPointerCapture = () => {};
@@ -84,6 +94,7 @@ import { useAgentAvailability } from "@/store/agentAvailability";
 
 beforeEach(() => {
   vi.clearAllMocks();
+  reachabilityOverride.value = null;
   mockProjectsState.projects = [];
   mockProjectsState.create.mockResolvedValue("p-new");
   mockWorkspacesState.workspaces = [];
@@ -450,6 +461,18 @@ describe("Dashboard Live", () => {
 
     await user.click(within(rows[0]).getByRole("button", { name: "Answer Fix bug" }));
     expect(onAnswerSession).toHaveBeenCalledWith("w1", "s1");
+  });
+
+  it("shows Still checking for an unreachable machine whose probe still runs", () => {
+    mockWorkspacesState.workspaces = [{ id: "w1", name: "Alpha", projectId: "p1", agentId: "claude", remoteHost: "nas" }];
+    reachabilityOverride.value = {
+      unreachable: [{ host: "nas", reason: "SSH timed out" }],
+      probing: ["nas"],
+      retry: vi.fn(),
+      lastSeenAt: {},
+    };
+    render(<Dashboard {...DEFAULT_PROPS} />);
+    expect(within(screen.getByRole("alert")).getByRole("button", { name: "Still checking…" })).toBeDisabled();
   });
 
   it("falls back on the Attention queue when no per-session handler is given", async () => {

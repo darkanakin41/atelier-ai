@@ -1,13 +1,19 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { renderHook, waitFor, act } from "@testing-library/react";
 
 const invoke = vi.hoisted(() => vi.fn());
 vi.mock("@tauri-apps/api/core", () => ({ invoke }));
 
-import { useMachineReachability, unreachableReason } from "./useMachineReachability";
+import { useMachineReachability, unreachableReason, resetProbesForTest } from "./useMachineReachability";
 
 beforeEach(() => {
   invoke.mockReset();
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+  resetProbesForTest();
 });
 
 describe("unreachableReason", () => {
@@ -54,7 +60,6 @@ describe("useMachineReachability", () => {
     );
     const { result } = renderHook(() => useMachineReachability(["forge", "nas"]));
     await waitFor(() => expect(result.current.lastSeenAt).toEqual({ forge: 1_000 }));
-    vi.restoreAllMocks();
   });
 
   it("lists the hosts whose probe is in flight", async () => {
@@ -113,7 +118,6 @@ describe("useMachineReachability", () => {
 
     await act(async () => result.current.retry("nas"));
     expect(invoke.mock.calls.filter(([, args]) => args.host === "nas")).toHaveLength(2);
-    vi.useRealTimers();
   });
 
   it("accepts a late failure with its own reason", async () => {
@@ -128,7 +132,24 @@ describe("useMachineReachability", () => {
     await act(async () => reject("Connection refused"));
     expect(result.current.unreachable).toEqual([{ host: "nas", reason: "Connection refused" }]);
     expect(result.current.probing).toEqual([]);
-    vi.useRealTimers();
+  });
+
+  it("gives up a probe that never answers, so a retry starts a new one", async () => {
+    vi.useFakeTimers();
+    invoke.mockReturnValueOnce(new Promise(() => {}));
+    const { result } = renderHook(() => useMachineReachability(["nas"]));
+
+    await act(() => vi.advanceTimersByTimeAsync(119_000));
+    expect(result.current.probing).toEqual(["nas"]);
+
+    await act(() => vi.advanceTimersByTimeAsync(1_000));
+    expect(result.current.unreachable).toEqual([{ host: "nas", reason: "SSH did not answer" }]);
+    expect(result.current.probing).toEqual([]);
+
+    invoke.mockResolvedValueOnce({ status: "ok" });
+    await act(async () => result.current.retry("nas"));
+    expect(invoke).toHaveBeenCalledTimes(2);
+    expect(result.current.unreachable).toEqual([]);
   });
 
   it("shares one probe per host across mounted instances and remounts", async () => {
