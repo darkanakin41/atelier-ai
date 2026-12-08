@@ -1671,6 +1671,17 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
+    fn the_restore_output_masks_a_credential_in_the_backed_up_command() {
+        let old = json!({ "command": "TOKEN=ab1 node", "args": ["s.js"] });
+        let (accounts, secrets) = add_json_replace(old);
+        let result = run_accounts(&accounts, &secrets, &scripted(1, 0), None, |_| {});
+        let output = result.outcome.output();
+        assert!(output.contains("TOKEN=••••"), "{output}");
+        assert!(!output.contains("ab1"), "{output}");
+    }
+
+    #[cfg(unix)]
+    #[test]
     fn the_restore_output_keeps_the_scope_and_paths_readable_and_masks_the_token() {
         let old = json!({ "command": "node", "args": ["user", "/srv/data/server.js", "--token", "tok-abcdef"] });
         let (accounts, secrets) = add_json_replace(old);
