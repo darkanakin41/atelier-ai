@@ -490,8 +490,9 @@ MCP connectors (`src/commands/connectors.rs`, `src/commands/connector_secrets.rs
   and it starts every server for a health check, which is slow and runs
   third-party code. The parse keeps the shape only (transport, command,
   args, URL, and the env and header **names**) and drops every env and
-  header value. Credentials in the args and the URL are masked with `••••`
-  before they leave Rust: the value of a credential-named `--flag=value`,
+  header value. Credentials in the command, the args and the URL are masked
+  with `••••` before they leave Rust (each space-separated word of the
+  command is masked as an argument, so `TOKEN=x node` hides `x`): the value of a credential-named `--flag=value`,
   `--flag value` or `NAME=value` (token, secret, password, credential,
   bearer, authorization, cookie, auth, pwd, pass, or a name ending in `key`),
   the value of a credential-named header given as `Name: value` after
@@ -533,16 +534,17 @@ MCP connectors (`src/commands/connectors.rs`, `src/commands/connector_secrets.rs
   add-json` with the old JSON on stdin, or, on a Claude Code too old for it,
   `claude mcp add` (Legacy). Legacy takes the old entry as arguments, so a
   replace whose current entry has env or header values, has a credential in
-  its arguments or URL (anything `mask_args` / `mask_url` would mask), or is
+  its command, arguments or URL (anything `mask_args` / `mask_url` would
+  mask), or is
   of a kind Atelier does not manage, is refused before anything runs, with
   "Update Claude Code". The output reports the failed add and whether the
   restore worked. The redaction list holds the keychain values and the old
   entry's env and header values, longest first so a value that holds another
   is masked whole; a backed-up value shorter than 4 characters (the `1` of
   `DEBUG=1`) is not masked. The restore run also masks the credentials found
-  in the old entry's arguments and URL (the URL userinfo included) in its
-  shown command and its output; the rest of the arguments, the URL and
-  `--scope user` stay readable.
+  in the old entry's command, arguments and URL (the URL userinfo included),
+  whatever their length, in its shown command and its output; the rest of
+  the arguments, the URL and `--scope user` stay readable.
   `add-json` from stdin needs Claude Code 2.1.327 or newer (an unknown
   version is assumed new enough). An older version falls back to `claude mcp
   add --scope user --transport http <name> <url>` or `claude mcp add --scope
@@ -554,11 +556,16 @@ MCP connectors (`src/commands/connectors.rs`, `src/commands/connector_secrets.rs
   is 2 minutes. A failure in one account does not stop the step: every
   account runs, and the outcome lists the failed ones in `failedAccounts`
   (each with `replace` set to whether an entry is still there), so a retry
-  runs only those. A restore that fails because an entry "already
-  exists" (an add that timed out may still have gone through) counts as
-  present; a replace whose entry was already gone when the step read it, and
-  whose remove then fails, counts as absent, so the retry adds instead of
-  removing again. The exit code is the first failure's, and `error` holds
+  runs only those. After a failure Atelier reads the account's entry from
+  `.claude.json` again, since a command that timed out may still have
+  written it, and `replace` is whether an entry is there. When that read
+  fails, it guesses: a restore that worked, or any add (plain or restore)
+  whose output says the entry "already exists", counts as present; a
+  replace whose entry was already gone when the step read it, and whose
+  remove then fails, counts as absent, so the retry adds instead of
+  removing again. A restore that failed while an entry is there says so:
+  that entry may not be the one that was there before, so the user reviews
+  it before syncing again. The exit code is the first failure's, and `error` holds
   why a command could not start, if one could not, redacted like the output.
 - **Host check.** `read_machine_connectors`, `run_connector_sync_step` and
   `remove_connector` refuse a `host` that is not an alias of the SSH host

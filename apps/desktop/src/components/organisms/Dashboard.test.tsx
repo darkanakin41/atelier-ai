@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach, beforeAll } from "vitest";
+import { describe, it, expect, vi, beforeEach, beforeAll, afterEach } from "vitest";
 import { screen, waitFor, fireEvent, act, within } from "@testing-library/react";
 import { renderWithTooltip as render } from "@/test/renderWithProviders";
 import userEvent from "@testing-library/user-event";
@@ -91,6 +91,7 @@ import { Dashboard } from "./Dashboard";
 import { useSshHosts } from "@/store/sshHosts";
 import { useSettings } from "@/store/settings";
 import { useAgentAvailability } from "@/store/agentAvailability";
+import { resetProbesForTest } from "@/lib/useMachineReachability";
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -110,6 +111,8 @@ beforeEach(() => {
   useSettings.setState({ defaultAgentId: "claude" });
   useAgentAvailability.setState({ availability: {}, checked: false, recheck: vi.fn() });
 });
+
+afterEach(() => resetProbesForTest());
 
 const DEFAULT_PROPS = {
   onClose: vi.fn(),

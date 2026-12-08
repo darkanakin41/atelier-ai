@@ -136,15 +136,14 @@ function claudeState(profile: MachineProfile, agents: MachineAgentRow[]): Claude
 // An older Claude Code puts a replaced entry back with `claude mcp add`, as
 // commands/connectors.rs restore_for does: that takes env and header values as
 // arguments, needs a stdio command or a remote URL, and would get the masked
-// credentials of the args and URL (hasMaskedCredential spots them) instead of
+// credentials of the command, args and URL (hasMaskedCredential spots them) instead of
 // the real ones. Sync refuses such a replace.
 function legacyRestoreProblem(found: InstalledConnector): string | null {
   if (found.envKeys.length + found.headerKeys.length > 0) return "has env or header values";
+  if (hasMaskedCredential(found)) return "has a credential in its command, arguments or URL";
   const rebuildable =
     found.transport === "stdio" ? found.command !== null : ["http", "sse"].includes(found.transport) && found.url !== null;
-  if (!rebuildable) return "is of a kind Atelier doesn't manage";
-  if (hasMaskedCredential(found)) return "has a credential in its arguments or URL";
-  return null;
+  return rebuildable ? null : "is of a kind Atelier doesn't manage";
 }
 
 function planBlock(def: ConnectorDefinition, claudeVersion: string | null, replaced: InstalledConnector[]): string | null {

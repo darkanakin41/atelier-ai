@@ -399,11 +399,26 @@ pub(crate) fn is_local_absolute_dir(dir: &str) -> bool {
     path.is_absolute()
 }
 
+/// An SSH host's account folder: the remote shell is POSIX whatever this
+/// machine is.
+pub(crate) fn is_remote_absolute_dir(dir: &str) -> bool {
+    dir.starts_with('/')
+}
+
+pub(crate) const RELATIVE_ACCOUNT_FOLDER: &str = "An account folder must be an absolute path";
+
+pub(crate) fn check_run_id(run_id: &str) -> Result<(), String> {
+    if !is_safe_id(run_id) {
+        return Err("Invalid sync run id".to_string());
+    }
+    Ok(())
+}
+
 /// The account folder comes from the webview: it must be absolute and must
 /// already exist, as Claude Code creates it, never Atelier.
 fn local_settings_path(config_dir: Option<&str>) -> Result<PathBuf, AppError> {
     if profile_dir(config_dir).is_some_and(|dir| !is_local_absolute_dir(dir)) {
-        return Err(AppError::parse("An account folder must be an absolute path"));
+        return Err(AppError::parse(RELATIVE_ACCOUNT_FOLDER));
     }
     let home = local_config_home(config_dir);
     if !home.is_dir() {
@@ -433,9 +448,7 @@ fn sync_step_command(
     host: Option<&str>,
     step: &AgentSyncStep,
 ) -> Result<String, String> {
-    if !is_safe_id(run_id) {
-        return Err("Invalid sync run id".to_string());
-    }
+    check_run_id(run_id)?;
     check_host(host)?;
     let platform = if host.is_none() && cfg!(target_os = "windows") { Platform::Windows } else { Platform::Posix };
     recipe_command(step, platform)
@@ -469,8 +482,8 @@ pub async fn run_agent_sync_step(
 /// The checks `set_claude_auto_updater` makes before it reads or writes
 /// anything; a local folder is checked by `local_settings_path`.
 fn check_auto_updater_inputs(check_host: HostCheck, host: Option<&str>, config_dir: Option<&str>) -> Result<(), AppError> {
-    if host.is_some() && profile_dir(config_dir).is_some_and(|dir| !dir.starts_with('/')) {
-        return Err(AppError::parse("A remote account folder must be an absolute path"));
+    if host.is_some() && profile_dir(config_dir).is_some_and(|dir| !is_remote_absolute_dir(dir)) {
+        return Err(AppError::parse(RELATIVE_ACCOUNT_FOLDER));
     }
     check_host(host).map_err(AppError::parse)
 }
@@ -1003,7 +1016,7 @@ mod tests {
         assert!(check_auto_updater_inputs(refuse_every_host, None, Some("/home/u/w")).is_ok());
         assert!(check_auto_updater_inputs(|_| Ok(()), Some("forge"), Some("/home/u/w")).is_ok());
         let err = check_auto_updater_inputs(|_| Ok(()), Some("forge"), Some("~/w")).unwrap_err();
-        assert_eq!(err.message, "A remote account folder must be an absolute path");
+        assert_eq!(err.message, "An account folder must be an absolute path");
     }
 
     #[cfg(windows)]

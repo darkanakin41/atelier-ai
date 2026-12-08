@@ -152,6 +152,29 @@ describe("useMachineReachability", () => {
     expect(result.current.unreachable).toEqual([]);
   });
 
+  it("drops an SSH result that settles after the ceiling", async () => {
+    vi.useFakeTimers();
+    let resolve: (value: unknown) => void = () => {};
+    invoke.mockReturnValueOnce(new Promise((r) => (resolve = r)));
+    const { result } = renderHook(() => useMachineReachability(["nas"]));
+
+    await act(() => vi.advanceTimersByTimeAsync(120_000));
+    expect(result.current.unreachable).toEqual([{ host: "nas", reason: "SSH did not answer" }]);
+
+    await act(async () => resolve({ status: "ok" }));
+    expect(result.current.unreachable).toEqual([{ host: "nas", reason: "SSH did not answer" }]);
+    expect(result.current.lastSeenAt).toEqual({});
+    expect(result.current.probing).toEqual([]);
+
+    let retried: (value: unknown) => void = () => {};
+    invoke.mockReturnValueOnce(new Promise((r) => (retried = r)));
+    await act(async () => result.current.retry("nas"));
+    expect(invoke).toHaveBeenCalledTimes(2);
+    expect(result.current.probing).toEqual(["nas"]);
+    await act(async () => retried({ status: "ok" }));
+    expect(result.current.unreachable).toEqual([]);
+  });
+
   it("shares one probe per host across mounted instances and remounts", async () => {
     let resolve: (value: unknown) => void = () => {};
     invoke.mockReturnValueOnce(new Promise((r) => (resolve = r)));

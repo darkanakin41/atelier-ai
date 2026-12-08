@@ -447,10 +447,22 @@ describe("connector drift", () => {
     expect(blockedBy(server(playwright, { args: ["old"], command: null }))).toContain("a kind Atelier doesn't manage");
     expect(blockedBy(server(sentry, { transport: "sse", url: null }))).toContain("a kind Atelier doesn't manage");
     expect(blockedBy(server(playwright, { args: ["--token", "••••"] }))).toBe(
-      "The playwright entry there now has a credential in its arguments or URL, which Claude Code 2.1.40 couldn't put back should the update fail. Update Claude Code, then sync again.",
+      "The playwright entry there now has a credential in its command, arguments or URL, which Claude Code 2.1.40 couldn't put back should the update fail. Update Claude Code, then sync again.",
     );
-    expect(blockedBy(server(sentry, { url: "https://mcp.sentry.dev/mcp?key=••••" }))).toContain("a credential in its arguments or URL");
+    expect(blockedBy(server(sentry, { url: "https://mcp.sentry.dev/mcp?key=••••" }))).toContain("a credential in its command, arguments or URL");
+    expect(blockedBy(server(playwright, { command: "TOKEN=•••• node" }))).toContain("a credential in its command, arguments or URL");
     expect(blockedBy(server(sentry, { url: "https://mcp.sentry.dev/other" }))).toBeNull();
+  });
+
+  it("gives the reasons in the order the sync checks them", () => {
+    const old = rows({ claude: "2.1.40" });
+    const blockedBy = (installed: InstalledConnector) => {
+      const [item] = computeDrift({ ...base, catalog, profile: withConnectors([installed.name]), agents: old, connectors: [account("", [installed])] });
+      return item.kind === "connector" ? item.blocked : undefined;
+    };
+    const wsWithCredential = server(playwright, { transport: "ws", command: null, url: "wss://x?token=••••" });
+    expect(blockedBy(wsWithCredential)).toContain("a credential in its command, arguments or URL");
+    expect(blockedBy({ ...wsWithCredential, headerKeys: ["Authorization"] })).toContain("env or header values");
   });
 
   it("replaces any entry with add-json, which puts it back as it was", () => {

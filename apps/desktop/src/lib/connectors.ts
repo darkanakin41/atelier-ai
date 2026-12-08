@@ -288,6 +288,18 @@ function maskArgs(args: string[]): string[] {
   });
 }
 
+// A stdio command lands on argv like an argument, and may be written as
+// `TOKEN=x node`: each word between spaces is masked as an argument. The
+// spaces are kept as written, and an empty word between two of them is not a
+// value for the flag before it. mask_command_into in commands/connectors.rs
+// splits the same way.
+function maskCommand(command: string): string {
+  const words = command.split(" ");
+  const masked = maskArgs(words.filter((w) => w !== ""));
+  let next = 0;
+  return words.map((w) => (w === "" ? w : masked[next++])).join(" ");
+}
+
 function sameSet(a: string[], b: string[]): boolean {
   return a.length === b.length && a.every((x) => b.includes(x));
 }
@@ -297,13 +309,13 @@ function sameList(a: string[], b: string[]): boolean {
 }
 
 // Secret values are not compared: Atelier never reads them back. The
-// installed args and URL arrive masked, so the definition's are masked the
+// installed command, args and URL arrive masked, so the definition's are masked the
 // same way: a credential changed inside them is not seen.
 export function connectorDiffers(def: ConnectorDefinition, found: InstalledConnector): string[] {
   if (found.transport !== def.transport) return ["transport"];
   const fields: string[] = [];
   if (def.transport === "stdio") {
-    if (found.command !== def.command) fields.push("command");
+    if (found.command !== maskCommand(def.command)) fields.push("command");
     if (!sameList(found.args, maskArgs(def.args))) fields.push("arguments");
     if (!sameSet(found.envKeys, def.envVars)) fields.push("secrets");
   } else {
@@ -322,15 +334,15 @@ export function sameTarget(a: ConnectorDefinition, b: ConnectorDefinition): bool
   return a.url === b.url;
 }
 
-// A server whose args or URL held a credential arrives masked; importing it
-// would store the mask as a real value.
+// A server whose command, args or URL held a credential arrives masked;
+// importing it would store the mask as a real value.
 export function hasMaskedCredential(found: InstalledConnector): boolean {
-  return [...found.args, found.url ?? ""].some((v) => v.includes(MASK));
+  return [found.command ?? "", ...found.args, found.url ?? ""].some((v) => v.includes(MASK));
 }
 
 export function connectorImportError(found: InstalledConnector): string | null {
   return hasMaskedCredential(found)
-    ? `${found.name} has a credential in its arguments or URL, which Atelier doesn't read. Add it to the catalog by hand in Profiles.`
+    ? `${found.name} has a credential in its command, arguments or URL, which Atelier doesn't read. Add it to the catalog by hand in Profiles.`
     : null;
 }
 

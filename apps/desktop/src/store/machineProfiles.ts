@@ -35,6 +35,19 @@ export const useMachineProfiles = create<State>((set, get) => {
     set({ assignments });
     await setPersisted(store, "assignments", assignments);
   };
+  // Saves run one at a time: each builds on the catalog the previous one
+  // left, so two saves in flight don't overwrite each other.
+  let connectorSaves: Promise<void> = Promise.resolve();
+  const persistConnector = async (connector: ConnectorDefinition) => {
+    const current = get().connectors;
+    const connectors = current.some((c) => c.name === connector.name)
+      ? current.map((c) => (c.name === connector.name ? connector : c))
+      : [...current, connector];
+    // Persisted first: a catalog in memory that failed to save would make
+    // the retry of a new connector clash with its own name.
+    await setPersisted(store, "connectors", connectors);
+    set({ connectors });
+  };
 
   return {
     profiles: [],
@@ -84,15 +97,10 @@ export const useMachineProfiles = create<State>((set, get) => {
       await setPersisted(store, "autoUpdater", autoUpdater);
     },
 
-    saveConnector: async (connector) => {
-      const current = get().connectors;
-      const connectors = current.some((c) => c.name === connector.name)
-        ? current.map((c) => (c.name === connector.name ? connector : c))
-        : [...current, connector];
-      // Persisted first: a catalog in memory that failed to save would make
-      // the retry of a new connector clash with its own name.
-      await setPersisted(store, "connectors", connectors);
-      set({ connectors });
+    saveConnector: (connector) => {
+      const save = connectorSaves.then(() => persistConnector(connector));
+      connectorSaves = save.catch(() => {});
+      return save;
     },
   };
 });

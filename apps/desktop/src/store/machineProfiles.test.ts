@@ -128,4 +128,25 @@ describe("saveConnector", () => {
     await useMachineProfiles.getState().saveConnector(PLAYWRIGHT);
     expect(useMachineProfiles.getState().connectors).toEqual([PLAYWRIGHT]);
   });
+
+  it("keeps both connectors when two saves are in flight at once", async () => {
+    const github = { ...emptyConnector(), name: "github", command: "npx" };
+    await Promise.all([
+      useMachineProfiles.getState().saveConnector(PLAYWRIGHT),
+      useMachineProfiles.getState().saveConnector(github),
+    ]);
+    expect(useMachineProfiles.getState().connectors).toEqual([PLAYWRIGHT, github]);
+    expect(mockSet).toHaveBeenLastCalledWith("connectors", [PLAYWRIGHT, github]);
+  });
+
+  it("runs the next save after one that failed", async () => {
+    mockSave.mockRejectedValueOnce(new Error("disk full"));
+    const github = { ...emptyConnector(), name: "github", command: "npx" };
+    const results = await Promise.allSettled([
+      useMachineProfiles.getState().saveConnector(PLAYWRIGHT),
+      useMachineProfiles.getState().saveConnector(github),
+    ]);
+    expect(results.map((r) => r.status)).toEqual(["rejected", "fulfilled"]);
+    expect(useMachineProfiles.getState().connectors).toEqual([github]);
+  });
 });

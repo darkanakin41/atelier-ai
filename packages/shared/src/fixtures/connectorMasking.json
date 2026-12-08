@@ -44,5 +44,16 @@
     { "in": "https://a.dev/mcp?token=••••", "out": "https://a.dev/mcp?token=••••" },
     { "in": "not a url", "out": "not a url" },
     { "in": "", "out": "" }
+  ],
+  "commands": [
+    { "in": "node server.js", "out": "node server.js" },
+    { "in": "FOO=bar node", "out": "FOO=bar node" },
+    { "in": "TOKEN=x node", "out": "TOKEN=•••• node" },
+    { "in": "API_KEY=abc npx srv", "out": "API_KEY=•••• npx srv" },
+    { "in": "DEBUG=1 TOKEN=x node", "out": "DEBUG=1 TOKEN=•••• node" },
+    { "in": "node  --token  t-1  srv", "out": "node  --token  ••••  srv" },
+    { "in": " TOKEN=x node ", "out": " TOKEN=•••• node " },
+    { "in": "TOKEN=x\tnode", "out": "TOKEN=••••" },
+    { "in": "", "out": "" }
   ]
 }

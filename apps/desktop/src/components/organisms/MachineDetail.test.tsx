@@ -161,7 +161,7 @@ describe("MachineDetail", () => {
     it("refuses a hand-installed connector with a masked credential", async () => {
       const { user } = setup({ items: [connectorExtra(installed("github", ["--token", "••••"]), false)] });
       await user.click(screen.getByRole("button", { name: "Add to profile" }));
-      expect(mocks.toast.error).toHaveBeenCalledWith(expect.stringContaining("github has a credential in its arguments"));
+      expect(mocks.toast.error).toHaveBeenCalledWith(expect.stringContaining("github has a credential in its command, arguments or URL"));
       expect(store.saveConnector).not.toHaveBeenCalled();
       expect(store.saveProfile).not.toHaveBeenCalled();
     });
