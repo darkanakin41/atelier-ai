@@ -216,20 +216,38 @@ type Span = [number, number];
 // them after the scheme.
 const SPECIAL_SCHEMES = ["http", "https", "ws", "wss", "ftp", "file"];
 
-function authorityStart(value: string): number | null {
-  const scheme = /^[A-Za-z][A-Za-z0-9+.-]*:/.exec(value)?.[0];
-  if (scheme === undefined) return null;
-  const rest = value.slice(scheme.length);
-  if (SPECIAL_SCHEMES.includes(scheme.slice(0, -1).toLowerCase())) {
-    return value.length - rest.replace(/^[/\\]+/, "").length;
+// Where a URL's authority starts, after its scheme or nested schemes
+// (jdbc:mysql://), and whether it has one; without one, where the rest starts
+// (mailto:a?x=1).
+function urlStart(value: string): [number, boolean] | null {
+  let pos = 0;
+  for (;;) {
+    const scheme = /^[A-Za-z][A-Za-z0-9+.-]*:/.exec(value.slice(pos))?.[0];
+    if (scheme === undefined) return pos > 0 ? [pos, false] : null;
+    pos += scheme.length;
+    const after = value.slice(pos);
+    if (SPECIAL_SCHEMES.includes(scheme.slice(0, -1).toLowerCase())) {
+      return [value.length - after.replace(/^[/\\]+/, "").length, true];
+    }
+    if (after.startsWith("//")) return [pos + 2, true];
   }
-  return rest.startsWith("//") ? scheme.length + 2 : null;
 }
 
-// Where the userinfo and every query value of a URL sit; anything else is kept
-// as written, so the masked result compares equal with the one Rust returns.
-// It takes the widest reading URL parsers give: leading control characters and
-// spaces are skipped, a tab or line break anywhere is dropped, a special scheme
+// The value of each key=value pair of a query or fragment in [from, to).
+function pairValues(value: string, from: number, to: number, secrets: Span[]): void {
+  let pos = from;
+  for (const pair of value.slice(from, to).split("&")) {
+    const eq = pair.indexOf("=");
+    if (eq !== -1 && eq + 1 < pair.length) secrets.push([pos + eq + 1, pos + pair.length]);
+    pos += pair.length + 1;
+  }
+}
+
+// Where the userinfo and every query or fragment value of a URL sit; anything
+// else is kept as written, so the masked result compares equal with the one
+// Rust returns. It takes the widest reading URL parsers give: a scheme may nest
+// (jdbc:mysql://), a query or fragment counts without an authority too,
+// leading control characters and spaces are skipped, a tab or line break anywhere is dropped, a special scheme
 // needs no slashes and takes \ for them, and the userinfo runs to the last @
 // before the first /, ? or #, a \ included. So \rhttps://u:p@h,
 // ht\ttps://u:p@h, https:\\u:p@h and https://u:p\ss@h all mask. The ranges
@@ -248,25 +266,19 @@ function urlSecrets(value: string): Span[] {
 }
 
 function parsedUrlSecrets(value: string): Span[] {
-  const start = authorityStart(value);
-  if (start === null) return [];
-  const found = value.slice(start).search(/[/?#]/);
+  const parsed = urlStart(value);
+  if (parsed === null) return [];
+  const [start, authority] = parsed;
+  const found = authority ? value.slice(start).search(/[/?#]/) : 0;
   const end = found === -1 ? value.length : start + found;
   const secrets: Span[] = [];
   const at = value.slice(start, end).lastIndexOf("@");
   if (at !== -1) secrets.push([start, start + at]);
-  const rest = value.slice(end);
-  const q = rest.indexOf("?");
-  const hash = rest.indexOf("#");
-  if (q !== -1 && (hash === -1 || q < hash)) {
-    const stop = hash === -1 ? rest.length : hash;
-    let pos = end + q + 1;
-    for (const pair of rest.slice(q + 1, stop).split("&")) {
-      const eq = pair.indexOf("=");
-      if (eq !== -1 && eq + 1 < pair.length) secrets.push([pos + eq + 1, pos + pair.length]);
-      pos += pair.length + 1;
-    }
-  }
+  const hashAt = value.indexOf("#", end);
+  const hash = hashAt === -1 ? value.length : hashAt;
+  const q = value.slice(end, hash).indexOf("?");
+  if (q !== -1) pairValues(value, end + q + 1, hash, secrets);
+  if (hash < value.length) pairValues(value, hash + 1, value.length, secrets);
   return secrets;
 }
 
@@ -285,8 +297,14 @@ function shifted(spans: Span[], by: number): Span[] {
   return spans.map(([start, end]) => [start + by, end + by]);
 }
 
-export function maskUrl(value: string): string {
-  return masked(value, urlSecrets(value));
+// Each non-empty masked value is added to found, as in mask_url_into.
+export function maskUrl(value: string, found: string[] = []): string {
+  return maskedInto(value, urlSecrets(value), found);
+}
+
+function maskedInto(value: string, secrets: Span[], found: string[]): string {
+  for (const [start, end] of secrets) if (start < end) found.push(value.slice(start, end));
+  return masked(value, secrets);
 }
 
 function isHeaderFlag(arg: string): boolean {
@@ -368,8 +386,8 @@ function argsSecrets(args: [string, boolean][]): Span[][] {
   });
 }
 
-export function maskArgs(args: string[]): string[] {
-  return argsSecrets(args.map((arg) => [arg, arg.startsWith("-")])).map((secrets, i) => masked(args[i], secrets));
+export function maskArgs(args: string[], found: string[] = []): string[] {
+  return argsSecrets(args.map((arg) => [arg, arg.startsWith("-")])).map((secrets, i) => maskedInto(args[i], secrets, found));
 }
 
 // A character of a command argument: where it starts in the argument's value,
@@ -561,13 +579,15 @@ function commandSecrets(args: CommandArg[]): Span[][] {
 // The command is kept as written, quotes, escapes and whitespace included; a
 // masked value is replaced by the mask once per quoted or unquoted run it was
 // written in, so "a"b masks as "••••"••••, and an empty one (the userinfo of
-// https://@h) gets the mask where it stands, as in maskArgs.
-// mask_command_into in commands/connectors.rs does the same.
-export function maskCommand(command: string): string {
+// https://@h) gets the mask where it stands, as in maskArgs. Each non-empty
+// masked value is added to found as the server would receive it, and to
+// written as the command spells it when that differs. mask_command_into in
+// commands/connectors.rs does the same.
+export function maskCommand(command: string, found: string[] = [], written: string[] = []): string {
   const args = splitCommand(command);
   const spans: Span[] = [];
   commandSecrets(args).forEach((secrets, n) => {
-    const { chars } = args[n];
+    const { chars, value } = args[n];
     let k = 0;
     for (const [start, end] of secrets) {
       while (k < chars.length && chars[k].at < start) k++;
@@ -576,12 +596,16 @@ export function maskCommand(command: string): string {
         if (at !== null) spans.push([at, at]);
         continue;
       }
+      found.push(value.slice(start, end));
+      const sourceStart = chars[k].source[0];
       let run: number | null = null;
       for (; k < chars.length && chars[k].at < end; k++) {
         if (run === chars[k].run) spans[spans.length - 1][1] = chars[k].source[1];
         else spans.push([...chars[k].source]);
         run = chars[k].run;
       }
+      const source = command.slice(sourceStart, chars[k - 1].source[1]);
+      if (source !== value.slice(start, end)) written.push(source);
     }
   });
   return masked(command, spans);

@@ -219,5 +219,13 @@
   { "url": "ws://u:p\\x@h", "secret": "u:p\\x" },
   { "args": ["srv", "ws://u:p\\x@h"], "secret": "u:p\\x" },
   { "url": "HTTPS://u\\:p@h", "secret": "u\\:p" },
-  { "args": ["srv", "HTTPS://u\\:p@h"], "secret": "u\\:p" }
+  { "args": ["srv", "HTTPS://u\\:p@h"], "secret": "u\\:p" },
+  { "command": "node jdbc:postgresql://h/db?user=u&password=SNTNL", "secret": "SNTNL" },
+  { "command": "node 'jdbc:mysql://u:SNTNL@h/db'", "secret": "SNTNL" },
+  { "command": "node --url jdbc:mysql://u:SNTNL@h", "secret": "SNTNL" },
+  { "args": ["--url", "jdbc:sqlserver://u:SNTNL@h"], "secret": "SNTNL" },
+  { "url": "jdbc:mysql://u:SNTNL@h/db", "secret": "SNTNL" },
+  { "command": "node https://h#access_token=SNTNL", "secret": "SNTNL" },
+  { "command": "node https://h/p?x#y&token=SNTNL", "secret": "SNTNL" },
+  { "url": "https://h/cb#access_token=SNTNL", "secret": "SNTNL" }
 ]

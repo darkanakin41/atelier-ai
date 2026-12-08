@@ -500,17 +500,21 @@ MCP connectors (`src/commands/connectors.rs`, `src/commands/connector_secrets.rs
   `--header` or `-H`, attached as `--header=Name: value` or curl's
   `-HName: value`, or written in the same argument as the flag
   (`"--header Name: value"`), with spaces allowed before the colon; and
-  the userinfo and every query value of a URL, in an argument or in
-  `url`, read the widest way URL parsers read it: leading control
-  characters and spaces are skipped (`\rhttps://u:p@h`), a tab or line
-  break anywhere is dropped (`ht<TAB>tps://u:p@h`), the special schemes
-  `http`, `https`, `ws`, `wss`, `ftp` and `file` need no slashes and take
-  `\` for them (`https:u:p@h`, `https:\\u:p@h`), and the userinfo runs to
-  the last `@` before the first `/`, `?` or `#`, a `\` included
-  (`https://u:p\ss@h`). An empty userinfo (`https://@h`)
-  shows as `https://••••@h` but holds no credential. Only the flag name
-  before a space decides whether the next argument is a credential's
-  value, so `"--name mykey" srv` keeps `srv`.
+  the userinfo and every query and fragment value of a URL
+  (`?token=…`, `#access_token=…`), in an argument or in `url`, read the
+  widest way URL parsers read it: a scheme may nest (`jdbc:mysql://u:p@h`),
+  a query or fragment counts without an authority too (`mailto:a?x=1`),
+  leading control characters and spaces are skipped (`\rhttps://u:p@h`),
+  a tab or line break anywhere is dropped (`ht<TAB>tps://u:p@h`), the
+  special schemes `http`, `https`, `ws`, `wss`, `ftp` and `file` need no
+  slashes and take `\` for them (`https:u:p@h`, `https:\\u:p@h`), and the
+  userinfo runs to the last `@` before the first `/`, `?` or `#`, a `\`
+  included (`https://u:p\ss@h`). Strings with no scheme, such as
+  `u:p@h:5432` or `host=h;password=p`, are not read as URLs and stay as
+  written. An empty userinfo (`https://@h`) shows as `https://••••@h` but
+  holds no credential. Only the flag name before a space decides whether
+  the next argument is a credential's value, so `"--name mykey" srv`
+  keeps `srv`.
   The command is split into arguments as a shell would (`split_command`),
   without running one: a space, tab or newline outside quotes separates
   arguments, as for bash, so `--token a<NBSP>b` passes `a<NBSP>b` whole

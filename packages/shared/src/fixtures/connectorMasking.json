@@ -49,7 +49,8 @@
     { "in": ["srv", "https://deploy:s3cr\\et@git.example.com/repo"], "out": ["srv", "https://••••@git.example.com/repo"] },
     { "in": ["srv", "https://user:pa\\ss@db.example.com/"], "out": ["srv", "https://••••@db.example.com/"] },
     { "in": ["srv", "ws://u:p\\x@h"], "out": ["srv", "ws://••••@h"] },
-    { "in": ["srv", "HTTPS://u\\:p@h"], "out": ["srv", "HTTPS://••••@h"] }
+    { "in": ["srv", "HTTPS://u\\:p@h"], "out": ["srv", "HTTPS://••••@h"] },
+    { "in": ["--url", "jdbc:mysql://u:p@h"], "out": ["--url", "jdbc:mysql://••••@h"] }
   ],
   "urls": [
     { "in": "https://mcp.sentry.dev/mcp", "out": "https://mcp.sentry.dev/mcp" },
@@ -58,10 +59,12 @@
     { "in": "https://tok@a.dev", "out": "https://••••@a.dev" },
     { "in": "https://a.dev/mcp?token=abc&project=x", "out": "https://a.dev/mcp?token=••••&project=••••" },
     { "in": "https://a.dev/mcp?flag&empty=", "out": "https://a.dev/mcp?flag&empty=" },
-    { "in": "https://a.dev/mcp#a=b", "out": "https://a.dev/mcp#a=b" },
+    { "in": "https://a.dev/mcp#a=b", "out": "https://a.dev/mcp#a=••••" },
     { "in": "https://a.dev/p@th?x=1", "out": "https://a.dev/p@th?x=••••" },
     { "in": "https://a.dev/mcp?token=••••", "out": "https://a.dev/mcp?token=••••" },
     { "in": "not a url", "out": "not a url" },
+    { "in": "jdbc:sqlserver://u:p@h?x=1", "out": "jdbc:sqlserver://••••@h?x=••••" },
+    { "in": "https://h#access_token=t&state=s", "out": "https://h#access_token=••••&state=••••" },
     { "in": "https://u:p\\ss@h/x", "out": "https://••••@h/x" },
     { "in": "https://deploy:s3cr\\et@git.example.com/repo", "out": "https://••••@git.example.com/repo" },
     { "in": "https://user:pa\\ss@db.example.com/", "out": "https://••••@db.example.com/" },
@@ -200,11 +203,18 @@
     { "in": "node https:/u:pass1@h", "out": "node https:/••••@h" },
     { "in": "node 'https:\\\\u:pass1@h/x'", "out": "node 'https:\\\\••••@h/x'" },
     { "in": "node \"HTTPS:\\\\u:pass1@h?token=x\"", "out": "node \"HTTPS:\\\\••••@h?token=••••\"" },
-    { "in": "node localhost:8080 ftp:host/x mailto:a@b?x=1", "out": "node localhost:8080 ftp:host/x mailto:a@b?x=1" },
+    { "in": "node localhost:8080 ftp:host/x mailto:a@b?x=1", "out": "node localhost:8080 ftp:host/x mailto:a@b?x=••••" },
     { "in": "node srv 'https://deploy:s3cr\\et@git.example.com/repo'", "out": "node srv 'https://••••@git.example.com/repo'" },
     { "in": "node srv 'https://user:pa\\ss@db.example.com/'", "out": "node srv 'https://••••@db.example.com/'" },
     { "in": "node srv 'ws://u:p\\x@h'", "out": "node srv 'ws://••••@h'" },
     { "in": "node srv 'HTTPS://u\\:p@h'", "out": "node srv 'HTTPS://••••@h'" },
+    { "in": "node jdbc:postgresql://h/db?user=u&password=pw1", "out": "node jdbc:postgresql://h/db?user=••••&password=••••" },
+    { "in": "node 'jdbc:mysql://u:pw1@h/db'", "out": "node 'jdbc:mysql://••••@h/db'" },
+    { "in": "node --url jdbc:mysql://u:pw1@h", "out": "node --url jdbc:mysql://••••@h" },
+    { "in": "node https://h#access_token=pw1", "out": "node https://h#access_token=••••" },
+    { "in": "node https://h/p?x#y&token=pw1", "out": "node https://h/p?x#y&token=••••" },
+    { "in": "node mailto:a@b?token=pw1", "out": "node mailto:a@b?token=••••" },
+    { "in": "node localhost:8080 jdbc:h2:mem:db", "out": "node localhost:8080 jdbc:h2:mem:db" },
     { "in": "", "out": "" }
   ]
 }

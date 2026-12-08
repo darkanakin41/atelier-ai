@@ -842,24 +842,45 @@ fn is_credential_name(name: &str) -> bool {
 /// for `/` after the scheme.
 const SPECIAL_SCHEMES: [&str; 6] = ["http", "https", "ws", "wss", "ftp", "file"];
 
-fn authority_start(value: &str) -> Option<usize> {
-    let colon = value.find(':')?;
-    let scheme = &value[..colon];
-    let valid = scheme.chars().next().is_some_and(|c| c.is_ascii_alphabetic())
-        && scheme.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '.' | '-'));
-    if !valid {
-        return None;
+/// Where a URL's authority starts, after its scheme or nested schemes
+/// (`jdbc:mysql://`), and whether it has one; without one, where the rest
+/// starts (`mailto:a?x=1`).
+fn url_start(value: &str) -> Option<(usize, bool)> {
+    let mut pos = 0;
+    loop {
+        let rest = &value[pos..];
+        let len = rest.find(|c: char| !c.is_ascii_alphanumeric() && !matches!(c, '+' | '.' | '-')).unwrap_or(rest.len());
+        let scheme = &rest[..len];
+        if !scheme.starts_with(|c: char| c.is_ascii_alphabetic()) || !rest[len..].starts_with(':') {
+            return (pos > 0).then_some((pos, false));
+        }
+        pos += len + 1;
+        let after = &value[pos..];
+        if SPECIAL_SCHEMES.iter().any(|special| scheme.eq_ignore_ascii_case(special)) {
+            return Some((value.len() - after.trim_start_matches(['/', '\\']).len(), true));
+        }
+        if after.starts_with("//") {
+            return Some((pos + 2, true));
+        }
     }
-    let rest = &value[colon + 1..];
-    if SPECIAL_SCHEMES.iter().any(|special| scheme.eq_ignore_ascii_case(special)) {
-        return Some(value.len() - rest.trim_start_matches(['/', '\\']).len());
-    }
-    rest.starts_with("//").then_some(colon + 3)
 }
 
-/// Where the userinfo and every query value of a URL sit; anything else is
-/// kept as written, so the masked result compares equal across languages.
-/// It takes the widest reading URL parsers give: leading control
+/// The value of each `key=value` pair of a query or fragment in `span`.
+fn pair_values(value: &str, span: Range<usize>, secrets: &mut Vec<Range<usize>>) {
+    let mut at = span.start;
+    for pair in value[span].split('&') {
+        if let Some(eq) = pair.find('=').filter(|eq| eq + 1 < pair.len()) {
+            secrets.push(at + eq + 1..at + pair.len());
+        }
+        at += pair.len() + 1;
+    }
+}
+
+/// Where the userinfo and every query or fragment value of a URL sit;
+/// anything else is kept as written, so the masked result compares equal
+/// across languages. It takes the widest reading URL parsers give: a scheme
+/// may nest (`jdbc:mysql://`), a query or fragment counts without an
+/// authority too, leading control
 /// characters and spaces are skipped, a tab or line break anywhere is
 /// dropped, a special scheme needs no slashes and takes `\` for them, and
 /// the userinfo runs to the last `@` before the first `/`, `?` or `#`, a
@@ -881,20 +902,15 @@ fn url_secrets(value: &str) -> Vec<Range<usize>> {
 }
 
 fn parsed_url_secrets(value: &str) -> Vec<Range<usize>> {
-    let Some(start) = authority_start(value) else { return Vec::new() };
-    let end = value[start..].find(['/', '?', '#']).map_or(value.len(), |i| start + i);
+    let Some((start, authority)) = url_start(value) else { return Vec::new() };
+    let end = if authority { value[start..].find(['/', '?', '#']).map_or(value.len(), |i| start + i) } else { start };
     let mut secrets: Vec<Range<usize>> = value[start..end].rfind('@').map(|at| start..start + at).into_iter().collect();
-    let rest = &value[end..];
-    let query = rest.find('?').filter(|q| rest.find('#').is_none_or(|h| *q < h));
-    if let Some(q) = query {
-        let stop = rest.find('#').unwrap_or(rest.len());
-        let mut at = end + q + 1;
-        for pair in rest[q + 1..stop].split('&') {
-            if let Some(eq) = pair.find('=').filter(|eq| eq + 1 < pair.len()) {
-                secrets.push(at + eq + 1..at + pair.len());
-            }
-            at += pair.len() + 1;
-        }
+    let hash = value[end..].find('#').map_or(value.len(), |h| end + h);
+    if let Some(q) = value[end..hash].find('?') {
+        pair_values(value, end + q + 1..hash, &mut secrets);
+    }
+    if hash < value.len() {
+        pair_values(value, hash + 1..value.len(), &mut secrets);
     }
     secrets
 }

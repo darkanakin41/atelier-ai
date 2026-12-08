@@ -251,11 +251,20 @@ describe("masking", () => {
 });
 
 describe("the leak corpus the Rust side checks", () => {
-  it("masks the credential of every known leak spelling", () => {
+  it("masks and finds the credential of every known leak spelling", () => {
     for (const row of leaks as { command?: string; args?: string[]; url?: string; secret: string }[]) {
-      const shown = [maskCommand(row.command ?? ""), ...maskArgs(row.args ?? []), maskUrl(row.url ?? "")].join(" ");
+      const found: string[] = [];
+      const written: string[] = [];
+      const shown = [
+        maskCommand(row.command ?? "", found, written),
+        ...maskArgs(row.args ?? [], found),
+        maskUrl(row.url ?? "", found),
+      ].join(" ");
       expect(shown, JSON.stringify(row)).not.toContain(row.secret);
-      expect(shown, JSON.stringify(row)).toContain("••••");
+      expect(
+        [...found, ...written].some((value) => value.includes(row.secret)),
+        JSON.stringify(row),
+      ).toBe(true);
     }
   });
 });
