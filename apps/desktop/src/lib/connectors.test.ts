@@ -1,4 +1,5 @@
 import { describe, it, expect } from "vitest";
+import leaks from "../../../../packages/shared/src/fixtures/connectorLeaks.json";
 import masking from "../../../../packages/shared/src/fixtures/connectorMasking.json";
 import {
   connectorDiffers,
@@ -9,6 +10,9 @@ import {
   connectorTarget,
   emptyConnector,
   hasMaskedCredential,
+  maskArgs,
+  maskCommand,
+  maskUrl,
   normalizeConnectors,
   sameTarget,
   secretChanges,
@@ -242,6 +246,16 @@ describe("masking", () => {
     for (const { in: input, out } of masking.commands) {
       const def = { ...playwright, command: input };
       expect(connectorDiffers(def, installed(def, { command: out })), input).toEqual([]);
+    }
+  });
+});
+
+describe("the leak corpus the Rust side checks", () => {
+  it("masks the credential of every known leak spelling", () => {
+    for (const row of leaks as { command?: string; args?: string[]; url?: string; secret: string }[]) {
+      const shown = [maskCommand(row.command ?? ""), ...maskArgs(row.args ?? []), maskUrl(row.url ?? "")].join(" ");
+      expect(shown, JSON.stringify(row)).not.toContain(row.secret);
+      expect(shown, JSON.stringify(row)).toContain("••••");
     }
   });
 });

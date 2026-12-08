@@ -501,11 +501,13 @@ MCP connectors (`src/commands/connectors.rs`, `src/commands/connector_secrets.rs
   `-HName: value`, or written in the same argument as the flag
   (`"--header Name: value"`), with spaces allowed before the colon; and
   the userinfo and every query value of a URL, in an argument or in
-  `url`, read as a URL parser reads it: leading control characters and
-  spaces are skipped (`\rhttps://u:p@h`), a tab or line break anywhere is
-  dropped (`ht<TAB>tps://u:p@h`), and the special schemes `http`,
-  `https`, `ws`, `wss`, `ftp` and `file` need no slashes and take `\` for
-  `/` (`https:u:p@h`, `https:\\u:p@h`). An empty userinfo (`https://@h`)
+  `url`, read the widest way URL parsers read it: leading control
+  characters and spaces are skipped (`\rhttps://u:p@h`), a tab or line
+  break anywhere is dropped (`ht<TAB>tps://u:p@h`), the special schemes
+  `http`, `https`, `ws`, `wss`, `ftp` and `file` need no slashes and take
+  `\` for them (`https:u:p@h`, `https:\\u:p@h`), and the userinfo runs to
+  the last `@` before the first `/`, `?` or `#`, a `\` included
+  (`https://u:p\ss@h`). An empty userinfo (`https://@h`)
   shows as `https://••••@h` but holds no credential. Only the flag name
   before a space decides whether the next argument is a credential's
   value, so `"--name mykey" srv` keeps `srv`.
@@ -566,8 +568,11 @@ MCP connectors (`src/commands/connectors.rs`, `src/commands/connector_secrets.rs
   `mask_args` / `mask_url` / `mask_command` in Rust and `maskArgs` /
   `maskUrl` / `maskCommand` in `lib/connectors.ts` implement the same
   rules, and both check them against
-  `packages/shared/src/fixtures/connectorMasking.json`. A local
-  `.claude.json` that exists but cannot be read is an error for that
+  `packages/shared/src/fixtures/connectorMasking.json`. Both also check
+  `packages/shared/src/fixtures/connectorLeaks.json`, every spelling that
+  ever leaked, with its credential: it must not show, and Rust must find
+  it so a Legacy restore is refused. Add every new leak spelling there. A
+  local `.claude.json` that exists but cannot be read is an error for that
   account, not an account without connectors.
   `signedIn` is `true` or `false` from a non-empty `accessToken` in
   `mcpOAuth`, and `null` (unknown) when the credentials file is missing, as

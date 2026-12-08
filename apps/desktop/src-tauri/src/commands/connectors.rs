@@ -839,11 +839,10 @@ fn is_credential_name(name: &str) -> bool {
 }
 
 /// Schemes a URL parser reads with or without their slashes, and with `\`
-/// for `/`.
+/// for `/` after the scheme.
 const SPECIAL_SCHEMES: [&str; 6] = ["http", "https", "ws", "wss", "ftp", "file"];
 
-/// Where a URL's authority starts, and whether its scheme is special.
-fn authority_start(value: &str) -> Option<(usize, bool)> {
+fn authority_start(value: &str) -> Option<usize> {
     let colon = value.find(':')?;
     let scheme = &value[..colon];
     let valid = scheme.chars().next().is_some_and(|c| c.is_ascii_alphabetic())
@@ -853,18 +852,19 @@ fn authority_start(value: &str) -> Option<(usize, bool)> {
     }
     let rest = &value[colon + 1..];
     if SPECIAL_SCHEMES.iter().any(|special| scheme.eq_ignore_ascii_case(special)) {
-        return Some((value.len() - rest.trim_start_matches(['/', '\\']).len(), true));
+        return Some(value.len() - rest.trim_start_matches(['/', '\\']).len());
     }
-    rest.starts_with("//").then_some((colon + 3, false))
+    rest.starts_with("//").then_some(colon + 3)
 }
 
 /// Where the userinfo and every query value of a URL sit; anything else is
 /// kept as written, so the masked result compares equal across languages.
-/// It is read as a URL parser reads it: leading control characters and
-/// spaces are skipped, a tab or line break anywhere is dropped, and a
-/// special scheme needs no slashes and takes `\` for `/`, so
-/// `\rhttps://u:p@h`, `ht\ttps://u:p@h` and `https:\\u:p@h` are URLs too.
-/// The ranges point at `value` as written.
+/// It takes the widest reading URL parsers give: leading control
+/// characters and spaces are skipped, a tab or line break anywhere is
+/// dropped, a special scheme needs no slashes and takes `\` for them, and
+/// the userinfo runs to the last `@` before the first `/`, `?` or `#`, a
+/// `\` included. So `\rhttps://u:p@h`, `ht\ttps://u:p@h`, `https:\\u:p@h`
+/// and `https://u:p\ss@h` all mask. The ranges point at `value` as written.
 fn url_secrets(value: &str) -> Vec<Range<usize>> {
     let lead = value.len() - value.trim_start_matches(|c: char| c <= ' ').len();
     let mut url = String::with_capacity(value.len());
@@ -881,9 +881,8 @@ fn url_secrets(value: &str) -> Vec<Range<usize>> {
 }
 
 fn parsed_url_secrets(value: &str) -> Vec<Range<usize>> {
-    let Some((start, special)) = authority_start(value) else { return Vec::new() };
-    let stops: &[char] = if special { &['/', '?', '#', '\\'] } else { &['/', '?', '#'] };
-    let end = value[start..].find(stops).map_or(value.len(), |i| start + i);
+    let Some(start) = authority_start(value) else { return Vec::new() };
+    let end = value[start..].find(['/', '?', '#']).map_or(value.len(), |i| start + i);
     let mut secrets: Vec<Range<usize>> = value[start..end].rfind('@').map(|at| start..start + at).into_iter().collect();
     let rest = &value[end..];
     let query = rest.find('?').filter(|q| rest.find('#').is_none_or(|h| *q < h));
@@ -2034,76 +2033,44 @@ mod tests {
         assert!(err.contains("of a kind Atelier doesn't manage"));
     }
 
+    const LEAKS: &str = include_str!("../../../../../packages/shared/src/fixtures/connectorLeaks.json");
+
+    fn leak_rows() -> Vec<Value> {
+        serde_json::from_str(LEAKS).unwrap()
+    }
+
+    /// The entry a row of connectorLeaks.json stands for.
+    fn leak_entry(row: &Value) -> Value {
+        match row.get("url") {
+            Some(url) => json!({ "type": "http", "url": url }),
+            None => json!({ "command": row.get("command").cloned().unwrap_or(json!("npx")), "args": row.get("args").cloned().unwrap_or(json!([])) }),
+        }
+    }
+
     #[test]
     fn an_older_claude_refuses_a_replace_whose_command_arguments_or_url_hold_a_credential() {
-        for old in [
-            json!({ "command": "TOKEN=k-12345 node", "args": ["s.js"] }),
-            json!({ "command": "DEBUG=1 API_KEY=k-12345 node" }),
-            json!({ "command": "npx", "args": ["db-mcp", "--api-key", "k-12345"] }),
-            json!({ "command": "npx", "args": ["postgres://u:hunter2@db/app"] }),
-            json!({ "type": "http", "url": "https://old.dev/mcp?token=t-456" }),
-            json!({ "type": "sse", "url": "https://me:pw@old.dev/sse" }),
-            json!({ "command": "npx mcp-remote https://old.dev --header Authorization: Bearer k-12345" }),
-            json!({ "command": "node\t--token\nk-12345" }),
-            json!({ "command": "node s.js --header 'Authorization:k-12345'" }),
-            json!({ "command": "node --header='X-Api-Key:k-12345'" }),
-            json!({ "command": "node --header X-Trace:k-12345" }),
-            json!({ "command": "node -H'X-Trace:k-12345'" }),
-            json!({ "command": "node -H\" Authorization: Bearer k-12345\"" }),
-            json!({ "command": "node -Hk-12345" }),
-            json!({ "command": "node -H 127.0.0.1" }),
-            json!({ "command": "node -Hlocalhost:8080" }),
-            json!({ "command": "npx mcp-remote https://old.dev \"--header=Authorization: Bearer k-12345\"" }),
-            json!({ "command": "node '--header=Authorization:Bearer k-12345'" }),
-            json!({ "command": "node \"-HAuthorization: Bearer k-12345\"" }),
-            json!({ "command": "node \"--token=k-12345\"" }),
-            json!({ "command": "node \"--token\" k-12345" }),
-            json!({ "command": "node --header \"Authorization: Bearer -k-12345\"" }),
-            json!({ "command": "node -sH 'Authorization: Bearer k-12345'" }),
-            json!({ "command": "node --header \"Authorization: k-12345" }),
-            json!({ "command": "TOKEN=\"k-12345 b\" node" }),
-            json!({ "command": "TOKEN=k-12345\\ b node" }),
-            json!({ "command": "node --token\\ k-12345" }),
-            json!({ "command": "node \"--token k-12345\"" }),
-            json!({ "command": "node '--api-key k-12345'" }),
-            json!({ "command": "node --token \"-k-12345\"" }),
-            json!({ "command": "node --token '-k-12345'" }),
-            json!({ "command": "node --token \\-k-12345" }),
-            json!({ "command": "npx", "args": ["--token k-12345"] }),
-            json!({ "command": "node \\\n--token k-12345" }),
-            json!({ "command": "node -\\\nH 'Authorization: k-12345'" }),
-            json!({ "command": "API_\\\nKEY=k-12345 node" }),
-            json!({ "command": "node \"--header Authorization: Bearer k-12345\"" }),
-            json!({ "command": "node \"-sH Authorization: Bearer k-12345\"" }),
-            json!({ "command": "npx", "args": ["--header Authorization: Bearer k-12345"] }),
-            json!({ "command": "node $'--token' k-12345" }),
-            json!({ "command": "node $'\\x2d-token' k-12345" }),
-            json!({ "command": "node --token $'k-12345'" }),
-            json!({ "command": "node --header \"Authorization:\u{feff}k-12345\"" }),
-            json!({ "command": "node --header \"Authorization:\u{85}k-12345\"" }),
-            json!({ "command": "node --no-token \"-H\" \"Authorization: Bearer k-12345\"" }),
-            json!({ "command": "node --no-token \"--header\" Authorization: Bearer k-12345" }),
-            json!({ "command": "node $'\\U0000002d-token' k-12345" }),
-            json!({ "command": "node $'--to\\U0000006ben' k-12345" }),
-            json!({ "command": "node $\"--token\" k-12345" }),
-            json!({ "command": "node --token a\u{a0}k-12345" }),
-            json!({ "command": "node \rhttps://u:k-12345@h" }),
-            json!({ "command": "node $'\\e'https://u:k-12345@h" }),
-            json!({ "command": "npx", "args": ["\u{c}https://u:k-12345@h"] }),
-            json!({ "type": "http", "url": " https://u:k-12345@old.dev/mcp" }),
-            json!({ "command": "node $'a\\c' --token k-12345" }),
-            json!({ "command": "node $'\\c\\\\' --token k-12345" }),
-            json!({ "command": "node https:u:k-12345@h/x" }),
-            json!({ "command": "node \"ht\ttps://u:k-12345@h/x\"" }),
-            json!({ "command": "npx", "args": ["https:\\\\u:k-12345@h/x"] }),
-            json!({ "type": "http", "url": "https:/u:k-12345@old.dev/mcp" }),
-        ] {
-            let err = legacy_replace(old.clone()).unwrap_err();
-            assert!(err.contains("has a credential in its command, arguments or URL"), "{old}");
-            for secret in ["k-12345", "hunter2", "t-456", "pw"] {
-                assert!(!err.contains(secret), "{err}");
+        for row in leak_rows() {
+            let err = legacy_replace(leak_entry(&row)).unwrap_err();
+            assert!(err.contains("has a credential in its command, arguments or URL"), "{row}");
+            assert!(!err.contains(row["secret"].as_str().unwrap()), "{err}");
+        }
+    }
+
+    #[test]
+    fn no_known_leak_spelling_shows_its_credential_or_hides_it_from_the_restore() {
+        let mut leaks = Vec::new();
+        for row in leak_rows() {
+            let secret = row["secret"].as_str().unwrap();
+            let (mut found, mut written) = (Vec::new(), Vec::new());
+            let command = mask_command_into(row["command"].as_str().unwrap_or_default(), &mut found, &mut written);
+            let args = mask_args_into(&json_strings(row.get("args")), &mut found);
+            let url = mask_url_into(row["url"].as_str().unwrap_or_default(), &mut found);
+            let shown = [command, args.join(" "), url].join(" ");
+            if shown.contains(secret) || !found.iter().chain(&written).any(|value| value.contains(secret)) {
+                leaks.push(format!("{row} -> {shown:?} {found:?}"));
             }
         }
+        assert!(leaks.is_empty(), "{leaks:#?}");
     }
 
     #[test]

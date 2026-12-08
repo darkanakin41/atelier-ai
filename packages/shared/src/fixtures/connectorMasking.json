@@ -45,7 +45,11 @@
     { "in": [" https://u:p@h"], "out": [" https://••••@h"] },
     { "in": ["ht\ttps://u:pass1@h/x"], "out": ["ht\ttps://••••@h/x"] },
     { "in": ["https:u:pass1@h/x"], "out": ["https:••••@h/x"] },
-    { "in": ["https://h\\u:p@x"], "out": ["https://h\\u:p@x"] }
+    { "in": ["https://h\\u:p@x"], "out": ["https://••••@x"] },
+    { "in": ["srv", "https://deploy:s3cr\\et@git.example.com/repo"], "out": ["srv", "https://••••@git.example.com/repo"] },
+    { "in": ["srv", "https://user:pa\\ss@db.example.com/"], "out": ["srv", "https://••••@db.example.com/"] },
+    { "in": ["srv", "ws://u:p\\x@h"], "out": ["srv", "ws://••••@h"] },
+    { "in": ["srv", "HTTPS://u\\:p@h"], "out": ["srv", "HTTPS://••••@h"] }
   ],
   "urls": [
     { "in": "https://mcp.sentry.dev/mcp", "out": "https://mcp.sentry.dev/mcp" },
@@ -58,6 +62,11 @@
     { "in": "https://a.dev/p@th?x=1", "out": "https://a.dev/p@th?x=••••" },
     { "in": "https://a.dev/mcp?token=••••", "out": "https://a.dev/mcp?token=••••" },
     { "in": "not a url", "out": "not a url" },
+    { "in": "https://u:p\\ss@h/x", "out": "https://••••@h/x" },
+    { "in": "https://deploy:s3cr\\et@git.example.com/repo", "out": "https://••••@git.example.com/repo" },
+    { "in": "https://user:pa\\ss@db.example.com/", "out": "https://••••@db.example.com/" },
+    { "in": "ws://u:p\\x@h", "out": "ws://••••@h" },
+    { "in": "HTTPS://u\\:p@h", "out": "HTTPS://••••@h" },
     { "in": "https:\\\\u:pass1@h/x", "out": "https:\\\\••••@h/x" },
     { "in": "ht\ntps://u:pass1@h/x?k=v", "out": "ht\ntps://••••@h/x?k=••••" },
     { "in": "wss:/u:p@h", "out": "wss:/••••@h" },
@@ -192,6 +201,10 @@
     { "in": "node 'https:\\\\u:pass1@h/x'", "out": "node 'https:\\\\••••@h/x'" },
     { "in": "node \"HTTPS:\\\\u:pass1@h?token=x\"", "out": "node \"HTTPS:\\\\••••@h?token=••••\"" },
     { "in": "node localhost:8080 ftp:host/x mailto:a@b?x=1", "out": "node localhost:8080 ftp:host/x mailto:a@b?x=1" },
+    { "in": "node srv 'https://deploy:s3cr\\et@git.example.com/repo'", "out": "node srv 'https://••••@git.example.com/repo'" },
+    { "in": "node srv 'https://user:pa\\ss@db.example.com/'", "out": "node srv 'https://••••@db.example.com/'" },
+    { "in": "node srv 'ws://u:p\\x@h'", "out": "node srv 'ws://••••@h'" },
+    { "in": "node srv 'HTTPS://u\\:p@h'", "out": "node srv 'HTTPS://••••@h'" },
     { "in": "", "out": "" }
   ]
 }

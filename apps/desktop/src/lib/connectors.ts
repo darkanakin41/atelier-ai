@@ -212,26 +212,28 @@ const TRAILING_SPACES = /[\s\u0085]+$/;
 // A [start, end) range of a string.
 type Span = [number, number];
 
-// Schemes a URL parser reads with or without their slashes, and with \ for /.
+// Schemes a URL parser reads with or without their slashes, and with \ for
+// them after the scheme.
 const SPECIAL_SCHEMES = ["http", "https", "ws", "wss", "ftp", "file"];
 
-// Where a URL's authority starts, and whether its scheme is special.
-function authorityStart(value: string): [number, boolean] | null {
+function authorityStart(value: string): number | null {
   const scheme = /^[A-Za-z][A-Za-z0-9+.-]*:/.exec(value)?.[0];
   if (scheme === undefined) return null;
   const rest = value.slice(scheme.length);
   if (SPECIAL_SCHEMES.includes(scheme.slice(0, -1).toLowerCase())) {
-    return [value.length - rest.replace(/^[/\\]+/, "").length, true];
+    return value.length - rest.replace(/^[/\\]+/, "").length;
   }
-  return rest.startsWith("//") ? [scheme.length + 2, false] : null;
+  return rest.startsWith("//") ? scheme.length + 2 : null;
 }
 
 // Where the userinfo and every query value of a URL sit; anything else is kept
 // as written, so the masked result compares equal with the one Rust returns.
-// It is read as a URL parser reads it: leading control characters and spaces
-// are skipped, a tab or line break anywhere is dropped, and a special scheme
-// needs no slashes and takes \ for /, so \rhttps://u:p@h, ht\ttps://u:p@h and
-// https:\\u:p@h are URLs too. The ranges point at value as written.
+// It takes the widest reading URL parsers give: leading control characters and
+// spaces are skipped, a tab or line break anywhere is dropped, a special scheme
+// needs no slashes and takes \ for them, and the userinfo runs to the last @
+// before the first /, ? or #, a \ included. So \rhttps://u:p@h,
+// ht\ttps://u:p@h, https:\\u:p@h and https://u:p\ss@h all mask. The ranges
+// point at value as written.
 function urlSecrets(value: string): Span[] {
   const lead = value.length - value.replace(/^[\x00-\x20]+/, "").length;
   let url = "";
@@ -246,10 +248,9 @@ function urlSecrets(value: string): Span[] {
 }
 
 function parsedUrlSecrets(value: string): Span[] {
-  const authority = authorityStart(value);
-  if (authority === null) return [];
-  const [start, special] = authority;
-  const found = value.slice(start).search(special ? /[/?#\\]/ : /[/?#]/);
+  const start = authorityStart(value);
+  if (start === null) return [];
+  const found = value.slice(start).search(/[/?#]/);
   const end = found === -1 ? value.length : start + found;
   const secrets: Span[] = [];
   const at = value.slice(start, end).lastIndexOf("@");
@@ -284,7 +285,7 @@ function shifted(spans: Span[], by: number): Span[] {
   return spans.map(([start, end]) => [start + by, end + by]);
 }
 
-function maskUrl(value: string): string {
+export function maskUrl(value: string): string {
   return masked(value, urlSecrets(value));
 }
 
@@ -367,7 +368,7 @@ function argsSecrets(args: [string, boolean][]): Span[][] {
   });
 }
 
-function maskArgs(args: string[]): string[] {
+export function maskArgs(args: string[]): string[] {
   return argsSecrets(args.map((arg) => [arg, arg.startsWith("-")])).map((secrets, i) => masked(args[i], secrets));
 }
 
@@ -562,7 +563,7 @@ function commandSecrets(args: CommandArg[]): Span[][] {
 // written in, so "a"b masks as "••••"••••, and an empty one (the userinfo of
 // https://@h) gets the mask where it stands, as in maskArgs.
 // mask_command_into in commands/connectors.rs does the same.
-function maskCommand(command: string): string {
+export function maskCommand(command: string): string {
   const args = splitCommand(command);
   const spans: Span[] = [];
   commandSecrets(args).forEach((secrets, n) => {
