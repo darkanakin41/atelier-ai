@@ -838,27 +838,52 @@ fn is_credential_name(name: &str) -> bool {
         || ["token", "secret", "passw", "credential", "bearer", "authorization", "cookie"].iter().any(|w| n.contains(w))
 }
 
-fn is_url_like(value: &str) -> bool {
-    let Some((scheme, _)) = value.split_once("://") else { return false };
-    scheme.chars().next().is_some_and(|c| c.is_ascii_alphabetic())
-        && scheme.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '.' | '-'))
+/// Schemes a URL parser reads with or without their slashes, and with `\`
+/// for `/`.
+const SPECIAL_SCHEMES: [&str; 6] = ["http", "https", "ws", "wss", "ftp", "file"];
+
+/// Where a URL's authority starts, and whether its scheme is special.
+fn authority_start(value: &str) -> Option<(usize, bool)> {
+    let colon = value.find(':')?;
+    let scheme = &value[..colon];
+    let valid = scheme.chars().next().is_some_and(|c| c.is_ascii_alphabetic())
+        && scheme.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '.' | '-'));
+    if !valid {
+        return None;
+    }
+    let rest = &value[colon + 1..];
+    if SPECIAL_SCHEMES.iter().any(|special| scheme.eq_ignore_ascii_case(special)) {
+        return Some((value.len() - rest.trim_start_matches(['/', '\\']).len(), true));
+    }
+    rest.starts_with("//").then_some((colon + 3, false))
 }
 
 /// Where the userinfo and every query value of a URL sit; anything else is
 /// kept as written, so the masked result compares equal across languages.
-/// Leading control characters and spaces are skipped, as a URL parser does,
-/// so `\rhttps://u:p@h` is still a URL.
+/// It is read as a URL parser reads it: leading control characters and
+/// spaces are skipped, a tab or line break anywhere is dropped, and a
+/// special scheme needs no slashes and takes `\` for `/`, so
+/// `\rhttps://u:p@h`, `ht\ttps://u:p@h` and `https:\\u:p@h` are URLs too.
+/// The ranges point at `value` as written.
 fn url_secrets(value: &str) -> Vec<Range<usize>> {
-    let url = value.trim_start_matches(|c: char| c <= ' ');
-    shifted(trimmed_url_secrets(url), value.len() - url.len())
+    let lead = value.len() - value.trim_start_matches(|c: char| c <= ' ').len();
+    let mut url = String::with_capacity(value.len());
+    let mut at = Vec::with_capacity(value.len() + 1);
+    for (i, c) in value[lead..].char_indices().filter(|(_, c)| !matches!(c, '\t' | '\n' | '\r')) {
+        at.extend((0..c.len_utf8()).map(|k| lead + i + k));
+        url.push(c);
+    }
+    at.push(value.len());
+    parsed_url_secrets(&url)
+        .into_iter()
+        .map(|secret| if secret.is_empty() { at[secret.start]..at[secret.start] } else { at[secret.start]..at[secret.end - 1] + 1 })
+        .collect()
 }
 
-fn trimmed_url_secrets(value: &str) -> Vec<Range<usize>> {
-    if !is_url_like(value) {
-        return Vec::new();
-    }
-    let start = value.find("://").unwrap_or_default() + 3;
-    let end = value[start..].find(['/', '?', '#']).map_or(value.len(), |i| start + i);
+fn parsed_url_secrets(value: &str) -> Vec<Range<usize>> {
+    let Some((start, special)) = authority_start(value) else { return Vec::new() };
+    let stops: &[char] = if special { &['/', '?', '#', '\\'] } else { &['/', '?', '#'] };
+    let end = value[start..].find(stops).map_or(value.len(), |i| start + i);
     let mut secrets: Vec<Range<usize>> = value[start..end].rfind('@').map(|at| start..start + at).into_iter().collect();
     let rest = &value[end..];
     let query = rest.find('?').filter(|q| rest.find('#').is_none_or(|h| *q < h));
@@ -1052,7 +1077,10 @@ enum Quote {
 
 /// The character an escape inside `$'...'` stands for, and how many
 /// characters it takes after the backslash. Unknown escapes stay as written,
-/// and a code point no `char` can hold reads as U+FFFD.
+/// and a code point no `char` can hold reads as U+FFFD. As bash pairs each
+/// backslash with the next character before decoding, `\c` before a quote
+/// or a lone backslash stays as written, so the quote still closes, and
+/// `\c\\` is one escape.
 fn ansi_c_escape(after: &[(usize, char)]) -> Option<(char, usize)> {
     let first = after.first()?.1;
     let simple = match first {
@@ -1072,9 +1100,15 @@ fn ansi_c_escape(after: &[(usize, char)]) -> Option<(char, usize)> {
         return Some((c, 1));
     }
     if first == 'c' {
-        let control = after.get(1).map(|(_, c)| *c).filter(char::is_ascii)?;
-        let code = if control == '?' { 0x7f } else { control.to_ascii_uppercase() as u8 & 0x1f };
-        return Some((char::from(code), 2));
+        let rest: Vec<char> = after.iter().skip(1).take(2).map(|(_, c)| *c).collect();
+        return match rest[..] {
+            ['\\', '\\', ..] => Some(('\u{1c}', 3)),
+            [control, ..] if control.is_ascii() && !matches!(control, '\'' | '\\') => {
+                let code = if control == '?' { 0x7f } else { control.to_ascii_uppercase() as u8 & 0x1f };
+                Some((char::from(code), 2))
+            }
+            _ => None,
+        };
     }
     let (radix, max, skip) = match first {
         'x' => (16, 2, 1),
@@ -2057,6 +2091,12 @@ mod tests {
             json!({ "command": "node $'\\e'https://u:k-12345@h" }),
             json!({ "command": "npx", "args": ["\u{c}https://u:k-12345@h"] }),
             json!({ "type": "http", "url": " https://u:k-12345@old.dev/mcp" }),
+            json!({ "command": "node $'a\\c' --token k-12345" }),
+            json!({ "command": "node $'\\c\\\\' --token k-12345" }),
+            json!({ "command": "node https:u:k-12345@h/x" }),
+            json!({ "command": "node \"ht\ttps://u:k-12345@h/x\"" }),
+            json!({ "command": "npx", "args": ["https:\\\\u:k-12345@h/x"] }),
+            json!({ "type": "http", "url": "https:/u:k-12345@old.dev/mcp" }),
         ] {
             let err = legacy_replace(old.clone()).unwrap_err();
             assert!(err.contains("has a credential in its command, arguments or URL"), "{old}");
@@ -2212,6 +2252,9 @@ mod tests {
         let mut found = Vec::new();
         mask_command_into("node --token $'a\\a\\b\\e\\E\\f\\v\\?\\cA\\c?\\ch'", &mut found, &mut Vec::new());
         assert_eq!(found, vec!["a\u{7}\u{8}\u{1b}\u{1b}\u{c}\u{b}?\u{1}\u{7f}\u{8}"]);
+        let mut found = Vec::new();
+        mask_command_into("node --token $'\\c\\\\a' --api-key $'a\\c' x", &mut found, &mut Vec::new());
+        assert_eq!(found, vec!["\u{1c}a", "a\\c"]);
     }
 
     #[cfg(unix)]

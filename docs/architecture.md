@@ -501,8 +501,11 @@ MCP connectors (`src/commands/connectors.rs`, `src/commands/connector_secrets.rs
   `-HName: value`, or written in the same argument as the flag
   (`"--header Name: value"`), with spaces allowed before the colon; and
   the userinfo and every query value of a URL, in an argument or in
-  `url`, after any leading control characters and spaces, which a URL
-  parser skips too (`\rhttps://u:p@h`). An empty userinfo (`https://@h`)
+  `url`, read as a URL parser reads it: leading control characters and
+  spaces are skipped (`\rhttps://u:p@h`), a tab or line break anywhere is
+  dropped (`ht<TAB>tps://u:p@h`), and the special schemes `http`,
+  `https`, `ws`, `wss`, `ftp` and `file` need no slashes and take `\` for
+  `/` (`https:u:p@h`, `https:\\u:p@h`). An empty userinfo (`https://@h`)
   shows as `https://••••@h` but holds no credential. Only the flag name
   before a space decides whether the next argument is a credential's
   value, so `"--name mykey" srv` keeps `srv`.
@@ -513,11 +516,13 @@ MCP connectors (`src/commands/connectors.rs`, `src/commands/connector_secrets.rs
   written as one argument use all Unicode spaces); `'...'` is literal;
   `"..."` and `$"..."` take the escapes `\"`, `\\`, `\$` and `` \` ``;
   `$'...'` takes bash's escapes `\\`, `\'`, `\"`, `\?`, `\a`, `\b`, `\e`,
-  `\E`, `\f`, `\n`, `\r`, `\t`, `\v`, `\cX` (control-X), `\xHH`, `\uHHHH`,
-  `\UHHHHHHHH` and octal `\NNN` (a code point past U+10FFFF or a surrogate
-  reads as U+FFFD), and keeps any other escape as written; a backslash
-  outside quotes escapes the next character; a backslash before a line
-  break, outside quotes or in `"..."`, joins the two lines; and parts
+  `\E`, `\f`, `\n`, `\r`, `\t`, `\v`, `\cX` (control-X, with `\c\\` as one
+  escape), `\xHH`, `\uHHHH`, `\UHHHHHHHH` and octal `\NNN` (a code point
+  past U+10FFFF or a surrogate reads as U+FFFD), and keeps any other
+  escape as written, `\c` before the closing quote included, since bash
+  pairs each backslash with the next character before it decodes; a
+  backslash outside quotes escapes the next character; a backslash before
+  a line break, outside quotes or in `"..."`, joins the two lines; and parts
   written side by side make one argument (`TOKEN="a b"` is one argument,
   `--token\ tok` too). An unterminated quote runs to the end of the
   command, so what follows it stays inside it. Each argument is then

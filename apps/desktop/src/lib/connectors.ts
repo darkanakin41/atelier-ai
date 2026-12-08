@@ -212,19 +212,44 @@ const TRAILING_SPACES = /[\s\u0085]+$/;
 // A [start, end) range of a string.
 type Span = [number, number];
 
-// Where the userinfo and every query value of a URL sit; anything else is kept
-// as written, so the masked result compares equal with the one Rust returns.
-// Leading control characters and spaces are skipped, as a URL parser does, so
-// \rhttps://u:p@h is still a URL.
-function urlSecrets(value: string): Span[] {
-  const url = value.replace(/^[\x00-\x20]+/, "");
-  return shifted(trimmedUrlSecrets(url), value.length - url.length);
+// Schemes a URL parser reads with or without their slashes, and with \ for /.
+const SPECIAL_SCHEMES = ["http", "https", "ws", "wss", "ftp", "file"];
+
+// Where a URL's authority starts, and whether its scheme is special.
+function authorityStart(value: string): [number, boolean] | null {
+  const scheme = /^[A-Za-z][A-Za-z0-9+.-]*:/.exec(value)?.[0];
+  if (scheme === undefined) return null;
+  const rest = value.slice(scheme.length);
+  if (SPECIAL_SCHEMES.includes(scheme.slice(0, -1).toLowerCase())) {
+    return [value.length - rest.replace(/^[/\\]+/, "").length, true];
+  }
+  return rest.startsWith("//") ? [scheme.length + 2, false] : null;
 }
 
-function trimmedUrlSecrets(value: string): Span[] {
-  if (!/^[A-Za-z][A-Za-z0-9+.-]*:\/\//.test(value)) return [];
-  const start = value.indexOf("://") + 3;
-  const found = value.slice(start).search(/[/?#]/);
+// Where the userinfo and every query value of a URL sit; anything else is kept
+// as written, so the masked result compares equal with the one Rust returns.
+// It is read as a URL parser reads it: leading control characters and spaces
+// are skipped, a tab or line break anywhere is dropped, and a special scheme
+// needs no slashes and takes \ for /, so \rhttps://u:p@h, ht\ttps://u:p@h and
+// https:\\u:p@h are URLs too. The ranges point at value as written.
+function urlSecrets(value: string): Span[] {
+  const lead = value.length - value.replace(/^[\x00-\x20]+/, "").length;
+  let url = "";
+  const at: number[] = [];
+  for (let i = lead; i < value.length; i++) {
+    if (value[i] === "\t" || value[i] === "\n" || value[i] === "\r") continue;
+    at.push(i);
+    url += value[i];
+  }
+  at.push(value.length);
+  return parsedUrlSecrets(url).map(([start, end]) => (start === end ? [at[start], at[start]] : [at[start], at[end - 1] + 1]));
+}
+
+function parsedUrlSecrets(value: string): Span[] {
+  const authority = authorityStart(value);
+  if (authority === null) return [];
+  const [start, special] = authority;
+  const found = value.slice(start).search(special ? /[/?#\\]/ : /[/?#]/);
   const end = found === -1 ? value.length : start + found;
   const secrets: Span[] = [];
   const at = value.slice(start, end).lastIndexOf("@");
@@ -373,7 +398,10 @@ const ANSI_C_ESCAPES = new Map([
 
 // The character an escape inside $'...' stands for, and how many characters
 // it takes after the backslash. Unknown escapes stay as written, and a code
-// point no Rust char can hold reads as U+FFFD.
+// point no Rust char can hold reads as U+FFFD. As bash pairs each backslash
+// with the next character before decoding, \c before a quote or a lone
+// backslash stays as written, so the quote still closes, and \c\\ is one
+// escape.
 function ansiCEscape(after: string[]): [string, number] | null {
   const first = after[0];
   if (first === undefined) return null;
@@ -381,7 +409,8 @@ function ansiCEscape(after: string[]): [string, number] | null {
   if (simple !== undefined) return [simple, 1];
   if (first === "c") {
     const control = after[1];
-    if (control === undefined || control.charCodeAt(0) >= 0x80) return null;
+    if (control === "\\" && after[2] === "\\") return ["\x1c", 3];
+    if (control === undefined || control === "'" || control === "\\" || control.charCodeAt(0) >= 0x80) return null;
     return [String.fromCharCode(control === "?" ? 0x7f : control.toUpperCase().charCodeAt(0) & 0x1f), 2];
   }
   const hex = first === "x" || first === "u" || first === "U";

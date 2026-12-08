@@ -42,7 +42,10 @@
     { "in": ["https://@h"], "out": ["https://••••@h"] },
     { "in": ["--name mykey", "srv"], "out": ["--name mykey", "srv"] },
     { "in": ["\fhttps://u:p@h/mcp"], "out": ["\fhttps://••••@h/mcp"] },
-    { "in": [" https://u:p@h"], "out": [" https://••••@h"] }
+    { "in": [" https://u:p@h"], "out": [" https://••••@h"] },
+    { "in": ["ht\ttps://u:pass1@h/x"], "out": ["ht\ttps://••••@h/x"] },
+    { "in": ["https:u:pass1@h/x"], "out": ["https:••••@h/x"] },
+    { "in": ["https://h\\u:p@x"], "out": ["https://h\\u:p@x"] }
   ],
   "urls": [
     { "in": "https://mcp.sentry.dev/mcp", "out": "https://mcp.sentry.dev/mcp" },
@@ -55,6 +58,9 @@
     { "in": "https://a.dev/p@th?x=1", "out": "https://a.dev/p@th?x=••••" },
     { "in": "https://a.dev/mcp?token=••••", "out": "https://a.dev/mcp?token=••••" },
     { "in": "not a url", "out": "not a url" },
+    { "in": "https:\\\\u:pass1@h/x", "out": "https:\\\\••••@h/x" },
+    { "in": "ht\ntps://u:pass1@h/x?k=v", "out": "ht\ntps://••••@h/x?k=••••" },
+    { "in": "wss:/u:p@h", "out": "wss:/••••@h" },
     { "in": "\u0001https://u:p@h", "out": "\u0001https://••••@h" },
     { "in": "", "out": "" }
   ],
@@ -176,6 +182,16 @@
     { "in": "node $'\\v\\f\\a\\b\\E'https://u:p@h", "out": "node $'\\v\\f\\a\\b\\E'https://••••@h" },
     { "in": "node $'\\x0bhttps://u:p@h'", "out": "node $'\\x0bhttps://••••@h'" },
     { "in": "node $'\\?'https://u:p@h", "out": "node $'\\?'https://u:p@h" },
+    { "in": "node $'a\\c' --token tokvalue1", "out": "node $'a\\c' --token ••••" },
+    { "in": "node $'\\c\\\\' --token tokvalue1", "out": "node $'\\c\\\\' --token ••••" },
+    { "in": "node --token $'\\c\\\\a'", "out": "node --token $'••••'" },
+    { "in": "node \"ht\ttps://u:pass1@h/x\"", "out": "node \"ht\ttps://••••@h/x\"" },
+    { "in": "node \"https://u:pa\nss1@h/x\"", "out": "node \"https://••••@h/x\"" },
+    { "in": "node https:u:pass1@h/x", "out": "node https:••••@h/x" },
+    { "in": "node https:/u:pass1@h", "out": "node https:/••••@h" },
+    { "in": "node 'https:\\\\u:pass1@h/x'", "out": "node 'https:\\\\••••@h/x'" },
+    { "in": "node \"HTTPS:\\\\u:pass1@h?token=x\"", "out": "node \"HTTPS:\\\\••••@h?token=••••\"" },
+    { "in": "node localhost:8080 ftp:host/x mailto:a@b?x=1", "out": "node localhost:8080 ftp:host/x mailto:a@b?x=1" },
     { "in": "", "out": "" }
   ]
 }
