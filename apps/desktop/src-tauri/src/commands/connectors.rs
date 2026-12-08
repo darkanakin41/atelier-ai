@@ -18,6 +18,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
 use std::collections::{HashMap, HashSet};
+use std::ops::Range;
 use std::process::Command;
 use std::time::Duration;
 use tauri::{AppHandle, Emitter};
@@ -835,44 +836,54 @@ fn is_url_like(value: &str) -> bool {
         && scheme.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '.' | '-'))
 }
 
-/// Masks the userinfo and every query value of a URL; anything else is kept
-/// as written, so the result compares equal across languages. Each masked
-/// value is added to `found`.
-fn mask_url_into(value: &str, found: &mut Vec<String>) -> String {
+/// Where the userinfo and every query value of a URL sit; anything else is
+/// kept as written, so the masked result compares equal across languages.
+fn url_secrets(value: &str) -> Vec<Range<usize>> {
     if !is_url_like(value) {
-        return value.to_string();
+        return Vec::new();
     }
     let start = value.find("://").unwrap_or_default() + 3;
     let end = value[start..].find(['/', '?', '#']).map_or(value.len(), |i| start + i);
-    let authority = &value[start..end];
-    let authority = match authority.rfind('@') {
-        Some(at) => {
-            found.push(authority[..at].to_string());
-            format!("{REDACTED}{}", &authority[at..])
-        }
-        None => authority.to_string(),
-    };
+    let mut secrets: Vec<Range<usize>> = value[start..end].rfind('@').map(|at| start..start + at).into_iter().collect();
     let rest = &value[end..];
     let query = rest.find('?').filter(|q| rest.find('#').is_none_or(|h| *q < h));
-    let rest = match query {
-        Some(q) => {
-            let stop = rest.find('#').unwrap_or(rest.len());
-            let masked = rest[q + 1..stop]
-                .split('&')
-                .map(|p| match p.find('=') {
-                    Some(eq) if eq + 1 < p.len() => {
-                        found.push(p[eq + 1..].to_string());
-                        format!("{}{REDACTED}", &p[..=eq])
-                    }
-                    _ => p.to_string(),
-                })
-                .collect::<Vec<_>>()
-                .join("&");
-            format!("{}{masked}{}", &rest[..=q], &rest[stop..])
+    if let Some(q) = query {
+        let stop = rest.find('#').unwrap_or(rest.len());
+        let mut at = end + q + 1;
+        for pair in rest[q + 1..stop].split('&') {
+            if let Some(eq) = pair.find('=').filter(|eq| eq + 1 < pair.len()) {
+                secrets.push(at + eq + 1..at + pair.len());
+            }
+            at += pair.len() + 1;
         }
-        None => rest.to_string(),
-    };
-    format!("{}{authority}{rest}", &value[..start])
+    }
+    secrets
+}
+
+/// `text` with each of `spans`, in order, replaced by the mask.
+fn masked(text: &str, spans: &[Range<usize>]) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut last = 0;
+    for span in spans {
+        out.push_str(&text[last..span.start]);
+        out.push_str(REDACTED);
+        last = span.end;
+    }
+    out.push_str(&text[last..]);
+    out
+}
+
+fn masked_into(value: &str, secrets: &[Range<usize>], found: &mut Vec<String>) -> String {
+    found.extend(secrets.iter().map(|secret| value[secret.clone()].to_string()));
+    masked(value, secrets)
+}
+
+fn shifted(secrets: impl IntoIterator<Item = Range<usize>>, by: usize) -> Vec<Range<usize>> {
+    secrets.into_iter().map(|secret| secret.start + by..secret.end + by).collect()
+}
+
+fn mask_url_into(value: &str, found: &mut Vec<String>) -> String {
+    masked_into(value, &url_secrets(value), found)
 }
 
 fn mask_url(value: &str) -> String {
@@ -892,63 +903,84 @@ fn attached_header(arg: &str) -> Option<&str> {
     arg.strip_prefix("-H").filter(|header| is_header(header))
 }
 
-/// `Name: value`, its value masked when the name is credential-like. Spaces
-/// before the colon are kept as written.
-fn mask_header_into(header: &str, found: &mut Vec<String>) -> String {
-    let Some((name, rest)) = header.split_once(':') else { return header.to_string() };
+/// The value of `Name: value`, past the first colon and the spaces after it.
+fn header_value(header: &str) -> Option<Range<usize>> {
+    let (_, rest) = header.split_once(':')?;
     let value = rest.trim_start();
-    if !is_header(header) || !is_credential_name(name) || value.trim().is_empty() {
-        return header.to_string();
-    }
-    found.push(value.to_string());
-    format!("{name}:{}{REDACTED}", &rest[..rest.len() - value.len()])
+    (!value.trim().is_empty()).then(|| header.len() - value.len()..header.len())
 }
 
-fn mask_arg_into(arg: &str, found: &mut Vec<String>) -> String {
+/// The value of `Name: value` when the name is credential-like. Spaces
+/// before the colon are allowed.
+fn header_secret(header: &str) -> Option<Range<usize>> {
+    let credential = header.split_once(':').is_some_and(|(name, _)| is_credential_name(name));
+    if is_header(header) && credential {
+        header_value(header)
+    } else {
+        None
+    }
+}
+
+/// The value of a credential-named flag written in the same argument after
+/// a space, as in `--token tok`.
+fn spaced_flag_value(arg: &str) -> Option<Range<usize>> {
+    let (name, rest) = arg.split_once(is_command_space)?;
+    let value = rest.trim_start_matches(is_command_space);
+    let credential = name.starts_with('-') && !name.contains('=') && is_credential_name(name);
+    (credential && !value.is_empty()).then(|| arg.len() - value.len()..arg.len())
+}
+
+fn arg_secrets(arg: &str) -> Vec<Range<usize>> {
     if let Some(header) = attached_header(arg) {
-        return format!("-H{}", mask_header_into(header, found));
+        return shifted(header_secret(header), 2);
+    }
+    if let Some(value) = spaced_flag_value(arg) {
+        return vec![value];
     }
     if let Some((name, value)) = arg.split_once('=') {
         if !name.is_empty() && name.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | '-')) {
-            let value = if is_header_flag(name) {
-                mask_header_into(value, found)
+            let secrets = if is_header_flag(name) {
+                header_secret(value).into_iter().collect()
             } else if is_credential_name(name) && !value.is_empty() {
-                found.push(value.to_string());
-                REDACTED.to_string()
+                vec![0..value.len()]
             } else {
-                mask_url_into(value, found)
+                url_secrets(value)
             };
-            return format!("{name}={value}");
+            return shifted(secrets, name.len() + 1);
         }
     }
-    mask_url_into(arg, found)
+    url_secrets(arg)
 }
 
-/// Masks what looks like a credential in a server's arguments: the value of a
+/// Where a credential sits in each of a server's arguments: the value of a
 /// credential-named `--flag=value`, `--flag value` or `NAME=value`, of a
 /// credential-named header after `--header` or `-H` or attached as
-/// `-HName: value`, and the userinfo and query values of a URL. Each masked value is added to `found`.
-fn mask_args_into(args: &[String], found: &mut Vec<String>) -> Vec<String> {
-    let mut masked = Vec::with_capacity(args.len());
-    let mut mask_next = false;
-    let mut header_next = false;
-    for arg in args {
-        let (secret, header) = (std::mem::take(&mut mask_next), std::mem::take(&mut header_next));
-        if !arg.starts_with('-') && (secret || header) {
-            if secret {
-                found.push(arg.clone());
-                masked.push(REDACTED.to_string());
-            } else {
-                masked.push(mask_header_into(arg, found));
+/// `-HName: value`, and the userinfo and query values of a URL. Each
+/// argument comes with whether it is a flag, which ends a `--flag value`
+/// before its value.
+fn args_secrets<'a>(args: impl IntoIterator<Item = (&'a str, bool)>) -> Vec<Vec<Range<usize>>> {
+    let (mut mask_next, mut header_next) = (false, false);
+    args.into_iter()
+        .map(|(arg, flag)| {
+            let (secret, header) = (std::mem::take(&mut mask_next), std::mem::take(&mut header_next));
+            if !flag && secret {
+                return vec![0..arg.len()];
             }
-            continue;
-        }
-        mask_next =
-            arg.starts_with('-') && !arg.contains('=') && attached_header(arg).is_none() && is_credential_name(arg);
-        header_next = is_header_flag(arg);
-        masked.push(mask_arg_into(arg, found));
-    }
-    masked
+            if !flag && header {
+                return header_secret(arg).into_iter().collect();
+            }
+            mask_next =
+                arg.starts_with('-') && !arg.contains('=') && attached_header(arg).is_none() && is_credential_name(arg);
+            header_next = is_header_flag(arg);
+            arg_secrets(arg)
+        })
+        .collect()
+}
+
+/// Masks what `args_secrets` finds; each masked value is added to `found`.
+fn mask_args_into(args: &[String], found: &mut Vec<String>) -> Vec<String> {
+    let secrets = args_secrets(args.iter().map(|arg| (arg.as_str(), arg.starts_with('-'))));
+    args.iter().zip(secrets).map(|(arg, secrets)| masked_into(arg, &secrets, found)).collect()
 }
 
 /// Rust and JavaScript disagree on two whitespace characters; counting both
@@ -957,90 +989,158 @@ fn is_command_space(c: char) -> bool {
     c.is_whitespace() || c == '\u{feff}'
 }
 
-fn is_quote(c: char) -> bool {
-    c == '\'' || c == '"'
+/// A character of a command argument: where it starts in the argument's
+/// value, the text it was written as in the command (two characters for an
+/// escape), the quoted or unquoted run it was written in, and whether a
+/// quote or a backslash protects it.
+struct CommandChar {
+    at: usize,
+    source: Range<usize>,
+    run: usize,
+    quoted: bool,
 }
 
-/// A command's credential as output would echo it: without the quotes the
-/// shell strips.
-fn push_unquoted(found: &mut Vec<String>, value: &str) {
-    let value = value.trim_matches(is_quote);
-    if !value.is_empty() {
-        found.push(value.to_string());
+#[derive(Default)]
+struct CommandArg {
+    value: String,
+    chars: Vec<CommandChar>,
+}
+
+impl CommandArg {
+    fn push(&mut self, c: char, source: Range<usize>, run: usize, quoted: bool) {
+        self.chars.push(CommandChar { at: self.value.len(), source, run, quoted });
+        self.value.push(c);
+    }
+
+    /// Starts with a `-` that no quote or backslash protects.
+    fn is_flag(&self) -> bool {
+        self.chars.first().is_some_and(|c| !c.quoted) && self.value.starts_with('-')
     }
 }
 
-/// The header word of a command, whatever its name: the value after the
-/// first colon is masked, or the whole word when it has no colon. Quotes
-/// around the word stay as written.
-fn mask_command_header_into(header: &str, found: &mut Vec<String>) -> String {
-    let core = header.trim_matches(is_quote);
-    let secret = core.split_once(':').map_or(core, |(_, value)| value);
-    if secret.is_empty() {
-        return header.to_string();
-    }
-    let trail = &header[header.trim_end_matches(is_quote).len()..];
-    push_unquoted(found, secret);
-    format!("{}{REDACTED}{trail}", &header[..header.len() - trail.len() - secret.len()])
-}
-
-/// `--header=Name: value`, or `-H` with anything attached, its header
-/// masked. Failing closed, `-H<rest>` counts as a header whatever `rest`
-/// is: `-H" Authorization: Bearer tok"` splits into words whose first holds
-/// no header.
-fn mask_attached_command_header_into(word: &str, found: &mut Vec<String>) -> Option<String> {
-    if let Some((flag, header)) = word.split_once('=').filter(|(flag, _)| is_header_flag(flag)) {
-        return Some(format!("{flag}={}", mask_command_header_into(header, found)));
-    }
-    word.strip_prefix("-H")
-        .filter(|header| !header.is_empty())
-        .map(|header| format!("-H{}", mask_command_header_into(header, found)))
-}
-
-/// A stdio command lands on argv like an argument, and may be written as
-/// `TOKEN=x node`: each word is masked as an argument, and the whitespace
-/// between words is kept as written. A header value may hold spaces
-/// (`--header Authorization: Bearer tok`), so the header's value is masked
-/// whatever its name, and so is every word after it up to the next word
-/// starting with `-`: the split can't tell where the header ends, and a
-/// credential must not escape. `maskCommand` in lib/connectors.ts does the
-/// same.
-fn mask_command_into(command: &str, found: &mut Vec<String>) -> String {
-    let mut parts: Vec<&str> = Vec::new();
-    let (mut start, mut prev_space) = (0, false);
-    for (i, c) in command.char_indices() {
-        let space = is_command_space(c);
-        if i > 0 && space != prev_space {
-            parts.push(&command[start..i]);
-            start = i;
-        }
-        prev_space = space;
-    }
-    if !command.is_empty() {
-        parts.push(&command[start..]);
-    }
-    let is_word = |part: &str| !part.starts_with(is_command_space);
-    let words: Vec<String> = parts.iter().filter(|p| is_word(p)).map(|w| w.to_string()).collect();
-    let mut masked = mask_args_into(&words, found);
-    let (mut header_next, mut in_header) = (false, false);
-    for (word, out) in words.iter().zip(masked.iter_mut()) {
-        if word.starts_with('-') {
-            header_next = is_header_flag(word);
-            let attached = mask_attached_command_header_into(word, found);
-            in_header = attached.is_some();
-            if let Some(attached) = attached {
-                *out = attached;
+/// Splits a command into arguments as a POSIX shell does, without expanding
+/// `$`: whitespace outside quotes separates arguments, `'...'` is literal,
+/// `"..."` takes the escapes `\"`, `\\`, `\$` and `` \` ``, a backslash
+/// outside quotes escapes the next character, and parts written side by side
+/// make one argument. An unterminated quote runs to the end of the command.
+fn split_command(command: &str) -> Vec<CommandArg> {
+    let mut args = Vec::new();
+    let mut arg: Option<CommandArg> = None;
+    let (mut quote, mut run) = (None, 0);
+    let mut chars = command.char_indices().peekable();
+    while let Some((i, c)) = chars.next() {
+        match quote {
+            None if is_command_space(c) => {
+                args.extend(arg.take());
+                continue;
             }
-        } else if std::mem::take(&mut header_next) {
+            None if c == '\'' || c == '"' => {
+                quote = Some(c);
+                run += 1;
+                arg.get_or_insert_with(CommandArg::default);
+                continue;
+            }
+            Some(q) if c == q => {
+                quote = None;
+                run += 1;
+                continue;
+            }
+            _ => {}
+        }
+        let escapes = c == '\\'
+            && match quote {
+                None => chars.peek().is_some(),
+                Some('"') => chars.peek().is_some_and(|(_, next)| matches!(next, '"' | '\\' | '$' | '`')),
+                _ => false,
+            };
+        let (c, end, quoted) = match escapes.then(|| chars.next()).flatten() {
+            Some((j, escaped)) => (escaped, j + escaped.len_utf8(), true),
+            None => (c, i + c.len_utf8(), quote.is_some()),
+        };
+        arg.get_or_insert_with(CommandArg::default).push(c, i..end, run, quoted);
+    }
+    args.extend(arg);
+    args
+}
+
+/// `--header`, `-H`, or short flags ending in `H`, such as `-sH`.
+fn is_command_header_flag(arg: &str) -> bool {
+    arg == "--header"
+        || arg.strip_prefix('-').is_some_and(|flags| flags.ends_with('H') && flags.chars().all(|c| c.is_ascii_alphabetic()))
+}
+
+/// The header attached to `--header=`, `-H=` or `-H`, and where it starts.
+/// Failing closed, anything attached to `-H` counts.
+fn attached_command_header(arg: &str) -> Option<(usize, &str)> {
+    if let Some((flag, header)) = arg.split_once('=').filter(|(flag, _)| is_header_flag(flag)) {
+        return Some((flag.len() + 1, header));
+    }
+    arg.strip_prefix("-H").filter(|header| !header.is_empty()).map(|header| (2, header))
+}
+
+/// A command header's value whatever its name: past the first colon, or the
+/// whole header when it has none.
+fn command_header_secret(header: &str) -> Option<Range<usize>> {
+    if header.contains(':') {
+        header_value(header)
+    } else {
+        (!header.trim().is_empty()).then(|| 0..header.len())
+    }
+}
+
+/// `args_secrets`, plus a header rule that fails closed: a header given to
+/// `--header`, `-H` or `-sH` in the next argument or attached is masked
+/// whatever its name, and an unquoted space may have split its value
+/// (`--header Authorization: Bearer tok`), so every argument after it is
+/// masked whole up to the next flag (`CommandArg::is_flag`). A value
+/// already masked whole, such as the `"-Hx:y"` of `--token "-Hx:y"`, keeps
+/// its mask.
+fn command_secrets(args: &[CommandArg]) -> Vec<Vec<Range<usize>>> {
+    let mut secrets = args_secrets(args.iter().map(|arg| (arg.value.as_str(), arg.is_flag())));
+    let (mut header_next, mut in_header) = (false, false);
+    for (arg, secrets) in args.iter().zip(secrets.iter_mut()) {
+        let value = arg.value.as_str();
+        if !arg.is_flag() && std::mem::take(&mut header_next) {
             in_header = true;
-            *out = mask_command_header_into(word, found);
-        } else if in_header {
-            push_unquoted(found, word);
-            *out = REDACTED.to_string();
+            *secrets = command_header_secret(value).into_iter().collect();
+        } else if !arg.is_flag() && in_header {
+            *secrets = vec![0..value.len()];
+        } else {
+            header_next = is_command_header_flag(value);
+            let attached = attached_command_header(value);
+            in_header = attached.is_some();
+            if let Some((at, header)) = attached.filter(|_| *secrets != [0..value.len()]) {
+                *secrets = shifted(command_header_secret(header), at);
+            }
         }
     }
-    let mut masked = masked.into_iter();
-    parts.iter().map(|part| if is_word(part) { masked.next().unwrap_or_default() } else { part.to_string() }).collect()
+    secrets
+}
+
+/// A stdio command lands on argv like arguments, and may be written as
+/// `TOKEN=x node`: it is split as a shell would (`split_command`) and
+/// masked by `command_secrets`. The command is kept as written, quotes,
+/// escapes and whitespace included; a masked value is replaced by the mask
+/// once per quoted or unquoted run it was written in, so `"a"b` masks as
+/// `"••••"••••`. Each masked value is added to `found` as the server would
+/// receive it. `maskCommand` in lib/connectors.ts does the same.
+fn mask_command_into(command: &str, found: &mut Vec<String>) -> String {
+    let args = split_command(command);
+    let mut spans: Vec<Range<usize>> = Vec::new();
+    for (arg, secrets) in args.iter().zip(command_secrets(&args)) {
+        for secret in secrets.into_iter().filter(|secret| !secret.is_empty()) {
+            found.push(arg.value[secret.clone()].to_string());
+            let mut run = None;
+            for c in arg.chars.iter().filter(|c| secret.contains(&c.at)) {
+                match spans.last_mut() {
+                    Some(span) if run == Some(c.run) => span.end = c.source.end,
+                    _ => spans.push(c.source.clone()),
+                }
+                run = Some(c.run);
+            }
+        }
+    }
+    masked(command, &spans)
 }
 
 fn mask_command(command: &str) -> String {
@@ -1801,6 +1901,23 @@ mod tests {
             json!({ "command": "node -Hk-12345" }),
             json!({ "command": "node -H 127.0.0.1" }),
             json!({ "command": "node -Hlocalhost:8080" }),
+            json!({ "command": "npx mcp-remote https://old.dev \"--header=Authorization: Bearer k-12345\"" }),
+            json!({ "command": "node '--header=Authorization:Bearer k-12345'" }),
+            json!({ "command": "node \"-HAuthorization: Bearer k-12345\"" }),
+            json!({ "command": "node \"--token=k-12345\"" }),
+            json!({ "command": "node \"--token\" k-12345" }),
+            json!({ "command": "node --header \"Authorization: Bearer -k-12345\"" }),
+            json!({ "command": "node -sH 'Authorization: Bearer k-12345'" }),
+            json!({ "command": "node --header \"Authorization: k-12345" }),
+            json!({ "command": "TOKEN=\"k-12345 b\" node" }),
+            json!({ "command": "TOKEN=k-12345\\ b node" }),
+            json!({ "command": "node --token\\ k-12345" }),
+            json!({ "command": "node \"--token k-12345\"" }),
+            json!({ "command": "node '--api-key k-12345'" }),
+            json!({ "command": "node --token \"-k-12345\"" }),
+            json!({ "command": "node --token '-k-12345'" }),
+            json!({ "command": "node --token \\-k-12345" }),
+            json!({ "command": "npx", "args": ["--token k-12345"] }),
         ] {
             let err = legacy_replace(old.clone()).unwrap_err();
             assert!(err.contains("has a credential in its command, arguments or URL"), "{old}");
@@ -1900,13 +2017,13 @@ mod tests {
     }
 
     #[test]
-    fn a_command_header_credential_is_found_without_its_quotes() {
+    fn a_command_credential_is_found_as_the_server_receives_it() {
         let mut found = Vec::new();
-        mask_command_into("node --header Authorization:\"k-1\" -H X-Trace: 'k-2' \" -H'k-3'", &mut found);
-        for bare in ["k-1", "k-2", "k-3"] {
-            assert!(found.contains(&bare.to_string()), "{found:?}");
-        }
-        assert!(!found.iter().any(|v| v.is_empty() || v == "'k-2'"), "{found:?}");
+        mask_command_into(
+            "TOKEN=\"k\\\"4\"\\ x node --header Authorization:\"k-1\" -H X-Trace: 'k-2' -H'k-3' --token \"\" s",
+            &mut found,
+        );
+        assert_eq!(found, vec!["k\"4 x", "k-1", "k-2", "k-3"]);
     }
 
     #[cfg(unix)]

@@ -494,27 +494,44 @@ MCP connectors (`src/commands/connectors.rs`, `src/commands/connector_secrets.rs
   with `••••` before they leave Rust: the value of a credential-named
   `--flag=value`, `--flag value` or `NAME=value` (token, secret, password,
   credential, bearer, authorization, cookie, auth, pwd, pass, or a name
-  ending in `key`), the value of a credential-named header given as
+  ending in `key`), including one written in the same argument after a
+  space (`--token tok` as one argument), the value of a credential-named header given as
   `Name: value` after `--header` or `-H` (`--header=Name: value` and curl's
   attached `-HName: value` too; spaces before the colon are allowed), and
   the userinfo and every query value of a URL, in an argument or in `url`.
-  The command is split into words on any whitespace (space, tab, newline
-  and the other Unicode spaces), each masked as an argument, with the
-  whitespace kept as written, so `TOKEN=x node` hides `x`. In the command,
-  a header value can hold spaces (`--header Authorization: Bearer tok`),
-  and the split cannot tell where it ends, so it fails closed, whatever the
-  header's name: in the header word (the word after `--header` or `-H`, or
-  the value of an attached `--header=…`, `-H=…`, or anything attached to
-  `-H`, such as `-HName:…`, `-Htok` or the `"` of `-H" Name: tok"`), with
-  any quotes around it ignored, the part after the first colon is masked,
-  or the whole word when it has no colon (`--header 'Authorization:tok'`,
-  `--header=X-Trace:abc`), and every word after it up to the next word
-  starting with `-` is masked too. Each masked value, without its quotes,
-  counts as a credential for the Legacy restore refusal below and is
-  masked in the restore output. Failing closed, a `-H` that is no
-  credential, such as `-H 127.0.0.1` or `-Hlocalhost:8080`, is masked
-  too, and blocks a Legacy restore. Only the command is masked this
-  way; `args` keep the credential-named header rule above.
+  The command is split into arguments as a POSIX shell would
+  (`split_command`): whitespace outside quotes (space, tab, newline and the
+  other Unicode spaces) separates arguments, `'...'` is literal, `"..."`
+  takes the escapes `\"`, `\\`, `\$` and `` \` ``, a backslash outside
+  quotes escapes the next character, and parts written side by side make
+  one argument (`TOKEN="a b"` is one argument, `--token\ tok` too). An
+  unterminated quote runs to the end of the command, so what follows it
+  stays inside it. Each argument is then masked with the `args` rules, so
+  `TOKEN=x node` hides `x`, `node "--token" tok` hides `tok`, and
+  `node --token\ tok` or `node "--token tok"` hides `tok`. After a
+  credential-named flag, the next argument is its value even when it starts
+  with a `-` that a quote or backslash protects (`--token "-abc"`,
+  `--token \-abc`); an unprotected `-abc` is a flag and is kept. On top of
+  those, a header in a command fails closed, whatever its name: the
+  argument after `--header`, `-H` or short flags ending in `H` (`-sH`,
+  `-vsH`), and the header attached to `--header=`, `-H=` or `-H` (anything
+  attached to `-H` counts, such as `-Htok` or `-Hlocalhost:8080`), is
+  masked after its first colon and the spaces after it, or whole when it
+  has no colon. An unquoted space may have split the header's value
+  (`--header Authorization: Bearer tok`), so every argument after it is
+  masked whole up to the next flag: an argument that starts with a `-` no
+  quote or backslash protects. A quoted `-` never ends it, so
+  `--header Authorization: Bearer "-tok"` masks `-tok`. Failing closed, a
+  `-H` that is no credential, such as `-H 127.0.0.1`, is masked too, and
+  blocks a Legacy restore. The output keeps the command as written, quotes,
+  escapes and whitespace included, and replaces each masked value by
+  `••••` once per quoted or unquoted run it was written in: `TOKEN="a"b`
+  shows as `TOKEN="••••"••••`. Each masked value, as the server receives
+  it (unquoted, unescaped), counts as a credential for the Legacy restore
+  refusal below and is masked in the restore output. The split does not
+  run the shell: `$VAR`, `$(...)` and backticks are kept as written, so a
+  credential that only an expansion produces is not seen. The header rule applies to the command only; `args` keep the
+  credential-named header rule above.
   `mask_args` / `mask_url` / `mask_command` in Rust and `maskArgs` /
   `maskUrl` / `maskCommand` in `lib/connectors.ts` implement the same rules,
   and both check them against `packages/shared/src/fixtures/connectorMasking.json`. A local
