@@ -1,4 +1,17 @@
-import { Check, CircleDashed, Clock, Download, Hand, Minus, Plus, Settings2, TriangleAlert, type LucideIcon } from "lucide-react";
+import {
+  Ban,
+  Check,
+  CircleDashed,
+  Clock,
+  Download,
+  Hand,
+  KeyRound,
+  Minus,
+  Plus,
+  Settings2,
+  TriangleAlert,
+  type LucideIcon,
+} from "lucide-react";
 import { Chip, type ChipTone } from "@/components/atoms/Chip";
 import { LoadingSpinner } from "@/components/atoms/LoadingSpinner";
 
@@ -8,6 +21,9 @@ export type SyncStatus =
   | "extra"
   | "setting"
   | "manual"
+  | "sign-in"
+  | "blocked"
+  | "in-sync"
   | "queued"
   | "running"
   | "done"
@@ -20,6 +36,9 @@ const STATUS: Record<SyncStatus, { tone: ChipTone; icon?: LucideIcon; label: str
   extra: { tone: "neutral", icon: Plus, label: "Not in profile" },
   setting: { tone: "info", icon: Settings2, label: "Setting" },
   manual: { tone: "warning", icon: Hand, label: "Manual install" },
+  "sign-in": { tone: "warning", icon: KeyRound, label: "Needs sign-in" },
+  blocked: { tone: "warning", icon: Ban, label: "Can't sync" },
+  "in-sync": { tone: "neutral", icon: Check, label: "In sync" },
   queued: { tone: "muted", icon: Clock, label: "Queued" },
   running: { tone: "success", label: "Running" },
   done: { tone: "info", icon: Check, label: "Done" },

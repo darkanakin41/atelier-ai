@@ -13,6 +13,7 @@ import { useMachineProfiles } from "@/store/machineProfiles";
 import { useMachineSync, type SyncRun } from "@/store/machineSync";
 import type { MachineProfile } from "@/lib/machineProfiles";
 import type { SyncStep } from "@/lib/profileDrift";
+import { emptyConnector, type ConnectorDefinition, type InstalledConnector } from "@/lib/connectors";
 import { omitKey } from "@/lib/omitKey";
 
 // Sample data only. The Machines screen as it renders beside a 320px sidebar.
@@ -54,13 +55,50 @@ const PROFILES: MachineProfile[] = [
       { agentId: "claude", rule: { kind: "pinned", version: "2.1.40" } },
       { agentId: "opencode", rule: { kind: "latest" } },
     ],
+
+    connectors: [{ name: "playwright" }, { name: "github" }, { name: "sentry" }],
   },
   {
     id: "runner",
     name: "Headless runner",
     description: "CI boxes that only run Claude Code.",
     agents: [{ agentId: "claude", rule: { kind: "stable" } }],
+    connectors: [],
   },
+];
+
+const CATALOG: ConnectorDefinition[] = [
+  { ...emptyConnector(), name: "playwright", command: "npx", args: ["@playwright/mcp@latest"] },
+  {
+    ...emptyConnector(),
+    name: "github",
+    command: "npx",
+    args: ["-y", "@modelcontextprotocol/server-github"],
+    envVars: ["GITHUB_TOKEN"],
+    auth: "secret",
+  },
+  { ...emptyConnector(), name: "sentry", transport: "http", url: "https://mcp.sentry.dev/mcp", auth: "oauth" },
+];
+
+function server(def: ConnectorDefinition, signedIn: boolean | null = null): InstalledConnector {
+  return {
+    name: def.name,
+    transport: def.transport,
+    command: def.command || null,
+    args: def.args,
+    url: def.url || null,
+    envKeys: def.envVars,
+    headerKeys: def.headers,
+    signedIn,
+  };
+}
+
+// forge: github has an old argument list, sentry waits for /mcp, playwright
+// is missing and a hand-installed context7 is not in the profile.
+const FORGE_CONNECTORS: InstalledConnector[] = [
+  { ...server(CATALOG[1]), args: ["@modelcontextprotocol/server-github"] },
+  server(CATALOG[2], false),
+  { ...server({ ...emptyConnector(), name: "context7", transport: "http", url: "https://mcp.context7.com/mcp" }) },
 ];
 
 const FORGE_AGENTS = [
@@ -135,6 +173,12 @@ function screen(windowWidth: number, hosts: SshHost[] = HOSTS, unreachableHost?:
       extras.profiles
         ? {
             profiles: PROFILES,
+            connectors: CATALOG,
+            saveConnector: async (connector) => {
+              useMachineProfiles.setState((s) => ({
+                connectors: [...s.connectors.filter((c) => c.name !== connector.name), connector],
+              }));
+            },
             assignments: { local: "workstation", forge: "workstation", "studio-mac": "runner" },
             autoUpdater: { local: { "": "atelier" } },
             saveProfile: async (profile) => {
@@ -146,7 +190,7 @@ function screen(windowWidth: number, hosts: SshHost[] = HOSTS, unreachableHost?:
               }));
             },
           }
-        : { profiles: [], assignments: {}, autoUpdater: {} },
+        : { profiles: [], assignments: {}, autoUpdater: {}, connectors: [] },
     );
     useMachineSync.setState({
       runs: extras.run ? { forge: extras.run } : {},
@@ -178,6 +222,12 @@ function screen(windowWidth: number, hosts: SshHost[] = HOSTS, unreachableHost?:
         };
       },
       read_ssh_hosts: () => [{ alias: "lab" }, { alias: "pi-hole" }],
+      read_machine_connectors: (args) => {
+        if (args?.host && args.host === unreachableHost) throw "ssh: connect to host 10.0.0.20 port 2222: Connection timed out";
+        const servers = args?.host === "forge" ? FORGE_CONNECTORS : CATALOG.map((c) => server(c, c.auth === "oauth" ? true : null));
+        return [{ configDir: "", servers, error: null }];
+      },
+      connector_secrets_status: (args) => (args?.keys as string[]).map(() => true),
     });
     return (
       <div className="bg-background" style={{ width: windowWidth - 320, height: "100vh" }}>
@@ -231,7 +281,7 @@ export const DriftFromProfile: Story = {
     await selectForge(context);
     const canvas = within(context.canvasElement);
     await canvas.findByRole("region", { name: /Differences from Workstation/ });
-    await expect(canvas.getByRole("button", { name: "Sync 3 items" })).toBeEnabled();
+    await expect(canvas.getByRole("button", { name: "Sync 4 items" })).toBeEnabled();
   },
 };
 
@@ -245,7 +295,7 @@ export const SyncReview: Story = {
   play: async (context) => {
     await selectForge(context);
     const canvas = within(context.canvasElement);
-    await userEvent.click(await canvas.findByRole("button", { name: "Sync 3 items" }));
+    await userEvent.click(await canvas.findByRole("button", { name: "Sync 4 items" }));
     const dialog = within(document.body).getByRole("dialog", { name: "Sync forge to Workstation" });
     await expect(dialog).toHaveTextContent("curl -fsSL https://claude.ai/install.sh | bash -s 2.1.40");
   },
@@ -272,5 +322,49 @@ export const ProfileEditorWithChange: Story = {
     await userEvent.click(canvas.getByRole("button", { name: "Add agent" }));
     await userEvent.click(within(document.body).getByRole("menuitem", { name: "Codex" }));
     await expect(canvas.getByText(/1 unsaved change/)).toBeInTheDocument();
+  },
+};
+
+export const ConnectorsTabWithDrift: Story = {
+  decorators: [screen(1440, HOSTS, undefined, { profiles: true })],
+  play: async (context) => {
+    await selectForge(context);
+    const canvas = within(context.canvasElement);
+    await userEvent.click(await canvas.findByRole("tab", { name: /Connectors/ }));
+    await expect(await canvas.findByRole("row", { name: /sentry/ })).toHaveTextContent("Needs sign-in");
+    await expect(canvas.getByRole("row", { name: /context7/ })).toHaveTextContent(/not in profile/i);
+  },
+};
+
+export const ProfileEditorConnectors: Story = {
+  decorators: [screen(1440, HOSTS, undefined, { profiles: true })],
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(canvas.getByRole("button", { name: "Profiles" }));
+    await expect(canvas.getByRole("row", { name: /github/ })).toHaveTextContent("GITHUB_TOKEN · keychain");
+  },
+};
+
+export const ConnectorDialogEdit: Story = {
+  decorators: [screen(1440, HOSTS, undefined, { profiles: true })],
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(canvas.getByRole("button", { name: "Profiles" }));
+    await userEvent.click(canvas.getByRole("button", { name: "Edit github" }));
+    const dialog = within(document.body).getByRole("dialog", { name: "Edit github" });
+    await expect(await within(dialog).findByPlaceholderText("Stored in the keychain")).toHaveValue("");
+  },
+};
+
+export const SyncReviewWithOAuth: Story = {
+  decorators: [screen(1440, HOSTS, undefined, { profiles: true })],
+  play: async (context) => {
+    await selectForge(context);
+    const canvas = within(context.canvasElement);
+    await canvas.findByRole("region", { name: /Differences from Workstation/ });
+    const sync = await canvas.findByRole("button", { name: /^Sync \d+ items$/ });
+    await userEvent.click(sync);
+    const dialog = within(document.body).getByRole("dialog", { name: "Sync forge to Workstation" });
+    await expect(within(dialog).getByRole("checkbox", { name: "sentry needs sign-in" })).toBeDisabled();
   },
 };

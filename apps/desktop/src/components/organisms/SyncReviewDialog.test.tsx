@@ -2,7 +2,8 @@ import { describe, it, expect, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { SyncReviewDialog } from "./SyncReviewDialog";
-import type { SyncStep } from "@/lib/profileDrift";
+import { reviewNote, type SyncStep } from "@/lib/profileDrift";
+import { emptyConnector } from "@/lib/connectors";
 
 const UPDATE: SyncStep = {
   id: "agent:claude",
@@ -33,7 +34,7 @@ function setup(props: Partial<Parameters<typeof SyncReviewDialog>[0]> = {}) {
       host="forge"
       profileName="Workstation"
       steps={[UPDATE, AUTO_OFF]}
-      manual={[]}
+      notes={[]}
       liveSessions={1}
       onConfirm={onConfirm}
       {...props}
@@ -75,10 +76,34 @@ describe("SyncReviewDialog", () => {
       machineName: "This machine",
       steps: [],
       liveSessions: 0,
-      manual: [{ kind: "missing", agentId: "opencode", rule: { kind: "latest" }, manual: true }],
+      notes: [reviewNote({ kind: "missing", agentId: "opencode", rule: { kind: "latest" }, manual: true }, "This machine")!],
     });
     expect(screen.getByText(/runs these commands on this machine/)).toBeInTheDocument();
     expect(screen.getByRole("checkbox", { name: "OpenCode needs a manual install" })).toBeDisabled();
     expect(screen.queryByText(/session/)).not.toBeInTheDocument();
+  });
+
+  it("shows a connector with its secret source, and an OAuth sign-in it can't tick", () => {
+    const github: SyncStep = {
+      id: "connector:github",
+      kind: "connector",
+      connector: { ...emptyConnector(), name: "github", command: "npx", envVars: ["GITHUB_TOKEN"], auth: "secret" },
+      accounts: [{ configDir: "", replace: true }],
+      claudeVersion: "2.1.400",
+      title: "Update connector github",
+      command: "claude mcp remove github --scope user, then claude mcp add-json github - --scope user",
+    };
+    setup({
+      steps: [github],
+      liveSessions: 0,
+      notes: [reviewNote({ kind: "connector-sign-in", name: "sentry", transport: "http", configDirs: [""] }, "forge")!],
+    });
+    expect(screen.getByText(`${github.command} · GITHUB_TOKEN from the keychain, on stdin`)).toBeInTheDocument();
+    expect(screen.getByRole("dialog")).toHaveTextContent("A connector that differs is removed, then added again");
+    expect(screen.getByRole("checkbox", { name: "Update connector github" })).toBeChecked();
+    const signIn = screen.getByRole("checkbox", { name: "sentry needs sign-in" });
+    expect(signIn).toBeDisabled();
+    expect(signIn).not.toBeChecked();
+    expect(screen.getByText(/open Claude Code on forge and run \/mcp/)).toBeInTheDocument();
   });
 });

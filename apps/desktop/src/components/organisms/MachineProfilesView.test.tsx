@@ -17,12 +17,13 @@ import { MachineProfilesView } from "./MachineProfilesView";
 import { useMachineProfiles } from "@/store/machineProfiles";
 import type { MachineProfile } from "@/lib/machineProfiles";
 
-const WORKSTATION: MachineProfile = { id: "p1", name: "Workstation", description: "", agents: [] };
+const WORKSTATION: MachineProfile = { id: "p1", name: "Workstation", description: "", agents: [], connectors: [] };
 const RUNNER: MachineProfile = {
   id: "p2",
   name: "Runner",
   description: "",
   agents: [{ agentId: "claude", rule: { kind: "stable" } }],
+  connectors: [],
 };
 const MACHINES = [
   { key: "local", name: "This machine" },

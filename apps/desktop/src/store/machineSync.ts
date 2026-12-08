@@ -1,8 +1,8 @@
 import { create } from "zustand";
-import { runAgentSyncStep, setClaudeAutoUpdater } from "@/lib/agentSyncIpc";
+import { runAgentSyncStep, runConnectorSyncStep, setClaudeAutoUpdater, type AgentSyncOutcome } from "@/lib/agentSyncIpc";
 import { parseError } from "@/lib/error";
 import { omitKey } from "@/lib/omitKey";
-import { stepRequest, type SyncStep } from "@/lib/profileDrift";
+import { connectorStepRequest, stepRequest, type SyncStep } from "@/lib/profileDrift";
 import { useMachineProfiles } from "@/store/machineProfiles";
 
 export type StepStatus = "queued" | "running" | "done" | "failed" | "cancelled";
@@ -36,9 +36,18 @@ type State = {
   setDriftCount: (hostKey: string, count: number | null) => void;
 };
 
-async function runAgent(step: Extract<SyncStep, { kind: "agent" }>, host: string | undefined, onLine: (line: string) => void): Promise<StepResult> {
+type RunnerStep = Extract<SyncStep, { kind: "agent" | "connector" }>;
+
+function runOnMachine(step: RunnerStep, host: string | undefined, onLine: (line: string) => void): Promise<AgentSyncOutcome> {
+  const runId = crypto.randomUUID();
+  return step.kind === "agent"
+    ? runAgentSyncStep(runId, host, stepRequest(step), onLine)
+    : runConnectorSyncStep(runId, host, connectorStepRequest(step), onLine);
+}
+
+async function runCommand(step: RunnerStep, host: string | undefined, onLine: (line: string) => void): Promise<StepResult> {
   try {
-    const outcome = await runAgentSyncStep(crypto.randomUUID(), host, stepRequest(step), onLine);
+    const outcome = await runOnMachine(step, host, onLine);
     if (outcome.exitCode === 0 && !outcome.timedOut) return { status: "done", command: outcome.command, output: outcome.output };
     return {
       status: "failed",
@@ -80,9 +89,9 @@ export const useMachineSync = create<State>((set, get) => {
       if (entry.status !== "queued") continue;
       updateStep(hostKey, index, { status: "running", lastLine: undefined, error: undefined, output: undefined });
       const result =
-        entry.step.kind === "agent"
-          ? await runAgent(entry.step, host, (line) => updateStep(hostKey, index, { lastLine: line }))
-          : await runAutoUpdater(entry.step, hostKey, host);
+        entry.step.kind === "auto-updater"
+          ? await runAutoUpdater(entry.step, hostKey, host)
+          : await runCommand(entry.step, host, (line) => updateStep(hostKey, index, { lastLine: line }));
       updateStep(hostKey, index, result);
     }
     const run = get().runs[hostKey];

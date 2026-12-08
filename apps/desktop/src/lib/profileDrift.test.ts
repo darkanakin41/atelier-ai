@@ -1,11 +1,15 @@
 import { describe, it, expect } from "vitest";
 import { machineAgentRows } from "@/lib/machineAgents";
 import type { MachineProfile } from "@/lib/machineProfiles";
+import { emptyConnector, type AccountConnectors, type ConnectorDefinition, type InstalledConnector } from "@/lib/connectors";
 import {
   computeDrift,
+  connectorStepRequest,
   driftRowText,
   driftSteps,
   isFixable,
+  reviewNote,
+  stepDetail,
   stepRequest,
   updateStep,
   type DriftItem,
@@ -19,11 +23,11 @@ function rows(installed: Record<string, string | null>) {
   });
 }
 
-function profile(agents: MachineProfile["agents"]): MachineProfile {
-  return { id: "p1", name: "Workstation", description: "", agents };
+function profile(agents: MachineProfile["agents"], connectors: string[] = []): MachineProfile {
+  return { id: "p1", name: "Workstation", description: "", agents, connectors: connectors.map((name) => ({ name })) };
 }
 
-const base = { platform: "posix" as const, accountDirs: [""], autoUpdater: {} };
+const base = { platform: "posix" as const, accountDirs: [""], autoUpdater: {}, catalog: [] };
 
 describe("computeDrift", () => {
   it("has nothing to compare without a profile", () => {
@@ -248,5 +252,290 @@ describe("driftRowText", () => {
       detail: "Off in 1 account by Atelier · the profile no longer pins Claude Code",
       status: "Auto-update off",
     });
+  });
+});
+
+const playwright: ConnectorDefinition = {
+  ...emptyConnector(),
+  name: "playwright",
+  command: "npx",
+  args: ["@playwright/mcp@latest"],
+};
+const github: ConnectorDefinition = {
+  ...emptyConnector(),
+  name: "github",
+  command: "npx",
+  args: ["-y", "@modelcontextprotocol/server-github"],
+  envVars: ["GITHUB_TOKEN"],
+  auth: "secret",
+};
+const sentry: ConnectorDefinition = {
+  ...emptyConnector(),
+  name: "sentry",
+  transport: "http",
+  url: "https://mcp.sentry.dev/mcp",
+  auth: "oauth",
+};
+const catalog = [playwright, github, sentry];
+
+function server(def: ConnectorDefinition, patch: Partial<InstalledConnector> = {}): InstalledConnector {
+  return {
+    name: def.name,
+    transport: def.transport,
+    command: def.transport === "stdio" ? def.command : null,
+    args: def.transport === "stdio" ? def.args : [],
+    url: def.transport === "stdio" ? null : def.url,
+    envKeys: def.envVars,
+    headerKeys: def.headers,
+    signedIn: null,
+    ...patch,
+  };
+}
+
+function account(configDir: string, servers: InstalledConnector[], error: string | null = null): AccountConnectors {
+  return { configDir, servers, error };
+}
+
+describe("connector drift", () => {
+  const claude = rows({ claude: "2.1.400" });
+  const withConnectors = (names: string[]) => profile([{ agentId: "claude", rule: { kind: "latest" } }], names);
+
+  it("has no connector drift until the connectors were read", () => {
+    expect(computeDrift({ ...base, catalog, profile: withConnectors(["playwright"]), agents: claude })).toEqual([]);
+  });
+
+  it("is in sync when every account has the connector as defined", () => {
+    const connectors = [account("", [server(playwright)]), account("/w", [server(playwright)])];
+    expect(computeDrift({ ...base, catalog, profile: withConnectors(["playwright"]), agents: claude, connectors })).toEqual([]);
+  });
+
+  it("reports a connector missing from some accounts, and one that differs, after the agents", () => {
+    const connectors = [
+      account("", [server(playwright), server(github, { args: ["-y", "old"] })]),
+      account("/w", [server(github)]),
+    ];
+    const p = profile([{ agentId: "opencode", rule: { kind: "latest" } }], ["playwright", "github"]);
+    expect(computeDrift({ ...base, catalog, profile: p, agents: claude, connectors })).toEqual([
+      { kind: "missing", agentId: "opencode", rule: { kind: "latest" }, manual: false },
+      {
+        kind: "connector",
+        state: "missing",
+        connector: playwright,
+        accounts: [{ configDir: "/w", replace: false }],
+        fields: [],
+        claudeVersion: "2.1.400",
+        blocked: null,
+      },
+      {
+        kind: "connector",
+        state: "differs",
+        connector: github,
+        accounts: [{ configDir: "", replace: true }],
+        fields: ["arguments"],
+        claudeVersion: "2.1.400",
+        blocked: null,
+      },
+      { kind: "extra", agentId: "claude", version: "2.1.400" },
+    ]);
+  });
+
+  it("skips accounts whose config could not be read", () => {
+    const connectors = [account("", [server(playwright)]), account("/w", [], ".claude.json is not valid JSON")];
+    expect(computeDrift({ ...base, catalog, profile: withConnectors(["playwright"]), agents: claude, connectors })).toEqual([]);
+  });
+
+  it("ignores a profile entry the catalog no longer has", () => {
+    const connectors = [account("", [])];
+    expect(computeDrift({ ...base, catalog, profile: withConnectors(["gone"]), agents: claude, connectors })).toEqual([]);
+  });
+
+  it("asks for sign-in where an OAuth connector is registered without a token", () => {
+    const connectors = [
+      account("", [server(sentry, { signedIn: false })]),
+      account("/w", [server(sentry, { signedIn: true })]),
+      account("/m", [server(sentry, { signedIn: null })]),
+    ];
+    expect(computeDrift({ ...base, catalog, profile: withConnectors(["sentry"]), agents: claude, connectors })).toEqual([
+      { kind: "connector-sign-in", name: "sentry", transport: "http", configDirs: [""] },
+    ]);
+  });
+
+  it("lists connectors the profile does not have, once, with the accounts holding them", () => {
+    const connectors = [account("", [server(github), server(playwright)]), account("/w", [server(github), server(playwright)])];
+    expect(computeDrift({ ...base, catalog, profile: withConnectors(["playwright"]), agents: claude, connectors })).toEqual([
+      { kind: "connector-extra", installed: server(github), configDirs: ["", "/w"], inCatalog: true },
+    ]);
+    const unknown = [account("", [server({ ...playwright, name: "local-tool" })])];
+    expect(computeDrift({ ...base, catalog, profile: withConnectors([]), agents: claude, connectors: unknown })).toMatchObject([
+      { kind: "connector-extra", configDirs: [""], inCatalog: false },
+    ]);
+  });
+
+  it("blocks a connector with secrets on a Claude Code too old for add-json", () => {
+    const connectors = [account("", [])];
+    const [item] = computeDrift({
+      ...base,
+      catalog,
+      profile: withConnectors(["github"]),
+      agents: rows({ claude: "2.1.40" }),
+      connectors,
+    });
+    expect(item).toMatchObject({ kind: "connector", claudeVersion: "2.1.40", blocked: expect.stringContaining("Update Claude Code") });
+    expect(isFixable(item)).toBe(false);
+  });
+
+  it("needs Claude Code on the machine, unless the profile installs it first", () => {
+    const connectors = [account("", [])];
+    const noClaude = profile([], ["playwright"]);
+    expect(computeDrift({ ...base, catalog, profile: noClaude, agents: rows({}), connectors })).toMatchObject([
+      { kind: "connector", blocked: "Install Claude Code on this machine first" },
+    ]);
+    expect(computeDrift({ ...base, catalog, profile: withConnectors(["playwright"]), agents: rows({}), connectors })).toMatchObject([
+      { kind: "missing", agentId: "claude" },
+      { kind: "connector", claudeVersion: null, blocked: null },
+    ]);
+  });
+});
+
+describe("connector steps", () => {
+  const missing: DriftItem = {
+    kind: "connector",
+    state: "missing",
+    connector: playwright,
+    accounts: [{ configDir: "", replace: false }, { configDir: "/w", replace: false }],
+    fields: [],
+    claudeVersion: "2.1.400",
+    blocked: null,
+  };
+  const differs: DriftItem = {
+    kind: "connector",
+    state: "differs",
+    connector: github,
+    accounts: [{ configDir: "", replace: true }],
+    fields: ["arguments"],
+    claudeVersion: "2.1.400",
+    blocked: null,
+  };
+  const signIn: DriftItem = { kind: "connector-sign-in", name: "sentry", transport: "http", configDirs: [""] };
+
+  it("runs agents, then connectors, then settings; sign-in is never a step", () => {
+    const steps = driftSteps(
+      [{ kind: "auto-updater", disable: true, configDirs: [""] }, missing, signIn, differs, { kind: "missing", agentId: "claude", rule: { kind: "latest" }, manual: false }],
+      "posix",
+    );
+    expect(steps.map((s) => s.id)).toEqual(["agent:claude", "connector:playwright", "connector:github", "auto-updater"]);
+    expect(steps[1]).toEqual({
+      id: "connector:playwright",
+      kind: "connector",
+      connector: playwright,
+      accounts: missing.kind === "connector" ? missing.accounts : [],
+      claudeVersion: "2.1.400",
+      title: "Add connector playwright in 2 accounts",
+      command: "claude mcp add-json playwright - --scope user",
+    });
+    expect(steps[2]).toMatchObject({
+      title: "Update connector github",
+      command: "claude mcp remove github --scope user, then claude mcp add-json github - --scope user",
+    });
+  });
+
+  it("sends the definition and accounts, never a command line", () => {
+    const [step] = driftSteps([missing], "posix");
+    expect(step.kind === "connector" && connectorStepRequest(step)).toEqual({
+      connector: playwright,
+      accounts: [{ configDir: "", replace: false }, { configDir: "/w", replace: false }],
+      claudeVersion: "2.1.400",
+    });
+  });
+
+  it("describes connector rows", () => {
+    expect(driftRowText(missing)).toEqual({
+      section: "Connector",
+      title: "playwright",
+      detail: "Missing · stdio · npx @playwright/mcp@latest",
+      status: "Missing",
+    });
+    expect(driftRowText(differs)).toEqual({
+      section: "Connector",
+      title: "github",
+      detail: "Differs in arguments · stdio",
+      status: "Differs",
+    });
+    expect(driftRowText(signIn)).toEqual({
+      section: "Connector",
+      title: "sentry",
+      detail: "Registered, not signed in · http OAuth",
+      status: "Needs sign-in",
+    });
+    expect(
+      driftRowText({ kind: "connector-extra", installed: server(github), configDirs: [""], inCatalog: true }),
+    ).toEqual({ section: "Connector", title: "github", detail: "Installed · not in profile", status: "Not in profile" });
+    expect(driftRowText({ ...missing, blocked: "Install Claude Code on this machine first" })).toMatchObject({
+      detail: "Missing · stdio · npx @playwright/mcp@latest · Install Claude Code on this machine first",
+      status: "Can't sync",
+    });
+  });
+});
+
+describe("reviewNote", () => {
+  it("explains each item the review lists but cannot tick", () => {
+    expect(reviewNote({ kind: "missing", agentId: "pi", rule: { kind: "latest" }, manual: true }, "forge")).toMatchObject({
+      key: "agent:pi",
+      title: "Pi Coding Agent needs a manual install",
+    });
+    expect(reviewNote({ kind: "connector-sign-in", name: "sentry", transport: "http", configDirs: [""] }, "forge")).toEqual({
+      key: "sign-in:sentry",
+      title: "sentry needs sign-in",
+      detail: "Atelier cannot sign in for you. After the sync, open Claude Code on forge and run /mcp.",
+    });
+    const blocked: DriftItem = {
+      kind: "connector",
+      state: "missing",
+      connector: github,
+      accounts: [],
+      fields: [],
+      claudeVersion: "2.1.40",
+      blocked: "Update Claude Code first",
+    };
+    expect(reviewNote(blocked, "forge")).toEqual({
+      key: "connector:github",
+      title: "github can't be added yet",
+      detail: "Update Claude Code first",
+    });
+    expect(reviewNote({ kind: "extra", agentId: "codex", version: null }, "forge")).toBeNull();
+  });
+});
+
+describe("stepDetail", () => {
+  it("shows the command, and where a connector's secrets come from", () => {
+    const [agent, withSecret, plain] = driftSteps(
+      [
+        { kind: "missing", agentId: "claude", rule: { kind: "latest" }, manual: false },
+        {
+          kind: "connector",
+          state: "missing",
+          connector: github,
+          accounts: [{ configDir: "", replace: false }],
+          fields: [],
+          claudeVersion: null,
+          blocked: null,
+        },
+        {
+          kind: "connector",
+          state: "missing",
+          connector: playwright,
+          accounts: [{ configDir: "", replace: false }],
+          fields: [],
+          claudeVersion: null,
+          blocked: null,
+        },
+      ],
+      "posix",
+    );
+    expect(stepDetail(agent)).toBe("curl -fsSL https://claude.ai/install.sh | bash");
+    expect(stepDetail(withSecret)).toBe(
+      "claude mcp add-json github - --scope user · GITHUB_TOKEN from the keychain, on stdin",
+    );
+    expect(stepDetail(plain)).toBe("claude mcp add-json playwright - --scope user");
   });
 });

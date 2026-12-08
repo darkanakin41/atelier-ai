@@ -7,7 +7,9 @@ import {
   connectorTarget,
   emptyConnector,
   normalizeConnectors,
+  secretChanges,
   secretNames,
+  secretRowsError,
   supportsAddJson,
   type ConnectorDefinition,
   type InstalledConnector,
@@ -226,5 +228,25 @@ describe("connectorFromInstalled", () => {
   it("reads an unknown transport as stdio when it has a command", () => {
     expect(connectorFromInstalled(installed(playwright, { transport: "ws" })).transport).toBe("stdio");
     expect(connectorFromInstalled(installed(sentry, { transport: "streamable-http" })).transport).toBe("http");
+  });
+});
+
+describe("secretRowsError", () => {
+  it("needs a value for each secret the keychain does not hold yet", () => {
+    expect(secretRowsError([{ name: "A", value: "" }], { A: true })).toBeNull();
+    expect(secretRowsError([{ name: "A", value: "x" }], {})).toBeNull();
+    expect(secretRowsError([{ name: "A", value: "" }], {})).toBe("Enter a value for A");
+    expect(secretRowsError([{ name: " ", value: "" }], {})).toBeNull();
+  });
+});
+
+describe("secretChanges", () => {
+  it("stores typed values and deletes names that were dropped", () => {
+    expect(
+      secretChanges(["A", "B"], [
+        { name: "A", value: "" },
+        { name: " C ", value: "new" },
+      ]),
+    ).toEqual({ values: { C: "new" }, removed: ["B"] });
   });
 });

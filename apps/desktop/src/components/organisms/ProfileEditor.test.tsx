@@ -4,12 +4,33 @@ import userEvent from "@testing-library/user-event";
 import { renderWithTooltip as render } from "@/test/renderWithProviders";
 import { ProfileEditor } from "./ProfileEditor";
 import type { MachineProfile } from "@/lib/machineProfiles";
+import { emptyConnector, type ConnectorDefinition } from "@/lib/connectors";
+
+const ipc = vi.hoisted(() => ({ connectorSecretsStatus: vi.fn() }));
+vi.mock("@/lib/connectorIpc", () => ipc);
 
 const WORKSTATION: MachineProfile = {
   id: "p1",
   name: "Workstation",
   description: "Daily driver",
   agents: [{ agentId: "claude", rule: { kind: "latest" } }],
+  connectors: [{ name: "github" }],
+};
+
+const GITHUB: ConnectorDefinition = {
+  ...emptyConnector(),
+  name: "github",
+  command: "npx",
+  args: ["-y", "@modelcontextprotocol/server-github"],
+  envVars: ["GITHUB_TOKEN"],
+  auth: "secret",
+};
+const SENTRY: ConnectorDefinition = {
+  ...emptyConnector(),
+  name: "sentry",
+  transport: "http",
+  url: "https://mcp.sentry.dev/mcp",
+  auth: "oauth",
 };
 
 beforeAll(() => {
@@ -20,18 +41,22 @@ beforeAll(() => {
 
 function setup(props: Partial<Parameters<typeof ProfileEditor>[0]> = {}) {
   const onSave = vi.fn().mockResolvedValue(undefined);
+  const onSaveConnector = vi.fn().mockResolvedValue(undefined);
   const onDelete = vi.fn();
+  ipc.connectorSecretsStatus.mockResolvedValue({ GITHUB_TOKEN: true });
   render(
     <ProfileEditor
       profile={WORKSTATION}
       others={[WORKSTATION]}
       machineNames={["This machine", "forge"]}
+      catalog={[GITHUB, SENTRY]}
       onSave={onSave}
+      onSaveConnector={onSaveConnector}
       onDelete={onDelete}
       {...props}
     />,
   );
-  return { onSave, onDelete, user: userEvent.setup() };
+  return { onSave, onSaveConnector, onDelete, user: userEvent.setup() };
 }
 
 describe("ProfileEditor", () => {
@@ -98,5 +123,62 @@ describe("ProfileEditor", () => {
     await user.click(screen.getByRole("button", { name: "More actions for Workstation" }));
     await user.click(screen.getByRole("menuitem", { name: "Delete profile" }));
     expect(onDelete).toHaveBeenCalled();
+  });
+
+  it("lists the profile's connectors with where their secrets live, never a value", () => {
+    setup();
+    const github = screen.getByRole("row", { name: /github/ });
+    expect(within(github).getByTitle("npx -y @modelcontextprotocol/server-github")).toHaveTextContent("stdio · npx -y @modelcontextprotocol/server-github");
+    expect(within(github).getByText("GITHUB_TOKEN · keychain")).toBeInTheDocument();
+  });
+
+  it("adds a connector from the catalog and marks it", async () => {
+    const { onSave, user } = setup();
+    await user.click(screen.getByRole("button", { name: "Add from catalog" }));
+    await user.click(screen.getByRole("menuitem", { name: "sentry" }));
+    const sentry = screen.getByRole("row", { name: /sentry/ });
+    expect(within(sentry).getByText("OAuth · per machine")).toBeInTheDocument();
+    expect(within(sentry).getByText("added")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Save profile" }));
+    expect(onSave).toHaveBeenCalledWith({ ...WORKSTATION, connectors: [{ name: "github" }, { name: "sentry" }] });
+  });
+
+  it("removes a connector from the profile, saying it stays installed", async () => {
+    const { user } = setup();
+    await user.click(screen.getByRole("button", { name: "Remove github from the profile" }));
+    expect(screen.queryByRole("row", { name: /github/ })).not.toBeInTheDocument();
+    expect(screen.getByText(/Removing one from the profile leaves it installed/)).toBeInTheDocument();
+  });
+
+  it("creates a catalog entry with its secret and adds it to the profile", async () => {
+    const { onSaveConnector, user } = setup();
+    await user.click(screen.getByRole("button", { name: "Add from catalog" }));
+    await user.click(screen.getByRole("menuitem", { name: "New connector…" }));
+    const dialog = screen.getByRole("dialog", { name: "New connector" });
+    await user.type(within(dialog).getByLabelText("Name"), "linear");
+    await user.type(within(dialog).getByLabelText("Command"), "npx");
+    await user.type(within(dialog).getByLabelText("Arguments, one per line"), "-y{Enter}linear-mcp");
+    await user.click(within(dialog).getByRole("combobox", { name: "Auth" }));
+    await user.click(screen.getByRole("option", { name: "Secrets" }));
+    await user.type(within(dialog).getByLabelText("Variable name"), "LINEAR_KEY");
+    expect(within(dialog).getByRole("alert")).toHaveTextContent("Enter a value for LINEAR_KEY");
+    await user.type(within(dialog).getByLabelText("Value of LINEAR_KEY"), "lin_secret");
+    await user.click(within(dialog).getByRole("button", { name: "Add connector" }));
+    expect(onSaveConnector).toHaveBeenCalledWith(
+      { ...emptyConnector(), name: "linear", command: "npx", args: ["-y", "linear-mcp"], envVars: ["LINEAR_KEY"], auth: "secret" },
+      { LINEAR_KEY: "lin_secret" },
+      [],
+    );
+    expect(screen.getByRole("row", { name: /linear/ })).toBeInTheDocument();
+  });
+
+  it("edits a catalog entry and keeps a stored secret when its value is left empty", async () => {
+    const { onSaveConnector, user } = setup();
+    await user.click(screen.getByRole("button", { name: "Edit github" }));
+    const dialog = screen.getByRole("dialog", { name: "Edit github" });
+    expect(within(dialog).getByLabelText("Name")).toBeDisabled();
+    expect(await within(dialog).findByPlaceholderText("Stored in the keychain")).toHaveValue("");
+    await user.click(within(dialog).getByRole("button", { name: "Save connector" }));
+    expect(onSaveConnector).toHaveBeenCalledWith(GITHUB, {}, []);
   });
 });

@@ -10,7 +10,8 @@ vi.mock("@tauri-apps/api/event", () => ({
   }),
 }));
 
-import { runAgentSyncStep, setClaudeAutoUpdater } from "./agentSyncIpc";
+import { runAgentSyncStep, runConnectorSyncStep, setClaudeAutoUpdater } from "./agentSyncIpc";
+import { emptyConnector } from "./connectors";
 
 beforeEach(() => {
   invoke.mockReset();
@@ -54,5 +55,24 @@ describe("setClaudeAutoUpdater", () => {
       configDir: "/home/me/.claude-work",
       disabled: false,
     });
+  });
+});
+
+describe("runConnectorSyncStep", () => {
+  it("sends the structured step and passes this run's lines on", async () => {
+    const lines: string[] = [];
+    invoke.mockImplementation(async () => {
+      listeners.handler?.({ payload: { id: "run-1", line: "Added stdio MCP server playwright" } });
+      return { command: "claude mcp add-json playwright - --scope user", exitCode: 0, timedOut: false, output: "" };
+    });
+    const request = {
+      connector: { ...emptyConnector(), name: "playwright", command: "npx" },
+      accounts: [{ configDir: "", replace: false }],
+      claudeVersion: "2.1.400",
+    };
+    await runConnectorSyncStep("run-1", "forge", request, (line) => lines.push(line));
+    expect(invoke).toHaveBeenCalledWith("run_connector_sync_step", { runId: "run-1", host: "forge", step: request });
+    expect(lines).toEqual(["Added stdio MCP server playwright"]);
+    expect(listeners.off).toHaveBeenCalled();
   });
 });

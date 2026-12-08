@@ -14,6 +14,7 @@ import { useMachineProfiles } from "@/store/machineProfiles";
 import { useMachineSync } from "@/store/machineSync";
 import { useClaudeAccounts } from "@/store/claudeAccounts";
 import type { MachineAgents } from "@/lib/machineAgents";
+import { emptyConnector } from "@/lib/connectors";
 
 const REPORT: MachineAgents = {
   os: "Ubuntu 24.04",
@@ -27,10 +28,17 @@ const REPORT: MachineAgents = {
 beforeEach(() => {
   useMachineProfiles.setState({
     profiles: [
-      { id: "p1", name: "Workstation", description: "", agents: [{ agentId: "claude", rule: { kind: "pinned", version: "2.1.40" } }] },
+      {
+        id: "p1",
+        name: "Workstation",
+        description: "",
+        agents: [{ agentId: "claude", rule: { kind: "pinned", version: "2.1.40" } }],
+        connectors: [{ name: "playwright" }],
+      },
     ],
     assignments: { forge: "p1" },
     autoUpdater: { forge: { "": "user" } },
+    connectors: [{ ...emptyConnector(), name: "playwright", command: "npx" }],
   });
   useMachineSync.setState({ runs: {}, driftCounts: {} });
   useClaudeAccounts.setState({ profiles: { forge: [{ id: "a1", label: "Work", configDir: "/home/dev/.claude-work" }] } });
@@ -47,6 +55,17 @@ describe("useMachineDrift", () => {
     ]);
     expect(result.current.steps.map((s) => s.id)).toEqual(["agent:claude", "auto-updater"]);
     expect(useMachineSync.getState().driftCounts).toEqual({ forge: 3 });
+    expect(result.current.accountDirs).toEqual(["", "/home/dev/.claude-work"]);
+  });
+
+  it("adds the connectors once they were read", () => {
+    const connectors = [
+      { configDir: "", servers: [], error: null },
+      { configDir: "/home/dev/.claude-work", servers: [], error: null },
+    ];
+    const { result } = renderHook(() => useMachineDrift("forge", REPORT, connectors));
+    expect(result.current.items.map((i) => i.kind)).toEqual(["version", "connector", "auto-updater", "extra"]);
+    expect(result.current.steps.map((s) => s.id)).toEqual(["agent:claude", "connector:playwright", "auto-updater"]);
   });
 
   it("has no drift and no count before the agents are known or without a profile", () => {

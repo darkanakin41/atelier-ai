@@ -16,16 +16,20 @@ vi.mock("@tauri-apps/plugin-store", () => ({
 
 const { useMachineProfiles } = await import("./machineProfiles");
 import type { MachineProfile } from "@/lib/machineProfiles";
+import { emptyConnector, type ConnectorDefinition } from "@/lib/connectors";
 
 const WORKSTATION: MachineProfile = {
   id: "p1",
   name: "Workstation",
   description: "",
   agents: [{ agentId: "claude", rule: { kind: "latest" } }],
+  connectors: [],
 };
 
+const PLAYWRIGHT: ConnectorDefinition = { ...emptyConnector(), name: "playwright", command: "npx" };
+
 beforeEach(() => {
-  useMachineProfiles.setState({ profiles: [], assignments: {}, autoUpdater: {} });
+  useMachineProfiles.setState({ profiles: [], assignments: {}, autoUpdater: {}, connectors: [] });
   mockGet.mockReset();
   mockSet.mockReset();
   mockSave.mockReset();
@@ -43,6 +47,7 @@ describe("load", () => {
       profiles: [{ id: "p1", name: "Workstation", agents: WORKSTATION.agents }],
       assignments: { local: "p1" },
       autoUpdater: { forge: { "": "atelier" } },
+      connectors: [PLAYWRIGHT, { name: "bad name", transport: "stdio", auth: "none" }],
     };
     mockGet.mockImplementation(async (key: string) => saved[key]);
     await useMachineProfiles.getState().load();
@@ -50,6 +55,7 @@ describe("load", () => {
       profiles: [WORKSTATION],
       assignments: { local: "p1" },
       autoUpdater: { forge: { "": "atelier" } },
+      connectors: [PLAYWRIGHT],
     });
   });
 });
@@ -103,5 +109,15 @@ describe("setAutoUpdaterOwner", () => {
     await useMachineProfiles.getState().setAutoUpdaterOwner("forge", "", null);
     expect(useMachineProfiles.getState().autoUpdater).toEqual({ forge: { "/w": "user" } });
     expect(mockSet).toHaveBeenLastCalledWith("autoUpdater", { forge: { "/w": "user" } });
+  });
+});
+
+describe("saveConnector", () => {
+  it("adds a catalog entry, then replaces the one with the same name", async () => {
+    await useMachineProfiles.getState().saveConnector(PLAYWRIGHT);
+    const edited = { ...PLAYWRIGHT, args: ["@playwright/mcp@latest"] };
+    await useMachineProfiles.getState().saveConnector(edited);
+    expect(useMachineProfiles.getState().connectors).toEqual([edited]);
+    expect(mockSet).toHaveBeenLastCalledWith("connectors", [edited]);
   });
 });

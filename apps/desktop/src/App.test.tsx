@@ -184,10 +184,14 @@ vi.mock("@/store/settings", async () => {
   return { useSettings };
 });
 
-const mockClaudeAccounts = vi.hoisted(() => ({ profiles: [] as { id: string; label: string; configDir: string }[] }));
+const mockClaudeAccounts = vi.hoisted(() => ({
+  profiles: [] as { id: string; label: string; configDir: string }[],
+  accountDirs: [""],
+}));
 vi.mock("@/store/claudeAccounts", () => ({
   useClaudeAccounts: (sel: (s: { load: ReturnType<typeof vi.fn> }) => unknown) => sel({ load: vi.fn() }),
   useHostProfiles: () => mockClaudeAccounts.profiles,
+  useAccountDirs: () => mockClaudeAccounts.accountDirs,
 }));
 
 const mockRecentFiles = vi.hoisted(() => ({

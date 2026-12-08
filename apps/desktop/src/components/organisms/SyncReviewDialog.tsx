@@ -3,10 +3,8 @@ import { Info, RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { SyncReviewItem } from "@/components/molecules/SyncReviewItem";
-import { AGENTS } from "@/lib/agents";
-import { agentDocsUrl } from "@/lib/agentInstall";
 import { plural } from "@/lib/machineList";
-import type { DriftItem, SyncStep } from "@/lib/profileDrift";
+import { stepDetail, type SyncStep } from "@/lib/profileDrift";
 
 type Props = {
   open: boolean;
@@ -17,7 +15,7 @@ type Props = {
   profileName: string;
   steps: SyncStep[];
   // Differences Atelier can't fix here, shown so the list is complete.
-  manual: Extract<DriftItem, { kind: "missing" | "version" }>[];
+  notes: { key: string; title: string; detail: string }[];
   liveSessions: number;
   onConfirm: (steps: SyncStep[]) => void;
 };
@@ -30,13 +28,14 @@ export function SyncReviewDialog({
   host,
   profileName,
   steps,
-  manual,
+  notes,
   liveSessions,
   onConfirm,
 }: Props) {
   const [unticked, setUnticked] = useState<Set<string>>(new Set());
   const chosen = steps.filter((s) => !unticked.has(s.id));
   const updatesAgents = chosen.some((s) => s.kind === "agent");
+  const replaces = chosen.some((s) => s.kind === "connector" && s.accounts.some((a) => a.replace));
 
   function toggle(id: string, checked: boolean) {
     setUnticked((current) => {
@@ -61,8 +60,10 @@ export function SyncReviewDialog({
               Sync {machineName} to {profileName}
             </DialogTitle>
             <DialogDescription>
-              Atelier runs these commands {host ? `on ${machineName} over SSH` : "on this machine"}, one at a time. Nothing
-              is removed.
+              Atelier runs these commands {host ? `on ${machineName} over SSH` : "on this machine"}, one at a time.{" "}
+              {replaces
+                ? "A connector that differs is removed, then added again; nothing else is removed."
+                : "Nothing is removed."}
             </DialogDescription>
           </DialogHeader>
           <div className="flex max-h-[50vh] flex-col gap-3 overflow-y-auto">
@@ -70,17 +71,17 @@ export function SyncReviewDialog({
               <SyncReviewItem
                 key={step.id}
                 title={step.title}
-                detail={step.command}
-                monospace={step.kind === "agent"}
+                detail={stepDetail(step)}
+                monospace={step.kind !== "auto-updater"}
                 checked={!unticked.has(step.id)}
                 onCheckedChange={(checked) => toggle(step.id, checked)}
               />
             ))}
-            {manual.map((item) => (
+            {notes.map((note) => (
               <SyncReviewItem
-                key={`manual:${item.agentId}`}
-                title={`${AGENTS[item.agentId].label} needs a manual install`}
-                detail={`Atelier has no installer it can run here. Follow ${agentDocsUrl(item.agentId)}`}
+                key={note.key}
+                title={note.title}
+                detail={note.detail}
                 monospace={false}
                 checked={false}
                 disabled

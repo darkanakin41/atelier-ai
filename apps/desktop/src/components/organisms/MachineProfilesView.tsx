@@ -8,6 +8,7 @@ import { ProfileEditor } from "@/components/organisms/ProfileEditor";
 import { nextOptionIndex } from "@/lib/listboxNavigation";
 import { plural } from "@/lib/machineList";
 import { joinNames, newProfileName, profileSummary } from "@/lib/machineProfiles";
+import { updateConnectorSecrets } from "@/lib/connectorIpc";
 import { runWithToast } from "@/lib/runWithToast";
 import { useConfirm } from "@/lib/useConfirm";
 import { useMachineProfiles } from "@/store/machineProfiles";
@@ -23,6 +24,8 @@ export function MachineProfilesView({ machines }: Props) {
   const createProfile = useMachineProfiles((s) => s.createProfile);
   const saveProfile = useMachineProfiles((s) => s.saveProfile);
   const deleteProfile = useMachineProfiles((s) => s.deleteProfile);
+  const catalog = useMachineProfiles((s) => s.connectors);
+  const saveConnector = useMachineProfiles((s) => s.saveConnector);
   const [selectedId, setSelectedId] = useState<string | undefined>(profiles[0]?.id);
   const rowRefs = useRef<Record<string, HTMLDivElement | null>>({});
   const { confirm, confirmDialogJsx } = useConfirm();
@@ -100,6 +103,11 @@ export function MachineProfilesView({ machines }: Props) {
           profile={selected}
           others={profiles}
           machineNames={machinesUsing(selected.id)}
+          catalog={catalog}
+          onSaveConnector={async (connector, values, removed) => {
+            await updateConnectorSecrets(connector.name, values, removed);
+            await saveConnector(connector);
+          }}
           onSave={async (profile) => {
             await runWithToast(() => saveProfile(profile), "Profile saved", "Couldn't save the profile");
           }}
@@ -110,7 +118,7 @@ export function MachineProfilesView({ machines }: Props) {
           <EmptyState
             icon={Layers}
             title="No profile yet"
-            description="A profile lists the agent CLIs a machine should have and which version. Assign it to machines, then sync them to it."
+            description="A profile lists the agent CLIs and MCP connectors a machine should have. Assign it to machines, then sync them to it."
             action={{ label: "New profile", onClick: () => void create() }}
           />
         </div>

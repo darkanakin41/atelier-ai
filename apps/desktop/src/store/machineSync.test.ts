@@ -1,12 +1,13 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
-const ipc = vi.hoisted(() => ({ runAgentSyncStep: vi.fn(), setClaudeAutoUpdater: vi.fn() }));
+const ipc = vi.hoisted(() => ({ runAgentSyncStep: vi.fn(), runConnectorSyncStep: vi.fn(), setClaudeAutoUpdater: vi.fn() }));
 vi.mock("@/lib/agentSyncIpc", () => ipc);
 const owners = vi.hoisted(() => ({ setAutoUpdaterOwner: vi.fn() }));
 vi.mock("@/store/machineProfiles", () => ({ useMachineProfiles: { getState: () => owners } }));
 
 import { useMachineSync, syncSummary } from "./machineSync";
 import type { SyncStep } from "@/lib/profileDrift";
+import { emptyConnector } from "@/lib/connectors";
 
 const INSTALL: SyncStep = {
   id: "agent:claude",
@@ -35,12 +36,23 @@ const AUTO_OFF: SyncStep = {
   command: "Set env.DISABLE_AUTOUPDATER=1 in settings.json of 2 accounts",
 };
 
+const PLAYWRIGHT: SyncStep = {
+  id: "connector:playwright",
+  kind: "connector",
+  connector: { ...emptyConnector(), name: "playwright", command: "npx", args: ["@playwright/mcp@latest"] },
+  accounts: [{ configDir: "", replace: false }],
+  claudeVersion: "2.1.400",
+  title: "Add connector playwright",
+  command: "claude mcp add-json playwright - --scope user",
+};
+
 const ok = (command: string) => ({ command, exitCode: 0, timedOut: false, output: "done" });
 
 beforeEach(() => {
   useMachineSync.setState({ runs: {}, driftCounts: {} });
   ipc.runAgentSyncStep.mockReset();
   ipc.setClaudeAutoUpdater.mockReset();
+  ipc.runConnectorSyncStep.mockReset();
   owners.setAutoUpdaterOwner.mockReset();
 });
 
@@ -114,6 +126,40 @@ describe("start", () => {
     ipc.setClaudeAutoUpdater.mockRejectedValue({ code: "parse_error", message: "settings.json is not valid JSON" });
     await useMachineSync.getState().start("forge", "forge", "Workstation", [AUTO_OFF]);
     expect(run().steps[0]).toMatchObject({ status: "failed", error: "settings.json is not valid JSON" });
+  });
+});
+
+describe("connector steps", () => {
+  it("run after the agents through the connector runner, with the structured request", async () => {
+    const order: string[] = [];
+    ipc.runAgentSyncStep.mockImplementation(async () => {
+      order.push("agent");
+      return ok(INSTALL.command);
+    });
+    ipc.runConnectorSyncStep.mockImplementation(async (_id, _host, _req, onLine: (l: string) => void) => {
+      order.push("connector");
+      onLine("Added stdio MCP server playwright to user config");
+      return ok("claude 'mcp' 'add-json' 'playwright' '-' '--scope' 'user' < JSON on stdin");
+    });
+    await useMachineSync.getState().start("forge", "forge", "Workstation", [INSTALL, PLAYWRIGHT]);
+    expect(order).toEqual(["agent", "connector"]);
+    expect(ipc.runConnectorSyncStep).toHaveBeenCalledWith(
+      expect.stringMatching(/^[0-9a-f-]+$/),
+      "forge",
+      { connector: PLAYWRIGHT.kind === "connector" && PLAYWRIGHT.connector, accounts: [{ configDir: "", replace: false }], claudeVersion: "2.1.400" },
+      expect.any(Function),
+    );
+    expect(run().steps[1]).toMatchObject({ status: "done", lastLine: "Added stdio MCP server playwright to user config" });
+  });
+
+  it("records a connector failure like any other", async () => {
+    ipc.runConnectorSyncStep.mockRejectedValue("GITHUB_TOKEN of github is not in the keychain.");
+    await useMachineSync.getState().start("forge", "forge", "Workstation", [PLAYWRIGHT]);
+    expect(run().steps[0]).toMatchObject({
+      status: "failed",
+      command: PLAYWRIGHT.command,
+      error: "GITHUB_TOKEN of github is not in the keychain.",
+    });
   });
 });
 

@@ -7,7 +7,7 @@ import { SectionCard } from "@/components/molecules/SectionCard";
 import { SyncStatusChip, type SyncStatus } from "@/components/molecules/SyncStatusChip";
 import { agentDocsUrl } from "@/lib/agentInstall";
 import { plural } from "@/lib/machineList";
-import { driftRowText, isFixable, type DriftItem } from "@/lib/profileDrift";
+import { driftItemKey, driftRowText, isFixable, type DriftItem } from "@/lib/profileDrift";
 
 type Props = {
   machineName: string;
@@ -17,15 +17,26 @@ type Props = {
   items: DriftItem[];
   syncBusy: boolean;
   onSyncItem: (item: DriftItem) => void;
-  onAddToProfile: (item: Extract<DriftItem, { kind: "extra" }>) => void;
+  onAddToProfile: (item: Extract<DriftItem, { kind: "extra" | "connector-extra" }>) => void;
   onRecheck: () => void;
 };
 
 function itemStatus(item: DriftItem): SyncStatus {
-  if (item.kind === "extra") return "extra";
-  if (item.kind === "auto-updater") return "setting";
-  if (item.manual) return "manual";
-  return item.kind === "missing" ? "missing" : "update";
+  switch (item.kind) {
+    case "extra":
+    case "connector-extra":
+      return "extra";
+    case "auto-updater":
+      return "setting";
+    case "connector-sign-in":
+      return "sign-in";
+    case "connector":
+      if (item.blocked) return "blocked";
+      return item.state === "missing" ? "missing" : "update";
+    default:
+      if (item.manual) return "manual";
+      return item.kind === "missing" ? "missing" : "update";
+  }
 }
 
 export function MachineDriftCard({
@@ -68,7 +79,9 @@ export function MachineDriftCard({
         </Button>
       }
     >
-      {status === "loading" && <p className="px-4 py-3 text-sm text-muted-foreground">Checking the agents on {machineName}…</p>}
+      {status === "loading" && (
+        <p className="px-4 py-3 text-sm text-muted-foreground">Checking the agents and connectors on {machineName}…</p>
+      )}
       {status === "error" && (
         <p className="px-4 py-3 text-sm text-muted-foreground">
           Couldn't check {machineName}, so its differences are unknown. Check again once it answers.
@@ -84,17 +97,16 @@ export function MachineDriftCard({
           <ul>
             {items.map((item) => {
               const text = driftRowText(item);
-              const key = item.kind === "auto-updater" ? item.kind : `${item.kind}:${item.agentId}`;
               return (
                 <DriftRow
-                  key={key}
+                  key={driftItemKey(item)}
                   section={text.section}
                   title={text.title}
                   detail={text.detail}
                   trailing={
                     <>
                       <SyncStatusChip status={itemStatus(item)} label={text.status} />
-                      {item.kind === "extra" ? (
+                      {item.kind === "extra" || item.kind === "connector-extra" ? (
                         <Button size="sm" variant="outline" onClick={() => onAddToProfile(item)}>
                           Add to profile
                         </Button>
@@ -109,7 +121,7 @@ export function MachineDriftCard({
                           Sync
                         </Button>
                       ) : (
-                        item.kind !== "auto-updater" && (
+                        (item.kind === "missing" || item.kind === "version") && (
                           <Button
                             size="sm"
                             variant="outline"
@@ -129,8 +141,8 @@ export function MachineDriftCard({
           </ul>
           <p className="border-t border-border px-4 py-3 text-xs text-subtle-foreground">
             {fixable > 0
-              ? `Sync installs or updates the ${plural(fixable, "item")} Atelier can fix. It never removes anything.`
-              : "Atelier can't fix these here. Install by hand, or add the extra agents to the profile."}
+              ? `Sync installs or updates the ${plural(fixable, "item")} Atelier can fix. It never removes anything; sign-in stays with you.`
+              : "Atelier can't fix these here. Install by hand, sign in with /mcp in Claude Code, or add the extras to the profile."}
           </p>
         </>
       )}

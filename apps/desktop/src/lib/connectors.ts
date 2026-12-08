@@ -228,3 +228,23 @@ export function connectorFromInstalled(found: InstalledConnector): ConnectorDefi
   const auth: ConnectorAuth = found.headerKeys.length > 0 ? "secret" : found.signedIn === true ? "oauth" : "none";
   return { ...emptyConnector(), name: found.name, transport, url: found.url ?? "", headers: found.headerKeys, auth };
 }
+
+// One secret in the connector editor: its name, and a value typed to store.
+export type SecretRow = { name: string; value: string };
+
+// `stored`: name → whether the keychain already holds a value for it.
+export function secretRowsError(rows: SecretRow[], stored: Record<string, boolean>): string | null {
+  const missing = rows.find((r) => r.name.trim() && !r.value && !stored[r.name.trim()]);
+  return missing ? `Enter a value for ${missing.name.trim()}` : null;
+}
+
+// What the keychain needs after a save: the values typed, and the names the
+// connector no longer has. An empty value keeps the stored one.
+export function secretChanges(
+  previous: string[],
+  rows: SecretRow[],
+): { values: Record<string, string>; removed: string[] } {
+  const names = rows.map((r) => r.name.trim()).filter(Boolean);
+  const values = Object.fromEntries(rows.filter((r) => r.name.trim() && r.value).map((r) => [r.name.trim(), r.value]));
+  return { values, removed: previous.filter((name) => !names.includes(name)) };
+}

@@ -5,7 +5,10 @@ import { Button } from "@/components/ui/button";
 import { DriftRow } from "@/components/molecules/DriftRow";
 import { SectionCard } from "@/components/molecules/SectionCard";
 import { SyncStatusChip } from "@/components/molecules/SyncStatusChip";
+import type { SyncStep } from "@/lib/profileDrift";
 import type { SyncRun, SyncStepRun } from "@/store/machineSync";
+
+const SECTIONS: Record<SyncStep["kind"], string> = { agent: "Agent", connector: "Connector", "auto-updater": "Setting" };
 
 type Props = {
   run: SyncRun;
@@ -43,7 +46,7 @@ export function MachineSyncRunCard({ run, onRetry }: Props) {
           return (
             <DriftRow
               key={entry.step.id}
-              section={entry.step.kind === "agent" ? "Agent" : "Setting"}
+              section={SECTIONS[entry.step.kind]}
               title={entry.step.title}
               detail={
                 entry.status === "failed" ? (

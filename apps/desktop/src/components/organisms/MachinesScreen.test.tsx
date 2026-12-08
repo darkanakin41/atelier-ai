@@ -67,6 +67,7 @@ beforeEach(() => {
   mockWorkspacesState.layouts = {};
   invoke.mockImplementation((cmd: string, args: { host?: string | null }) => {
     if (cmd === "detect_machine_agents") return Promise.resolve(REPORT);
+    if (cmd === "read_machine_connectors") return Promise.resolve([]);
     if (cmd === "read_remote_claude_account" && args.host === "nas") return Promise.reject("ssh: connect to host nas port 22: Connection timed out");
     return Promise.resolve({ status: "ok", email: null, organizationName: null, displayName: null });
   });
@@ -154,9 +155,11 @@ describe("MachinesScreen", () => {
   });
 
   it("opens the SSH config import from the empty state", async () => {
-    invoke.mockImplementation((cmd: string) =>
-      cmd === "read_ssh_hosts" ? Promise.resolve([{ alias: "lab" }]) : Promise.resolve(REPORT),
-    );
+    invoke.mockImplementation((cmd: string) => {
+      if (cmd === "read_ssh_hosts") return Promise.resolve([{ alias: "lab" }]);
+      if (cmd === "read_machine_connectors") return Promise.resolve([]);
+      return Promise.resolve(REPORT);
+    });
     const user = userEvent.setup();
     render(<MachinesScreen {...PROPS} />);
 
@@ -216,6 +219,7 @@ describe("MachinesScreen profiles and sync", () => {
     name: "Workstation",
     description: "",
     agents: [{ agentId: "claude" as const, rule: { kind: "pinned" as const, version: "2.1.50" } }],
+    connectors: [],
   };
 
   beforeAll(() => {
@@ -225,7 +229,7 @@ describe("MachinesScreen profiles and sync", () => {
   });
 
   beforeEach(() => {
-    useMachineProfiles.setState({ profiles: [PINNED], assignments: {}, autoUpdater: {} });
+    useMachineProfiles.setState({ profiles: [PINNED], assignments: {}, autoUpdater: {}, connectors: [] });
     useMachineSync.setState({ runs: {}, driftCounts: {} });
   });
 
@@ -236,6 +240,7 @@ describe("MachinesScreen profiles and sync", () => {
       if (cmd === "run_agent_sync_step")
         return Promise.resolve({ command: "curl -fsSL https://claude.ai/install.sh | bash -s 2.1.50", exitCode: 0, timedOut: false, output: "" });
       if (cmd === "set_claude_auto_updater") return Promise.resolve(true);
+      if (cmd === "read_machine_connectors") return Promise.resolve([{ configDir: "", servers: [], error: null }]);
       return Promise.resolve({ status: "ok", email: null, organizationName: null, displayName: null });
     });
     const user = userEvent.setup();
@@ -265,6 +270,67 @@ describe("MachinesScreen profiles and sync", () => {
     );
     expect(invoke).toHaveBeenCalledWith("set_claude_auto_updater", { host: "forge", configDir: null, disabled: true });
     expect(useMachineProfiles.getState().autoUpdater).toEqual({ forge: { "": "atelier" } });
+  });
+
+  it("shows connector drift on its own tab and installs a missing connector through the connector runner", async () => {
+    const playwright = {
+      name: "playwright",
+      transport: "stdio" as const,
+      command: "npx",
+      args: ["@playwright/mcp@latest"],
+      url: "",
+      envVars: [],
+      headers: [],
+      auth: "none" as const,
+    };
+    const sentryServer = {
+      name: "sentry",
+      transport: "http",
+      command: null,
+      args: [],
+      url: "https://mcp.sentry.dev/mcp",
+      envKeys: [],
+      headerKeys: [],
+      signedIn: false,
+    };
+    useMachineProfiles.setState({
+      profiles: [{ ...PINNED, agents: [], connectors: [{ name: "playwright" }, { name: "sentry" }] }],
+      assignments: { forge: "p1" },
+      connectors: [playwright, { ...playwright, name: "sentry", transport: "http", command: "", args: [], url: sentryServer.url, auth: "oauth" }],
+    });
+    mockSshHostsState.hosts = [{ alias: "forge", hostname: "forge.lan" }];
+    invoke.mockImplementation((cmd: string) => {
+      if (cmd === "detect_machine_agents") return Promise.resolve({ ...REPORT, agents: [{ binary: "claude", path: "/b/claude", version: "2.1.400" }] });
+      if (cmd === "read_machine_connectors") return Promise.resolve([{ configDir: "", servers: [sentryServer], error: null }]);
+      if (cmd === "run_connector_sync_step")
+        return Promise.resolve({ command: "claude 'mcp' 'add-json' 'playwright' '-' '--scope' 'user' < JSON on stdin", exitCode: 0, timedOut: false, output: "" });
+      return Promise.resolve({ status: "ok", email: null, organizationName: null, displayName: null });
+    });
+    const user = userEvent.setup();
+    render(<MachinesScreen {...PROPS} />);
+    await user.click(screen.getByRole("option", { name: /forge/ }));
+
+    const drift = await screen.findByRole("region", { name: /Differences from Workstation/ });
+    expect(drift).toHaveTextContent("Missing · stdio · npx @playwright/mcp@latest");
+    expect(drift).toHaveTextContent("Registered, not signed in · http OAuth");
+    expect(screen.getByRole("tab", { name: /Connectors/ })).toHaveTextContent("2");
+
+    await user.click(screen.getByRole("tab", { name: /Connectors/ }));
+    expect(screen.getByRole("row", { name: /sentry/ })).toHaveTextContent("Needs sign-in");
+    await user.click(screen.getByRole("button", { name: "Sync playwright" }));
+    const dialog = screen.getByRole("dialog", { name: "Sync forge to Workstation" });
+    expect(dialog).toHaveTextContent("claude mcp add-json playwright - --scope user");
+    await user.click(within(dialog).getByRole("button", { name: "Sync 1 item" }));
+
+    await waitFor(() =>
+      expect(invoke).toHaveBeenCalledWith(
+        "run_connector_sync_step",
+        expect.objectContaining({
+          host: "forge",
+          step: { connector: playwright, accounts: [{ configDir: "", replace: false }], claudeVersion: "2.1.400" },
+        }),
+      ),
+    );
   });
 
   it("creates and edits a profile on the Profiles view", async () => {

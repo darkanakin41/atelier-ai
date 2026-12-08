@@ -2,6 +2,7 @@ import { create } from "zustand";
 import { LazyStore } from "@tauri-apps/plugin-store";
 import { getPersisted, setPersisted } from "@/lib/lazyStorePersist";
 import { normalizeProfiles, type MachineProfile } from "@/lib/machineProfiles";
+import { normalizeConnectors, type ConnectorDefinition } from "@/lib/connectors";
 import type { AutoUpdaterOwners } from "@/lib/profileDrift";
 import { omitKey } from "@/lib/omitKey";
 
@@ -13,12 +14,16 @@ type State = {
   assignments: Record<string, string>;
   // hostKey → who turned Claude Code's auto-updater off in each account.
   autoUpdater: Record<string, AutoUpdaterOwners>;
+  // The connector catalog profiles pick from, keyed by name. Secret values
+  // are not here: they live in the OS keychain.
+  connectors: ConnectorDefinition[];
   load: () => Promise<void>;
   createProfile: (name: string) => Promise<MachineProfile>;
   saveProfile: (profile: MachineProfile) => Promise<void>;
   deleteProfile: (id: string) => Promise<void>;
   assign: (hostKey: string, profileId: string | null) => Promise<void>;
   setAutoUpdaterOwner: (hostKey: string, configDir: string, owner: "atelier" | "user" | null) => Promise<void>;
+  saveConnector: (connector: ConnectorDefinition) => Promise<void>;
 };
 
 export const useMachineProfiles = create<State>((set, get) => {
@@ -35,18 +40,20 @@ export const useMachineProfiles = create<State>((set, get) => {
     profiles: [],
     assignments: {},
     autoUpdater: {},
+    connectors: [],
 
     load: async () => {
-      const [profiles, assignments, autoUpdater] = await Promise.all([
+      const [profiles, assignments, autoUpdater, connectors] = await Promise.all([
         getPersisted<unknown>(store, "profiles", []),
         getPersisted<Record<string, string>>(store, "assignments", {}),
         getPersisted<Record<string, AutoUpdaterOwners>>(store, "autoUpdater", {}),
+        getPersisted<unknown>(store, "connectors", []),
       ]);
-      set({ profiles: normalizeProfiles(profiles), assignments, autoUpdater });
+      set({ profiles: normalizeProfiles(profiles), assignments, autoUpdater, connectors: normalizeConnectors(connectors) });
     },
 
     createProfile: async (name) => {
-      const profile: MachineProfile = { id: crypto.randomUUID(), name, description: "", agents: [] };
+      const profile: MachineProfile = { id: crypto.randomUUID(), name, description: "", agents: [], connectors: [] };
       await saveProfiles([...get().profiles, profile]);
       return profile;
     },
@@ -75,6 +82,15 @@ export const useMachineProfiles = create<State>((set, get) => {
       };
       set({ autoUpdater });
       await setPersisted(store, "autoUpdater", autoUpdater);
+    },
+
+    saveConnector: async (connector) => {
+      const current = get().connectors;
+      const connectors = current.some((c) => c.name === connector.name)
+        ? current.map((c) => (c.name === connector.name ? connector : c))
+        : [...current, connector];
+      set({ connectors });
+      await setPersisted(store, "connectors", connectors);
     },
   };
 });
