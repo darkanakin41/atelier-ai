@@ -552,8 +552,9 @@ MCP connectors (`src/commands/connectors.rs`, `src/commands/connector_secrets.rs
   `-H` or written after one of those flags and a space in the same
   argument (anything attached to `-H` counts, such as `-Htok` or
   `-Hlocalhost:8080`), is masked after its first colon and the spaces
-  after it, or whole when it has no colon. An
-  unquoted space may have split the header's value (`--header
+  after it, or whole when no header name (letters, digits and `-`) comes
+  before its first colon (`-HAPI_KEY=abc:def`, `-H:tok`). An unquoted
+  space may have split the header's value (`--header
   Authorization: Bearer tok`), so every argument after it is masked whole
   up to the next flag: an argument that starts with a `-` no quote or
   backslash protects. A quoted `-` never ends it, so `--header

@@ -235,5 +235,9 @@
   { "args": ["--dsn=x,https://u:SNTNL@h"], "secret": "SNTNL" },
   { "command": "node jdbc:oracle:thin:scott/SNTNL@h:1521:orcl", "secret": "SNTNL" },
   { "command": "node 'jdbc:oracle:thin:scott/SNTNL@//h:1521/svc'", "secret": "SNTNL" },
-  { "url": "jdbc:oracle:thin:scott/SNTNL@//h:1521/svc", "secret": "SNTNL" }
+  { "url": "jdbc:oracle:thin:scott/SNTNL@//h:1521/svc", "secret": "SNTNL" },
+  { "command": "node -HSNTNL=abc:def", "secret": "SNTNL" },
+  { "command": "node -HAPI_KEY=SNTNL:def", "secret": "SNTNL" },
+  { "command": "node -H--token=xSNTNL:y", "secret": "SNTNL" },
+  { "command": "curl -H 'API_KEY=SNTNL:def' srv", "secret": "SNTNL" }
 ]

@@ -1285,10 +1285,11 @@ fn attached_command_header(arg: &str) -> Option<(usize, &str)> {
     arg.strip_prefix("-H").filter(|header| !header.is_empty()).map(|header| (2, header))
 }
 
-/// A command header's value whatever its name: past the first colon, or the
-/// whole header when it has none.
+/// A command header's value whatever its name: past the first colon, or,
+/// failing closed, the whole header when no header name comes before a
+/// colon (`API_KEY=abc:def`).
 fn command_header_secret(header: &str) -> Option<Range<usize>> {
-    if header.contains(':') {
+    if is_header(header) {
         header_value(header)
     } else {
         (!header.trim_matches(is_command_space).is_empty()).then(|| 0..header.len())

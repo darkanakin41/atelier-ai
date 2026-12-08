@@ -599,10 +599,11 @@ function attachedCommandHeader(arg: string): [number, string] | null {
   return arg.startsWith("-H") && arg.length > 2 ? [2, arg.slice(2)] : null;
 }
 
-// A command header's value whatever its name: past the first colon, or the
-// whole header when it has none.
+// A command header's value whatever its name: past the first colon, or,
+// failing closed, the whole header when no header name comes before a colon
+// (API_KEY=abc:def).
 function commandHeaderSecret(header: string): Span[] {
-  if (header.includes(":")) return headerValue(header);
+  if (isHeader(header)) return headerValue(header);
   return header.replace(LEADING_SPACES, "") ? [[0, header.length]] : [];
 }
 

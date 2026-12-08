@@ -108,9 +108,9 @@
     { "in": "node --header tok --verbose", "out": "node --header •••• --verbose" },
     { "in": "node -H\" Authorization: Bearer tok\"", "out": "node -H\" Authorization: ••••\"" },
     { "in": "node -H' X-Api-Key: tok'", "out": "node -H' X-Api-Key: ••••'" },
-    { "in": "node -H:tok", "out": "node -H:••••" },
+    { "in": "node -H:tok", "out": "node -H••••" },
     { "in": "node -Htok --verbose", "out": "node -H•••• --verbose" },
-    { "in": "node -HClé:sécret", "out": "node -HClé:••••" },
+    { "in": "node -HClé:sécret", "out": "node -H••••" },
     { "in": "node -Hlocalhost:8080 srv", "out": "node -Hlocalhost:•••• ••••" },
     { "in": "node -H 127.0.0.1", "out": "node -H ••••" },
     { "in": "npx mcp-remote https://x \"--header=Authorization: Bearer tok\"", "out": "npx mcp-remote https://x \"--header=Authorization: ••••\"" },
@@ -229,6 +229,11 @@
     { "in": "node jdbc:oracle:thin:scott/tiger@h:1521:orcl", "out": "node jdbc:oracle:thin:••••@h:1521:orcl" },
     { "in": "node 'jdbc:oracle:thin:scott/tiger@//h:1521/svc'", "out": "node 'jdbc:oracle:thin:••••@//h:1521/svc'" },
     { "in": "node jdbc:oracle:thin:@h:1521:orcl", "out": "node jdbc:oracle:thin:••••@h:1521:orcl" },
+    { "in": "node -HAPI_KEY=abc:def", "out": "node -H••••" },
+    { "in": "node -H--token=xSECRET:y", "out": "node -H••••" },
+    { "in": "curl -H 'API_KEY=abc:def' srv", "out": "curl -H '••••' ••••" },
+    { "in": "curl --header=X_Key:abc srv", "out": "curl --header=•••• ••••" },
+    { "in": "curl -HX-Api-Key:abc srv", "out": "curl -HX-Api-Key:•••• ••••" },
     { "in": "", "out": "" }
   ]
 }
