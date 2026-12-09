@@ -1,3 +1,13 @@
+## [2.46.2](https://github.com/darkanakin41/atelier-ai/compare/v2.46.1...v2.46.2) (2026-12-09)
+
+### Bug Fixes
+
+* **desktop:** keep an agent session working while a background shell runs ([328f426](https://github.com/darkanakin41/atelier-ai/commit/328f426298b80ae3889f3637034f5c57884d7be3))
+
+### Documentation
+
+* **changelog:** sync v2.46.1 [skip ci] ([75b77f4](https://github.com/darkanakin41/atelier-ai/commit/75b77f4354534fcb3bf6c1e1adaaa73427f26089))
+
 ## [2.46.1](https://github.com/darkanakin41/atelier-ai/compare/v2.46.0...v2.46.1) (2026-12-09)
 
 ### Bug Fixes
