@@ -57,6 +57,7 @@ describe("masking", () => {
       [`x${"a:".repeat(60_000)}`, 0],
       [`x${",https://u:p@h".repeat(10_000)}`, 10_000],
       [`x${"=a:b:c".repeat(20_000)}`, 0],
+      [`x${" https://u:p@h?a=1".repeat(10_000)}`, 20_000],
     ];
     for (const [text, masks] of cases) {
       const started = performance.now();

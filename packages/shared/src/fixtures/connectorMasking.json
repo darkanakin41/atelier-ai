@@ -59,7 +59,37 @@
     { "in": ["-sH", "Authorization: Bearer tok"], "out": ["-sH", "Authorization: ••••"], "found": ["Bearer tok"] },
     { "in": ["-sHAuthorization: Bearer tok"], "out": ["-sHAuthorization: ••••"], "found": ["Bearer tok"] },
     { "in": ["-sH", "X-Trace: abc"], "out": ["-sH", "X-Trace: abc"], "found": [] },
-    { "in": ["-sH=Authorization: Bearer tok"], "out": ["-sH=Authorization: ••••"], "found": ["Bearer tok"] }
+    { "in": ["-sH=Authorization: Bearer tok"], "out": ["-sH=Authorization: ••••"], "found": ["Bearer tok"] },
+    { "in": ["psql", "-dpostgresql://u:pw@h/db"], "out": ["psql", "-dpostgresql://••••@h/db"], "found": ["u:pw"] },
+    { "in": ["-xhttp://u:pw@proxy", "-v:foo"], "out": ["-xhttp://••••@proxy", "-v:foo"], "found": ["u:pw"] },
+    { "in": ["-c", "curl https://h/cb?redirect=https://x/&token=t1"], "out": ["-c", "curl https://h/cb?redirect=••••&token=••••"], "found": ["https://x/", "t1"] },
+    { "in": ["-c", "sqlplus jdbc:oracle:thin:scott/pw@h:1521:orcl"], "out": ["-c", "sqlplus jdbc:oracle:thin:••••@h:1521:orcl"], "found": ["scott/pw"] },
+    { "in": ["jdbc:oracle:thin:scott/ti?pw@h?x=1"], "out": ["jdbc:oracle:thin:••••@h?x=••••"], "found": ["scott/ti?pw", "1"] },
+    { "in": ["-c", "psql postgresql://u:p\"q@h/db"], "out": ["-c", "psql postgresql://••••@h/db"], "found": ["u:p\"q"] },
+    { "in": ["-c", "x mailto:a?token=t1 time: 10:30"], "out": ["-c", "x mailto:a?token=•••• time: 10:30"], "found": ["t1"] },
+    { "in": ["-H=tok", "--header=tok", "-sH=X_Bad: tok", "-HX-Trace: abc"], "out": ["-H=••••", "--header=••••", "-sH=••••", "-HX-Trace: abc"], "found": ["tok", "tok", "X_Bad: tok"] },
+    { "in": ["-H", " Authorization: Bearer tok", "--header", "X-Trace: abc"], "out": ["-H", "••••", "--header", "X-Trace: abc"], "found": [" Authorization: Bearer tok"] },
+    { "in": ["server", "-H", "localhost"], "out": ["server", "-H", "localhost"], "found": [] },
+    { "in": ["ls", "-lH", "/tmp"], "out": ["ls", "-lH", "/tmp"], "found": [] },
+    { "in": ["-Hello"], "out": ["-Hello"], "found": [] },
+    { "in": ["-H="], "out": ["-H="], "found": [] },
+    { "in": ["-c", "x mailto:a?token=t1,https://u:p@h/x"], "out": ["-c", "x mailto:a?token=••••"], "found": ["t1,https://u:p@h/x"] },
+    { "in": ["-c", "curl https://u:p@h/cb?r=https://x/&token=t"], "out": ["-c", "curl https://••••@h/cb?r=••••&token=••••"], "found": ["u:p", "https://x/", "t"] },
+    { "in": ["jdbc:oracle:thin:scott"], "out": ["jdbc:oracle:thin:scott"], "found": [] },
+    { "in": ["-c", "curl 'https://h/x?a=1' -o out"], "out": ["-c", "curl 'https://h/x?a=••••' -o out"], "found": ["1"] },
+    { "in": ["-c", "x a-dpostgresql://u:p@h"], "out": ["-c", "x a-dpostgresql://••••@h"], "found": ["u:p"] },
+    { "in": ["-c", "curl \"https://h/x?a=1\" -o out"], "out": ["-c", "curl \"https://h/x?a=••••\" -o out"], "found": ["1"] },
+    { "in": ["-c", "curl `https://h/x?a=1`"], "out": ["-c", "curl `https://h/x?a=••••`"], "found": ["1"] },
+    { "in": ["-c", "x https://u:p'@h"], "out": ["-c", "x https://••••@h"], "found": ["u:p'"] },
+    { "in": ["-c", "x https://h/?a='"], "out": ["-c", "x https://h/?a=••••"], "found": ["'"] },
+    { "in": ["server", "-H", "https://admin:pw@es:9200"], "out": ["server", "-H", "https://••••@es:9200"], "found": ["admin:pw"] },
+    { "in": ["-Htoken=tk", "-Htoken tk"], "out": ["-Htoken=••••", "-Htoken ••••"], "found": ["tk", "tk"] },
+    { "in": ["--header tok"], "out": ["--header ••••"], "found": ["tok"] },
+    { "in": ["-c", "curl 'https://h/x?a=1'"], "out": ["-c", "curl 'https://h/x?a=••••'"], "found": ["1"] },
+    { "in": ["1https://u:p@h", "x .https://u:p@h", "x +https://u:p@h"], "out": ["1https://••••@h", "x .https://••••@h", "x +https://••••@h"], "found": ["u:p", "u:p", "u:p"] },
+    { "in": ["-H", "Authorization: tok https://u:p@h"], "out": ["-H", "Authorization: ••••"], "found": ["tok https://u:p@h"] },
+    { "in": ["-H", "token=tk", "-H", "foo=1"], "out": ["-H", "token=••••", "-H", "foo=1"], "found": ["tk"] },
+    { "in": ["-Hfoo=1"], "out": ["-Hfoo=1"], "found": [] }
   ],
   "urls": [
     { "in": "https://mcp.sentry.dev/mcp", "out": "https://mcp.sentry.dev/mcp" },
@@ -86,7 +116,10 @@
     { "in": "ht\ntps://u:pass1@h/x?k=v", "out": "ht\ntps://••••@h/x?k=••••" },
     { "in": "wss:/u:p@h", "out": "wss:/••••@h" },
     { "in": "\u0001https://u:p@h", "out": "\u0001https://••••@h" },
-    { "in": "", "out": "" }
+    { "in": "", "out": "" },
+    { "in": "jdbc:oracle:thin:scott/ti#pw@h:1521:orcl", "out": "jdbc:oracle:thin:••••@h:1521:orcl", "found": ["scott/ti#pw"] },
+    { "in": "jdbc:oracle:thin:@//h:1521/svc?k=v", "out": "jdbc:oracle:thin:••••@//h:1521/svc?k=••••", "found": ["v"] },
+    { "in": "jdbc:oracle:thin:scott/pw@h?email=a@b.com&token=t", "out": "jdbc:oracle:thin:••••&token=••••", "found": ["scott/pw@h?email=a@b.com", "t"] }
   ],
   "commands": [
     { "in": "node server.js", "out": "node server.js" },
@@ -255,6 +288,9 @@
     { "in": "curl -vsHX-Session:abc srv", "out": "curl -vsHX-Session:•••• ••••", "found": ["abc", "srv"] },
     { "in": "curl -kLH 'X-Trace: abc' srv", "out": "curl -kLH 'X-Trace: ••••' ••••", "found": ["abc", "srv"] },
     { "in": "java -Dhttp.proxyHost=h -sv --verbose s.jar", "out": "java -Dhttp.proxyHost=h -sv --verbose s.jar", "found": [] },
-    { "in": "", "out": "" }
+    { "in": "", "out": "" },
+    { "in": "psql -dpostgresql://u:pw@h/db", "out": "psql -dpostgresql://••••@h/db", "found": ["u:pw"] },
+    { "in": "sh -c 'curl https://h/cb?redirect=https://x/&token=t1'", "out": "sh -c 'curl https://h/cb?redirect=••••&token=••••'", "found": ["https://x/", "t1"] },
+    { "in": "sh -c 'psql postgresql://u:p\"q@h'", "out": "sh -c 'psql postgresql://••••@h'", "found": ["u:p\"q"] }
   ]
 }

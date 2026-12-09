@@ -25,6 +25,7 @@ function isCredentialName(name: string): boolean {
 const COMMAND_SPACE = /[\s\u0085]/;
 const LEADING_SPACES = /^[\s\u0085]+/;
 const TRAILING_SPACES = /[\s\u0085]+$/;
+const NEXT_SPACE = new RegExp(COMMAND_SPACE.source, "g");
 
 // A [start, end) range of a string.
 type Span = [number, number];
@@ -54,24 +55,33 @@ function urlStart(value: string, from = 0): [number, boolean] | null {
   }
 }
 
-// Where each URL with an authority starts inside text, past its first
-// character: a scheme after a character no scheme holds, as in
-// `psql postgresql://u:p@h` or `x,https://u:p@h`. A scheme chain is read once,
-// so the scan stays linear.
-function innerUrlStarts(text: string): number[] {
-  const starts: number[] = [];
-  let afterSchemeChar = true;
+// Whether a scheme chain such as jdbc:oracle:thin: ends in Oracle's thin, whose
+// user/password@ has no // before it.
+function isThin(chain: string): boolean {
+  return chain.replace(/:+$/, "").split(":").pop()?.toLowerCase() === "thin";
+}
+
+// Where each URL starts inside text, past its first character, and whether it
+// has a userinfo that may hold a scheme-like u: (an authority, or Oracle's
+// thin): a letter that no letter comes before, as digits, +, - and . start no
+// scheme, as in `psql postgresql://u:p@h`, `x,https://u:p@h`,
+// `-dpostgresql://u:p@h`, `${DB:-postgresql://u:p@h}` or `x mailto:a?token=t`.
+// A scheme chain is read once, so the scan stays linear.
+function innerUrlStarts(text: string): [number, boolean][] {
+  const starts: [number, boolean][] = [];
+  let inScheme = /^[A-Za-z]/.test(text);
   let i = 0;
   while (i < text.length) {
     const c = text[i];
-    const parsed = !afterSchemeChar && /[A-Za-z]/.test(c) ? urlStart(text, i) : null;
+    const letter = /[A-Za-z]/.test(c);
+    const parsed = !inScheme && letter ? urlStart(text, i) : null;
     if (parsed !== null) {
-      if (parsed[1]) starts.push(i);
+      starts.push([i, parsed[1] || isThin(text.slice(i, parsed[0]))]);
       i = parsed[0];
-      afterSchemeChar = false;
+      inScheme = false;
       continue;
     }
-    afterSchemeChar = SCHEME_CHAR.test(c);
+    inScheme = letter || (inScheme && SCHEME_CHAR.test(c));
     i++;
   }
   return starts;
@@ -95,16 +105,37 @@ export function merged(spans: Span[]): Span[] {
 
 // The URL secrets of an argument: of a URL that starts it, read to its end,
 // and of each URL that starts inside it (innerUrlStarts), read up to the next
-// space, quote or URL.
+// space and also, as one URL may sit in another's query
+// (?next=https://x/&token=t), up to the next URL: for a URL with a userinfo,
+// the next one with a userinfo, as its userinfo may read as a scheme (u: in
+// https://u:p@h). Each space-free piece is also read whole once, so the scan
+// stays linear. A quote that ends a masked value before a space or the end is
+// kept, as it closes the quote the URL was written in (curl 'https://h/?a=1').
 function textUrlSecrets(text: string): Span[] {
   const starts = innerUrlStarts(text);
-  const secrets = urlSecrets(text);
-  starts.forEach((start, k) => {
-    const stop = k + 1 < starts.length ? starts[k + 1] : text.length;
-    const found = text.slice(start, stop).search(/[\s\u0085'"`]/);
-    const end = found === -1 ? stop : start + found;
-    for (const span of shifted(urlSecrets(text.slice(start, end)), start)) secrets.push(span);
+  const stops: number[] = new Array(starts.length);
+  let nextAuthority = text.length;
+  for (let k = starts.length - 1; k >= 0; k--) {
+    const [start, userinfo] = starts[k];
+    stops[k] = userinfo ? nextAuthority : k + 1 < starts.length ? starts[k + 1][0] : text.length;
+    if (userinfo) nextAuthority = start;
+  }
+  const inner: Span[] = [];
+  let pieceEnd = 0;
+  starts.forEach(([start], k) => {
+    if (start >= pieceEnd) {
+      NEXT_SPACE.lastIndex = start;
+      pieceEnd = NEXT_SPACE.exec(text)?.index ?? text.length;
+      for (const span of shifted(urlSecrets(text.slice(start, pieceEnd)), start)) inner.push(span);
+    }
+    for (const span of shifted(urlSecrets(text.slice(start, Math.min(stops[k], pieceEnd))), start)) inner.push(span);
   });
+  const secrets = urlSecrets(text);
+  for (const [start, end] of inner) {
+    const kept = text.slice(start, end).replace(/['"`]+$/, "").length;
+    const closes = end === text.length || COMMAND_SPACE.test(text[end]);
+    secrets.push(kept > 0 && closes ? [start, start + kept] : [start, end]);
+  }
   return merged(secrets);
 }
 
@@ -122,12 +153,12 @@ function pairValues(value: string, from: number, to: number, secrets: Span[]): v
 // else is kept as written, so the masked result compares equal with the one
 // Rust returns. It takes the widest reading URL parsers give: a scheme may nest
 // (jdbc:mysql://), a query or fragment counts without an authority too,
-// Oracle's jdbc:oracle:thin:user/password@ has a userinfo, leading control
-// characters and spaces are skipped, a tab or line break anywhere is dropped,
-// a special scheme needs no slashes and takes \ for them, and the userinfo runs
-// to the last @ before the first /, ? or #, a \ included. So \rhttps://u:p@h,
-// ht\ttps://u:p@h, https:\\u:p@h and https://u:p\ss@h all mask. The ranges
-// point at value as written.
+// Oracle's jdbc:oracle:thin:user/password@ has a userinfo up to its last @,
+// leading control characters and spaces are skipped, a tab or line break
+// anywhere is dropped, a special scheme needs no slashes and takes \ for them,
+// and the userinfo runs to the last @ before the first /, ? or #, including a
+// \. So \rhttps://u:p@h, ht\ttps://u:p@h, https:\\u:p@h and
+// https://u:p\ss@h all mask. The ranges point at value as written.
 function urlSecrets(value: string): Span[] {
   const lead = value.length - value.replace(/^[\x00-\x20]+/, "").length;
   let url = "";
@@ -141,22 +172,34 @@ function urlSecrets(value: string): Span[] {
   return parsedUrlSecrets(url).map(([start, end]) => (start === end ? [at[start], at[start]] : [at[start], at[end - 1] + 1]));
 }
 
+// A thin userinfo runs to the last @, yet its query is read from the first ?
+// or # too, as an @ may sit in a query value (thin:u/p@h?mail=a@b&token=t).
 function parsedUrlSecrets(value: string): Span[] {
   const parsed = urlStart(value);
   if (parsed === null) return [];
   const [start, authority] = parsed;
-  const thin = !authority && value.slice(0, start - 1).split(":").pop()?.toLowerCase() === "thin";
-  const found = authority || thin ? value.slice(start).search(thin ? /[?#]/ : /[/?#]/) : 0;
-  const end = found === -1 ? value.length : start + found;
+  const thin = !authority && isThin(value.slice(0, start));
+  const stopAt = (pattern: RegExp): number => {
+    const stop = value.slice(start).search(pattern);
+    return stop === -1 ? value.length : start + stop;
+  };
+  let userinfoEnd = start;
+  let queryFrom = start;
+  if (authority) {
+    userinfoEnd = queryFrom = stopAt(/[/?#]/);
+  } else if (thin) {
+    userinfoEnd = start + value.slice(start).lastIndexOf("@") + 1;
+    queryFrom = stopAt(/[?#]/);
+  }
   const secrets: Span[] = [];
-  const at = value.slice(start, end).lastIndexOf("@");
+  const at = value.slice(start, userinfoEnd).lastIndexOf("@");
   if (at !== -1) secrets.push([start, start + at]);
-  const hashAt = value.indexOf("#", end);
+  const hashAt = value.indexOf("#", queryFrom);
   const hash = hashAt === -1 ? value.length : hashAt;
-  const q = value.slice(end, hash).indexOf("?");
-  if (q !== -1) pairValues(value, end + q + 1, hash, secrets);
+  const q = value.slice(queryFrom, hash).indexOf("?");
+  if (q !== -1) pairValues(value, queryFrom + q + 1, hash, secrets);
   if (hash < value.length) pairValues(value, hash + 1, value.length, secrets);
-  return secrets;
+  return merged(secrets);
 }
 
 // `text` with each of `spans`, in order, replaced by the mask.
@@ -245,21 +288,56 @@ function spacedFlag(arg: string): [string, number] | null {
   return flag.startsWith("-") && value ? [flag, arg.length - value.length] : null;
 }
 
+// An argument header's value when its name is credential-like, or the whole
+// header when no header name comes before a colon and it surely is a header:
+// given to --header, to a flag with = (-H=tok), or holding a colon
+// (-H " Authorization: tok"). -H is a host or a "follow links" flag to other
+// tools (server -H localhost, ls -lH /tmp), which stays readable.
+function argHeaderSecret(header: string, surely: boolean): Span[] {
+  if (isHeader(header)) return headerSecret(header);
+  return surely || header.includes(":") ? commandHeaderSecret(header) : [];
+}
+
+// A header's secret in an argument, with the URL secrets of the argument, as a
+// header flag is a host flag to other tools (-H https://u:p@h).
+function argHeaderSecrets(arg: string, header: Span[]): Span[] {
+  return merged([...textUrlSecrets(arg), ...header]);
+}
+
+const ASSIGNMENT_NAME = /^[A-Za-z0-9_.-]+$/;
+
+// The value of a credential-named NAME=value given to a header flag, as such a
+// text is no header (-H token=tk).
+function headerFlagAssignment(text: string): Span[] {
+  const eq = text.indexOf("=");
+  if (eq === -1 || eq + 1 === text.length) return [];
+  const name = text.slice(0, eq);
+  return ASSIGNMENT_NAME.test(name) && isCredentialName(name) ? [[eq + 1, text.length]] : [];
+}
+
+// A header flag's text: a header's secret, or else a credential-named
+// NAME=value.
+function headerFlagSecret(text: string, surely: boolean): Span[] {
+  const secret = argHeaderSecret(text, surely);
+  return secret.length > 0 ? secret : headerFlagAssignment(text);
+}
+
+// When the text attached to a header flag holds no secret (-Hfoo=1), the other
+// rules read the argument.
 function argSecrets(arg: string): Span[] {
-  const header = attachedHeader(arg);
-  if (header !== null) return shifted(headerSecret(header[1]), header[0]);
-  const spaced = spacedFlag(arg);
-  if (spaced !== null) {
-    const [flag, at] = spaced;
-    if (isCommandHeaderFlag(flag)) return shifted(headerSecret(arg.slice(at)), at);
-    if (!flag.includes("=") && isCredentialName(flag)) return [[at, arg.length]];
+  const header = attachedCommandHeader(arg);
+  if (header !== null) {
+    const surely = arg[header[0] - 1] === "=" || arg.split(COMMAND_SPACE)[0] === "--header";
+    const secret = headerFlagSecret(header[1], surely);
+    if (secret.length > 0) return argHeaderSecrets(arg, shifted(secret, header[0]));
   }
+  const spaced = spacedFlag(arg);
+  if (spaced !== null && !spaced[0].includes("=") && isCredentialName(spaced[0])) return [[spaced[1], arg.length]];
   const eq = arg.indexOf("=");
   if (eq !== -1) {
     const name = arg.slice(0, eq);
     const value = arg.slice(eq + 1);
-    if (/^[A-Za-z0-9_.-]+$/.test(name)) {
-      if (isCommandHeaderFlag(name)) return shifted(headerSecret(value), eq + 1);
+    if (ASSIGNMENT_NAME.test(name)) {
       return shifted(isCredentialName(name) && value ? [[0, value.length]] : textUrlSecrets(value), eq + 1);
     }
   }
@@ -269,20 +347,23 @@ function argSecrets(arg: string): Span[] {
 // Where a credential sits in each of a server's arguments: the value of a
 // credential-named --flag=value, --flag value (in one argument or two) or
 // NAME=value, of a credential-named header after --header, -H or -sH or
-// attached as -HName: value, and the userinfo and query values of a URL. Each
+// attached as -HName: value, the whole of a header with no header name there
+// (argHeaderSecret), and the userinfo and query values of a URL. Each
 // argument comes with whether it is a flag, which ends a --flag value before
 // its value.
 function argsSecrets(args: [string, boolean][]): Span[][] {
   let maskNext = false;
-  let headerNext = false;
+  // Whether the previous argument was a header flag, and if so --header.
+  let headerNext: boolean | null = null;
   return args.map(([arg, flag]) => {
     const [secret, header] = [maskNext, headerNext];
-    maskNext = headerNext = false;
+    maskNext = false;
+    headerNext = null;
     if (!flag && secret) return [[0, arg.length]];
-    if (!flag && header) return headerSecret(arg);
+    if (!flag && header !== null) return argHeaderSecrets(arg, headerFlagSecret(arg, header));
     const name = arg.split(COMMAND_SPACE)[0];
     maskNext = name.startsWith("-") && !name.includes("=") && attachedHeader(arg) === null && isCredentialName(name);
-    headerNext = isCommandHeaderFlag(arg);
+    headerNext = isCommandHeaderFlag(arg) ? arg === "--header" : null;
     return argSecrets(arg);
   });
 }

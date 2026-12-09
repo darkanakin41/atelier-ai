@@ -507,13 +507,25 @@ MCP connectors (`src/commands/connectors.rs`,
   the userinfo and every query and fragment value of a URL
   (`?token=…`, `#access_token=…`), in an argument or in `url`, read the
   widest way URL parsers read it. An argument is read as a URL from its
-  start to its end, and from each place inside it where a scheme with an
-  authority follows a character no scheme holds, up to the next space,
-  quote or such URL (`sh -c 'psql postgresql://u:p@h'`,
-  `--dsn=x,https://u:p@h`);
+  start to its end, and from each letter inside it that no letter comes
+  before through digits, `+`, `-` and `.`, as those start no scheme
+  (`1https://u:p@h` too)
+  (`sh -c 'psql postgresql://u:p@h'`, `--dsn=x,https://u:p@h`,
+  `-dpostgresql://u:p@h`, `sh -c 'psql -dpostgresql://u:p@h'`,
+  `${DB:-postgresql://u:p@h}`, `sh -c 'x mailto:a?token=t'`,
+  `sh -c 'sqlplus jdbc:oracle:thin:scott/p@h'`). Such a URL runs up to
+  the next space and also, as one URL may sit in another's query, up to
+  the next URL: for a URL with an authority or an Oracle thin userinfo,
+  the next such URL. The first URL of each piece between spaces is also
+  read to the end of that piece, so `?next=https://x/&token=t` masks
+  `t`. A quote that ends a masked value before a space or the end stays
+  shown, as it closes the quote the URL was written in
+  (`curl 'https://h/?a=••••'`);
   text such as `localhost:8080`, `node:fs` or `C:\tools` holds nothing to
   mask. A scheme may nest (`jdbc:mysql://u:p@h`), Oracle's
-  `jdbc:oracle:thin:user/password@h` has a userinfo, a query or fragment
+  `jdbc:oracle:thin:user/password@h` has a userinfo up to its last `@`
+  (`scott/ti?pw@h`) and a query from its first `?` or `#` (both are
+  masked when they overlap), a query or fragment
   counts without an authority too (`mailto:a?x=1`),
   leading control characters and spaces are skipped (`\rhttps://u:p@h`),
   a tab or line break anywhere is dropped (`ht<TAB>tps://u:p@h`), the
@@ -584,8 +596,20 @@ MCP connectors (`src/commands/connectors.rs`,
   the restore below. No expansion
   runs: `$VAR`, `$(...)` and backticks are kept as written, so a credential
   that only an expansion produces is not seen. The header rule that
-  ignores the name applies to the command only; `args` keep the
-  credential-named header rule above.
+  ignores the name applies to the command only. In `args`, a header with
+  a header name keeps the credential-named rule above. One with no header
+  name before its first colon is masked whole when it surely is a header:
+  given to `--header`, attached with `=` (`-H=tok`, `--header=tok`,
+  `-sH=X_Bad: tok`), or holding a colon (`-H " Authorization: tok"`).
+  Other tools use `-H` for a host or to follow links, so
+  `server -H localhost`, `ls -lH /tmp` and `-Hello` stay readable, the
+  URL rule still reads the argument (`server -H https://u:p@h`), a
+  credential-named `NAME=value` given to a header flag is masked
+  (`-H token=tk`), and an attached text that holds no secret goes to the
+  other rules (`-Htoken tk`). Inside one argument, only the URL rule
+  reads: the flags and headers of a script string
+  (`sh -c "curl -H 'Authorization: tok'"`) are not seen, like the
+  expansions of a command.
   `mask_args_into` / `mask_url_into` / `mask_command_into` in
   `src/commands/connector_masking.rs` and `maskArgs` / `maskUrl` /
   `maskCommand` in `lib/connectorMasking.ts` implement the same rules, and
@@ -655,15 +679,22 @@ MCP connectors (`src/commands/connectors.rs`,
   (the `1` of `DEBUG=1`) is not masked. When the account replaces an
   entry, its remove, add and restore runs also mask the credentials found
   in the old entry's command, arguments and URL (the URL userinfo
-  included) in their shown commands and their output, in one pass. One
+  included) in their shown commands and their output, in one pass, and
+  the part of each that output may print alone: the token after the
+  last space (`Bearer tok`), or else the password after the first `:` or
+  `/` (`u:pw`, `scott/pw`). A part that starts with `//` is a URL, and a
+  number shorter than 4 digits (the `30` of `10:30`) or a part with no
+  letter or digit is too common, so none of them is masked. One
   of 4 characters or more is masked wherever it appears; a shorter one
   only where it stands alone (not next to a letter, digit, `_` or `-`),
   so a `TOKEN=x` does not turn "already exists" into "already e••••ists".
   Keychain values are masked wherever they appear, whatever their length.
   As output is masked line by line, each line of a value that spans lines
-  is masked on its own too, by the same length rule whatever the value's
-  source; a short line with no letter or digit (the `}` of a JSON
-  secret) is not.
+  is masked on its own too. A short line follows the rule of a short
+  value from the same source, but is masked only where it stands alone,
+  so a short line of a backed-up env value (the `1` of `a<NL>1`) is not
+  masked and "exit code 1" stays readable. A short line with no letter or
+  digit (the `}` of a JSON secret) is not masked.
   The rest of the arguments, the URL and `--scope user` stay readable.
   `add-json` from stdin needs Claude Code 2.1.327 or newer (an unknown
   version is assumed new enough). An older version falls back to `claude mcp
