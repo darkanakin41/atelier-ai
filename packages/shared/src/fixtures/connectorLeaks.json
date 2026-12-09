@@ -276,5 +276,17 @@
   { "args": ["-c", "psql -dpostgresql://u:Zq05pw@h/db"], "secret": "Zq05pw" },
   { "command": "bash -c 'psql -Uu -dpostgresql://u:Zq06pw@h/db'", "secret": "Zq06pw" },
   { "command": "sh -c 'curl -U u -xhttp://u:Zq07pw@proxy x'", "secret": "Zq07pw" },
-  { "args": ["-c", "a,urn:x,jdbc:oracle:thin:scott/p:Zq08pw@h"], "secret": "Zq08pw" }
+  { "args": ["-c", "a,urn:x,jdbc:oracle:thin:scott/p:Zq08pw@h"], "secret": "Zq08pw" },
+  { "args": ["-Htoken=Zq10tk"], "secret": "Zq10tk" },
+  { "args": ["-sHapi_key=Zq11tk"], "secret": "Zq11tk" },
+  { "args": ["-Htoken Zq12tk"], "secret": "Zq12tk" },
+  { "args": ["-H", "https://admin:Zq13pw@es:9200"], "secret": "Zq13pw" },
+  { "args": ["--header", "https://admin:Zq14pw@es:9200"], "secret": "Zq14pw" },
+  { "args": ["-Hhttps://u:Zq15pw@h"], "secret": "Zq15pw" },
+  { "args": ["-c", "psql ${DB:-postgresql://u:Zq16pw@h/db}"], "secret": "Zq16pw" },
+  { "command": "sh -c 'psql ${DB:-postgresql://u:Zq17pw@h/db}'", "secret": "Zq17pw" },
+  { "args": ["a,-https://u:Zq18pw@h"], "secret": "Zq18pw" },
+  { "args": ["x é-https://u:Zq19pw@h"], "secret": "Zq19pw" },
+  { "args": ["jdbc:oracle:thin:scott/pw@h#a@b&token=Zq20tk"], "secret": "Zq20tk" },
+  { "args": ["--header Zq21hd"], "secret": "Zq21hd" }
 ]

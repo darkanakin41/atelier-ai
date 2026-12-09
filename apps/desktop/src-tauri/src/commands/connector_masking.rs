@@ -54,25 +54,24 @@ fn is_thin(chain: &str) -> bool {
 
 /// Where each URL starts inside `text`, past its first character, and
 /// whether it has a userinfo that may hold a scheme-like `u:` (an authority,
-/// or Oracle's thin): a scheme after a character no scheme holds, or after
-/// the dashes that start a word (`-dpostgresql://u:p@h`), as in
-/// `psql postgresql://u:p@h`, `x,https://u:p@h` or `x mailto:a?token=t`. A
-/// scheme chain is read once, so the scan stays linear.
+/// or Oracle's thin): a letter that no letter comes before, as digits, `+`,
+/// `-` and `.` start no scheme, as in `psql postgresql://u:p@h`,
+/// `x,https://u:p@h`, `-dpostgresql://u:p@h`, `${DB:-postgresql://u:p@h}`
+/// or `x mailto:a?token=t`. A scheme chain is read once, so the scan stays
+/// linear.
 fn inner_url_starts(text: &str) -> Vec<(usize, bool)> {
     let mut starts = Vec::new();
-    let (mut i, mut after_scheme_char, mut word_start) = (0, true, true);
+    let (mut i, mut in_scheme) = (0, !text.starts_with('-'));
     while let Some(c) = text[i..].chars().next() {
-        if !after_scheme_char && c.is_ascii_alphabetic() {
+        if !in_scheme && c.is_ascii_alphabetic() {
             if let Some((past, authority)) = url_start(&text[i..]) {
                 starts.push((i, authority || is_thin(&text[i..i + past])));
                 i += past;
-                (after_scheme_char, word_start) = (false, false);
+                in_scheme = false;
                 continue;
             }
         }
-        let leading_dash = c == '-' && word_start;
-        after_scheme_char = is_scheme_char(c) && !leading_dash;
-        word_start = leading_dash || is_command_space(c);
+        in_scheme = c.is_ascii_alphabetic() || (in_scheme && is_scheme_char(c));
         i += c.len_utf8();
     }
     starts
@@ -101,8 +100,8 @@ fn merged(mut ranges: Vec<Range<usize>>) -> Vec<Range<usize>> {
 /// userinfo, the next one with a userinfo, as its userinfo may read as a
 /// scheme (`u:` in `https://u:p@h`). Each space-free piece is also read
 /// whole once, so the scan stays linear. A quote that ends a masked value
-/// is kept, as it closes the quote the URL was written in
-/// (`curl 'https://h/?a=1'`).
+/// before a space or the end is kept, as it closes the quote the URL was
+/// written in (`curl 'https://h/?a=1'`).
 fn text_url_secrets(text: &str) -> Vec<Range<usize>> {
     let starts = inner_url_starts(text);
     let mut stops = vec![text.len(); starts.len()];
@@ -126,7 +125,8 @@ fn text_url_secrets(text: &str) -> Vec<Range<usize>> {
     let mut secrets = url_secrets(text);
     secrets.extend(inner.into_iter().map(|secret| {
         let kept = text[secret.clone()].trim_end_matches(['\'', '"', '`']).len();
-        if kept > 0 { secret.start..secret.start + kept } else { secret }
+        let closes = text[secret.end..].chars().next().is_none_or(is_command_space);
+        if kept > 0 && closes { secret.start..secret.start + kept } else { secret }
     }));
     merged(secrets)
 }
@@ -300,9 +300,22 @@ fn arg_header_secret(header: &str, surely: bool) -> Option<Range<usize>> {
     }
 }
 
+/// A header's secret in an argument, with the URL secrets of the argument,
+/// as a header flag is a host flag to other tools (`-H https://u:p@h`).
+fn arg_header_secrets(arg: &str, header: Option<Range<usize>>) -> Vec<Range<usize>> {
+    let mut secrets = text_url_secrets(arg);
+    secrets.extend(header);
+    merged(secrets)
+}
+
+/// When the text attached to a header flag is no header (`-Htoken=tk`), the
+/// other rules read the argument.
 fn arg_secrets(arg: &str) -> Vec<Range<usize>> {
     if let Some((at, header)) = attached_command_header(arg) {
-        return shifted(arg_header_secret(header, arg[..at].ends_with('=')), at);
+        let surely = arg[..at].ends_with('=') || arg.split(is_command_space).next() == Some("--header");
+        if let Some(secret) = arg_header_secret(header, surely) {
+            return arg_header_secrets(arg, Some(secret.start + at..secret.end + at));
+        }
     }
     if let Some((flag, at)) = spaced_flag(arg) {
         if !flag.contains('=') && is_credential_name(flag) {
@@ -339,7 +352,7 @@ fn args_secrets<'a>(args: impl IntoIterator<Item = (&'a str, bool)>) -> Vec<Vec<
                 return vec![0..arg.len()];
             }
             if let Some(surely) = header.filter(|_| !flag) {
-                return arg_header_secret(arg, surely).into_iter().collect();
+                return arg_header_secrets(arg, arg_header_secret(arg, surely));
             }
             let name = arg.split(is_command_space).next().unwrap_or(arg);
             mask_next = name.starts_with('-')

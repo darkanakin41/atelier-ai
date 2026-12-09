@@ -507,18 +507,19 @@ MCP connectors (`src/commands/connectors.rs`,
   the userinfo and every query and fragment value of a URL
   (`?token=…`, `#access_token=…`), in an argument or in `url`, read the
   widest way URL parsers read it. An argument is read as a URL from its
-  start to its end, and from each place inside it where a scheme follows
-  a character no scheme holds or the dashes that start a word
+  start to its end, and from each letter inside it that no letter comes
+  before through digits, `+`, `-` and `.`, as those start no scheme
   (`sh -c 'psql postgresql://u:p@h'`, `--dsn=x,https://u:p@h`,
   `-dpostgresql://u:p@h`, `sh -c 'psql -dpostgresql://u:p@h'`,
-  `sh -c 'x mailto:a?token=t'`,
+  `${DB:-postgresql://u:p@h}`, `sh -c 'x mailto:a?token=t'`,
   `sh -c 'sqlplus jdbc:oracle:thin:scott/p@h'`). Such a URL runs up to
   the next space and also, as one URL may sit in another's query, up to
   the next URL: for a URL with an authority or an Oracle thin userinfo,
   the next such URL. The first URL of each piece between spaces is also
   read to the end of that piece, so `?next=https://x/&token=t` masks
-  `t`. A quote that ends a masked value there stays shown, as it closes
-  the quote the URL was written in (`curl 'https://h/?a=••••'`);
+  `t`. A quote that ends a masked value before a space or the end stays
+  shown, as it closes the quote the URL was written in
+  (`curl 'https://h/?a=••••'`);
   text such as `localhost:8080`, `node:fs` or `C:\tools` holds nothing to
   mask. A scheme may nest (`jdbc:mysql://u:p@h`), Oracle's
   `jdbc:oracle:thin:user/password@h` has a userinfo up to its last `@`
@@ -600,7 +601,10 @@ MCP connectors (`src/commands/connectors.rs`,
   given to `--header`, attached with `=` (`-H=tok`, `--header=tok`,
   `-sH=X_Bad: tok`), or holding a colon (`-H " Authorization: tok"`).
   Other tools use `-H` for a host or to follow links, so
-  `server -H localhost`, `ls -lH /tmp` and `-Hello` stay readable.
+  `server -H localhost`, `ls -lH /tmp` and `-Hello` stay readable, the
+  URL rule still reads the argument (`server -H https://u:p@h`), and an
+  attached text that is no header goes to the other rules
+  (`-Htoken=tk`, `-Htoken tk`).
   `mask_args_into` / `mask_url_into` / `mask_command_into` in
   `src/commands/connector_masking.rs` and `maskArgs` / `maskUrl` /
   `maskCommand` in `lib/connectorMasking.ts` implement the same rules, and
@@ -673,7 +677,7 @@ MCP connectors (`src/commands/connectors.rs`,
   included) in their shown commands and their output, in one pass, and
   the part of each that output may print alone: the token after the
   last space (`Bearer tok`), or else the password after the first `:` or
-  `/` (`u:pw`, `scott/pw`). A part that starts with `/` is a path, and a
+  `/` (`u:pw`, `scott/pw`). A part that starts with `//` is a URL, and a
   number shorter than 4 digits (the `30` of `10:30`) is too common, so
   neither is masked. One
   of 4 characters or more is masked wherever it appears; a shorter one

@@ -744,7 +744,7 @@ fn backed_up_definition(name: &str, entry: &Value) -> Option<ConnectorDefinition
 
 /// The part of a found credential that output may print alone: the token
 /// of `Bearer tok` (after the last space), or else the password of `u:pw` or
-/// `scott/pw`. A part that starts with `/` (`https://x/`) is a path, and a
+/// `scott/pw`. A part that starts with `//` (`https://x/`) is a URL, and a
 /// number shorter than `MIN_BACKED_UP_LEN` (`10:30`) is too common to mask.
 fn credential_part(credential: &str) -> Option<String> {
     let credential = credential.trim();
@@ -753,7 +753,7 @@ fn credential_part(credential: &str) -> Option<String> {
         None => credential.split_once([':', '/'])?.1,
     };
     let common_number = part.len() < MIN_BACKED_UP_LEN && part.chars().all(|c| c.is_ascii_digit());
-    (!part.is_empty() && !part.starts_with('/') && !common_number).then(|| part.to_string())
+    (!part.is_empty() && !part.starts_with("//") && !common_number).then(|| part.to_string())
 }
 
 /// Puts the entry back with the same plan as the add: an older Claude Code
@@ -783,7 +783,7 @@ fn restore_for(step: &ConnectorSyncStep, entry: Value, plan: Plan, redaction: &R
         }
     };
     let mut redaction = redaction.clone();
-    let parts: Vec<String> = credentials.iter().filter_map(|credential| credential_part(credential)).collect();
+    let parts: Vec<String> = credentials.iter().map(String::as_str).filter_map(credential_part).collect();
     redaction.add(credentials.into_iter().chain(written).chain(parts), ShortValue::WholeWord);
     Ok(Restore { name: name.clone(), invocation, redaction })
 }
@@ -2352,6 +2352,10 @@ mod tests {
             ("10:30", None),
             ("https://x/", None),
             ("u:pw1x", Some("pw1x")),
+            ("u:1234", Some("1234")),
+            ("u:/pw", Some("/pw")),
+            ("scott/pw", Some("pw")),
+            ("a b c", Some("c")),
             ("u:ab/cd", Some("ab/cd")),
             (" Authorization: Bearer tok", Some("tok")),
         ] {
