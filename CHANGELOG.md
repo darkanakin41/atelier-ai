@@ -1,3 +1,17 @@
+## [2.46.3](https://github.com/darkanakin41/atelier-ai/compare/v2.46.2...v2.46.3) (2026-12-09)
+
+### Bug Fixes
+
+* **desktop:** close the gate findings on masking gaps ([a78d16d](https://github.com/darkanakin41/atelier-ai/commit/a78d16dba5f2154cfd69fdae1ba46246869973ce)), closes [#12](https://github.com/darkanakin41/atelier-ai/issues/12)
+* **desktop:** mask credential parts and keep short backed-up lines in restore output ([a00f0b7](https://github.com/darkanakin41/atelier-ai/commit/a00f0b7ad69c6b202d1861081cdfbc9297c62466)), closes [#12](https://github.com/darkanakin41/atelier-ai/issues/12)
+* **desktop:** mask NAME=value after a header flag and URLs after a digit ([d9fc97b](https://github.com/darkanakin41/atelier-ai/commit/d9fc97b6abbfe0cf593aa835cdea8942330a162c)), closes [#12](https://github.com/darkanakin41/atelier-ai/issues/12)
+* **desktop:** mask URLs and nameless headers the masker missed ([bcb5bee](https://github.com/darkanakin41/atelier-ai/commit/bcb5bee30ee6e6c3a3b3e8187c81e0d347d91435)), closes [#12](https://github.com/darkanakin41/atelier-ai/issues/12)
+* **desktop:** read every argument rule after a header flag in args ([cd90d84](https://github.com/darkanakin41/atelier-ai/commit/cd90d8420ed904714442d1378a9ea9b805d306ad)), closes [#12](https://github.com/darkanakin41/atelier-ai/issues/12)
+
+### Documentation
+
+* **changelog:** sync v2.46.2 [skip ci] ([f91ed34](https://github.com/darkanakin41/atelier-ai/commit/f91ed343f9e0cd6dd1a75403b9d4b3eab3a598d2))
+
 ## [2.46.2](https://github.com/darkanakin41/atelier-ai/compare/v2.46.1...v2.46.2) (2026-12-09)
 
 ### Bug Fixes
