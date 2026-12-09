@@ -742,15 +742,18 @@ fn backed_up_definition(name: &str, entry: &Value) -> Option<ConnectorDefinition
     })
 }
 
-/// The parts of a found credential that output may print alone: the
-/// password of `u:pw` or `scott/pw`, and the token of `Bearer tok`.
-fn credential_parts(credential: &str) -> Vec<String> {
-    [credential.split_once(':'), credential.split_once('/'), credential.split_once(char::is_whitespace)]
-        .into_iter()
-        .flatten()
-        .map(|(_, part)| part.trim_start().to_string())
-        .filter(|part| !part.is_empty())
-        .collect()
+/// The part of a found credential that output may print alone: the token
+/// of `Bearer tok` (after the last space), or else the password of `u:pw` or
+/// `scott/pw`. A part that starts with `/` (`https://x/`) is a path, and a
+/// number shorter than `MIN_BACKED_UP_LEN` (`10:30`) is too common to mask.
+fn credential_part(credential: &str) -> Option<String> {
+    let credential = credential.trim();
+    let part = match credential.rsplit_once(char::is_whitespace) {
+        Some((_, token)) => token,
+        None => credential.split_once([':', '/'])?.1,
+    };
+    let common_number = part.len() < MIN_BACKED_UP_LEN && part.chars().all(|c| c.is_ascii_digit());
+    (!part.is_empty() && !part.starts_with('/') && !common_number).then(|| part.to_string())
 }
 
 /// Puts the entry back with the same plan as the add: an older Claude Code
@@ -780,7 +783,7 @@ fn restore_for(step: &ConnectorSyncStep, entry: Value, plan: Plan, redaction: &R
         }
     };
     let mut redaction = redaction.clone();
-    let parts: Vec<String> = credentials.iter().flat_map(|credential| credential_parts(credential)).collect();
+    let parts: Vec<String> = credentials.iter().filter_map(|credential| credential_part(credential)).collect();
     redaction.add(credentials.into_iter().chain(written).chain(parts), ShortValue::WholeWord);
     Ok(Restore { name: name.clone(), invocation, redaction })
 }
@@ -2342,7 +2345,18 @@ mod tests {
         assert_eq!(redaction.mask("password hunter2 for u"), "password •••• for u");
         assert_eq!(redaction.mask("login tiger1 failed"), "login •••• failed");
         assert_eq!(redaction.mask("token t9x, not t9xy"), "token ••••, not t9xy");
-        assert_eq!(credential_parts("u:"), Vec::<String>::new());
+        assert_eq!(redaction.mask("tiger1 exited with code 1"), "•••• exited with code 1");
+        for (credential, part) in [
+            ("u:", None),
+            ("u:1", None),
+            ("10:30", None),
+            ("https://x/", None),
+            ("u:pw1x", Some("pw1x")),
+            ("u:ab/cd", Some("ab/cd")),
+            (" Authorization: Bearer tok", Some("tok")),
+        ] {
+            assert_eq!(credential_part(credential).as_deref(), part, "{credential:?}");
+        }
     }
 
     #[test]

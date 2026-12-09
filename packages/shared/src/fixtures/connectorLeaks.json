@@ -270,5 +270,11 @@
   { "args": ["-sH=X_Bad: Zq98hd"], "secret": "Zq98hd" },
   { "args": ["-H", " Authorization: Bearer Zq99hd"], "secret": "Zq99hd" },
   { "args": ["--header", "Zq00hd"], "secret": "Zq00hd" },
-  { "args": ["-HZq01hd"], "secret": "Zq01hd" }
+  { "url": "jdbc:oracle:thin:@//h:1521/svc?mail=a@b&token=Zq02tk", "secret": "Zq02tk" },
+  { "args": ["jdbc:oracle:thin:scott/pw@h?email=a@b.com&token=Zq03tk"], "secret": "Zq03tk" },
+  { "args": ["jdbc:oracle:thin:scott/pw@h?a=@&token=Zq04tk"], "secret": "Zq04tk" },
+  { "args": ["-c", "psql -dpostgresql://u:Zq05pw@h/db"], "secret": "Zq05pw" },
+  { "command": "bash -c 'psql -Uu -dpostgresql://u:Zq06pw@h/db'", "secret": "Zq06pw" },
+  { "command": "sh -c 'curl -U u -xhttp://u:Zq07pw@proxy x'", "secret": "Zq07pw" },
+  { "args": ["-c", "a,urn:x,jdbc:oracle:thin:scott/p:Zq08pw@h"], "secret": "Zq08pw" }
 ]

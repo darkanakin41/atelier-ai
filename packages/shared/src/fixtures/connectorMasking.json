@@ -68,7 +68,15 @@
     { "in": ["-c", "psql postgresql://u:p\"q@h/db"], "out": ["-c", "psql postgresql://••••@h/db"], "found": ["u:p\"q"] },
     { "in": ["-c", "x mailto:a?token=t1 time: 10:30"], "out": ["-c", "x mailto:a?token=•••• time: 10:30"], "found": ["t1"] },
     { "in": ["-H=tok", "--header=tok", "-sH=X_Bad: tok", "-HX-Trace: abc"], "out": ["-H=••••", "--header=••••", "-sH=••••", "-HX-Trace: abc"], "found": ["tok", "tok", "X_Bad: tok"] },
-    { "in": ["-H", " Authorization: Bearer tok", "--header", "X-Trace: abc"], "out": ["-H", "••••", "--header", "X-Trace: abc"], "found": [" Authorization: Bearer tok"] }
+    { "in": ["-H", " Authorization: Bearer tok", "--header", "X-Trace: abc"], "out": ["-H", "••••", "--header", "X-Trace: abc"], "found": [" Authorization: Bearer tok"] },
+    { "in": ["server", "-H", "localhost"], "out": ["server", "-H", "localhost"], "found": [] },
+    { "in": ["ls", "-lH", "/tmp"], "out": ["ls", "-lH", "/tmp"], "found": [] },
+    { "in": ["-Hello"], "out": ["-Hello"], "found": [] },
+    { "in": ["-H="], "out": ["-H="], "found": [] },
+    { "in": ["-c", "x mailto:a?token=t1,https://u:p@h/x"], "out": ["-c", "x mailto:a?token=••••"], "found": ["t1,https://u:p@h/x"] },
+    { "in": ["-c", "curl https://u:p@h/cb?r=https://x/&token=t"], "out": ["-c", "curl https://••••@h/cb?r=••••&token=••••"], "found": ["u:p", "https://x/", "t"] },
+    { "in": ["jdbc:oracle:thin:scott"], "out": ["jdbc:oracle:thin:scott"], "found": [] },
+    { "in": ["-c", "curl 'https://h/x?a=1' -o out"], "out": ["-c", "curl 'https://h/x?a=••••' -o out"], "found": ["1"] }
   ],
   "urls": [
     { "in": "https://mcp.sentry.dev/mcp", "out": "https://mcp.sentry.dev/mcp" },
@@ -97,7 +105,8 @@
     { "in": "\u0001https://u:p@h", "out": "\u0001https://••••@h" },
     { "in": "", "out": "" },
     { "in": "jdbc:oracle:thin:scott/ti#pw@h:1521:orcl", "out": "jdbc:oracle:thin:••••@h:1521:orcl", "found": ["scott/ti#pw"] },
-    { "in": "jdbc:oracle:thin:@//h:1521/svc?k=v", "out": "jdbc:oracle:thin:••••@//h:1521/svc?k=••••", "found": ["v"] }
+    { "in": "jdbc:oracle:thin:@//h:1521/svc?k=v", "out": "jdbc:oracle:thin:••••@//h:1521/svc?k=••••", "found": ["v"] },
+    { "in": "jdbc:oracle:thin:scott/pw@h?email=a@b.com&token=t", "out": "jdbc:oracle:thin:••••&token=••••", "found": ["scott/pw@h?email=a@b.com", "t"] }
   ],
   "commands": [
     { "in": "node server.js", "out": "node server.js" },

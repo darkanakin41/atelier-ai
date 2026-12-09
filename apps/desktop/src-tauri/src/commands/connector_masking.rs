@@ -46,25 +46,33 @@ fn is_scheme_char(c: char) -> bool {
     c.is_ascii_alphanumeric() || matches!(c, '+' | '.' | '-')
 }
 
+/// Whether a scheme chain such as `jdbc:oracle:thin:` ends in Oracle's
+/// `thin`, whose `user/password@` has no `//` before it.
+fn is_thin(chain: &str) -> bool {
+    chain.trim_end_matches(':').rsplit(':').next().is_some_and(|scheme| scheme.eq_ignore_ascii_case("thin"))
+}
+
 /// Where each URL starts inside `text`, past its first character, and
-/// whether it has an authority: a scheme after a character no scheme holds,
-/// or after the dashes that start `text`, as in `psql postgresql://u:p@h`,
-/// `x,https://u:p@h`, `-dpostgresql://u:p@h` or `x mailto:a?token=t`. A
+/// whether it has a userinfo that may hold a scheme-like `u:` (an authority,
+/// or Oracle's thin): a scheme after a character no scheme holds, or after
+/// the dashes that start a word (`-dpostgresql://u:p@h`), as in
+/// `psql postgresql://u:p@h`, `x,https://u:p@h` or `x mailto:a?token=t`. A
 /// scheme chain is read once, so the scan stays linear.
 fn inner_url_starts(text: &str) -> Vec<(usize, bool)> {
     let mut starts = Vec::new();
-    let dashes = text.len() - text.trim_start_matches('-').len();
-    let (mut i, mut after_scheme_char) = (0, true);
+    let (mut i, mut after_scheme_char, mut word_start) = (0, true, true);
     while let Some(c) = text[i..].chars().next() {
         if !after_scheme_char && c.is_ascii_alphabetic() {
             if let Some((past, authority)) = url_start(&text[i..]) {
-                starts.push((i, authority));
+                starts.push((i, authority || is_thin(&text[i..i + past])));
                 i += past;
-                after_scheme_char = false;
+                (after_scheme_char, word_start) = (false, false);
                 continue;
             }
         }
-        after_scheme_char = is_scheme_char(c) && i >= dashes;
+        let leading_dash = c == '-' && word_start;
+        after_scheme_char = is_scheme_char(c) && !leading_dash;
+        word_start = leading_dash || is_command_space(c);
         i += c.len_utf8();
     }
     starts
@@ -89,30 +97,37 @@ fn merged(mut ranges: Vec<Range<usize>>) -> Vec<Range<usize>> {
 /// The URL secrets of an argument: of a URL that starts it, read to its
 /// end, and of each URL that starts inside it (`inner_url_starts`), read up
 /// to the next space and also, as one URL may sit in another's query
-/// (`?next=https://x/&token=t`), up to the next URL: for a URL with an
-/// authority, the next one with an authority, as its userinfo may read as a
+/// (`?next=https://x/&token=t`), up to the next URL: for a URL with a
+/// userinfo, the next one with a userinfo, as its userinfo may read as a
 /// scheme (`u:` in `https://u:p@h`). Each space-free piece is also read
-/// whole once, so the scan stays linear.
+/// whole once, so the scan stays linear. A quote that ends a masked value
+/// is kept, as it closes the quote the URL was written in
+/// (`curl 'https://h/?a=1'`).
 fn text_url_secrets(text: &str) -> Vec<Range<usize>> {
     let starts = inner_url_starts(text);
     let mut stops = vec![text.len(); starts.len()];
     let mut next_authority = text.len();
     for k in (0..starts.len()).rev() {
-        let (start, authority) = starts[k];
-        stops[k] = if authority { next_authority } else { starts.get(k + 1).map_or(text.len(), |next| next.0) };
-        if authority {
+        let (start, userinfo) = starts[k];
+        stops[k] = if userinfo { next_authority } else { starts.get(k + 1).map_or(text.len(), |next| next.0) };
+        if userinfo {
             next_authority = start;
         }
     }
-    let mut secrets = url_secrets(text);
+    let mut inner = Vec::new();
     let mut piece_end = 0;
     for (&(start, _), stop) in starts.iter().zip(stops) {
         if start >= piece_end {
             piece_end = text[start..].find(is_command_space).map_or(text.len(), |i| start + i);
-            secrets.extend(shifted(url_secrets(&text[start..piece_end]), start));
+            inner.extend(shifted(url_secrets(&text[start..piece_end]), start));
         }
-        secrets.extend(shifted(url_secrets(&text[start..stop.min(piece_end)]), start));
+        inner.extend(shifted(url_secrets(&text[start..stop.min(piece_end)]), start));
     }
+    let mut secrets = url_secrets(text);
+    secrets.extend(inner.into_iter().map(|secret| {
+        let kept = text[secret.clone()].trim_end_matches(['\'', '"', '`']).len();
+        if kept > 0 { secret.start..secret.start + kept } else { secret }
+    }));
     merged(secrets)
 }
 
@@ -153,23 +168,30 @@ fn url_secrets(value: &str) -> Vec<Range<usize>> {
         .collect()
 }
 
+/// A thin userinfo runs to the last `@`, yet its query is read from the
+/// first `?` or `#` too, as an `@` may sit in a query value
+/// (`thin:u/p@h?mail=a@b&token=t`).
 fn parsed_url_secrets(value: &str) -> Vec<Range<usize>> {
     let Some((start, authority)) = url_start(value) else { return Vec::new() };
-    let thin = !authority && value[..start - 1].rsplit(':').next().is_some_and(|scheme| scheme.eq_ignore_ascii_case("thin"));
-    let end = match (authority, thin) {
-        (true, _) => value[start..].find(['/', '?', '#']).map_or(value.len(), |i| start + i),
-        (_, true) => value[start..].rfind('@').map_or(start, |at| start + at + 1),
-        _ => start,
+    let thin = !authority && is_thin(&value[..start]);
+    let query_stop = || value[start..].find(['?', '#']).map_or(value.len(), |i| start + i);
+    let (userinfo_end, query_from) = match (authority, thin) {
+        (true, _) => {
+            let end = value[start..].find(['/', '?', '#']).map_or(value.len(), |i| start + i);
+            (end, end)
+        }
+        (_, true) => (value[start..].rfind('@').map_or(start, |at| start + at + 1), query_stop()),
+        _ => (start, start),
     };
-    let mut secrets: Vec<Range<usize>> = value[start..end].rfind('@').map(|at| start..start + at).into_iter().collect();
-    let hash = value[end..].find('#').map_or(value.len(), |h| end + h);
-    if let Some(q) = value[end..hash].find('?') {
-        pair_values(value, end + q + 1..hash, &mut secrets);
+    let mut secrets: Vec<Range<usize>> = value[start..userinfo_end].rfind('@').map(|at| start..start + at).into_iter().collect();
+    let hash = value[query_from..].find('#').map_or(value.len(), |h| query_from + h);
+    if let Some(q) = value[query_from..hash].find('?') {
+        pair_values(value, query_from + q + 1..hash, &mut secrets);
     }
     if hash < value.len() {
         pair_values(value, hash + 1..value.len(), &mut secrets);
     }
-    secrets
+    merged(secrets)
 }
 
 /// `text` with each of `spans`, in order, replaced by the mask.
@@ -262,20 +284,25 @@ fn spaced_flag(arg: &str) -> Option<(&str, usize)> {
     (flag.starts_with('-') && !value.is_empty()).then(|| (flag, arg.len() - value.len()))
 }
 
-/// An argument header's value when its name is credential-like, or,
-/// failing closed, the whole header when no header name comes before a
-/// colon (`-H=tok`, `-H " Authorization: tok"`).
-fn arg_header_secret(header: &str) -> Option<Range<usize>> {
+/// An argument header's value when its name is credential-like, or the
+/// whole header when no header name comes before a colon and it surely is
+/// a header: given to `--header`, to a flag with `=` (`-H=tok`), or holding
+/// a colon (`-H " Authorization: tok"`). `-H` is a host or a "follow links"
+/// flag to other tools (`server -H localhost`, `ls -lH /tmp`), which stays
+/// readable.
+fn arg_header_secret(header: &str, surely: bool) -> Option<Range<usize>> {
     if is_header(header) {
         header_secret(header)
-    } else {
+    } else if surely || header.contains(':') {
         command_header_secret(header)
+    } else {
+        None
     }
 }
 
 fn arg_secrets(arg: &str) -> Vec<Range<usize>> {
     if let Some((at, header)) = attached_command_header(arg) {
-        return shifted(arg_header_secret(header), at);
+        return shifted(arg_header_secret(header, arg[..at].ends_with('=')), at);
     }
     if let Some((flag, at)) = spaced_flag(arg) {
         if !flag.contains('=') && is_credential_name(flag) {
@@ -299,26 +326,27 @@ fn arg_secrets(arg: &str) -> Vec<Range<usize>> {
 /// credential-named `--flag=value`, `--flag value` (in one argument or two)
 /// or `NAME=value`, of a credential-named header after `--header`, `-H` or
 /// `-sH` or attached as `-HName: value`, the whole of a header with no
-/// header name there, and the userinfo and query values of a URL.
+/// header name there (`arg_header_secret`), and the userinfo and query
+/// values of a URL.
 /// Each argument comes with whether it is a flag, which ends a
 /// `--flag value` before its value.
 fn args_secrets<'a>(args: impl IntoIterator<Item = (&'a str, bool)>) -> Vec<Vec<Range<usize>>> {
-    let (mut mask_next, mut header_next) = (false, false);
+    let (mut mask_next, mut header_next) = (false, None);
     args.into_iter()
         .map(|(arg, flag)| {
-            let (secret, header) = (std::mem::take(&mut mask_next), std::mem::take(&mut header_next));
+            let (secret, header) = (std::mem::take(&mut mask_next), header_next.take());
             if !flag && secret {
                 return vec![0..arg.len()];
             }
-            if !flag && header {
-                return arg_header_secret(arg).into_iter().collect();
+            if let Some(surely) = header.filter(|_| !flag) {
+                return arg_header_secret(arg, surely).into_iter().collect();
             }
             let name = arg.split(is_command_space).next().unwrap_or(arg);
             mask_next = name.starts_with('-')
                 && !name.contains('=')
                 && attached_header(arg).is_none()
                 && is_credential_name(name);
-            header_next = is_command_header_flag(arg);
+            header_next = is_command_header_flag(arg).then_some(arg == "--header");
             arg_secrets(arg)
         })
         .collect()
