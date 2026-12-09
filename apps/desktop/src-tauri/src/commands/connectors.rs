@@ -183,14 +183,18 @@ impl Redaction {
     }
 
     /// As output is masked line by line, each line of a value that spans
-    /// lines is masked too, a short one only where it stands alone, whatever
-    /// its value's source; a short line with no letter or digit (the `}` of a
-    /// JSON secret) is not, as it would mask that character everywhere.
+    /// lines is masked too, a short one as a short value of its source is,
+    /// but never inside words; a short line with no letter or digit (the `}`
+    /// of a JSON secret) is not, as it would mask that character everywhere.
     fn add(&mut self, values: impl IntoIterator<Item = String>, short: ShortValue) {
+        let short_line = match short {
+            ShortValue::Unmasked => ShortValue::Unmasked,
+            ShortValue::Anywhere | ShortValue::WholeWord => ShortValue::WholeWord,
+        };
         for value in values.into_iter().filter(|value| !value.is_empty()) {
             if value.contains('\n') {
                 for line in value.lines().filter(|line| line.chars().any(char::is_alphanumeric) || line.chars().count() >= MIN_BACKED_UP_LEN) {
-                    self.push(line.to_string(), ShortValue::WholeWord);
+                    self.push(line.to_string(), short_line);
                 }
             }
             self.push(value, short);
@@ -738,6 +742,17 @@ fn backed_up_definition(name: &str, entry: &Value) -> Option<ConnectorDefinition
     })
 }
 
+/// The parts of a found credential that output may print alone: the
+/// password of `u:pw` or `scott/pw`, and the token of `Bearer tok`.
+fn credential_parts(credential: &str) -> Vec<String> {
+    [credential.split_once(':'), credential.split_once('/'), credential.split_once(char::is_whitespace)]
+        .into_iter()
+        .flatten()
+        .map(|(_, part)| part.trim_start().to_string())
+        .filter(|part| !part.is_empty())
+        .collect()
+}
+
 /// Puts the entry back with the same plan as the add: an older Claude Code
 /// has no add-json, and its `mcp add` takes everything as arguments, so a
 /// replace whose entry has env or header values, or a credential in its
@@ -765,7 +780,8 @@ fn restore_for(step: &ConnectorSyncStep, entry: Value, plan: Plan, redaction: &R
         }
     };
     let mut redaction = redaction.clone();
-    redaction.add(credentials.into_iter().chain(written), ShortValue::WholeWord);
+    let parts: Vec<String> = credentials.iter().flat_map(|credential| credential_parts(credential)).collect();
+    redaction.add(credentials.into_iter().chain(written).chain(parts), ShortValue::WholeWord);
     Ok(Restore { name: name.clone(), invocation, redaction })
 }
 
@@ -2304,12 +2320,29 @@ mod tests {
     }
 
     #[test]
-    fn each_line_of_a_secret_that_spans_lines_is_redacted_short_ones_where_they_stand_alone() {
-        let list = Redaction::new(["k-12345\n}".to_string()], ["h-12345\r\nh-67890".to_string(), "abc\nXYZ".to_string()]);
-        assert_eq!(list.anywhere, vec!["h-12345\r\nh-67890", "k-12345\n}", "abc\nXYZ", "h-12345", "h-67890", "k-12345"]);
-        assert_eq!(list.whole_words, vec!["XYZ", "abc"]);
-        assert_eq!(list.mask("printed XYZ and abc"), "printed •••• and ••••");
+    fn each_line_of_a_secret_that_spans_lines_is_redacted_short_ones_as_short_values_of_their_source() {
+        let list = Redaction::new(["k-12345\n}\nXYZ".to_string()], ["h-12345\r\nh-67890".to_string(), "abc\n1".to_string()]);
+        assert_eq!(list.anywhere, vec!["h-12345\r\nh-67890", "k-12345\n}\nXYZ", "h-12345", "h-67890", "k-12345", "abc\n1"]);
+        assert_eq!(list.whole_words, vec!["XYZ"]);
+        assert_eq!(list.mask("printed XYZ and abc, exit code 1"), "printed •••• and abc, exit code 1");
         assert_eq!(list.mask(r#"{"a":{}} XYZw"#), r#"{"a":{}} XYZw"#);
+        let mut found = Redaction::default();
+        found.add(["k-12345\nab".to_string()], ShortValue::WholeWord);
+        assert_eq!(found.mask("ab, not abc"), "••••, not abc");
+    }
+
+    #[test]
+    fn the_restore_masks_the_password_or_token_part_of_a_credential_printed_alone() {
+        let old = json!({
+            "command": "npx mcp-remote https://old.dev --header Authorization: Bearer t9x",
+            "args": ["postgres://u:hunter2@db/app", "jdbc:oracle:thin:scott/tiger1@h:1521:orcl"]
+        });
+        let (accounts, _) = add_json_replace(old);
+        let redaction = &accounts[0].restore.as_ref().unwrap().redaction;
+        assert_eq!(redaction.mask("password hunter2 for u"), "password •••• for u");
+        assert_eq!(redaction.mask("login tiger1 failed"), "login •••• failed");
+        assert_eq!(redaction.mask("token t9x, not t9xy"), "token ••••, not t9xy");
+        assert_eq!(credential_parts("u:"), Vec::<String>::new());
     }
 
     #[test]
