@@ -69,7 +69,7 @@ function isThin(chain: string): boolean {
 // A scheme chain is read once, so the scan stays linear.
 function innerUrlStarts(text: string): [number, boolean][] {
   const starts: [number, boolean][] = [];
-  let inScheme = !text.startsWith("-");
+  let inScheme = /^[A-Za-z]/.test(text);
   let i = 0;
   while (i < text.length) {
     const c = text[i];
@@ -304,13 +304,31 @@ function argHeaderSecrets(arg: string, header: Span[]): Span[] {
   return merged([...textUrlSecrets(arg), ...header]);
 }
 
-// When the text attached to a header flag is no header (-Htoken=tk), the other
+const ASSIGNMENT_NAME = /^[A-Za-z0-9_.-]+$/;
+
+// The value of a credential-named NAME=value given to a header flag, as such a
+// text is no header (-H token=tk).
+function headerFlagAssignment(text: string): Span[] {
+  const eq = text.indexOf("=");
+  if (eq === -1 || eq + 1 === text.length) return [];
+  const name = text.slice(0, eq);
+  return ASSIGNMENT_NAME.test(name) && isCredentialName(name) ? [[eq + 1, text.length]] : [];
+}
+
+// A header flag's text: a header's secret, or else a credential-named
+// NAME=value.
+function headerFlagSecret(text: string, surely: boolean): Span[] {
+  const secret = argHeaderSecret(text, surely);
+  return secret.length > 0 ? secret : headerFlagAssignment(text);
+}
+
+// When the text attached to a header flag holds no secret (-Hfoo=1), the other
 // rules read the argument.
 function argSecrets(arg: string): Span[] {
   const header = attachedCommandHeader(arg);
   if (header !== null) {
     const surely = arg[header[0] - 1] === "=" || arg.split(COMMAND_SPACE)[0] === "--header";
-    const secret = argHeaderSecret(header[1], surely);
+    const secret = headerFlagSecret(header[1], surely);
     if (secret.length > 0) return argHeaderSecrets(arg, shifted(secret, header[0]));
   }
   const spaced = spacedFlag(arg);
@@ -319,7 +337,7 @@ function argSecrets(arg: string): Span[] {
   if (eq !== -1) {
     const name = arg.slice(0, eq);
     const value = arg.slice(eq + 1);
-    if (/^[A-Za-z0-9_.-]+$/.test(name)) {
+    if (ASSIGNMENT_NAME.test(name)) {
       return shifted(isCredentialName(name) && value ? [[0, value.length]] : textUrlSecrets(value), eq + 1);
     }
   }
@@ -342,7 +360,7 @@ function argsSecrets(args: [string, boolean][]): Span[][] {
     maskNext = false;
     headerNext = null;
     if (!flag && secret) return [[0, arg.length]];
-    if (!flag && header !== null) return argHeaderSecrets(arg, argHeaderSecret(arg, header));
+    if (!flag && header !== null) return argHeaderSecrets(arg, headerFlagSecret(arg, header));
     const name = arg.split(COMMAND_SPACE)[0];
     maskNext = name.startsWith("-") && !name.includes("=") && attachedHeader(arg) === null && isCredentialName(name);
     headerNext = isCommandHeaderFlag(arg) ? arg === "--header" : null;

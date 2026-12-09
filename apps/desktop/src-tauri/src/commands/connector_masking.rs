@@ -61,7 +61,7 @@ fn is_thin(chain: &str) -> bool {
 /// linear.
 fn inner_url_starts(text: &str) -> Vec<(usize, bool)> {
     let mut starts = Vec::new();
-    let (mut i, mut in_scheme) = (0, !text.starts_with('-'));
+    let (mut i, mut in_scheme) = (0, text.starts_with(|c: char| c.is_ascii_alphabetic()));
     while let Some(c) = text[i..].chars().next() {
         if !in_scheme && c.is_ascii_alphabetic() {
             if let Some((past, authority)) = url_start(&text[i..]) {
@@ -308,12 +308,29 @@ fn arg_header_secrets(arg: &str, header: Option<Range<usize>>) -> Vec<Range<usiz
     merged(secrets)
 }
 
-/// When the text attached to a header flag is no header (`-Htoken=tk`), the
-/// other rules read the argument.
+fn is_assignment_name(name: &str) -> bool {
+    !name.is_empty() && name.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | '-'))
+}
+
+/// The value of a credential-named `NAME=value` given to a header flag, as
+/// such a text is no header (`-H token=tk`).
+fn header_flag_assignment(text: &str) -> Option<Range<usize>> {
+    let (name, value) = text.split_once('=')?;
+    (is_assignment_name(name) && is_credential_name(name) && !value.is_empty()).then(|| name.len() + 1..text.len())
+}
+
+/// A header flag's text: a header's secret, or else a credential-named
+/// `NAME=value`.
+fn header_flag_secret(text: &str, surely: bool) -> Option<Range<usize>> {
+    arg_header_secret(text, surely).or_else(|| header_flag_assignment(text))
+}
+
+/// When the text attached to a header flag holds no secret (`-Hfoo=1`),
+/// the other rules read the argument.
 fn arg_secrets(arg: &str) -> Vec<Range<usize>> {
     if let Some((at, header)) = attached_command_header(arg) {
         let surely = arg[..at].ends_with('=') || arg.split(is_command_space).next() == Some("--header");
-        if let Some(secret) = arg_header_secret(header, surely) {
+        if let Some(secret) = header_flag_secret(header, surely) {
             return arg_header_secrets(arg, Some(secret.start + at..secret.end + at));
         }
     }
@@ -323,7 +340,7 @@ fn arg_secrets(arg: &str) -> Vec<Range<usize>> {
         }
     }
     if let Some((name, value)) = arg.split_once('=') {
-        if !name.is_empty() && name.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | '-')) {
+        if is_assignment_name(name) {
             let secrets = if is_credential_name(name) && !value.is_empty() {
                 vec![0..value.len()]
             } else {
@@ -352,7 +369,7 @@ fn args_secrets<'a>(args: impl IntoIterator<Item = (&'a str, bool)>) -> Vec<Vec<
                 return vec![0..arg.len()];
             }
             if let Some(surely) = header.filter(|_| !flag) {
-                return arg_header_secrets(arg, arg_header_secret(arg, surely));
+                return arg_header_secrets(arg, header_flag_secret(arg, surely));
             }
             let name = arg.split(is_command_space).next().unwrap_or(arg);
             mask_next = name.starts_with('-')

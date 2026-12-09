@@ -288,5 +288,10 @@
   { "args": ["a,-https://u:Zq18pw@h"], "secret": "Zq18pw" },
   { "args": ["x é-https://u:Zq19pw@h"], "secret": "Zq19pw" },
   { "args": ["jdbc:oracle:thin:scott/pw@h#a@b&token=Zq20tk"], "secret": "Zq20tk" },
-  { "args": ["--header Zq21hd"], "secret": "Zq21hd" }
+  { "args": ["--header Zq21hd"], "secret": "Zq21hd" },
+  { "args": ["-H", "token=Zq22tk"], "secret": "Zq22tk" },
+  { "args": ["-H token=Zq23tk"], "secret": "Zq23tk" },
+  { "args": ["-H", "API_KEY=Zq24tk"], "secret": "Zq24tk" },
+  { "args": ["1https://u:Zq25pw@h"], "secret": "Zq25pw" },
+  { "args": ["--dsn=1postgresql://u:Zq26pw@h"], "secret": "Zq26pw" }
 ]

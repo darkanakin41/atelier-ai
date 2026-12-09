@@ -84,7 +84,12 @@
     { "in": ["-c", "x https://h/?a='"], "out": ["-c", "x https://h/?a=••••"], "found": ["'"] },
     { "in": ["server", "-H", "https://admin:pw@es:9200"], "out": ["server", "-H", "https://••••@es:9200"], "found": ["admin:pw"] },
     { "in": ["-Htoken=tk", "-Htoken tk"], "out": ["-Htoken=••••", "-Htoken ••••"], "found": ["tk", "tk"] },
-    { "in": ["--header tok"], "out": ["--header ••••"], "found": ["tok"] }
+    { "in": ["--header tok"], "out": ["--header ••••"], "found": ["tok"] },
+    { "in": ["-c", "curl 'https://h/x?a=1'"], "out": ["-c", "curl 'https://h/x?a=••••'"], "found": ["1"] },
+    { "in": ["1https://u:p@h", "x .https://u:p@h", "x +https://u:p@h"], "out": ["1https://••••@h", "x .https://••••@h", "x +https://••••@h"], "found": ["u:p", "u:p", "u:p"] },
+    { "in": ["-H", "Authorization: tok https://u:p@h"], "out": ["-H", "Authorization: ••••"], "found": ["tok https://u:p@h"] },
+    { "in": ["-H", "token=tk", "-H", "foo=1"], "out": ["-H", "token=••••", "-H", "foo=1"], "found": ["tk"] },
+    { "in": ["-Hfoo=1"], "out": ["-Hfoo=1"], "found": [] }
   ],
   "urls": [
     { "in": "https://mcp.sentry.dev/mcp", "out": "https://mcp.sentry.dev/mcp" },

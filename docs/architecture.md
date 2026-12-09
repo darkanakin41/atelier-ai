@@ -509,6 +509,7 @@ MCP connectors (`src/commands/connectors.rs`,
   widest way URL parsers read it. An argument is read as a URL from its
   start to its end, and from each letter inside it that no letter comes
   before through digits, `+`, `-` and `.`, as those start no scheme
+  (`1https://u:p@h` too)
   (`sh -c 'psql postgresql://u:p@h'`, `--dsn=x,https://u:p@h`,
   `-dpostgresql://u:p@h`, `sh -c 'psql -dpostgresql://u:p@h'`,
   `${DB:-postgresql://u:p@h}`, `sh -c 'x mailto:a?token=t'`,
@@ -602,9 +603,13 @@ MCP connectors (`src/commands/connectors.rs`,
   `-sH=X_Bad: tok`), or holding a colon (`-H " Authorization: tok"`).
   Other tools use `-H` for a host or to follow links, so
   `server -H localhost`, `ls -lH /tmp` and `-Hello` stay readable, the
-  URL rule still reads the argument (`server -H https://u:p@h`), and an
-  attached text that is no header goes to the other rules
-  (`-Htoken=tk`, `-Htoken tk`).
+  URL rule still reads the argument (`server -H https://u:p@h`), a
+  credential-named `NAME=value` given to a header flag is masked
+  (`-H token=tk`), and an attached text that holds no secret goes to the
+  other rules (`-Htoken tk`). Inside one argument, only the URL rule
+  reads: the flags and headers of a script string
+  (`sh -c "curl -H 'Authorization: tok'"`) are not seen, like the
+  expansions of a command.
   `mask_args_into` / `mask_url_into` / `mask_command_into` in
   `src/commands/connector_masking.rs` and `maskArgs` / `maskUrl` /
   `maskCommand` in `lib/connectorMasking.ts` implement the same rules, and
@@ -678,8 +683,8 @@ MCP connectors (`src/commands/connectors.rs`,
   the part of each that output may print alone: the token after the
   last space (`Bearer tok`), or else the password after the first `:` or
   `/` (`u:pw`, `scott/pw`). A part that starts with `//` is a URL, and a
-  number shorter than 4 digits (the `30` of `10:30`) is too common, so
-  neither is masked. One
+  number shorter than 4 digits (the `30` of `10:30`) or a part with no
+  letter or digit is too common, so none of them is masked. One
   of 4 characters or more is masked wherever it appears; a shorter one
   only where it stands alone (not next to a letter, digit, `_` or `-`),
   so a `TOKEN=x` does not turn "already exists" into "already e••••ists".
