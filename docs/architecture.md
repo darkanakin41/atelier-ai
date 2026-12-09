@@ -441,8 +441,10 @@ Machine profiles and sync (`src/commands/agent_sync.rs`, `lib/agentRecipes.json`
   replaces (see "MCP connectors"). `MachineDetail` re-detects the
   agents and re-reads the connectors when a run finishes.
 
-MCP connectors (`src/commands/connectors.rs`, `src/commands/connector_secrets.rs`,
-`lib/connectors.ts`, `lib/connectorIpc.ts`, `lib/connectorRows.ts`):
+MCP connectors (`src/commands/connectors.rs`,
+`src/commands/connector_masking.rs`, `src/commands/connector_secrets.rs`,
+`lib/connectors.ts`, `lib/connectorMasking.ts`, `lib/connectorIpc.ts`,
+`lib/connectorRows.ts`):
 
 - **Scope.** Atelier manages MCP servers at Claude Code **user scope** only
   (`--scope user`). Project `.mcp.json` files and plugin marketplaces are out
@@ -486,24 +488,119 @@ MCP connectors (`src/commands/connectors.rs`, `src/commands/connector_secrets.rs
   account's `.claude.json` top-level `mcpServers` (the user scope) and its
   `.credentials.json` `mcpOAuth` entries, in one SSH round trip for a remote
   host. A missing `.claude.json` means no connectors; one that exists but
-  can't be read is an error for that account. It does **not** use `claude mcp list`: that prints text for people,
-  and it starts every server for a health check, which is slow and runs
-  third-party code. The parse keeps the shape only (transport, command,
-  args, URL, and the env and header **names**) and drops every env and
-  header value. Credentials in the command, the args and the URL are masked
-  with `••••` before they leave Rust (each space-separated word of the
-  command is masked as an argument, so `TOKEN=x node` hides `x`): the value of a credential-named `--flag=value`,
-  `--flag value` or `NAME=value` (token, secret, password, credential,
-  bearer, authorization, cookie, auth, pwd, pass, or a name ending in `key`),
+  can't be read is an error for that account. It does **not** use `claude
+  mcp list`: that prints text for people, and it starts every server for a
+  health check, which is slow and runs third-party code. The parse keeps
+  the shape only (transport, command, args, URL, and the env and header
+  **names**) and drops every env and header value. Credentials in the
+  command, the args and the URL are masked with `••••` before they leave
+  Rust: the value of a credential-named `--flag=value`, `--flag value` or
+  `NAME=value` (token, secret, password, credential, bearer,
+  authorization, cookie, auth, pwd, pass, or a name ending in `key`),
+  including a `--flag value` written as one argument (`"--token tok"`);
   the value of a credential-named header given as `Name: value` after
-  `--header` or `-H` (`--header=Name: value` and curl's attached
-  `-HName: value` too; spaces before the colon are allowed), and the userinfo and every
-  query value of a URL, in an argument or in `url`.
-  `mask_args` / `mask_url` in Rust and `maskArgs` / `maskUrl` in
-  `lib/connectors.ts` implement the same rules and both check them against
-  `packages/shared/src/fixtures/connectorMasking.json`. A local
-  `.claude.json` that exists but cannot be read is an error for that
+  `--header`, `-H` or short flags ending in `H` (`-sH`), attached as
+  `--header=Name: value`, `-sH=Name: value` or curl's `-HName: value` or
+  `-sHName: value`, or
+  written in the same argument as the flag (`"--header Name: value"`),
+  with spaces allowed before the colon; and
+  the userinfo and every query and fragment value of a URL
+  (`?token=…`, `#access_token=…`), in an argument or in `url`, read the
+  widest way URL parsers read it. An argument is read as a URL from its
+  start to its end, and from each place inside it where a scheme with an
+  authority follows a character no scheme holds, up to the next space,
+  quote or such URL (`sh -c 'psql postgresql://u:p@h'`,
+  `--dsn=x,https://u:p@h`);
+  text such as `localhost:8080`, `node:fs` or `C:\tools` holds nothing to
+  mask. A scheme may nest (`jdbc:mysql://u:p@h`), Oracle's
+  `jdbc:oracle:thin:user/password@h` has a userinfo, a query or fragment
+  counts without an authority too (`mailto:a?x=1`),
+  leading control characters and spaces are skipped (`\rhttps://u:p@h`),
+  a tab or line break anywhere is dropped (`ht<TAB>tps://u:p@h`), the
+  special schemes `http`, `https`, `ws`, `wss`, `ftp` and `file` need no
+  slashes and take `\` for them (`https:u:p@h`, `https:\\u:p@h`), and the
+  userinfo runs to the last `@` before the first `/`, `?` or `#`, a `\`
+  included (`https://u:p\ss@h`). Strings with no scheme, such as
+  `u:p@h:5432` or `host=h;password=p`, are not read as URLs and stay as
+  written, and neither is a query piece without `=` (`?apikeypw1`,
+  `?token%3Dpw1`). An empty userinfo (`https://@h`) shows as
+  `https://••••@h` but
+  holds no credential. Only the flag name before a space decides whether
+  the next argument is a credential's value, so `"--name mykey" srv`
+  keeps `srv`.
+  The command is split into arguments as a shell would (`split_command`),
+  without running one: a space, tab or newline outside quotes separates
+  arguments, as for bash, so `--token a<NBSP>b` passes `a<NBSP>b` whole
+  (inside an argument, every trim and the split of a `--flag value`
+  written as one argument use all Unicode spaces); `'...'` is literal;
+  `"..."` and `$"..."` take the escapes `\"`, `\\`, `\$` and `` \` ``;
+  `$'...'` takes bash's escapes `\\`, `\'`, `\"`, `\?`, `\a`, `\b`, `\e`,
+  `\E`, `\f`, `\n`, `\r`, `\t`, `\v`, `\cX` (control-X, with `\c\\` as one
+  escape), `\xHH`, `\uHHHH`, `\UHHHHHHHH` and octal `\NNN` (a code point
+  past U+10FFFF or a surrogate reads as U+FFFD), and keeps any other
+  escape as written, `\c` before the closing quote included, since bash
+  pairs each backslash with the next character before it decodes; a
+  backslash outside quotes escapes the next character; a backslash before
+  a line break, outside quotes or in `"..."`, joins the two lines; and parts
+  written side by side make one argument (`TOKEN="a b"` is one argument,
+  `--token\ tok` too). An unterminated quote runs to the end of the
+  command, so what follows it stays inside it. Each argument is then
+  masked with the `args` rules, so `TOKEN=x node` hides `x`,
+  `node $'--token' tok` hides `tok`, and `node --token\ tok` hides `tok`.
+  After a credential-named flag, the next argument is its value even when
+  it starts with a `-` that a quote or backslash protects
+  (`--token "-abc"`, `--token \-abc`); an unprotected `-abc` is a flag and
+  is kept. On top of those, a header in a command fails closed, whatever
+  its name: the argument after `--header`, `-H` or short flags ending in
+  `H` (`-sH`, `-vsH`), and the header attached to `--header=`, `-H=`, `-H`
+  or short flags ending in `H` or written after one of those flags and a
+  space in the same argument (anything attached to `-H` or `-sH` counts,
+  such as `-Htok`, `-Hlocalhost:8080` or `-sHX-Session:abc`; only curl
+  short options that take no value may come before the `H`, since one
+  that takes a value takes the rest, so `-XHEAD` and `-DHOME` are no
+  header), is masked after its first colon and the spaces
+  after it, or whole when no header name (letters, digits and `-`) comes
+  before its first colon (`-HAPI_KEY=abc:def`, `-H:tok`). An unquoted
+  space may have split the header's value (`--header
+  Authorization: Bearer tok`), so every argument after it is masked whole
+  up to the next flag: an argument that starts with a `-` no quote or
+  backslash protects. A quoted `-` never ends it, so `--header
+  Authorization: Bearer "-tok"` masks `-tok`. A header flag starts the
+  run even when it is masked whole as a credential's value, since a
+  credential-named flag may take no value (`--no-token "-H"
+  "Authorization: tok"`), so `--token "-H" srv` masks `srv` too. Failing
+  closed, a `-H` that is no credential, such as `-H 127.0.0.1`, is masked
+  too, and blocks a Legacy restore. The output keeps the command as
+  written, quotes, escapes, line joins and whitespace included, and
+  replaces each masked value by `••••` once per quoted or
+  unquoted run it was written in: `TOKEN="a"b` shows as
+  `TOKEN="••••"••••`. Each non-empty masked value, as the server receives
+  it (unquoted, unescaped), counts as a credential for the Legacy restore
+  refusal below and is masked in the restore output. Where the command
+  spells it otherwise (`a"b` for `"a"b`, `t\x6fk` for `$'t\x6fk'`), the
+  restore also masks it as spelled, and since output is masked line by
+  line, it masks each line of a value that spans lines
+  (`'X: a\<NL>b'`) on its own; all of these follow the length rule of
+  the restore below. No expansion
+  runs: `$VAR`, `$(...)` and backticks are kept as written, so a credential
+  that only an expansion produces is not seen. The header rule that
+  ignores the name applies to the command only; `args` keep the
+  credential-named header rule above.
+  `mask_args_into` / `mask_url_into` / `mask_command_into` in
+  `src/commands/connector_masking.rs` and `maskArgs` / `maskUrl` /
+  `maskCommand` in `lib/connectorMasking.ts` implement the same rules, and
+  both check them against
+  `packages/shared/src/fixtures/connectorMasking.json`, the values each
+  finds included where a sample lists them. Both also check
+  `packages/shared/src/fixtures/connectorLeaks.json`, every spelling that
+  ever leaked, with its credential: it must not show, Rust must find it so
+  a Legacy restore is refused, and the restore output must hide it in each
+  line that holds it. Add every new leak spelling there. A
+  local `.claude.json` that exists but cannot be read is an error for that
   account, not an account without connectors.
+  `hasCredential` says whether a non-empty credential was masked in the
+  command, the args or the URL, as the Legacy restore refusal counts it:
+  the empty userinfo of `https://@h` shows a mask but holds none.
   `signedIn` is `true` or `false` from a non-empty `accessToken` in
   `mcpOAuth`, and `null` (unknown) when the credentials file is missing, as
   on macOS where Claude Code uses the Keychain. Atelier never writes
@@ -512,12 +609,12 @@ MCP connectors (`src/commands/connectors.rs`, `src/commands/connector_secrets.rs
   accounts), `differs` (transport, command, arguments, URL or secret names;
   a secret's value is not compared), and `connector-sign-in` for an OAuth
   connector no account has signed into. `connectorDiffers` masks the
-  definition's arguments and URL with the same rules before it compares
-  them with the masked installed ones, so a credential changed inside an
-  argument or a URL is not seen as drift. Installed servers not in the
+  definition's command, arguments and URL with the same rules before it
+  compares them with the masked installed ones, so a credential changed
+  inside them is not seen as drift. Installed servers not in the
   profile are `connector-extra` with "Add to profile" (a server not in the
-  catalog joins it as it is, without values). A server whose arguments or
-  URL were masked is refused with a message (`connectorImportError`): the
+  catalog joins it as it is, without values). A server with
+  `hasCredential` is refused with a message (`connectorImportError`): the
   mask would be stored as a real value, so the user adds it to the catalog
   by hand. A connector that needs Claude Code on
   a machine without it is blocked. The order of steps is agents, then
@@ -529,22 +626,45 @@ MCP connectors (`src/commands/connectors.rs`, `src/commands/connector_secrets.rs
   user` per account with the JSON on stdin; the JSON always carries `type`.
   A `differs` account first runs `claude mcp remove <name> --scope user`.
   Before that, Atelier reads the account's current entry from its
-  `.claude.json` (and fails the step if it cannot). If the add then fails, it
-  adds the old entry back with the same plan as the add: `claude mcp
-  add-json` with the old JSON on stdin, or, on a Claude Code too old for it,
-  `claude mcp add` (Legacy). Legacy takes the old entry as arguments, so a
-  replace whose current entry has env or header values, has a credential in
-  its command, arguments or URL (anything `mask_args` / `mask_url` would
-  mask), or is
-  of a kind Atelier does not manage, is refused before anything runs, with
-  "Update Claude Code". The output reports the failed add and whether the
-  restore worked. The redaction list holds the keychain values and the old
-  entry's env and header values, longest first so a value that holds another
-  is masked whole; a backed-up value shorter than 4 characters (the `1` of
-  `DEBUG=1`) is not masked. The restore run also masks the credentials found
-  in the old entry's command, arguments and URL (the URL userinfo included),
-  whatever their length, in its shown command and its output; the rest of
-  the arguments, the URL and `--scope user` stay readable.
+  `.claude.json` (and fails the step if it cannot). On an SSH host this read
+  runs with `BatchMode=yes` and `ServerAlive*` options (`SERVER_ALIVE_OPTS`)
+  and is given up after 30 seconds (`bounded_read`), so a stalled host or
+  mount cannot hang the step. If the add then fails, it adds the old entry
+  back with the same plan as the add: `claude mcp add-json` with the old
+  JSON on stdin, or, on a Claude Code too old for it, `claude mcp add`
+  (Legacy). Legacy takes the old entry as arguments, so a replace whose
+  current entry has env or header values, has a credential in its command,
+  arguments or URL (anything `mask_command_into` / `mask_args_into` /
+  `mask_url_into` would mask), or is of a kind Atelier does not manage,
+  is refused before anything runs, with "Update Claude Code". The reasons
+  are checked in that order. On an SSH host, when the add timed out, the
+  restore first says it is waiting, then waits 15 seconds
+  (`REMOTE_OVERRUN`: the remote `timeout` grace of 10 s plus the ssh
+  `ConnectTimeout` of 5 s,
+  `SSH_CONNECT_TIMEOUT_SECS`), so that the remote add has likely stopped
+  before the restore writes the same `.claude.json`. The wait is best
+  effort: `ConnectTimeout` bounds the TCP connect and the banner, not
+  authentication or the remote shell's startup, so after a slow login the
+  remote add can still run when the restore starts. A host without GNU
+  `timeout` gets no such guarantee (see "Runner"). The output reports the failed add and whether
+  the restore worked: "failed" when it ran and exited with an error,
+  "didn't finish" when it timed out, "couldn't start" when it never
+  started. The redaction (`Redaction`) holds the keychain values and the
+  old entry's env and header values, longest first so a value that holds
+  another is masked whole; a backed-up value shorter than 4 characters
+  (the `1` of `DEBUG=1`) is not masked. When the account replaces an
+  entry, its remove, add and restore runs also mask the credentials found
+  in the old entry's command, arguments and URL (the URL userinfo
+  included) in their shown commands and their output, in one pass. One
+  of 4 characters or more is masked wherever it appears; a shorter one
+  only where it stands alone (not next to a letter, digit, `_` or `-`),
+  so a `TOKEN=x` does not turn "already exists" into "already e••••ists".
+  Keychain values are masked wherever they appear, whatever their length.
+  As output is masked line by line, each line of a value that spans lines
+  is masked on its own too, by the same length rule whatever the value's
+  source; a short line with no letter or digit (the `}` of a JSON
+  secret) is not.
+  The rest of the arguments, the URL and `--scope user` stay readable.
   `add-json` from stdin needs Claude Code 2.1.327 or newer (an unknown
   version is assumed new enough). An older version falls back to `claude mcp
   add --scope user --transport http <name> <url>` or `claude mcp add --scope
@@ -557,16 +677,17 @@ MCP connectors (`src/commands/connectors.rs`, `src/commands/connector_secrets.rs
   account runs, and the outcome lists the failed ones in `failedAccounts`
   (each with `replace` set to whether an entry is still there), so a retry
   runs only those. After a failure Atelier reads the account's entry from
-  `.claude.json` again, since a command that timed out may still have
-  written it, and `replace` is whether an entry is there. When that read
-  fails, it guesses: a restore that worked, or any add (plain or restore)
+  `.claude.json` again (bounded like the first read), since a command that
+  timed out may still have written it, and `replace` is whether an entry is
+  there. When that read fails, it guesses: a restore that worked, or any add (plain or restore)
   whose output says the entry "already exists", counts as present; a
   replace whose entry was already gone when the step read it, and whose
   remove then fails, counts as absent, so the retry adds instead of
   removing again. A restore that failed while an entry is there says so:
   that entry may not be the one that was there before, so the user reviews
-  it before syncing again. The exit code is the first failure's, and `error` holds
-  why a command could not start, if one could not, redacted like the output.
+  it before syncing again. The exit code is the first failure's, and
+  `error` holds why a command could not start, if one could not, redacted
+  like the output.
 - **Host check.** `read_machine_connectors`, `run_connector_sync_step` and
   `remove_connector` refuse a `host` that is not an alias of the SSH host
   registry (`ensure_registered_host`) before they read or run anything, as

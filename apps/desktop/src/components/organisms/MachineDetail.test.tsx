@@ -62,8 +62,8 @@ const REPORT = {
 
 const UPDATE_CLAUDE = updateStep("claude", { kind: "latest" }, "posix") as SyncStep;
 
-function installed(name: string, args: string[] = []): InstalledConnector {
-  return { name, transport: "stdio", command: "npx", args, url: null, envKeys: [], headerKeys: [], signedIn: null };
+function installed(name: string, args: string[] = [], hasCredential = false): InstalledConnector {
+  return { name, transport: "stdio", command: "npx", args, url: null, envKeys: [], headerKeys: [], signedIn: null, hasCredential };
 }
 
 function connectorExtra(found: InstalledConnector, inCatalog: boolean): DriftItem {
@@ -159,7 +159,7 @@ describe("MachineDetail", () => {
     });
 
     it("refuses a hand-installed connector with a masked credential", async () => {
-      const { user } = setup({ items: [connectorExtra(installed("github", ["--token", "••••"]), false)] });
+      const { user } = setup({ items: [connectorExtra(installed("github", ["--token", "••••"], true), false)] });
       await user.click(screen.getByRole("button", { name: "Add to profile" }));
       expect(mocks.toast.error).toHaveBeenCalledWith(expect.stringContaining("github has a credential in its command, arguments or URL"));
       expect(store.saveConnector).not.toHaveBeenCalled();

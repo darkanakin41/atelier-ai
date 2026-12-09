@@ -2,6 +2,8 @@
 // the same rules and builds the same commands, so what the sync review shows
 // is what runs.
 
+import { HEADER_NAME_PATTERN, maskArgs, maskCommand, maskUrl } from "@/lib/connectorMasking";
+
 export type ConnectorTransport = "stdio" | "http" | "sse";
 
 export type ConnectorAuth = "none" | "secret" | "oauth";
@@ -22,10 +24,13 @@ export type ConnectorDefinition = {
 export type ProfileConnector = { name: string };
 
 // One user-scope server as an account's .claude.json declares it, without
-// the env and header values, and with credentials in its args and URL masked
-// by maskArgs / maskUrl. `transport` is the raw `type`, which may be one
-// Atelier doesn't manage (ws, streamable-http). `signedIn` is null when the
-// account's sign-ins can't be read (macOS keeps them in the Keychain).
+// the env and header values, and with credentials in its command, args and
+// URL masked by maskCommand / maskArgs / maskUrl. `transport` is the raw
+// `type`, which may be one Atelier doesn't manage (ws, streamable-http).
+// `signedIn` is null when the account's sign-ins can't be read (macOS keeps
+// them in the Keychain).
+// `hasCredential`: a non-empty credential was masked in the command, args or
+// URL; the empty userinfo of https://@h shows a mask but holds none.
 export type InstalledConnector = {
   name: string;
   transport: string;
@@ -35,6 +40,7 @@ export type InstalledConnector = {
   envKeys: string[];
   headerKeys: string[];
   signedIn: boolean | null;
+  hasCredential: boolean;
 };
 
 // configDir "" = the default ~/.claude account.
@@ -49,7 +55,6 @@ const ADD_JSON_MIN_VERSION = "2.1.327";
 
 const NAME_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
 const ENV_NAME_PATTERN = /^[A-Za-z_][A-Za-z0-9_]*$/;
-const HEADER_NAME_PATTERN = /^[A-Za-z0-9-]+$/;
 const TRANSPORTS: ConnectorTransport[] = ["stdio", "http", "sse"];
 const AUTHS: ConnectorAuth[] = ["none", "secret", "oauth"];
 
@@ -188,118 +193,6 @@ export function connectorInstallPlan(def: ConnectorDefinition, claudeVersion: st
   return { kind: "legacy", command };
 }
 
-const MASK = "••••";
-
-// The same rules as commands/connectors.rs, checked against
-// packages/shared/src/fixtures/connectorMasking.json on both sides.
-function isCredentialName(name: string): boolean {
-  const n = name.toLowerCase().replace(/[^a-z0-9]/g, "");
-  return (
-    ["auth", "pwd", "pass"].includes(n) ||
-    n.endsWith("key") ||
-    ["token", "secret", "passw", "credential", "bearer", "authorization", "cookie"].some((w) => n.includes(w))
-  );
-}
-
-// Masks the userinfo and every query value of a URL; anything else is kept as
-// written, so the result compares equal with the one Rust returns.
-function maskUrl(value: string): string {
-  if (!/^[A-Za-z][A-Za-z0-9+.-]*:\/\//.test(value)) return value;
-  const start = value.indexOf("://") + 3;
-  const found = value.slice(start).search(/[/?#]/);
-  const end = found === -1 ? value.length : start + found;
-  let authority = value.slice(start, end);
-  const at = authority.lastIndexOf("@");
-  if (at !== -1) authority = MASK + authority.slice(at);
-  let rest = value.slice(end);
-  const q = rest.indexOf("?");
-  const hash = rest.indexOf("#");
-  if (q !== -1 && (hash === -1 || q < hash)) {
-    const stop = hash === -1 ? rest.length : hash;
-    const masked = rest
-      .slice(q + 1, stop)
-      .split("&")
-      .map((p) => {
-        const eq = p.indexOf("=");
-        return eq !== -1 && eq + 1 < p.length ? p.slice(0, eq + 1) + MASK : p;
-      })
-      .join("&");
-    rest = rest.slice(0, q + 1) + masked + rest.slice(stop);
-  }
-  return value.slice(0, start) + authority + rest;
-}
-
-function isHeaderFlag(arg: string): boolean {
-  return arg === "--header" || arg === "-H";
-}
-
-function isHeader(text: string): boolean {
-  const colon = text.indexOf(":");
-  return colon !== -1 && HEADER_NAME_PATTERN.test(text.slice(0, colon).trimEnd());
-}
-
-// The header of `-HName: value`, curl's attached short form.
-function attachedHeader(arg: string): string | null {
-  return arg.startsWith("-H") && isHeader(arg.slice(2)) ? arg.slice(2) : null;
-}
-
-// `Name: value`, its value masked when the name is credential-like. Spaces
-// before the colon are kept as written.
-function maskHeader(header: string): string {
-  if (!isHeader(header)) return header;
-  const colon = header.indexOf(":");
-  const name = header.slice(0, colon);
-  const rest = header.slice(colon + 1);
-  const value = rest.trimStart();
-  if (!isCredentialName(name) || !value.trim()) return header;
-  return `${name}:${rest.slice(0, rest.length - value.length)}${MASK}`;
-}
-
-function maskArg(arg: string): string {
-  const header = attachedHeader(arg);
-  if (header !== null) return `-H${maskHeader(header)}`;
-  const eq = arg.indexOf("=");
-  if (eq !== -1) {
-    const name = arg.slice(0, eq);
-    const value = arg.slice(eq + 1);
-    if (/^[A-Za-z0-9_.-]+$/.test(name)) {
-      if (isHeaderFlag(name)) return `${name}=${maskHeader(value)}`;
-      return `${name}=${isCredentialName(name) && value ? MASK : maskUrl(value)}`;
-    }
-  }
-  return maskUrl(arg);
-}
-
-// Masks what looks like a credential in a server's arguments: the value of a
-// credential-named --flag=value, --flag value or NAME=value, of a
-// credential-named header after --header or -H or attached as -HName: value,
-// and the userinfo and query values of a URL.
-function maskArgs(args: string[]): string[] {
-  let maskNext = false;
-  let headerNext = false;
-  return args.map((arg) => {
-    const [secret, header] = [maskNext, headerNext];
-    maskNext = headerNext = false;
-    if (!arg.startsWith("-") && secret) return MASK;
-    if (!arg.startsWith("-") && header) return maskHeader(arg);
-    maskNext = arg.startsWith("-") && !arg.includes("=") && attachedHeader(arg) === null && isCredentialName(arg);
-    headerNext = isHeaderFlag(arg);
-    return maskArg(arg);
-  });
-}
-
-// A stdio command lands on argv like an argument, and may be written as
-// `TOKEN=x node`: each word between spaces is masked as an argument. The
-// spaces are kept as written, and an empty word between two of them is not a
-// value for the flag before it. mask_command_into in commands/connectors.rs
-// splits the same way.
-function maskCommand(command: string): string {
-  const words = command.split(" ");
-  const masked = maskArgs(words.filter((w) => w !== ""));
-  let next = 0;
-  return words.map((w) => (w === "" ? w : masked[next++])).join(" ");
-}
-
 function sameSet(a: string[], b: string[]): boolean {
   return a.length === b.length && a.every((x) => b.includes(x));
 }
@@ -309,8 +202,8 @@ function sameList(a: string[], b: string[]): boolean {
 }
 
 // Secret values are not compared: Atelier never reads them back. The
-// installed command, args and URL arrive masked, so the definition's are masked the
-// same way: a credential changed inside them is not seen.
+// installed command, args and URL arrive masked, so a credential changed
+// inside them is not seen.
 export function connectorDiffers(def: ConnectorDefinition, found: InstalledConnector): string[] {
   if (found.transport !== def.transport) return ["transport"];
   const fields: string[] = [];
@@ -336,12 +229,8 @@ export function sameTarget(a: ConnectorDefinition, b: ConnectorDefinition): bool
 
 // A server whose command, args or URL held a credential arrives masked;
 // importing it would store the mask as a real value.
-export function hasMaskedCredential(found: InstalledConnector): boolean {
-  return [found.command ?? "", ...found.args, found.url ?? ""].some((v) => v.includes(MASK));
-}
-
 export function connectorImportError(found: InstalledConnector): string | null {
-  return hasMaskedCredential(found)
+  return found.hasCredential
     ? `${found.name} has a credential in its command, arguments or URL, which Atelier doesn't read. Add it to the catalog by hand in Profiles.`
     : null;
 }

@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach, beforeAll, afterEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, beforeAll } from "vitest";
 import { screen, waitFor, fireEvent, act, within } from "@testing-library/react";
 import { renderWithTooltip as render } from "@/test/renderWithProviders";
 import userEvent from "@testing-library/user-event";
@@ -21,13 +21,16 @@ function defaultInvoke(cmd: string): Promise<unknown> {
 const mockOpenDialog = vi.hoisted(() => vi.fn());
 vi.mock("@tauri-apps/plugin-dialog", () => ({ open: mockOpenDialog }));
 
-type Reachability = ReturnType<typeof import("@/lib/useMachineReachability").useMachineReachability>;
+type ReachabilityModule = typeof import("@/lib/useMachineReachability");
+type Reachability = ReturnType<ReachabilityModule["useMachineReachability"]>;
 const reachabilityOverride = vi.hoisted(() => ({ value: null as Reachability | null }));
+const reachabilityActual = vi.hoisted(() => ({ module: null as ReachabilityModule | null }));
 vi.mock("@/lib/useMachineReachability", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@/lib/useMachineReachability")>();
+  reachabilityActual.module = await importOriginal<ReachabilityModule>();
   return {
-    ...actual,
-    useMachineReachability: (hosts: string[]) => reachabilityOverride.value ?? actual.useMachineReachability(hosts),
+    ...reachabilityActual.module,
+    useMachineReachability: (hosts: string[]) =>
+      reachabilityOverride.value ?? reachabilityActual.module!.useMachineReachability(hosts),
   };
 });
 
@@ -91,9 +94,11 @@ import { Dashboard } from "./Dashboard";
 import { useSshHosts } from "@/store/sshHosts";
 import { useSettings } from "@/store/settings";
 import { useAgentAvailability } from "@/store/agentAvailability";
-import { resetProbesForTest } from "@/lib/useMachineReachability";
-
-beforeEach(() => {
+// A fresh copy per test: the probe registry is module state, and a probe left
+// pending must not leak into the next test.
+beforeEach(async () => {
+  vi.resetModules();
+  reachabilityActual.module = await vi.importActual<ReachabilityModule>("@/lib/useMachineReachability");
   vi.clearAllMocks();
   reachabilityOverride.value = null;
   mockProjectsState.projects = [];
@@ -111,8 +116,6 @@ beforeEach(() => {
   useSettings.setState({ defaultAgentId: "claude" });
   useAgentAvailability.setState({ availability: {}, checked: false, recheck: vi.fn() });
 });
-
-afterEach(() => resetProbesForTest());
 
 const DEFAULT_PROPS = {
   onClose: vi.fn(),

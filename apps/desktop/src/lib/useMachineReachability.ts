@@ -39,10 +39,6 @@ function sshProbe(host: string): Promise<unknown> {
   return ssh;
 }
 
-export function resetProbesForTest() {
-  runningProbes.clear();
-}
-
 // Probes each SSH host once over SSH; a host whose probe fails stays
 // unreachable until a retry succeeds. A probe that outlives the timeout marks
 // the host unreachable, stays in `probing` until the ceiling, and its late

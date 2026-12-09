@@ -265,6 +265,14 @@ pub fn ssh_exec_opts(host: &str, remote_cmd: &str, extra_opts: &[&str]) -> Comma
     ssh_exec_with_host_options(host, remote_cmd, extra_opts, &configured_host_options(host))
 }
 
+/// Bounds the TCP connect and the server banner, not authentication or the
+/// remote shell's startup.
+pub const SSH_CONNECT_TIMEOUT_SECS: u64 = 5;
+
+fn connect_timeout_opt() -> String {
+    format!("ConnectTimeout={SSH_CONNECT_TIMEOUT_SECS}")
+}
+
 pub fn ssh_exec_with_host_options(
     host: &str,
     remote_cmd: &str,
@@ -275,7 +283,7 @@ pub fn ssh_exec_with_host_options(
     cmd.args(extra_opts);
     cmd.args(host_option_args(options));
     cmd.args([
-        "-o", "ConnectTimeout=5",
+        "-o", &connect_timeout_opt(),
         "-o", "BatchMode=no",
         "-o", "StrictHostKeyChecking=accept-new",
         "--",
@@ -288,6 +296,10 @@ pub fn ssh_exec_with_host_options(
 pub fn ssh_exec(host: &str, remote_cmd: &str) -> Command {
     ssh_exec_opts(host, remote_cmd, &[])
 }
+
+/// Aborts a connection whose server stops answering after it connected
+/// (wedged sshd, tarpit) within about 10 s.
+pub const SERVER_ALIVE_OPTS: [&str; 4] = ["-o", "ServerAliveInterval=5", "-o", "ServerAliveCountMax=2"];
 
 /// An ssh command that fails at once rather than prompting, for a caller
 /// with no terminal to answer an auth prompt.
@@ -497,7 +509,7 @@ fn ssh_forward_command_with_host_options(
     cmd.args(host_option_args(options));
     cmd.args([
         "-N",
-        "-o", "ConnectTimeout=5",
+        "-o", &connect_timeout_opt(),
         "-o", "StrictHostKeyChecking=accept-new",
         "-L", &forward_opt,
         "--",
@@ -508,8 +520,8 @@ fn ssh_forward_command_with_host_options(
 }
 
 /// How long to wait for the forward to come up (connect-probe the local port)
-/// before giving up — matches the `ConnectTimeout=5` passed to ssh itself.
-const FORWARD_READY_TIMEOUT: Duration = Duration::from_secs(5);
+/// before giving up — matches the `ConnectTimeout` passed to ssh itself.
+const FORWARD_READY_TIMEOUT: Duration = Duration::from_secs(SSH_CONNECT_TIMEOUT_SECS);
 const FORWARD_READY_POLL_INTERVAL: Duration = Duration::from_millis(50);
 
 /// Spawn the forward and block until it's ready (see `wait_for_forward_ready`).
@@ -856,6 +868,11 @@ pub async fn remote_ls(host: String, path: String) -> Result<Vec<String>, String
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn server_alive_options_end_a_dead_connection_within_about_ten_seconds() {
+        assert_eq!(SERVER_ALIVE_OPTS, ["-o", "ServerAliveInterval=5", "-o", "ServerAliveCountMax=2"]);
+    }
 
     fn exit_status(code: i32) -> std::process::ExitStatus {
         #[cfg(windows)]
@@ -1714,5 +1731,18 @@ mod tests {
     fn ssh_forward_command_with_host_options_omits_them_without_any() {
         let args = args_of(&ssh_forward_command_with_host_options("host", 15000, 5173, &HostOptions::default()));
         assert!(!args.iter().any(|a| a == "-i" || a == "IdentitiesOnly=yes" || a.starts_with("HostName=")));
+    }
+
+    #[test]
+    fn exec_and_forward_commands_bound_the_connect_with_the_shared_timeout() {
+        let connect_timeout = format!("ConnectTimeout={SSH_CONNECT_TIMEOUT_SECS}");
+        for args in [
+            args_of(&ssh_exec_with_host_options("prod", "echo hi", &[], &HostOptions::default())),
+            args_of(&ssh_forward_command_with_host_options("prod", 15000, 5173, &HostOptions::default())),
+        ] {
+            let dd = args.iter().position(|a| a == "--").unwrap();
+            let i = args[..dd].iter().position(|a| *a == connect_timeout).expect("ConnectTimeout before the host");
+            assert_eq!(args[i - 1], "-o");
+        }
     }
 }

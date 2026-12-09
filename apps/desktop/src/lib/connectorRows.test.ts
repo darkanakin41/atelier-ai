@@ -23,6 +23,7 @@ const installedTool: InstalledConnector = {
   envKeys: [],
   headerKeys: [],
   signedIn: null,
+  hasCredential: false,
 };
 
 const profile: MachineProfile = {

@@ -1,5 +1,4 @@
 import { describe, it, expect } from "vitest";
-import masking from "../../../../packages/shared/src/fixtures/connectorMasking.json";
 import {
   connectorDiffers,
   connectorDraftError,
@@ -8,7 +7,6 @@ import {
   connectorInstallPlan,
   connectorTarget,
   emptyConnector,
-  hasMaskedCredential,
   normalizeConnectors,
   sameTarget,
   secretChanges,
@@ -55,6 +53,7 @@ function installed(def: ConnectorDefinition, patch: Partial<InstalledConnector> 
     envKeys: def.envVars,
     headerKeys: def.headers,
     signedIn: null,
+    hasCredential: false,
     ...patch,
   };
 }
@@ -229,23 +228,6 @@ describe("connectorDiffers", () => {
   });
 });
 
-describe("masking", () => {
-  it("agrees with the samples the Rust side checks", () => {
-    for (const { in: input, out } of masking.args) {
-      const def = { ...playwright, args: input };
-      expect(connectorDiffers(def, installed(def, { args: out })), input.join(" ")).toEqual([]);
-    }
-    for (const { in: input, out } of masking.urls) {
-      const def = { ...sentry, url: input };
-      expect(connectorDiffers(def, installed(def, { url: out })), input).toEqual([]);
-    }
-    for (const { in: input, out } of masking.commands) {
-      const def = { ...playwright, command: input };
-      expect(connectorDiffers(def, installed(def, { command: out })), input).toEqual([]);
-    }
-  });
-});
-
 describe("sameTarget", () => {
   it("binds stdio to the command and the ordered arguments", () => {
     expect(sameTarget(github, { ...github, envVars: [] })).toBe(true);
@@ -264,20 +246,14 @@ describe("connectorImportError", () => {
   it("refuses a server whose arguments or URL were masked", () => {
     expect(connectorImportError(installed(github))).toBeNull();
     expect(connectorImportError(installed(sentry))).toBeNull();
-    expect(connectorImportError(installed(playwright, { args: ["--token", "••••"] }))).toMatch(
+    expect(connectorImportError(installed(playwright, { args: ["--token", "••••"], hasCredential: true }))).toMatch(
       /^playwright has a credential in its command, arguments or URL/,
     );
-    expect(connectorImportError(installed(sentry, { url: "https://••••@a.dev" }))).not.toBeNull();
   });
-});
 
-describe("hasMaskedCredential", () => {
-  it("spots a mask in the command, the arguments or the URL only", () => {
-    expect(hasMaskedCredential(installed(github))).toBe(false);
-    expect(hasMaskedCredential(installed(github, { command: "GITHUB_TOKEN=•••• npx" }))).toBe(true);
-    expect(hasMaskedCredential(installed(playwright, { args: ["-HAuthorization: ••••"] }))).toBe(true);
-    expect(hasMaskedCredential(installed(sentry, { url: "https://a.dev/mcp?token=••••" }))).toBe(true);
-    expect(hasMaskedCredential(installed(sentry, { url: null }))).toBe(false);
+  it("follows the credential Rust found, not the mask an empty userinfo shows", () => {
+    expect(connectorImportError(installed(sentry, { url: "https://••••@a.dev" }))).toBeNull();
+    expect(connectorImportError(installed(sentry, { url: "https://••••@a.dev", hasCredential: true }))).not.toBeNull();
   });
 });
 

@@ -2,7 +2,9 @@ use crate::commands::agents::{hide_window, INSTALL_DIRS};
 use crate::commands::claude_config_dir::{local_config_home, profile_dir, remote_config_home};
 use crate::commands::id_validation::is_safe_id;
 use crate::commands::remote_file::write_remote_file;
-use crate::commands::ssh::{ensure_registered_host, shell_quote, ssh_exec_batch, ssh_run, HostCheck};
+use crate::commands::ssh::{
+    ensure_registered_host, shell_quote, ssh_exec_batch, ssh_run, HostCheck, SSH_CONNECT_TIMEOUT_SECS,
+};
 use crate::AppError;
 use base64::{engine::general_purpose::STANDARD, Engine};
 use serde::{Deserialize, Serialize};
@@ -33,6 +35,13 @@ const AUTO_UPDATER_KEY: &str = "DISABLE_AUTOUPDATER";
 /// The remote limit trails the local one, so a step that runs long is
 /// reported as timed out locally rather than as killed remotely.
 const REMOTE_GRACE: Duration = Duration::from_secs(10);
+/// How long a restore waits, best effort, for a timed-out remote step to stop
+/// where the host has GNU `timeout`: the grace, plus the ssh `ConnectTimeout`
+/// that can start the remote limit later than the local one. `ConnectTimeout`
+/// bounds the TCP connect and the banner, not authentication or the remote
+/// shell's startup, so after a slow login the remote step may still run when
+/// the wait ends.
+pub(crate) const REMOTE_OVERRUN: Duration = Duration::from_secs(REMOTE_GRACE.as_secs() + SSH_CONNECT_TIMEOUT_SECS);
 
 #[derive(Deserialize, Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[serde(rename_all = "lowercase")]
@@ -1016,7 +1025,7 @@ mod tests {
         assert!(check_auto_updater_inputs(refuse_every_host, None, Some("/home/u/w")).is_ok());
         assert!(check_auto_updater_inputs(|_| Ok(()), Some("forge"), Some("/home/u/w")).is_ok());
         let err = check_auto_updater_inputs(|_| Ok(()), Some("forge"), Some("~/w")).unwrap_err();
-        assert_eq!(err.message, "An account folder must be an absolute path");
+        assert_eq!(err.message, RELATIVE_ACCOUNT_FOLDER);
     }
 
     #[cfg(windows)]
@@ -1029,13 +1038,13 @@ mod tests {
         assert!(!is_local_absolute_dir(r"\\.\pipe\claude"));
         assert!(!is_local_absolute_dir(r"Users\u"));
         let err = local_settings_path(Some(r"\\host\share\claude")).unwrap_err();
-        assert_eq!(err.message, "An account folder must be an absolute path");
+        assert_eq!(err.message, RELATIVE_ACCOUNT_FOLDER);
     }
 
     #[test]
     fn a_local_account_folder_must_be_absolute() {
         let err = local_settings_path(Some("relative/dir")).unwrap_err();
-        assert_eq!(err.message, "An account folder must be an absolute path");
+        assert_eq!(err.message, RELATIVE_ACCOUNT_FOLDER);
     }
 
     #[test]
@@ -1086,5 +1095,18 @@ mod tests {
         let mut settings = json!({ "env": "broken" });
         assert!(set_auto_updater_disabled(&mut settings, true));
         assert_eq!(settings, json!({ "env": { "DISABLE_AUTOUPDATER": "1" } }));
+    }
+
+    #[test]
+    fn a_remote_overrun_is_the_grace_plus_the_ssh_connect_timeout() {
+        assert_eq!(REMOTE_OVERRUN, REMOTE_GRACE + Duration::from_secs(SSH_CONNECT_TIMEOUT_SECS));
+    }
+
+    #[test]
+    fn a_remote_account_folder_must_be_a_posix_absolute_path() {
+        assert!(is_remote_absolute_dir("/home/me/.claude"));
+        for dir in [r"C:\x", "C:/x", r"\\h\s", "~/w", "w", ""] {
+            assert!(!is_remote_absolute_dir(dir), "accepted {dir:?}");
+        }
     }
 }
