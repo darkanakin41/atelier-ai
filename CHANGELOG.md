@@ -1,3 +1,27 @@
+## [2.46.1](https://github.com/darkanakin41/atelier-ai/compare/v2.46.0...v2.46.1) (2026-12-09)
+
+### Bug Fixes
+
+* **desktop:** close the remaining command masking gaps ([598b3d0](https://github.com/darkanakin41/atelier-ai/commit/598b3d04474101583c7fe8b6386d158eb094511d))
+* **desktop:** harden connector masking and restore edge cases ([8afdbfa](https://github.com/darkanakin41/atelier-ai/commit/8afdbfa567d90ea843f7b5cf0f064b9dea5db2d3)), closes [#10](https://github.com/darkanakin41/atelier-ai/issues/10)
+* **desktop:** keep header masking fail-closed after a no-value flag ([36671cd](https://github.com/darkanakin41/atelier-ai/commit/36671cd7e2df0113d94640200e24e7c924e6719b))
+* **desktop:** mask -sH headers and move masking to its own module ([237345e](https://github.com/darkanakin41/atelier-ai/commit/237345eab1ef0e9b77a8f2475e8cc662d99c3271))
+* **desktop:** mask a command header whole when it has no header name ([a824f9e](https://github.com/darkanakin41/atelier-ai/commit/a824f9efe052fba36cb0bd81e74d8cbc36fd8e8d))
+* **desktop:** mask a command's header value whatever its name ([eb16a72](https://github.com/darkanakin41/atelier-ai/commit/eb16a72d1e6d520346372ea0aa504e2c8f1a82d0))
+* **desktop:** mask a credentialed URL after leading control characters ([fd43704](https://github.com/darkanakin41/atelier-ai/commit/fd4370405e3fc3d60256b5200aca4ed25d2ffe7a))
+* **desktop:** mask a longer short credential before one it holds ([0111b25](https://github.com/darkanakin41/atelier-ai/commit/0111b25c324a962028a7b136f8f6df9d477dacf6))
+* **desktop:** mask anything attached to -H in a command ([ea10c6b](https://github.com/darkanakin41/atelier-ai/commit/ea10c6b15255ed0e0c9e6dfa5f5f803cfdfd887f))
+* **desktop:** mask nested-scheme URLs and fragment parameters ([aae4a40](https://github.com/darkanakin41/atelier-ai/commit/aae4a401c4df810485a4614b7501410757db88e3))
+* **desktop:** mask restore output in one pass with one line rule ([da7febb](https://github.com/darkanakin41/atelier-ai/commit/da7febb30fc17f33bc9d6b26cdd3f447dc0cac5c))
+* **desktop:** mask URL userinfo that holds a backslash ([a532b34](https://github.com/darkanakin41/atelier-ai/commit/a532b348e5acdcd1db599fd08f69fd873f4221ad))
+* **desktop:** mask URLs inside an argument and Oracle thin logins ([60e16c3](https://github.com/darkanakin41/atelier-ai/commit/60e16c37b036bc15e0b33ec5886750c96da570f9))
+* **desktop:** read $'...' and URLs as bash and URL parsers do ([9ddd1cd](https://github.com/darkanakin41/atelier-ai/commit/9ddd1cdc7e50f6daff717c18b5554718899e3f5e))
+* **desktop:** read connector commands with a quote-aware splitter ([73787cb](https://github.com/darkanakin41/atelier-ai/commit/73787cb6d1d44e9864cee277e835095ded59a82f))
+
+### Documentation
+
+* **changelog:** sync v2.46.0 [skip ci] ([9ad47fb](https://github.com/darkanakin41/atelier-ai/commit/9ad47fb47b73c9f2ebead45c60aca81ab2731996))
+
 ## [2.46.0](https://github.com/darkanakin41/atelier-ai/compare/v2.45.1...v2.46.0) (2026-12-08)
 
 ### Features
