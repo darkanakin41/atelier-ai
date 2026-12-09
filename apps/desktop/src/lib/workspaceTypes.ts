@@ -33,6 +33,9 @@ export type Session = {
   // persisted to the restore blueprint, for the same reason
   // backgroundActivity isn't: a restart has no live schedule to report yet.
   scheduled?: boolean;
+  // A "done" that waits while a background shell runs: status stays
+  // "working" until the shell exits. Runtime-only, like backgroundActivity.
+  doneHeldByShell?: boolean;
   // The PTY's exit code once status is "exited". Runtime-only, cleared when
   // the session leaves "exited" (e.g. a reset).
   exitCode?: number;
