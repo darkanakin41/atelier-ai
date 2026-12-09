@@ -7,6 +7,7 @@ import { useSettings } from "./settings";
 import * as backgroundShellDetector from "@/lib/backgroundShellDetector";
 import * as remoteBackgroundShellDetector from "@/lib/remoteBackgroundShellDetector";
 import * as statusEventCorrelation from "@/lib/statusEventCorrelation";
+import type { SessionEvent } from "@/lib/sessionStatus";
 
 const { mockGet, mockSet, mockSave, mockInvoke } = vi.hoisted(() => ({
   mockGet: vi.fn(),
@@ -1888,6 +1889,93 @@ describe("tree layout actions", () => {
     const before = useWorkspaces.getState().layouts;
     useWorkspaces.getState().markShellReady("no-such-workspace", sid);
     expect(useWorkspaces.getState().layouts).toBe(before);
+  });
+
+  describe("a background shell holds an agent session's done", () => {
+    function startedSession() {
+      const id = seedActiveWorkspace();
+      useWorkspaces.getState().addSession(id);
+      const sid = leavesOf(id)[0].session.sessionId;
+      useWorkspaces.getState().applySessionEvent(id, sid, "started");
+      return { id, sid };
+    }
+    const shell = (id: string, sid: string, present: boolean) =>
+      useWorkspaces.getState().setSessionBackgroundActivity(id, sid, "shell", present);
+    const event = (id: string, sid: string, e: SessionEvent) => useWorkspaces.getState().applySessionEvent(id, sid, e);
+
+    it("keeps working on done while a shell runs, then reports done when the shell exits", () => {
+      const { id, sid } = startedSession();
+      shell(id, sid, true);
+      event(id, sid, "done");
+      expect(sessionStatusOf(id, sid)).toBe("working");
+      expect(leavesOf(id)[0].session.unread).toBeFalsy();
+      shell(id, sid, false);
+      expect(sessionStatusOf(id, sid)).toBe("done");
+      expect(leavesOf(id)[0].session.doneHeldByShell).toBeUndefined();
+    });
+
+    it.each(["done", "idle"] as const)("turns a %s session back to working when a shell appears", (status) => {
+      const { id, sid } = startedSession();
+      event(id, sid, "done");
+      if (status === "idle") event(id, sid, "focused");
+      expect(sessionStatusOf(id, sid)).toBe(status);
+      shell(id, sid, true);
+      expect(sessionStatusOf(id, sid)).toBe("working");
+      shell(id, sid, false);
+      expect(sessionStatusOf(id, sid)).toBe("done");
+    });
+
+    it("leaves a running turn alone when its shell exits first", () => {
+      const { id, sid } = startedSession();
+      shell(id, sid, true);
+      shell(id, sid, false);
+      expect(sessionStatusOf(id, sid)).toBe("working");
+    });
+
+    it("drops the hold on a new turn, so the shell exiting mid-turn reports nothing", () => {
+      const { id, sid } = startedSession();
+      shell(id, sid, true);
+      event(id, sid, "done");
+      event(id, sid, "started");
+      shell(id, sid, false);
+      expect(sessionStatusOf(id, sid)).toBe("working");
+    });
+
+    it("keeps the hold when the pane is focused", () => {
+      const { id, sid } = startedSession();
+      shell(id, sid, true);
+      event(id, sid, "done");
+      event(id, sid, "focused");
+      expect(sessionStatusOf(id, sid)).toBe("working");
+      shell(id, sid, false);
+      expect(sessionStatusOf(id, sid)).toBe("done");
+    });
+
+    it("lets a permission prompt through and does not report done when the shell exits", () => {
+      const { id, sid } = startedSession();
+      shell(id, sid, true);
+      event(id, sid, "done");
+      event(id, sid, "blocked");
+      expect(sessionStatusOf(id, sid)).toBe("blocked");
+      shell(id, sid, false);
+      expect(sessionStatusOf(id, sid)).toBe("blocked");
+    });
+
+    it("clears the hold when the process exits", () => {
+      const { id, sid } = startedSession();
+      shell(id, sid, true);
+      event(id, sid, "done");
+      event(id, sid, "exited");
+      expect(sessionStatusOf(id, sid)).toBe("exited");
+      expect(leavesOf(id)[0].session.doneHeldByShell).toBeUndefined();
+    });
+
+    it("does not hold done for other background sources", () => {
+      const { id, sid } = startedSession();
+      useWorkspaces.getState().setSessionBackgroundActivity(id, sid, "workflow", true);
+      event(id, sid, "done");
+      expect(sessionStatusOf(id, sid)).toBe("done");
+    });
   });
 
   it("setSessionBackgroundActivity adds a source to a leaf's backgroundActivity", () => {

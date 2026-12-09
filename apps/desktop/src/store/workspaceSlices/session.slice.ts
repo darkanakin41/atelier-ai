@@ -381,7 +381,12 @@ export function createSessionSlice(
         // itself is blurred must still light the dot/badge, matching shouldNotify
         // firing a system notification for exactly that case.
         const isFocusedSession = s.activeId === workspaceId && layout.activeSessionId === sessionId && s.windowFocused;
-        const nextStatus = reduceStatus(existing.status, event, existing.kind);
+        const reduced = reduceStatus(existing.status, event, existing.kind);
+        // A background shell outlives the turn that started it: the turn's
+        // "done" waits until setSessionBackgroundActivity sees the shell exit.
+        const holdsDone = reduced === "done" && Boolean(existing.backgroundActivity?.includes("shell"));
+        const nextStatus = holdsDone ? "working" : reduced;
+        const doneHeldByShell = holdsDone || (event === "focused" && existing.doneHeldByShell) || undefined;
         // Gated on an actual status change (not just the resulting status) —
         // otherwise a repeated same-status trigger (e.g. a second Claude Code
         // permission prompt while already "blocked") would re-light `unread`
@@ -415,6 +420,7 @@ export function createSessionSlice(
           unread === existing.unread &&
           backgroundActivity === existing.backgroundActivity &&
           scheduled === existing.scheduled &&
+          doneHeldByShell === existing.doneHeldByShell &&
           nextExitCode === existing.exitCode &&
           attention === existing.attention
         ) {
@@ -426,6 +432,7 @@ export function createSessionSlice(
           unread,
           backgroundActivity,
           scheduled,
+          doneHeldByShell,
           attention,
           exitCode: nextExitCode,
         }));
@@ -491,17 +498,26 @@ export function createSessionSlice(
       // restore blueprint. addBackgroundSource/removeBackgroundSource return the
       // same array reference on a no-op, so replaceSession's identity check
       // below skips a re-render when a detector reports no change.
+      const before = get().layouts[workspaceId]?.root;
+      const heldDone = before ? findLeaf(before, sessionId)?.session.doneHeldByShell : undefined;
       set((s) => {
         const layout = s.layouts[workspaceId];
         if (!layout || !layout.root) return s;
         const root = replaceSession(layout.root, sessionId, (sess) => {
           const current = sess.backgroundActivity ?? [];
           const next = present ? addBackgroundSource(current, source) : removeBackgroundSource(current, source);
-          return next === current ? sess : { ...sess, backgroundActivity: next };
+          if (next === current) return sess;
+          // The detector sees a shell a few seconds after it starts, so the
+          // turn that started it may already have reported done.
+          const resumes = source === "shell" && present && (sess.status === "done" || sess.status === "idle");
+          return resumes
+            ? { ...sess, backgroundActivity: next, status: "working" as const, doneHeldByShell: true }
+            : { ...sess, backgroundActivity: next };
         });
         if (root === layout.root) return s;
         return { layouts: { ...s.layouts, [workspaceId]: { ...layout, root } } };
       });
+      if (source === "shell" && !present && heldDone) get().applySessionEvent(workspaceId, sessionId, "done");
     },
 
     setSessionScheduled: (workspaceId, sessionId, scheduled) => {
@@ -602,6 +618,7 @@ export function createSessionSlice(
           // loop armed yet.
           backgroundActivity: undefined,
           scheduled: undefined,
+          doneHeldByShell: undefined,
           exitCode: undefined,
           attention: undefined,
           // The fresh epoch's pty hasn't sent its own OSC 777 ready marker yet —
