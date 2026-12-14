@@ -9,6 +9,7 @@ vi.mock("@/lib/agents", async () => {
 });
 
 import { buildScriptInvocation } from "./buildScriptInvocation";
+import { LOGIN_SHELL_HANDOFF } from "@/test/loginShellHandoff";
 
 describe("buildScriptInvocation", () => {
   it("builds an ssh-wrapped invocation when remoteHost is set, with the script delivered via stdin", () => {
@@ -22,10 +23,10 @@ describe("buildScriptInvocation", () => {
     expect(spec?.cwd).toBeUndefined();
     // The remote command itself carries no script/secrets — it's a fixed,
     // secret-free reader; the actual script only exists in `stdin`.
-    expect(spec?.args[2]).toBe("bash -s");
+    expect(spec?.args[2]).toBe("bash --norc -s");
     // Same interactive-login-shell handoff as agent/terminal sessions (rc
     // sourcing for ssh-agent), with the invocation as the tail line it reads next.
-    expect(spec?.stdin).toBe('cd \'/home/user/project\' && exec "$SHELL" -l -i || exit $?\nnpm run build\n');
+    expect(spec?.stdin).toBe(`cd '/home/user/project' && ${LOGIN_SHELL_HANDOFF} || exit $?\nnpm run build\n`);
   });
 
   it("never puts the folder or invocation into argv, only into stdin", () => {
@@ -53,7 +54,7 @@ describe("buildScriptInvocation", () => {
       folder: "~/projects",
       runConfig: null,
     });
-    expect(spec?.stdin).toBe('cd "$HOME"/\'projects\' && exec "$SHELL" -l -i || exit $?\nnpm run build\n');
+    expect(spec?.stdin).toBe(`cd "$HOME"/'projects' && ${LOGIN_SHELL_HANDOFF} || exit $?\nnpm run build\n`);
   });
 
   it("injects env vars as export statements ahead of the cd when remoteHost is set (#416)", () => {
@@ -64,7 +65,7 @@ describe("buildScriptInvocation", () => {
       env: { FOO: "bar", API_KEY: "it's a secret" },
     });
     expect(spec?.stdin).toBe(
-      "export FOO='bar'; export API_KEY='it'\\''s a secret'; cd '/home/user/project' && exec \"$SHELL\" -l -i || exit $?\nnpm run build\n",
+      `export FOO='bar'; export API_KEY='it'\\''s a secret'; cd '/home/user/project' && ${LOGIN_SHELL_HANDOFF} || exit $?\nnpm run build\n`,
     );
   });
 
@@ -77,7 +78,7 @@ describe("buildScriptInvocation", () => {
     });
     expect(spec?.stdin).not.toContain("rm -rf");
     expect(spec?.stdin).toBe(
-      "export OK='yes'; cd '/home/user/project' && exec \"$SHELL\" -l -i || exit $?\nnpm run build\n",
+      `export OK='yes'; cd '/home/user/project' && ${LOGIN_SHELL_HANDOFF} || exit $?\nnpm run build\n`,
     );
   });
 

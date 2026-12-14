@@ -3,6 +3,7 @@ import { render, screen, fireEvent, act, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { Workspace, WorkspaceSnapshot } from "@/store/workspaces";
 import { collectLeaves } from "@/lib/paneTree";
+import { LOGIN_SHELL_HANDOFF } from "@/test/loginShellHandoff";
 import type { PaneNode } from "@/lib/workspaceTypes";
 
 const toastError = vi.hoisted(() => vi.fn());
@@ -1589,8 +1590,8 @@ describe("CommandPalette", () => {
       const scriptArg = spec.args[spec.args.length - 1] as string;
       // The remote command itself is a fixed, secret-free reader — the script
       // (including the folder) travels via stdin instead of argv.
-      expect(scriptArg).toBe("bash -s");
-      expect(spec.stdin).toBe("cd '/home/user/project' && exec \"$SHELL\" -l -i || exit $?\nnpm run build\n");
+      expect(scriptArg).toBe("bash --norc -s");
+      expect(spec.stdin).toBe(`cd '/home/user/project' && ${LOGIN_SHELL_HANDOFF} || exit $?\nnpm run build\n`);
     });
 
     it("forwards workspace/project env into a remote script run (#416)", async () => {
