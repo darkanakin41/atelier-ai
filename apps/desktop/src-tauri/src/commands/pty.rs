@@ -201,6 +201,18 @@ fn pty_command_args(
     host_option_args(&options.unwrap_or_default()).into_iter().chain(args.iter().cloned()).collect()
 }
 
+/// The offset `pty_start` seeds the sink's published mark with, before the
+/// session has emitted anything: the scrollback file's current size, or 0 when
+/// there is none — and 0 as well when there is no scrollback id at all, since a
+/// live session must still report a mark. Only `None` means "no live session",
+/// never "nothing persisted".
+fn seed_scrollback_end(
+    scrollback_id: Option<&str>,
+    hint: impl FnOnce(&str) -> Option<u64>,
+) -> Option<u64> {
+    Some(scrollback_id.and_then(hint).unwrap_or(0))
+}
+
 #[tauri::command]
 pub fn pty_start(
     app: AppHandle,
@@ -257,10 +269,10 @@ pub fn pty_start(
     let generation = NEXT_GENERATION.fetch_add(1, Ordering::Relaxed);
     // Seed the published offset with what the scrollback already holds, so a live
     // session that has not emitted a chunk yet still reports a mark (an empty
-    // replay) rather than "no live session".
-    let scrollback_end = args.scrollback_id.as_deref().map(|sb_id| {
+    // replay when there is nothing to replay) rather than "no live session".
+    let scrollback_end = seed_scrollback_end(args.scrollback_id.as_deref(), |sb_id| {
         let locks = app.state::<ScrollbackLocks>();
-        len_hint_blocking(&app, &locks, sb_id).unwrap_or(0)
+        len_hint_blocking(&app, &locks, sb_id).ok()
     });
     let channel = Arc::new(Mutex::new(Sink { channel: on_data, scrollback_end }));
     let reader_channel = channel.clone();
@@ -390,9 +402,9 @@ pub fn pty_start(
 // child process — the reader thread keeps running throughout, forwarding to
 // whatever channel is current. Reports the scrollback offset published at the
 // moment of the swap, i.e. the end of the prefix the caller has to replay before
-// treating anything the channel delivers as live; `None` when no live session
-// exists for `id` (the caller falls back to `pty_start`) or it has no scrollback
-// id.
+// treating anything the channel delivers as live. `None` only when no live
+// session exists for `id` (the caller then falls back to `pty_start`); a live
+// session always reports a mark, `Some(0)` when it has nothing to replay.
 #[tauri::command]
 pub fn pty_attach(
     state: State<'_, PtyMap>,
@@ -650,6 +662,20 @@ mod tests {
         }
     }
 
+
+    // pty_attach's `None` means "no live session for this id" and nothing else: a
+    // live session must always report a mark, even one with no scrollback to
+    // replay (`Some(0)`, an empty prefix) — reporting `None` there would read as
+    // "no live session" on the hook side and spawn a duplicate child.
+    #[test]
+    fn a_live_session_without_a_scrollback_id_still_reports_a_mark() {
+        assert_eq!(
+            seed_scrollback_end(None, |_| panic!("must not look up a hint without an id")),
+            Some(0)
+        );
+        assert_eq!(seed_scrollback_end(Some("sb"), |id| Some(id.len() as u64 * 3)), Some(6));
+        assert_eq!(seed_scrollback_end(Some("sb"), |_| None), Some(0));
+    }
 
     fn strings(args: &[&str]) -> Vec<String> {
         args.iter().map(|s| s.to_string()).collect()
