@@ -1,7 +1,7 @@
 # #17 — Own the replay/attach split point in Rust
 
 - **Issue:** [#17](https://github.com/darkanakin41/atelier-ai/issues/17)
-- **Status:** approved
+- **Status:** implemented (merged in PR [#20](https://github.com/darkanakin41/atelier-ai/pull/20))
 - **Risk tier:** C — concurrency-flavoured stream-cut atomicity in `src-tauri` plus a reordering
   of the reattach path; it also invalidates #16's criterion 2, and it needs the Windows
   `pnpm check:rust` gate that this Linux host cannot run.
@@ -211,8 +211,14 @@ use `make rust` (containerised) instead and say so in the handoff — do not ski
 - **Tier at dispatch:** C. **Tier at review:** C (unchanged — concurrency-flavoured atomicity in
   `src-tauri`, a new public shape for `pty_attach`/`scrollback_read`/`PtyTransport.attach`, and a
   reordering of the reattach path).
-- **Outcome:** **parked for approval** — not merged. Branch `fix/reattach-replay-boundary` @
-  `1cff18cc`, worktree `.worktrees/17-reattach-replay-boundary` kept (see `worktree_list`).
+- **Outcome:** **merged** — approved by the maintainer, PR [#20](https://github.com/darkanakin41/atelier-ai/pull/20)
+  merged as `bc94284f` (branch `fix/reattach-replay-boundary` @ `c4da2457`, `origin/main` merged in
+  first) after CI went green: lint, typecheck, 8 unit shards, `unit-shared`,
+  `rust-check-windows-cross`. Worktree removed and branch deleted (local + remote).
+- **Windows gate:** `pnpm check:rust` on a native Windows host was **not** run — the dev host is
+  Linux. The merge proceeded on the maintainer's explicit go-ahead with CI's
+  `rust-check-windows-cross` (pass, 4m46s) as the only Windows-side backstop, per the PR note. If
+  a native MSVC-only break surfaces later, this commit is the one to look at.
 - **All 15 criteria met**, with red-then-green evidence in the handoff for 1–11 and 14; criteria 12
   and 13 pin behaviour the old flow already had (12's non-vacuity was shown by mutating
   `term.onData` above the replay, which fails it). Rust: `commands::scrollback` 24/24,
@@ -224,9 +230,9 @@ use `make rust` (containerised) instead and say so in the handoff — do not ski
   (`reference 'refs/heads/master' not found`: this checkout's default branch is `main`) and
   `commands::ssh::parse_remote_ls_output_ssh_auth_failure…` — all in untouched modules and
   environment-dependent, i.e. pre-existing on `main`.
-- **Gate item outstanding:** `pnpm check:rust` on Windows (`docs/development.md` pre-merge check;
-  the branch touches `apps/desktop/src-tauri/`). Not runnable from this Linux host. It must pass
-  on the merged result before the merge.
+- **Gate item outstanding at merge:** `pnpm check:rust` on Windows (`docs/development.md` pre-merge
+  check; the branch touches `apps/desktop/src-tauri/`). Not runnable from this Linux host; CI's
+  cross-check passed instead — see "Windows gate" above.
 - **Diff scope:** `pty.rs` (+228/−35), `scrollback.rs` (+166/−14), `usePtySession.ts` (+74/−44),
   `usePtySession.test.tsx` (+112/−15), `SessionManager.ts` (+7/−5), `SessionManager.test.ts`
   (+15/−6), `docs/architecture.md` (+4/−4). Nothing outside the spec; no manifest, dependency,
@@ -234,8 +240,8 @@ use `make rust` (containerised) instead and say so in the handoff — do not ski
 - **Review round:** the first handoff conflated `None` = "no live session" with "live session
   without a scrollback id", which would have spawned a duplicate child; sent back once, fixed and
   covered by criterion 3's second test. No other findings.
-- **What the approver is deciding:** (1) the atomic publish+swap design (`Sink` behind one mutex,
-  reader appends outside it, `pty_attach` reads the mark and swaps under it); (2) `pty_attach`
-  moving ahead of `ensure_status_integration`/the title watch on every mount; (3) no forced
-  repaint on reattach (the prefix + live tail is contiguous); (4) running `pnpm check:rust` on a
-  Windows host before merge.
+- **What the approver signed off on:** (1) the atomic publish+swap design (`Sink` behind one
+  mutex, reader appends outside it, `pty_attach` reads the mark and swaps under it); (2)
+  `pty_attach` moving ahead of `ensure_status_integration`/the title watch on every mount; (3) no
+  forced repaint on reattach (the prefix + live tail is contiguous); (4) merging on the CI
+  cross-check in place of a native Windows `pnpm check:rust`.
