@@ -1,3 +1,15 @@
+## [2.46.6](https://github.com/darkanakin41/atelier-ai/compare/v2.46.5...v2.46.6) (2026-12-14)
+
+### Bug Fixes
+
+* **desktop:** own the reattach replay/attach split point in Rust ([#17](https://github.com/darkanakin41/atelier-ai/issues/17)) ([62445c0](https://github.com/darkanakin41/atelier-ai/commit/62445c0470778d64cfa754f15e7203fd75d69e93))
+* **desktop:** report a mark for a live session with no scrollback id ([#17](https://github.com/darkanakin41/atelier-ai/issues/17)) ([1cff18c](https://github.com/darkanakin41/atelier-ai/commit/1cff18cc9312d2389b594ccf2dcd588ba18e84e5))
+
+### Documentation
+
+* **changelog:** sync v2.46.5 [skip ci] ([e8cffea](https://github.com/darkanakin41/atelier-ai/commit/e8cffea57b516bfa709ea1c6e76d0347e5e4859a))
+* **specs:** add [#17](https://github.com/darkanakin41/atelier-ai/issues/17) reattach replay-boundary spec, supersede [#16](https://github.com/darkanakin41/atelier-ai/issues/16) criterion 2 ([29ff734](https://github.com/darkanakin41/atelier-ai/commit/29ff734faec8c1e93ff401641e6217bc285b4fee))
+
 ## [2.46.5](https://github.com/darkanakin41/atelier-ai/compare/v2.46.4...v2.46.5) (2026-12-14)
 
 ### Bug Fixes
