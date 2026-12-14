@@ -146,7 +146,7 @@ pnpm test
   but it reorders stream setup on the reattach path, which is the concurrency-flavoured
   ambiguity that reads as C).
 - **Outcome:** implemented, **parked for approval** — not merged.
-- **Branch / worktree:** `fix/terminal-replay-query-leak` @ `2cd16d88`,
+- **Branch / worktree:** `fix/terminal-replay-query-leak` @ `55a751a9`,
   `/data/projects/rust/atelier-ai-wt/16-replay-query-leak`.
 - **Spec revision mid-flight:** criterion 4's "unmodified" contradicted the mandated
   `term.write(data, cb)` shape (vitest compares call arity). Ruled: the arity expectation
