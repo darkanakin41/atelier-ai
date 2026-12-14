@@ -1,7 +1,7 @@
 # #16 — Stop the scrollback replay from answering historical terminal queries
 
 - **Issue:** [#16](https://github.com/darkanakin41/atelier-ai/issues/16)
-- **Status:** approved (implemented, parked for tier-C approval)
+- **Status:** implemented (merged in PR #19)
 - **Risk tier:** C — spec deviation from the obvious fix is the crux (see "Non-goals"), the
   change reorders stream setup on the reattach path, and the behaviour it corrects had no
   coverage. Parked for approval after review.
@@ -145,9 +145,9 @@ pnpm test
 - **Tier at dispatch:** C. **Tier at review:** C (unchanged — no public API, no manifest,
   but it reorders stream setup on the reattach path, which is the concurrency-flavoured
   ambiguity that reads as C).
-- **Outcome:** implemented, **parked for approval** — not merged.
-- **Branch / worktree:** `fix/terminal-replay-query-leak` @ `55a751a9`,
-  `/data/projects/rust/atelier-ai-wt/16-replay-query-leak`.
+- **Outcome:** **merged** — approved by the maintainer, PR [#19](https://github.com/darkanakin41/atelier-ai/pull/19) merged as `aa06a389` after CI (lint, typecheck, 8 unit shards, `rust-check-windows-cross`) went green.
+- **Branch / worktree:** `fix/terminal-replay-query-leak` @ `d5ab93dd`, worktree removed and
+  branch deleted (local + remote) after the merge.
 - **Spec revision mid-flight:** criterion 4's "unmodified" contradicted the mandated
   `term.write(data, cb)` shape (vitest compares call arity). Ruled: the arity expectation
   admits the callback, behaviour assertion untouched. Spec commit `6bb208c6`.
