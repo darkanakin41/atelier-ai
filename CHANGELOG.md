@@ -1,3 +1,14 @@
+## [2.46.5](https://github.com/darkanakin41/atelier-ai/compare/v2.46.4...v2.46.5) (2026-12-14)
+
+### Bug Fixes
+
+* **desktop:** stop the scrollback replay answering terminal queries into the PTY ([d5ab93d](https://github.com/darkanakin41/atelier-ai/commit/d5ab93ddb707d48272f6a59b01b14ddaa7aba66d))
+
+### Documentation
+
+* **changelog:** sync v2.46.4 [skip ci] ([e7d81f7](https://github.com/darkanakin41/atelier-ai/commit/e7d81f790714db0244f2de9d5e90d99c24dbc353))
+* **specs:** mark [#16](https://github.com/darkanakin41/atelier-ai/issues/16) implemented and merged (PR [#19](https://github.com/darkanakin41/atelier-ai/issues/19)) ([4063ea2](https://github.com/darkanakin41/atelier-ai/commit/4063ea2ad477ca7e3cd9b7a1d024dbd2983967e2))
+
 ## [2.46.4](https://github.com/darkanakin41/atelier-ai/compare/v2.46.3...v2.46.4) (2026-12-14)
 
 ### Bug Fixes
