@@ -1,3 +1,11 @@
+## [2.46.7](https://github.com/darkanakin41/atelier-ai/compare/v2.46.6...v2.46.7) (2026-12-14)
+
+### Documentation
+
+* **changelog:** sync v2.46.6 [skip ci] ([7923e0a](https://github.com/darkanakin41/atelier-ai/commit/7923e0ae7b23504a11d4703c7eb0c8d61a08d90a))
+* **specs:** mark [#17](https://github.com/darkanakin41/atelier-ai/issues/17) implemented and merged (PR [#20](https://github.com/darkanakin41/atelier-ai/issues/20)) ([c3a35f9](https://github.com/darkanakin41/atelier-ai/commit/c3a35f9a70cea3736422189bfbf47e2a4e4bbbcf))
+* **specs:** record [#17](https://github.com/darkanakin41/atelier-ai/issues/17) review notes (tier C, parked on fix/reattach-replay-boundary) ([b7bc83e](https://github.com/darkanakin41/atelier-ai/commit/b7bc83e8cf44b53132fd878bb0c6bc7f0d3f83b4))
+
 ## [2.46.6](https://github.com/darkanakin41/atelier-ai/compare/v2.46.5...v2.46.6) (2026-12-14)
 
 ### Bug Fixes
