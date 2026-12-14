@@ -211,7 +211,7 @@ describe("usePtySession", () => {
       cmd === "is_port_listening" ? Promise.resolve(true) : Promise.resolve(undefined),
     );
     mockWorkspacesState.layouts = {};
-    mockTransport.attach.mockReset().mockResolvedValue(false);
+    mockTransport.attach.mockReset().mockResolvedValue(null);
     mockTransport.start.mockImplementation((params, onData) => { capturedStartId = params.id; capturedDataHandler = onData; return Promise.resolve(undefined); });
     mockTransport.onExit.mockImplementation((h) => { capturedExitHandler = h; return mockUnlistenExit; });
     mockTransport.onCwd.mockImplementation((h) => { capturedCwdHandler = h; return mockUnlistenCwd; });
@@ -687,7 +687,7 @@ describe("usePtySession", () => {
 
   describe("attach vs respawn (background pane reattach)", () => {
     it("attaches instead of spawning when a live session already exists for this ptyId", async () => {
-      mockTransport.attach.mockResolvedValue(true);
+      mockTransport.attach.mockResolvedValue(3);
       const term = makeFakeTerm();
       const ref = { current: term };
       renderHook(() =>
@@ -699,8 +699,15 @@ describe("usePtySession", () => {
     });
 
     it("flushes buffered input and wires resize immediately on a successful attach", async () => {
-      let resolveAttach!: (v: boolean) => void;
-      mockTransport.attach.mockReturnValue(new Promise<boolean>((res) => { resolveAttach = res; }));
+      // Attached, but not yet connected: the status-integration round trip is
+      // still in flight, so the PTY does not exist yet and input must queue.
+      let resolveIntegration!: () => void;
+      mockInvoke.mockImplementation((cmd: string) =>
+        cmd === "ensure_status_integration"
+          ? new Promise<void>((res) => { resolveIntegration = res; })
+          : Promise.resolve(undefined),
+      );
+      mockTransport.attach.mockResolvedValue(7);
       const term = makeFakeTerm();
       const ref = { current: term };
       renderHook(() =>
@@ -710,7 +717,7 @@ describe("usePtySession", () => {
       act(() => { term._fireData("buffered"); });
       expect(mockTransport.write).not.toHaveBeenCalled();
 
-      await act(async () => { resolveAttach(true); });
+      await act(async () => { resolveIntegration(); });
       expect(mockTransport.write).toHaveBeenCalledWith("s1", "buffered");
 
       act(() => { term._fireResize(40, 100); });
@@ -725,7 +732,7 @@ describe("usePtySession", () => {
     // resize happens to sync it. Connecting must send the terminal's current
     // size immediately, not only react to future onResize events.
     it("syncs the PTY to the terminal's current size immediately on attach, before any onResize fires", async () => {
-      mockTransport.attach.mockResolvedValue(true);
+      mockTransport.attach.mockResolvedValue(3);
       const term = makeFakeTerm();
       term.rows = 40;
       term.cols = 120;
@@ -738,7 +745,7 @@ describe("usePtySession", () => {
     });
 
     it("falls back to a real start when attach reports no live session", async () => {
-      mockTransport.attach.mockResolvedValue(false);
+      mockTransport.attach.mockResolvedValue(null);
       const term = makeFakeTerm();
       const ref = { current: term };
       renderHook(() =>
@@ -2087,6 +2094,16 @@ describe("usePtySession", () => {
       );
     };
 
+    // Resolve pty_attach with a scrollback mark (or null for "no live session"),
+    // capturing the channel handler it was given so a test can fire live chunks
+    // at the reattach path — where nothing goes through `start`.
+    const attachResolves = (mark: number | null) => {
+      mockTransport.attach.mockImplementation((_id: string, onData: (bytes: Uint8Array) => void) => {
+        capturedDataHandler = onData;
+        return Promise.resolve(mark);
+      });
+    };
+
     it("replays stored scrollback into the terminal, decoded, before live output", async () => {
       readReturns(REPLAY_B64);
       const term = makeFakeTerm();
@@ -2132,7 +2149,27 @@ describe("usePtySession", () => {
       expect(mockTransport.write).toHaveBeenCalledWith("s1", "\x1b[24;1R");
     });
 
-    it("attaches only after the replay write has been parsed", async () => {
+    it("replays only the prefix pty_attach reported", async () => {
+      // The fake file holds five bytes; the live session's mark is 3, so the
+      // replay must be bounded to the prefix the live session already had.
+      const stored = new Uint8Array([104, 101, 108, 108, 111]);
+      attachResolves(3);
+      readReturns(b64.toBase64(stored));
+      const term = makeFakeTerm();
+      const ref = { current: term };
+      renderHook(() =>
+        usePtySession("s1", ref as any, { agentId: "claude", agentSession: true, command: "pwsh", args: [], scrollbackId: "sb-1" }),
+      );
+      await act(async () => {});
+      expect(mockInvoke).toHaveBeenCalledWith("scrollback_read", { id: "sb-1", upTo: 3 });
+      expect(term.write).toHaveBeenNthCalledWith(1, stored, expect.any(Function));
+    });
+
+    // The reattach's own ordering guarantee (superseding #16's "attach only
+    // after the replay has parsed"): nothing the live channel carries reaches
+    // the terminal before the replayed history has, and nothing is dropped.
+    it("holds live chunks until the replay has parsed, then flushes them in order", async () => {
+      attachResolves(3);
       readReturns(REPLAY_B64);
       const term = makeFakeTerm();
       term._holdWrites();
@@ -2141,16 +2178,76 @@ describe("usePtySession", () => {
         usePtySession("s1", ref as any, { agentId: "claude", agentSession: true, command: "pwsh", args: [], scrollbackId: "sb-1" }),
       );
       await act(async () => {});
-      expect(term.write).toHaveBeenCalledTimes(1);
-      // Neither channel nor child may exist yet: pty_attach is what makes this
-      // pane the live output channel, so a reply emitted after it lands in the
-      // process even if no user input is forwarded at all.
-      expect(mockTransport.attach).not.toHaveBeenCalled();
-      expect(mockTransport.start).not.toHaveBeenCalled();
+      expect(term.write).toHaveBeenCalledTimes(1); // the replay, still parsing
+
+      const chunk1 = new Uint8Array([1]);
+      const chunk2 = new Uint8Array([2]);
+      act(() => { capturedDataHandler?.(chunk1); capturedDataHandler?.(chunk2); });
+      expect(term.write).toHaveBeenCalledTimes(1); // held, not written out of order
 
       await act(async () => { term._releaseWrites(); });
-      expect(mockTransport.attach).toHaveBeenCalledWith("s1", expect.any(Function));
+      expect(term.write.mock.calls.map((call) => call[0])).toEqual([REPLAY_BYTES, chunk1, chunk2]);
+    });
+
+    it("does not forward replies the replay parse emits on a reattach", async () => {
+      attachResolves(3);
+      readReturns(b64.toBase64(new TextEncoder().encode("\x1b[6n")));
+      const term = makeFakeTerm();
+      term._onParse(() => term._fireData("\x1b[1;1R"));
+      const ref = { current: term };
+      renderHook(() =>
+        usePtySession("s1", ref as any, { agentId: "claude", agentSession: true, command: "pwsh", args: [], scrollbackId: "sb-1" }),
+      );
+      await act(async () => {});
+      expect(mockTransport.write).not.toHaveBeenCalledWith("s1", "\x1b[1;1R");
+
+      act(() => { term._fireData("\x1b[24;1R"); });
+      expect(mockTransport.write).toHaveBeenCalledWith("s1", "\x1b[24;1R");
+    });
+
+    it("falls back to a full replay when attach reports no live session", async () => {
+      attachResolves(null);
+      readReturns(REPLAY_B64);
+      const term = makeFakeTerm();
+      const ref = { current: term };
+      renderHook(() =>
+        usePtySession("s1", ref as any, { agentId: "claude", agentSession: true, command: "pwsh", args: [], scrollbackId: "sb-1" }),
+      );
+      await act(async () => {});
+
+      const readCall = mockInvoke.mock.calls.find((call) => call[0] === "scrollback_read");
+      expect(Object.keys(readCall![1] as object)).toEqual(["id"]); // no upTo at all
+      expect(term.write).toHaveBeenNthCalledWith(1, REPLAY_BYTES, expect.any(Function));
+      expect(term.write.mock.invocationCallOrder[0]).toBeLessThan(
+        mockTransport.start.mock.invocationCallOrder[0],
+      );
       expect(mockTransport.start).toHaveBeenCalledTimes(1);
+    });
+
+    it("seeds the classifier from the replayed screen on a reattach", async () => {
+      vi.useFakeTimers();
+      attachResolves(3);
+      readReturns(b64.toBase64(new TextEncoder().encode(BLOCKED_FORM)));
+      const term = makeFakeTerm();
+      term._holdWrites();
+      term._onParse(() => term._setScreen(BLOCKED_FORM));
+      const ref = { current: term };
+      const onEvent = vi.fn();
+      renderHook(() =>
+        usePtySession("s1", ref as any, { agentId: "claude", agentSession: true, command: "pwsh", args: [], scrollbackId: "sb-1", onEvent }),
+      );
+      await act(async () => {});
+      expect(term.write).toHaveBeenCalledTimes(1); // the replay, still parsing
+      expect(capturedDataHandler).toBeDefined(); // attach landed before the replay
+
+      act(() => { capturedDataHandler?.(BYTES); });
+      expect(term.write).toHaveBeenCalledTimes(1); // the held chunk has not reached the terminal
+
+      await act(async () => { term._releaseWrites(); });
+      expect(onEvent).not.toHaveBeenCalled(); // the classify debounce is still ahead
+      act(() => { vi.advanceTimersByTime(CLASSIFY_DEBOUNCE_MS); });
+      expect(onEvent).toHaveBeenCalledWith("blocked");
+      vi.useRealTimers();
     });
 
     // The seed tick is the only thing that classifies a restored pane on mount
