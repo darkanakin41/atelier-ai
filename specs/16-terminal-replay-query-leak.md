@@ -1,7 +1,7 @@
 # #16 — Stop the scrollback replay from answering historical terminal queries
 
 - **Issue:** [#16](https://github.com/darkanakin41/atelier-ai/issues/16)
-- **Status:** approved
+- **Status:** approved (implemented, parked for tier-C approval)
 - **Risk tier:** C — spec deviation from the obvious fix is the crux (see "Non-goals"), the
   change reorders stream setup on the reattach path, and the behaviour it corrects had no
   coverage. Parked for approval after review.
@@ -142,4 +142,24 @@ pnpm test
 
 ## Review notes
 
-_(filled in after review)_ — tier at dispatch: C. Tier at review: _. Gate: _. Outcome: _.
+- **Tier at dispatch:** C. **Tier at review:** C (unchanged — no public API, no manifest,
+  but it reorders stream setup on the reattach path, which is the concurrency-flavoured
+  ambiguity that reads as C).
+- **Outcome:** implemented, **parked for approval** — not merged.
+- **Branch / worktree:** `fix/terminal-replay-query-leak` @ `2cd16d88`,
+  `/data/projects/rust/atelier-ai-wt/16-replay-query-leak`.
+- **Spec revision mid-flight:** criterion 4's "unmodified" contradicted the mandated
+  `term.write(data, cb)` shape (vitest compares call arity). Ruled: the arity expectation
+  admits the callback, behaviour assertion untouched. Spec commit `6bb208c6`.
+- **Gate:** all criteria met. Red then green evidence in the handoff for criteria 1, 2 and
+  5 (criterion 5's test was written as a guard and was green pre-fix, as the plan expected).
+  Re-run by the Lead on the branch: `usePtySession.test.tsx` 118/118, `pnpm typecheck`,
+  `pnpm --filter @atelier/desktop lint`, full `pnpm test` 420 files / 6526 tests green.
+  No `src-tauri` diff, so no Windows `pnpm check:rust`.
+- **Diff scope:** `usePtySession.ts` (+19/-1), `usePtySession.test.tsx` (+100), one
+  `docs/architecture.md` section pair. Nothing outside the spec.
+- **Open question for the approver:** the fix relies on `term.write`'s callback firing;
+  if xterm is disposed mid-replay the promise simply never resolves — harmless (cleanup
+  has already run and the closure is dropped) but worth a second opinion on the reattach
+  path. [#17](https://github.com/darkanakin41/atelier-ai/issues/17) still owns the byte-loss
+  half of the original investigation.
