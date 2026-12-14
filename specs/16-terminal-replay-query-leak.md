@@ -78,8 +78,11 @@ All in `apps/desktop/src/lib/usePtySession.test.tsx`, extending the existing
    green, unmodified.
 4. **Replay bytes are still written decoded and in one write, before any live chunk.**
    The existing `replays stored scrollback into the terminal, decoded, before live output`
-   must stay green, unmodified (it may need the fixture to complete the `write` callback,
-   not the assertion).
+   keeps its behaviour assertion; only its arity assertion may gain the new completion
+   callback (`toHaveBeenNthCalledWith(1, REPLAY_BYTES, expect.any(Function))`, which is
+   stricter, not weaker). Revised after implementation: the original "unmodified" wording
+   contradicted criterion 1's mandated `term.write(data, cb)` shape, since that recorded
+   call now carries a second argument and vitest compares arity exactly.
 5. **The mount-time classify seed still observes the replayed screen.**
    `seeds the classifier from the replayed screen` — with a stored scrollback containing
    `BLOCKED_FORM`, the pane emits `blocked` after the replay and before any live chunk.
@@ -128,6 +131,10 @@ pnpm test
   replay back above the status integration (see non-goals).
 - **`write` callback availability.** xterm's `write(data, cb)` is the supported
   completion signal; the hook must not depend on `onWriteParsed` ordering instead.
+- **Spec revised during implementation.** Criterion 4 originally forbade touching the
+  existing replay test at all; the mandated `term.write(data, callback)` shape makes its
+  recorded call carry a second argument, so the arity expectation had to admit the
+  callback. Behaviour guarantee unchanged, tier unchanged: still C, still parked.
 - While this spec was written, the main checkout carried unrelated uncommitted edits to
   `apps/desktop/src/lib/agents.ts` and `docs/architecture.md`; the worktree branches from
   committed `main`, so the docs edit must be re-read before merging to avoid clobbering
