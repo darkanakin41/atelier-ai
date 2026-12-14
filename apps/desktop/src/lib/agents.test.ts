@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, it, expect, vi } from "vitest";
 import { AGENTS, agentBinaryName, agentLabel, buildCommand, buildSshWrapArgs, buildTerminalCommand, remoteBashScript, remoteEnvExports, remotePathArg, resolveLaunchOptions, PWSH_OSC_PROLOGUE, POSIX_OSC_PROLOGUE, REMOTE_CLEAR_SCREEN } from "./agents";
 import { LINUX_USER_AGENT, WINDOWS_USER_AGENT } from "@/test/userAgents";
 import { decodeRemoteScript } from "@/test/decodeRemoteScript";
+import { LOGIN_SHELL_HANDOFF } from "@/test/loginShellHandoff";
 
 // Every local -Command string is prefixed with the OSC marker prologue (see
 // agents.ts) — tests assert on the agent line itself via this wrapper rather
@@ -96,10 +97,10 @@ describe("buildCommand", () => {
       expect(result.args[6]).toBe("myserver");
       // The remote command is a fixed, secret-free string — the script (env
       // exports, cd, launch line) never touches argv/ps.
-      expect(result.args[7]).toBe("bash -s");
+      expect(result.args[7]).toBe("bash --norc -s");
       // -l -i so an rc file like ~/.zshrc — where ssh-agent is registered — is
-      // sourced, unlike a plain `bash -s` which never reads it.
-      expect(decodeRemoteScript(result)).toContain('exec "$SHELL" -l -i');
+      // sourced, unlike the `--norc` script reader which never reads it.
+      expect(decodeRemoteScript(result)).toContain(LOGIN_SHELL_HANDOFF);
       expect(decodeRemoteScript(result)).toContain("claude");
       expect(result.cwd).toBeUndefined();
     });
@@ -299,7 +300,7 @@ describe("launch options", () => {
 
   it("remote: no options leaves the tail line (after the interactive shell handoff) as bare claude", () => {
     const decoded = decodeRemoteScript(buildCommand("claude", "/srv", "host", undefined, {}));
-    expect(decoded).toMatch(/exec "\$SHELL" -l -i \|\| exit \$\?\nclaude\n$/);
+    expect(decoded).toMatch(/exit \$\?; \} \|\| exit \$\?\nclaude\n$/);
   });
 
   it("local: a whitespace-only model produces no --model flag", () => {
@@ -362,6 +363,16 @@ describe("buildTerminalCommand", () => {
     expect(result.args[6]).toBe("myserver");
     expect(decodeRemoteScript(result)).toContain("exec");
     expect(result.cwd).toBeUndefined();
+  });
+
+  // Same handoff as an agent pane (see remoteBashScript's tests): $SHELL is not
+  // trustworthy inside the wrapper bash, so the pane exec'd bash instead of the
+  // user's zsh and came up with no rc at all.
+  it("hands the remote terminal to the login shell resolved from the password database", () => {
+    const result = buildTerminalCommand("/home/user/project", "myserver");
+    const decoded = decodeRemoteScript(result);
+    expect(result.args[7]).toBe("bash --norc -s");
+    expect(decoded).toContain(LOGIN_SHELL_HANDOFF);
   });
 
   it("includes the OSC marker prologue before exec'ing the remote shell", () => {
@@ -533,21 +544,30 @@ describe("buildSshWrapArgs", () => {
 
 describe("remoteBashScript", () => {
   it("always returns a fixed, secret-free remote command", () => {
-    expect(remoteBashScript("export SECRET='x'").remoteCommand).toBe("bash -s");
-    expect(remoteBashScript("export SECRET='x'", true, "claude --model x").remoteCommand).toBe("bash -s");
+    expect(remoteBashScript("export SECRET='x'").remoteCommand).toBe("bash --norc -s");
+    expect(remoteBashScript("export SECRET='x'", true, "claude --model x").remoteCommand).toBe("bash --norc -s");
+  });
+
+  // `bash -s` fed from a PTY is interactive in bash's terms (no `-c`), so it
+  // sources ~/.bashrc before running the script. Fedora/RHEL's /etc/bashrc then
+  // sets SHELL=/bin/bash, so a handoff built from $SHELL exec'd bash instead of
+  // the user's zsh: every remote pane (terminal and agent) came up in bash, and
+  // ~/.zshrc — where the keyring-backed secrets are exported — never ran.
+  it("starts a wrapper bash that reads no rc, so $SHELL still names the real login shell", () => {
+    expect(remoteBashScript("cd /srv").remoteCommand).toContain("--norc");
   });
 
   it("returns the script unchanged (plus trailing newline) when non-interactive with no tail", () => {
     expect(remoteBashScript("cd /srv && echo hi").stdin).toBe("cd /srv && echo hi\n");
   });
 
-  it("hands off to the user's interactive login shell when interactive", () => {
-    expect(remoteBashScript("cd /srv", true).stdin).toBe('cd /srv && exec "$SHELL" -l -i || exit $?\n');
+  it("hands off to the login shell resolved from the password database, not the rc-rewritten $SHELL", () => {
+    expect(remoteBashScript("cd /srv", true).stdin).toBe(`cd /srv && ${LOGIN_SHELL_HANDOFF} || exit $?\n`);
   });
 
   it("appends a tail line for the interactive shell to read after the handoff", () => {
     expect(remoteBashScript("cd /srv", true, "claude --model x").stdin).toBe(
-      'cd /srv && exec "$SHELL" -l -i || exit $?\nclaude --model x\n',
+      `cd /srv && ${LOGIN_SHELL_HANDOFF} || exit $?\nclaude --model x\n`,
     );
   });
 
@@ -561,7 +581,7 @@ describe("remoteBashScript", () => {
     // — the agent line no longer launches in the wrong directory on a
     // failed cd.
     expect(remoteBashScript("cd /nonexistent", true, "claude --resume abc").stdin).toBe(
-      'cd /nonexistent && exec "$SHELL" -l -i || exit $?\nclaude --resume abc\n',
+      `cd /nonexistent && ${LOGIN_SHELL_HANDOFF} || exit $?\nclaude --resume abc\n`,
     );
   });
 

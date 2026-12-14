@@ -288,6 +288,33 @@ export function buildSshWrapArgs(
   ];
 }
 
+// The remote wrapper bash starts with `--norc` (see remoteBashScript): fed from
+// a PTY it is interactive in bash's terms, so a plain `bash -s` sources
+// ~/.bashrc before running the script — and Fedora/RHEL's /etc/bashrc then sets
+// `SHELL=/bin/bash` for interactive shells. A handoff built from that variable
+// exec'd bash instead of the user's zsh, so every remote pane (terminal and
+// agent) came up as a bare, rc-less bash and ~/.zshrc — where the
+// keyring-backed secrets exported by `infisical-sync` live — never ran.
+//
+// `--norc` alone would be enough on those hosts, but the login shell is read
+// from the password database anyway: it is the shell a manual `ssh` gets, and
+// it also covers a host whose sshd never set SHELL (where `exec $SHELL -l`
+// collapses to `exec -l`, a bash builtin no-op that silently leaves the pane in
+// the script reader). getent is absent on macOS, hence the $SHELL then /bin/sh
+// fallbacks.
+const REMOTE_LOGIN_SHELL_LOOKUP = `__atelier_shell=$(getent passwd "$(id -u)" 2>/dev/null | cut -d: -f7)`;
+const REMOTE_LOGIN_SHELL = "${__atelier_shell:-${SHELL:-/bin/sh}}";
+
+// The exec into the user's real interactive login shell — the one thing both the
+// remote terminal pane and remoteBashScript's interactive path end with. `-l -i`
+// so the rc files are sourced (ssh-agent, PATH, keyring secrets); grouped
+// (`{ …; }`) so the lookup rides inside the caller's `&&` chain, and `|| exit $?`
+// inside the group so a handoff that can't exec fails the pane loudly instead of
+// dropping back into the script reader.
+function remoteLoginShellHandoff(): string {
+  return `{ ${REMOTE_LOGIN_SHELL_LOOKUP}; exec "${REMOTE_LOGIN_SHELL}" -l -i || exit $?; }`;
+}
+
 // The agent line for a POSIX shell (remote bash, or the local login shell off
 // Windows): flags and the positional prompt are single-quoted, since the shell
 // parses free text.
@@ -431,7 +458,7 @@ export function buildTerminalCommand(
   if (remoteHost) {
     const rootPidPrefix = rootPidPath ? `mkdir -p "$(dirname "${rootPidPath}")"; echo $$ > "${rootPidPath}"; ` : "";
     const { remoteCommand, stdin } = remoteBashScript(
-      `${rootPidPrefix}${remoteEnvExports(env)}cd ${remotePathArg(folder)} && ${REMOTE_CLEAR_SCREEN} && ${REMOTE_OSC_PROLOGUE} && exec $SHELL -l`,
+      `${rootPidPrefix}${remoteEnvExports(env)}cd ${remotePathArg(folder)} && ${REMOTE_CLEAR_SCREEN} && ${REMOTE_OSC_PROLOGUE} && ${remoteLoginShellHandoff()}`,
     );
     return {
       command: "ssh",
@@ -486,13 +513,18 @@ export function remoteEnvExports(env: Record<string, string> | undefined): strin
 }
 
 // The ssh remote command (see buildSshWrapArgs) is a fixed, secret-free
-// string — `bash -s` reads its script from standard input rather than from
-// argv, so nothing this function composes (env exports, cd targets, launch
+// string — `bash --norc -s` reads its script from standard input rather than
+// from argv, so nothing this function composes (env exports, cd targets, launch
 // lines/prompts) is ever visible via `ps auxww`/`/proc/<pid>/cmdline` on the
 // remote host, unlike the previous `exec "$SHELL" -l -i -c "<script>"` form
-// which put the whole (base64) script in argv for the session's lifetime.
-// The caller (usePtySession.ts) writes the returned `stdin` to the spawned
-// ssh process's pty right after start, exactly as if it had been typed.
+// which put the whole (base64) script in argv for the session's lifetime. The
+// caller (usePtySession.ts) writes the returned `stdin` to the spawned ssh
+// process's pty right after start, exactly as if it had been typed.
+//
+// `--norc` keeps that wrapper non-sourcing: on a PTY `bash -s` is interactive,
+// so a bare `bash -s` would read ~/.bashrc first and, on Fedora/RHEL, have its
+// SHELL rewritten to /bin/bash by /etc/bashrc before the handoff below ever
+// looks at it (see REMOTE_LOGIN_SHELL_LOOKUP).
 //
 // `tail`, when given, is appended on its own line AFTER `script` rather than
 // chained into it with `&&` — when `interactive` is also true, `script` ends
@@ -500,11 +532,11 @@ export function remoteEnvExports(env: Record<string, string> | undefined): strin
 // meant to run INSIDE that shell, not the `bash -s` reader.
 //
 // interactive=true has `script` hand off to the user's own interactive login
-// shell (`exec "$SHELL" -l -i`) instead of staying in `bash -s`. A plain
-// `bash -s` never sources an rc file like ~/.zshrc, which is where ssh-agent
-// is commonly registered — so git-over-SSH inside the agent would have no
-// agent and fail. An interactive login shell sources that rc, matching what
-// a manual `ssh` session gets.
+// shell instead of staying in `bash -s`. The script reader never sources an rc
+// file like ~/.zshrc, which is where ssh-agent and the keyring-backed secrets
+// are registered — so git-over-SSH inside the agent would have no agent, and an
+// agent needing those secrets would start without them. An interactive login
+// shell sources that rc, matching what a manual `ssh` session gets.
 //
 // Tradeoff (documented per issue #422): `tail` relies on bash reading its
 // piped stdin line-by-line (not read-ahead-buffered), so unread bytes
@@ -518,7 +550,7 @@ export function remoteBashScript(
   interactive = false,
   tail?: string,
 ): { remoteCommand: string; stdin: string } {
-  const handoff = interactive ? ' && exec "$SHELL" -l -i' : "";
+  const handoff = interactive ? ` && ${remoteLoginShellHandoff()}` : "";
   // `bash -s` reads and runs each stdin line regardless of the previous
   // line's exit status — so without this, `script` failing at its final,
   // `&&`-chained step (typically `cd` into a workspace folder that no
@@ -530,5 +562,5 @@ export function remoteBashScript(
   // to guard and no real caller pairs it with a `tail`.
   const failSafe = interactive ? " || exit $?" : "";
   const tailLine = tail ? `\n${tail}` : "";
-  return { remoteCommand: "bash -s", stdin: `${script}${handoff}${failSafe}${tailLine}\n` };
+  return { remoteCommand: "bash --norc -s", stdin: `${script}${handoff}${failSafe}${tailLine}\n` };
 }
