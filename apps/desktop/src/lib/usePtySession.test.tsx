@@ -132,8 +132,27 @@ function makeFakeTerm() {
   const onDataCbs: ((data: string) => void)[] = [];
   const onResizeCbs: ((size: { rows: number; cols: number }) => void)[] = [];
   let screenLines: string[] = [];
+  // xterm's write() parses on a later tick than the call: the bytes only reach
+  // the parser (and its completion callback) after the caller has moved on.
+  // That deferral is the whole replay-query leak — an answer to a query in the
+  // replayed bytes is emitted *after* the hook returned to its caller — so the
+  // fake models it rather than completing write() synchronously. A test can
+  // hook the parse window (_onParse, runs before the callback) or hold it open
+  // (_holdWrites/_releaseWrites) to observe what the hook does in between.
+  let holdParse = false;
+  let onParse: (() => void) | undefined;
+  const heldParses: (() => void)[] = [];
+  const parse = (cb?: () => void) => {
+    const hook = onParse;
+    onParse = undefined;
+    hook?.();
+    cb?.();
+  };
   const term = {
-    write: vi.fn(),
+    write: vi.fn((_bytes: Uint8Array, cb?: () => void) => {
+      if (holdParse) heldParses.push(() => parse(cb));
+      else Promise.resolve().then(() => parse(cb));
+    }),
     writeln: vi.fn(),
     rows: 24,
     cols: 80,
@@ -148,6 +167,9 @@ function makeFakeTerm() {
     _fireData: (d: string) => onDataCbs.forEach((cb) => cb(d)),
     _fireResize: (r: number, c: number) => onResizeCbs.forEach((cb) => cb({ rows: r, cols: c })),
     _setScreen: (text: string) => { screenLines = text.split("\n"); term.rows = screenLines.length; },
+    _onParse: (fn: () => void) => { onParse = fn; },
+    _holdWrites: () => { holdParse = true; },
+    _releaseWrites: () => { holdParse = false; heldParses.splice(0).forEach((run) => run()); },
   };
   return term;
 }
@@ -2076,7 +2098,81 @@ describe("usePtySession", () => {
       expect(mockInvoke).toHaveBeenCalledWith("scrollback_read", { id: "sb-1" });
       // The very first write is the decoded replay — independent of any live
       // PTY data (none was fired here), and it carries the real decoded bytes.
-      expect(term.write).toHaveBeenNthCalledWith(1, REPLAY_BYTES);
+      // The completion callback is part of the contract, not incidental: it is
+      // xterm's parse-finished signal, and the hook only wires input and
+      // attaches the PTY after it fires (see "does not forward replies the
+      // replay parse emits").
+      expect(term.write).toHaveBeenNthCalledWith(1, REPLAY_BYTES, expect.any(Function));
+    });
+
+    // Regression (#16): the replayed bytes are the raw historical PTY stream,
+    // queries and all (`\x1b[6n` DSR, `\x1b[c` DA1, colour probes). A fresh
+    // xterm answers them, and those answers leave through onData — which this
+    // hook wires to the *live* PTY. Wired before the replay has finished
+    // parsing, the running process receives replies to questions it asked
+    // before the remount, and a shell echoes them as literal junk at the
+    // prompt (which then gets persisted and re-answered on the next switch).
+    it("does not forward replies the replay parse emits", async () => {
+      readReturns(b64.toBase64(new TextEncoder().encode("\x1b[6n")));
+      const term = makeFakeTerm();
+      // The reply a fresh xterm emits for that replayed DSR, while parsing it.
+      term._onParse(() => term._fireData("\x1b[1;1R"));
+      const ref = { current: term };
+      renderHook(() =>
+        usePtySession("s1", ref as any, { agentId: "claude", agentSession: true, command: "pwsh", args: [], scrollbackId: "sb-1" }),
+      );
+      await act(async () => {});
+      expect(mockTransport.write).not.toHaveBeenCalledWith("s1", "\x1b[1;1R");
+
+      // The stream is live once connected — a reply to a query *this* process
+      // asks still goes through, so the assertion above is ordering, not a
+      // dead input path (an input path that dropped replies outright would
+      // hang Claude on its startup DSR).
+      act(() => { term._fireData("\x1b[24;1R"); });
+      expect(mockTransport.write).toHaveBeenCalledWith("s1", "\x1b[24;1R");
+    });
+
+    it("attaches only after the replay write has been parsed", async () => {
+      readReturns(REPLAY_B64);
+      const term = makeFakeTerm();
+      term._holdWrites();
+      const ref = { current: term };
+      renderHook(() =>
+        usePtySession("s1", ref as any, { agentId: "claude", agentSession: true, command: "pwsh", args: [], scrollbackId: "sb-1" }),
+      );
+      await act(async () => {});
+      expect(term.write).toHaveBeenCalledTimes(1);
+      // Neither channel nor child may exist yet: pty_attach is what makes this
+      // pane the live output channel, so a reply emitted after it lands in the
+      // process even if no user input is forwarded at all.
+      expect(mockTransport.attach).not.toHaveBeenCalled();
+      expect(mockTransport.start).not.toHaveBeenCalled();
+
+      await act(async () => { term._releaseWrites(); });
+      expect(mockTransport.attach).toHaveBeenCalledWith("s1", expect.any(Function));
+      expect(mockTransport.start).toHaveBeenCalledTimes(1);
+    });
+
+    // The seed tick is the only thing that classifies a restored pane on mount
+    // (the replay bypasses onData, so nothing else arms it) — it must still
+    // read the replayed screen, and still before any live chunk exists.
+    it("seeds the classifier from the replayed screen", async () => {
+      vi.useFakeTimers();
+      readReturns(b64.toBase64(new TextEncoder().encode(BLOCKED_FORM)));
+      const term = makeFakeTerm();
+      term._onParse(() => term._setScreen(BLOCKED_FORM));
+      const ref = { current: term };
+      const onEvent = vi.fn();
+      renderHook(() =>
+        usePtySession("s1", ref as any, { agentId: "claude", agentSession: true, command: "pwsh", args: [], scrollbackId: "sb-1", onEvent }),
+      );
+      await act(async () => {});
+      expect(capturedDataHandler).toBeDefined(); // connected, yet no live chunk was fired
+      expect(onEvent).not.toHaveBeenCalled(); // the classify debounce still ahead
+
+      act(() => { vi.advanceTimersByTime(CLASSIFY_DEBOUNCE_MS); });
+      expect(onEvent).toHaveBeenCalledWith("blocked");
+      vi.useRealTimers();
     });
 
     it("does not write a replay when stored scrollback is empty", async () => {
