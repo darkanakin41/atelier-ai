@@ -1,3 +1,17 @@
+## [2.46.4](https://github.com/darkanakin41/atelier-ai/compare/v2.46.3...v2.46.4) (2026-12-14)
+
+### Bug Fixes
+
+* **desktop:** open remote sessions in the user's real login shell ([5511893](https://github.com/darkanakin41/atelier-ai/commit/5511893b4b7dacfb565d8d2b728daab2fc978258)), closes [#422](https://github.com/darkanakin41/atelier-ai/issues/422)
+
+### Documentation
+
+* **changelog:** sync v2.46.3 [skip ci] ([5693a48](https://github.com/darkanakin41/atelier-ai/commit/5693a485df616e72181f1b41142fc2b27bdbee99))
+* **specs:** [#16](https://github.com/darkanakin41/atelier-ai/issues/16) parked-branch sha after rebase onto main ([e5928a4](https://github.com/darkanakin41/atelier-ai/commit/e5928a4823fc7011c8babc8b51cf8edfd9ee13f1))
+* **specs:** add [#16](https://github.com/darkanakin41/atelier-ai/issues/16) terminal replay query-leak spec ([5d10fc1](https://github.com/darkanakin41/atelier-ai/commit/5d10fc18a73b408c84fc9df0c8650ddfc6f1efbb))
+* **specs:** record [#16](https://github.com/darkanakin41/atelier-ai/issues/16) review notes (tier C, parked) ([1ad9f5d](https://github.com/darkanakin41/atelier-ai/commit/1ad9f5dd09c60afd2bc9ecd2bac9fea6683727b5))
+* **specs:** revise [#16](https://github.com/darkanakin41/atelier-ai/issues/16) criterion 4 for the write-callback arity ([d46b170](https://github.com/darkanakin41/atelier-ai/commit/d46b1708df1c0e7ebae81cffa7c726feae3a2c96))
+
 ## [2.46.3](https://github.com/darkanakin41/atelier-ai/compare/v2.46.2...v2.46.3) (2026-12-09)
 
 ### Bug Fixes
