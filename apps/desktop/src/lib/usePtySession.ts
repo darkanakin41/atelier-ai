@@ -164,36 +164,29 @@ export function usePtySession(
       const term = termRef.current;
       if (!term) return;
 
-      // Replay this pane's local scrollback (if any) before the live process's
-      // own output starts arriving — restores what was on screen before the
-      // app last closed. Best-effort: a read failure just leaves the pane blank,
-      // same as a pane that's never had output persisted.
-      if (options.scrollbackId) {
-        try {
-          const stored = await invoke<string>("scrollback_read", { id: options.scrollbackId });
-          if (stored && !disposed) {
-            // Wait for the *parse*, not just the call. xterm consumes the bytes
-            // on a later tick, and while consuming them it answers every query
-            // the recorded stream contains — `ESC[6n` DSR, `ESC[c` DA1, DECRQM,
-            // colour probes — through onData. Those answers belong to a process
-            // that already had them; forwarded to the one still running they
-            // arrive as typed input, and a shell echoes them as literal junk at
-            // the prompt (which gets persisted and re-answered next switch, so
-            // it compounds). Nothing subscribes to onData yet at this point, so
-            // finishing the parse before the subscription below is all it takes
-            // for them to go nowhere.
-            // This is an ordering fix, deliberately not a "replaying" drop-flag:
-            // a gate that discards onData would also discard the reply to a
-            // *live* startup query (Claude blocks on its initial DSR), so input
-            // must be subscribed normally — and queued on pendingInput — as soon
-            // as this resolves.
-            await new Promise<void>((resolve) => term.write(fromBase64(stored), () => resolve()));
-          }
-        } catch {
-          // best-effort
-        }
-        if (disposed) return;
-      }
+      // Attach before reading anything: the mark pty_attach reports is the
+      // absolute scrollback offset published at the instant it swapped the
+      // channel, so the replay can cover exactly the prefix up to it and
+      // everything the channel delivers afterwards is live. Reading the snapshot
+      // first and attaching second left every chunk emitted in between persisted
+      // but never delivered — a hole in the byte stream, a torn TUI frame.
+      // Chunks that arrive while the replay is still parsing are held in arrival
+      // order (see the release below term.onData) so the visible stream stays
+      // `prefix ++ tail` with no hole and no duplicate.
+      let heldChunks: Uint8Array[] | undefined = [];
+      let deliverLive: ((bytes: Uint8Array) => void) | undefined;
+      const receive = (bytes: Uint8Array) => {
+        if (heldChunks) heldChunks.push(bytes);
+        else deliverLive?.(bytes);
+      };
+
+      // A backgrounded (unmounted-but-kept-alive) pane's PTY is still running in
+      // Rust under this same stable id — attach the new channel to it instead of
+      // spawning a duplicate child. `null` means no live session: the hook
+      // replays the whole file and falls through to a real pty_start below.
+      const mark = await tauriTransport.attach(ptySessionId, receive);
+      if (disposed) return;
+      const attached = mark !== null;
 
       let lastEmitted: ScreenStatus | undefined;
       // True once at least one real chunk has arrived via onData — set here
@@ -367,12 +360,6 @@ export function usePtySession(
 
       const shouldScheduleClassify = () => shouldFallbackClassify() || isClaudeAgentSession;
 
-      // Scrollback replay above writes directly into the terminal, bypassing
-      // onData — schedule one tick so a restored pane's on-screen permission
-      // prompt seeds `lastEmitted`, otherwise reclassifyBackstop can never
-      // detect the transition *out* of "blocked" on this fresh mount.
-      if (isClaudeAgentSession) scheduleClassify();
-
       const textDecoder = new TextDecoder();
       const workspaceId = options.workspaceId;
       const trackDevServer = workspaceId
@@ -418,6 +405,42 @@ export function usePtySession(
 
       if (disposed) return;
 
+      // Replay this pane's scrollback prefix before the channel's own live tail is
+      // written — restores what was on screen before the app last closed or the
+      // workspace was switched away from. `mark` bounds it to exactly what the
+      // live session already had when the channel was swapped; without a live
+      // session the whole file is the replay. Best-effort: a read failure just
+      // leaves the pane blank, same as a pane that's never had output persisted.
+      if (options.scrollbackId) {
+        try {
+          const stored = await invoke<string>("scrollback_read", {
+            id: options.scrollbackId,
+            ...(mark === null ? {} : { upTo: mark }),
+          });
+          if (stored && !disposed) {
+            // Wait for the *parse*, not just the call. xterm consumes the bytes
+            // on a later tick, and while consuming them it answers every query
+            // the recorded stream contains — `ESC[6n` DSR, `ESC[c` DA1, DECRQM,
+            // colour probes — through onData. Those answers belong to a process
+            // that already had them; forwarded to the one still running they
+            // arrive as typed input, and a shell echoes them as literal junk at
+            // the prompt (which gets persisted and re-answered next switch, so
+            // it compounds). Nothing subscribes to onData yet at this point, so
+            // finishing the parse before the subscription below is all it takes
+            // for them to go nowhere.
+            // This is an ordering fix, deliberately not a "replaying" drop-flag:
+            // a gate that discards onData would also discard the reply to a
+            // *live* startup query (Claude blocks on its initial DSR), so input
+            // must be subscribed normally — and queued on pendingInput — as soon
+            // as this resolves.
+            await new Promise<void>((resolve) => term.write(fromBase64(stored), () => resolve()));
+          }
+        } catch {
+          // best-effort
+        }
+        if (disposed) return;
+      }
+
       // Forward everything xterm emits back to the PTY — attached BEFORE pty_start.
       // xterm replies to terminal queries asynchronously; the key one is the DSR
       // cursor-position request (`\x1b[6n`) a PTY sends on startup and that Claude
@@ -452,6 +475,21 @@ export function usePtySession(
           if (shouldScheduleClassify()) scheduleClassify();
         }
       });
+
+      // Everything the channel delivered while the replay parsed is live, and
+      // belongs after that prefix: delivered through the normal onData path (so
+      // onFirstOutput/classify/dev-server side effects fire once, on delivery)
+      // now that input is subscribed — a query in a held chunk is answered into
+      // the running process, not lost.
+      deliverLive = onData;
+      heldChunks?.forEach(onData);
+      heldChunks = undefined;
+
+      // Scrollback replay writes directly into the terminal, bypassing onData —
+      // schedule one tick so a restored pane's on-screen permission prompt seeds
+      // `lastEmitted`, otherwise reclassifyBackstop can never detect the
+      // transition *out* of "blocked" on this fresh mount.
+      if (isClaudeAgentSession) scheduleClassify();
 
       if (options.agentSession) {
         const integrationKey = `${options.agentId}:${options.remoteHost ?? "local"}:${options.claudeConfigDir ?? ""}`;
@@ -560,14 +598,6 @@ export function usePtySession(
           }
         }
       };
-
-      // A backgrounded (unmounted-but-kept-alive) pane's PTY is still running in
-      // Rust under this same stable id — attach the new channel to it instead of
-      // spawning a duplicate child. Only a session that was never live, or was
-      // genuinely killed (close/reset/workspace removal), falls through to a
-      // real pty_start below.
-      const attached = await tauriTransport.attach(ptySessionId, onData);
-      if (disposed) return;
 
       if (attached) {
         onConnected();

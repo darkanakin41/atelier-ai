@@ -18,10 +18,12 @@ export interface PtyTransport {
   start(params: SessionStartParams, onData: (bytes: Uint8Array) => void): Promise<void>;
   /**
    * Attach a fresh channel to an already-running session, without spawning a
-   * new child. Resolves `true` if a live session for `id` was found and
-   * attached; `false` if none exists (the caller should fall back to `start`).
+   * new child. Resolves the absolute scrollback offset published at the moment
+   * of the swap — the end of the prefix the caller must replay before treating
+   * anything the channel delivers as live. Resolves `null` if no live session
+   * for `id` exists (the caller should fall back to `start`).
    */
-  attach(id: string, onData: (bytes: Uint8Array) => void): Promise<boolean>;
+  attach(id: string, onData: (bytes: Uint8Array) => void): Promise<number | null>;
   write(id: string, data: string): void;
   resize(id: string, rows: number, cols: number): void;
   kill(id: string): void;
@@ -80,10 +82,10 @@ class TauriPtyTransport implements PtyTransport {
     await invoke("pty_start", { args: params, onData: channel });
   }
 
-  async attach(id: string, onData: (bytes: Uint8Array) => void): Promise<boolean> {
+  async attach(id: string, onData: (bytes: Uint8Array) => void): Promise<number | null> {
     const channel = new Channel<ArrayBuffer>();
     channel.onmessage = (message) => onData(new Uint8Array(message));
-    return invoke<boolean>("pty_attach", { id, onData: channel });
+    return invoke<number | null>("pty_attach", { id, onData: channel });
   }
 
   write(id: string, data: string): void {

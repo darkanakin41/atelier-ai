@@ -158,6 +158,10 @@ fn should_trim(len: u64) -> bool {
 struct ScrollbackWriter {
     file: BufWriter<File>,
     len: u64,
+    // Bytes the ring-buffer trim has removed from the front since this writer
+    // opened. Offsets handed out stay absolute across a trim: a position
+    // published before a trim still addresses the same byte afterwards.
+    dropped: u64,
     last_flush: Instant,
 }
 
@@ -175,6 +179,7 @@ impl ScrollbackWriter {
         Ok(Self {
             file: BufWriter::new(file),
             len,
+            dropped: 0,
             last_flush: Instant::now(),
         })
     }
@@ -185,10 +190,18 @@ impl ScrollbackWriter {
         Ok(())
     }
 
+    // Absolute offset of the end of the bytes this writer has persisted — what a
+    // reader has to replay to cover everything up to and including the last
+    // chunk. A trim moves bytes off the front without moving the end.
+    fn absolute_end(&self) -> u64 {
+        self.dropped + self.len
+    }
+
     // Write the chunk, then amortized-trim if the file has grown past the
     // cap. Flushes only every FLUSH_INTERVAL (or right before a trim, since
     // trimming reads the file back from disk) rather than after every write.
-    fn write_and_maybe_trim(&mut self, path: &Path, bytes: &[u8]) -> Result<(), AppError> {
+    // Reports the absolute end offset of the chunk just written.
+    fn write_and_maybe_trim(&mut self, path: &Path, bytes: &[u8]) -> Result<u64, AppError> {
         self.file.write_all(bytes).map_err(AppError::io)?;
         self.len += bytes.len() as u64;
 
@@ -203,9 +216,10 @@ impl ScrollbackWriter {
             let existing = std::fs::read(path).map_err(AppError::io)?;
             let trimmed = trim_to_cap(&existing, MAX_SCROLLBACK_BYTES as usize);
             std::fs::write(path, trimmed).map_err(AppError::io)?;
+            self.dropped += (existing.len() - trimmed.len()) as u64;
             self.len = trimmed.len() as u64;
         }
-        Ok(())
+        Ok(self.absolute_end())
     }
 }
 
@@ -244,7 +258,7 @@ pub fn append_bytes_blocking(
     locks: &ScrollbackLocks,
     id: &str,
     bytes: &[u8],
-) -> Result<(), AppError> {
+) -> Result<u64, AppError> {
     let path = scrollback_path(app, id)?;
     append_bytes_blocking_at(&path, locks, id, bytes)
 }
@@ -257,7 +271,7 @@ fn append_bytes_blocking_at(
     locks: &ScrollbackLocks,
     id: &str,
     bytes: &[u8],
-) -> Result<(), AppError> {
+) -> Result<u64, AppError> {
     let slot = locks.lock_for(id);
     let mut guard = slot.blocking_lock();
     if guard.is_none() {
@@ -277,30 +291,85 @@ fn trim_to_cap(data: &[u8], cap: usize) -> &[u8] {
     }
 }
 
+// The bytes on disk still at or below the absolute offset `up_to`. `dropped` is
+// what the trim already removed from the front, so it comes off the limit
+// before it indexes the file.
+fn prefix_at_or_below(file: &[u8], dropped: u64, up_to: u64) -> &[u8] {
+    let take = up_to.saturating_sub(dropped).min(file.len() as u64);
+    &file[..take as usize]
+}
+
+// AppHandle-independent core of scrollback_read: flush the session's writer (it
+// may still hold recent chunks in its buffer), then read the file back off disk,
+// narrowed to `up_to` when a replay mark was supplied.
+fn read_blocking_at(
+    path: &PathBuf,
+    writer: &mut Option<ScrollbackWriter>,
+    up_to: Option<u64>,
+) -> Result<Vec<u8>, AppError> {
+    let dropped = match writer.as_mut() {
+        Some(writer) => {
+            writer.flush()?;
+            writer.dropped
+        }
+        None => 0,
+    };
+    let bytes = match std::fs::read(path) {
+        Ok(bytes) => bytes,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(e) => return Err(AppError::io(e)),
+    };
+    Ok(match up_to {
+        None => bytes,
+        Some(up_to) => prefix_at_or_below(&bytes, dropped, up_to).to_vec(),
+    })
+}
+
 #[tauri::command]
 pub async fn scrollback_read(
     app: AppHandle,
     locks: tauri::State<'_, ScrollbackLocks>,
     id: String,
+    up_to: Option<u64>,
 ) -> Result<String, AppError> {
     let path = scrollback_path(&app, &id)?;
     let guard = locks.lock_for(&id).lock_owned().await;
 
     tauri::async_runtime::spawn_blocking(move || {
         let mut guard = guard;
-        // The session's writer may be holding recent chunks in its buffer —
-        // flush before reading back off disk so replay-on-remount sees them.
-        if let Some(writer) = guard.as_mut() {
-            writer.flush()?;
-        }
-        match std::fs::read(&path) {
-            Ok(bytes) => Ok(STANDARD.encode(bytes)),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(String::new()),
-            Err(e) => Err(AppError::io(e)),
-        }
+        read_blocking_at(&path, &mut guard, up_to).map(|bytes| STANDARD.encode(bytes))
     })
     .await
     .map_err(AppError::io)?
+}
+
+// Size of a session's scrollback file, or 0 when it has none yet. pty_start
+// seeds the sink's published offset with this, so a live session that has not
+// emitted a chunk yet still reports a mark instead of "replay nothing".
+pub fn len_hint_blocking(
+    app: &AppHandle,
+    locks: &ScrollbackLocks,
+    id: &str,
+) -> Result<u64, AppError> {
+    let path = scrollback_path(app, id)?;
+    len_hint_at(&path, locks, id)
+}
+
+fn len_hint_at(path: &PathBuf, locks: &ScrollbackLocks, id: &str) -> Result<u64, AppError> {
+    let slot = locks.lock_for(id);
+    let mut guard = slot.blocking_lock();
+    let dropped = match guard.as_mut() {
+        Some(writer) => {
+            writer.flush()?;
+            writer.dropped
+        }
+        None => 0,
+    };
+    match std::fs::metadata(path) {
+        Ok(metadata) => Ok(dropped + metadata.len()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(0),
+        Err(e) => Err(AppError::io(e)),
+    }
 }
 
 #[tauri::command]
@@ -700,6 +769,89 @@ mod tests {
 
         let _ = std::fs::remove_file(&path_a);
         let _ = std::fs::remove_file(&path_b);
+    }
+
+    // Fresh scratch file per test, so the absolute-offset tests below never
+    // inherit bytes from an earlier run.
+    fn scratch(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir()
+            .join(format!("atelier-scrollback-test-{}-{}", name, std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join(format!("{name}.bin"));
+        let _ = std::fs::remove_file(&path);
+        path
+    }
+
+    // The reader thread publishes this offset with each chunk so pty_attach can
+    // report how much of the file the replay must cover.
+    #[test]
+    fn append_reports_the_absolute_end_offset() {
+        let path = scratch("offset");
+        let locks = ScrollbackLocks::default();
+
+        assert_eq!(append_bytes_blocking_at(&path, &locks, "id", b"hello ").unwrap(), 6);
+        assert_eq!(append_bytes_blocking_at(&path, &locks, "id", b"world").unwrap(), 11);
+
+        let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn read_blocking_at_returns_only_the_prefix_at_or_below_the_limit() {
+        let path = scratch("prefix");
+        let locks = ScrollbackLocks::default();
+        append_bytes_blocking_at(&path, &locks, "id", b"hello world").unwrap();
+
+        let slot = locks.lock_for("id");
+        let mut writer = slot.blocking_lock();
+        assert_eq!(read_blocking_at(&path, &mut writer, Some(6)).unwrap(), b"hello ");
+        assert_eq!(read_blocking_at(&path, &mut writer, None).unwrap(), b"hello world");
+
+        let _ = std::fs::remove_file(&path);
+    }
+
+    // Trimming rewrites the file from the front, so a position captured before
+    // the trim must still address the same byte afterwards.
+    #[test]
+    fn read_blocking_at_subtracts_the_dropped_front_from_the_limit() {
+        let path = scratch("trim-offset");
+        let locks = ScrollbackLocks::default();
+
+        let filler = vec![b'a'; (MAX_SCROLLBACK_BYTES + TRIM_SLACK_BYTES) as usize];
+        append_bytes_blocking_at(&path, &locks, "id", &filler).unwrap();
+        // One more byte tips it past the threshold and triggers the trim.
+        let end = append_bytes_blocking_at(&path, &locks, "id", b"z").unwrap();
+
+        let slot = locks.lock_for("id");
+        let mut writer = slot.blocking_lock();
+        let dropped = writer.as_ref().unwrap().dropped;
+        assert!(dropped > 0, "the trim must have dropped a front prefix");
+        assert_eq!(end, dropped + MAX_SCROLLBACK_BYTES);
+
+        let surviving = read_blocking_at(&path, &mut writer, Some(end)).unwrap();
+        assert_eq!(surviving.len(), MAX_SCROLLBACK_BYTES as usize);
+        assert_eq!(surviving.last(), Some(&b'z'));
+        assert_eq!(surviving, std::fs::read(&path).unwrap());
+
+        assert!(read_blocking_at(&path, &mut writer, Some(dropped)).unwrap().is_empty());
+        assert!(read_blocking_at(&path, &mut writer, Some(dropped - 1)).unwrap().is_empty());
+
+        let _ = std::fs::remove_file(&path);
+    }
+
+    // What pty_start seeds the published offset with before the first chunk of a
+    // fresh session lands: the file's size, or 0 when there is no file yet.
+    #[test]
+    fn scrollback_len_hint_reports_the_file_size_or_zero() {
+        let path = scratch("len-hint");
+        let locks = ScrollbackLocks::default();
+
+        assert_eq!(len_hint_at(&path, &locks, "id").unwrap(), 0);
+
+        append_bytes_blocking_at(&path, &locks, "id", b"hello ").unwrap();
+        append_bytes_blocking_at(&path, &locks, "id", b"world").unwrap();
+        assert_eq!(len_hint_at(&path, &locks, "id").unwrap(), 11);
+
+        let _ = std::fs::remove_file(&path);
     }
 
     #[test]

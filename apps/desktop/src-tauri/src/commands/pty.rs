@@ -1,6 +1,8 @@
 use crate::commands::osc::{OscEvent, OscScanner};
 use crate::commands::pending_registry::{reap_if, start_or_reject, stop_or_mark_pending, StartOutcome};
-use crate::commands::scrollback::{append_bytes_blocking, close_blocking, ScrollbackLocks};
+use crate::commands::scrollback::{
+    append_bytes_blocking, close_blocking, len_hint_blocking, ScrollbackLocks,
+};
 use crate::commands::ssh::{configured_host_options, host_option_args, ssh_argv_host, HostOptions};
 use portable_pty::{native_pty_system, ChildKiller, CommandBuilder, MasterPty, PtySize};
 use serde::{Deserialize, Serialize};
@@ -38,8 +40,68 @@ pub struct PtySession {
     // Swappable so a frontend pane that was unmounted (workspace backgrounded,
     // not closed) can reattach a fresh Channel via `pty_attach` — the reader
     // thread below always sends through whatever channel is currently here
-    // rather than the one captured when the child was spawned.
-    pub channel: Arc<Mutex<Channel<InvokeResponseBody>>>,
+    // rather than the one captured when the child was spawned. It shares one
+    // lock with the scrollback offset the reader has published, so the swap and
+    // the split point it reports can never be observed half-updated.
+    pub channel: Arc<Mutex<Sink<Channel<InvokeResponseBody>>>>,
+}
+
+/// The reader thread's live-channel target together with the scrollback position
+/// it has published alongside the chunks it sent: `scrollback_end` is the
+/// absolute end offset of the last chunk persisted (and sent) through this sink.
+/// One mutex covers both, which is what makes `pty_attach`'s reported mark and
+/// its channel swap atomic.
+pub struct Sink<C> {
+    channel: C,
+    scrollback_end: Option<u64>,
+}
+
+/// The one thing the reader needs from a sink's channel: converting bytes into a
+/// delivery. Narrowed to a trait so the publish/split contract is unit-testable
+/// with a plain stand-in instead of a real Tauri channel.
+pub(crate) trait SinkChannel {
+    fn deliver(&mut self, chunk: Vec<u8>);
+}
+
+impl SinkChannel for Channel<InvokeResponseBody> {
+    fn deliver(&mut self, chunk: Vec<u8>) {
+        let _ = self.send(InvokeResponseBody::Raw(chunk));
+    }
+}
+
+#[cfg(test)]
+impl SinkChannel for Vec<Vec<u8>> {
+    fn deliver(&mut self, chunk: Vec<u8>) {
+        self.push(chunk);
+    }
+}
+
+/// Publish the absolute end offset of the chunk just persisted and send it — both
+/// under the sink's one lock, so a concurrent `swap_channel` lands either wholly
+/// before or wholly after the pair and can never split a chunk across the
+/// replay/live boundary. `None` publishes nothing (the append failed, or there is
+/// no scrollback id): the previous offset stands, so a chunk that never reached
+/// the file is never claimed as replayed.
+fn publish_and_send<C: SinkChannel>(
+    sink: &Mutex<Sink<C>>,
+    scrollback_end: Option<u64>,
+    chunk: Vec<u8>,
+) {
+    let mut sink = sink.lock().unwrap_or_else(|e| e.into_inner());
+    if scrollback_end.is_some() {
+        sink.scrollback_end = scrollback_end;
+    }
+    sink.channel.deliver(chunk);
+}
+
+/// Swap a fresh channel into the sink and report the scrollback offset published
+/// at that exact instant — the replay's end. Whatever the reader sends from here
+/// on is live and belongs after that prefix.
+fn swap_channel<C>(sink: &Mutex<Sink<C>>, channel: C) -> Option<u64> {
+    let mut sink = sink.lock().unwrap_or_else(|e| e.into_inner());
+    let published = sink.scrollback_end;
+    sink.channel = channel;
+    published
 }
 
 #[derive(Default)]
@@ -82,17 +144,16 @@ fn close_session_detached(mut session: PtySession) {
 }
 
 /// Core of `pty_attach`: if a session is registered for `id`, run `swap` on it
-/// (used to replace its channel) and report true; otherwise report false so the
-/// caller falls back to `pty_start`. Generic over the stored value so the
-/// lookup/swap contract is unit-testable without a real PtySession/Channel.
-fn attach_if_present<V>(sessions: &HashMap<String, V>, id: &str, swap: impl FnOnce(&V)) -> bool {
-    match sessions.get(id) {
-        Some(v) => {
-            swap(v);
-            true
-        }
-        None => false,
-    }
+/// (used to replace its channel) and report what the swap returned; otherwise
+/// report `None` so the caller falls back to `pty_start`. Generic over the
+/// stored value and the swap's own result so the lookup/swap contract is
+/// unit-testable without a real PtySession/Channel.
+fn attach_if_present<V, M>(
+    sessions: &HashMap<String, V>,
+    id: &str,
+    swap: impl FnOnce(&V) -> M,
+) -> Option<M> {
+    sessions.get(id).map(swap)
 }
 
 #[derive(Deserialize)]
@@ -194,7 +255,14 @@ pub fn pty_start(
     let writer = pair.master.take_writer().map_err(|e| e.to_string())?;
 
     let generation = NEXT_GENERATION.fetch_add(1, Ordering::Relaxed);
-    let channel = Arc::new(Mutex::new(on_data));
+    // Seed the published offset with what the scrollback already holds, so a live
+    // session that has not emitted a chunk yet still reports a mark (an empty
+    // replay) rather than "no live session".
+    let scrollback_end = args.scrollback_id.as_deref().map(|sb_id| {
+        let locks = app.state::<ScrollbackLocks>();
+        len_hint_blocking(&app, &locks, sb_id).unwrap_or(0)
+    });
+    let channel = Arc::new(Mutex::new(Sink { channel: on_data, scrollback_end }));
     let reader_channel = channel.clone();
     let session = PtySession {
         writer: Arc::new(Mutex::new(writer)),
@@ -242,10 +310,16 @@ pub fn pty_start(
             match reader.read(&mut buf) {
                 Ok(0) => break,
                 Ok(n) => {
-                    if let Some(sb_id) = scrollback_id.as_deref() {
-                        let locks = app_handle.state::<ScrollbackLocks>();
-                        let _ = append_bytes_blocking(&app_handle, &locks, sb_id, &buf[..n]);
-                    }
+                    // Persist first, then publish the offset it ends at together
+                    // with the send below — the scrollback lock is taken and
+                    // released here, never under the sink lock.
+                    let scrollback_end = match scrollback_id.as_deref() {
+                        Some(sb_id) => {
+                            let locks = app_handle.state::<ScrollbackLocks>();
+                            append_bytes_blocking(&app_handle, &locks, sb_id, &buf[..n]).ok()
+                        }
+                        None => None,
+                    };
                     for event in osc_scanner.scan(&buf[..n]) {
                         match event {
                             OscEvent::Cwd(cwd) => {
@@ -267,8 +341,7 @@ pub fn pty_start(
                     // swaps this via `pty_attach`. No UTF-8 decode here, so
                     // multi-byte chars split across reads stay intact for
                     // xterm's streaming decoder to reassemble.
-                    let ch = reader_channel.lock().unwrap_or_else(|e| e.into_inner());
-                    let _ = ch.send(InvokeResponseBody::Raw(buf[..n].to_vec()));
+                    publish_and_send(&reader_channel, scrollback_end, buf[..n].to_vec());
                 }
                 Err(_) => break,
             }
@@ -315,19 +388,22 @@ pub fn pty_start(
 // Attach a fresh channel to an already-running session (e.g. a pane whose
 // workspace was backgrounded and is now being remounted) without touching the
 // child process — the reader thread keeps running throughout, forwarding to
-// whatever channel is current. Returns false (not an error) when no live
-// session exists for `id`, so the caller falls back to `pty_start`.
+// whatever channel is current. Reports the scrollback offset published at the
+// moment of the swap, i.e. the end of the prefix the caller has to replay before
+// treating anything the channel delivers as live; `None` when no live session
+// exists for `id` (the caller falls back to `pty_start`) or it has no scrollback
+// id.
 #[tauri::command]
 pub fn pty_attach(
     state: State<'_, PtyMap>,
     id: String,
     on_data: Channel<InvokeResponseBody>,
-) -> Result<bool, String> {
+) -> Result<Option<u64>, String> {
     let inner = state.lock();
     Ok(attach_if_present(&inner.sessions, &id, |session| {
-        let mut ch = session.channel.lock().unwrap_or_else(|e| e.into_inner());
-        *ch = on_data;
-    }))
+        swap_channel(&session.channel, on_data)
+    })
+    .flatten())
 }
 
 #[tauri::command]
@@ -420,25 +496,32 @@ mod tests {
         assert!(pending_kills.is_empty());
     }
 
-    // pty_attach against a live id runs its channel swap and reports true; once
-    // the reader thread has self-reaped that id (child exited), a later attach
-    // for the same id finds nothing and reports false — no stale entry, no
-    // panic — so the caller falls back to pty_start.
+    // pty_attach against a live id runs its channel swap and reports the offset
+    // the swap published; once the reader thread has self-reaped that id (child
+    // exited), a later attach for the same id finds nothing and reports none — no
+    // stale entry, no panic — so the caller falls back to pty_start.
     #[test]
     fn attach_swaps_on_live_id_then_reports_missing_after_self_reap() {
         use std::cell::Cell;
         let mut sessions: HashMap<String, Cell<u64>> = HashMap::new();
         sessions.insert("a".to_string(), Cell::new(1));
 
-        let swapped = attach_if_present(&sessions, "a", |cell| cell.set(2));
-        assert!(swapped);
+        let reported = attach_if_present(&sessions, "a", |cell| {
+            cell.set(2);
+            Some(7u64)
+        });
+        assert_eq!(reported, Some(Some(7)));
         assert_eq!(sessions.get("a").unwrap().get(), 2);
 
         // Reader thread's self-reap removes the live instance.
         assert!(reap_if(&mut sessions, "a", |_| true));
 
-        let swapped_again = attach_if_present(&sessions, "a", |cell| cell.set(3));
-        assert!(!swapped_again);
+        let reported_again = attach_if_present(&sessions, "a", |cell| {
+            cell.set(3);
+            Some(7u64)
+        });
+        assert_eq!(reported_again, None, "no live session, so no mark to replay up to");
+        assert_eq!(sessions.len(), 0, "the swap must not have run");
     }
 
     // reap_if itself (self-reap-by-generation semantics) is unit-tested in
@@ -457,6 +540,116 @@ mod tests {
         // Ensure the write is visible through the original handle too.
         writer.lock().unwrap().flush().unwrap();
     }
+
+    // The publish/send + swap pair is what makes the reattach split point
+    // atomic: the chunk and the offset it ends at are published under ONE lock,
+    // so pty_attach can never observe a channel that has moved on without the
+    // offset (or vice versa). Plain stand-ins for the channel — `Vec<Vec<u8>>`
+    // collects chunks exactly where a real Channel would send them.
+    type TestSink = Mutex<Sink<Vec<Vec<u8>>>>;
+
+    fn test_sink() -> TestSink {
+        Mutex::new(Sink { channel: Vec::new(), scrollback_end: None })
+    }
+
+    fn delivered(sink: &TestSink) -> Vec<Vec<u8>> {
+        sink.lock().unwrap().channel.clone()
+    }
+
+    fn published(sink: &TestSink) -> Option<u64> {
+        sink.lock().unwrap().scrollback_end
+    }
+
+    // Every chunk of the stream is accounted for exactly once: the replayed
+    // prefix (everything at or below the reported mark) plus the chunks the new
+    // channel delivers (everything past it) covers the whole stream, in order,
+    // with no overlap.
+    fn assert_exact_partition(chunks: &[(&[u8], u64)], mark: Option<u64>, delivered: &[Vec<u8>]) {
+        let mark = mark.expect("a live session must report the offset published when it was swapped");
+        let replayed: Vec<Vec<u8>> = chunks
+            .iter()
+            .filter(|(_, end)| *end <= mark)
+            .map(|(bytes, _)| bytes.to_vec())
+            .collect();
+        let live: Vec<Vec<u8>> = chunks
+            .iter()
+            .filter(|(_, end)| *end > mark)
+            .map(|(bytes, _)| bytes.to_vec())
+            .collect();
+        assert_eq!(delivered, live.as_slice(), "every chunk past the mark must be delivered live, in order");
+        assert_eq!(
+            replayed.len() + live.len(),
+            chunks.len(),
+            "the replayed prefix and the delivered tail must partition the stream"
+        );
+    }
+
+    #[test]
+    fn attach_reports_the_end_published_with_the_last_chunk() {
+        let sink = test_sink();
+        publish_and_send(&sink, Some(5), b"AAAAA".to_vec());
+        assert_eq!(delivered(&sink), vec![b"AAAAA".to_vec()], "the chunk went to the channel attached at the time");
+
+        let mark = swap_channel(&sink, Vec::new());
+        assert_eq!(mark, Some(5));
+        assert_eq!(published(&sink), Some(5));
+        assert!(delivered(&sink).is_empty(), "the fresh channel starts empty");
+    }
+
+    // The reader appends a chunk to the scrollback BEFORE it publishes and
+    // sends it. An attach landing in that window must not claim the chunk as
+    // part of the replay: it is not published yet, so it is delivered live.
+    #[test]
+    fn attach_between_append_and_publish_leaves_the_chunk_to_the_new_channel() {
+        let sink = test_sink();
+        publish_and_send(&sink, Some(5), b"AAAAA".to_vec());
+
+        // The append for B has happened (it ends at 10) but nothing is published.
+        let mark = swap_channel(&sink, Vec::new());
+        assert_eq!(mark, Some(5), "an unpublished chunk must not be in the reported prefix");
+
+        publish_and_send(&sink, Some(10), b"BBBBB".to_vec());
+        assert_eq!(delivered(&sink), vec![b"BBBBB".to_vec()], "B is delivered live on the new channel");
+    }
+
+    #[test]
+    fn every_chunk_is_replayed_or_delivered_but_never_both() {
+        let chunks: Vec<(&[u8], u64)> = vec![(b"aaa", 3), (b"bbb", 6), (b"ccc", 9)];
+
+        // Swap between chunks: A is replayed, B and C are delivered.
+        let sink = test_sink();
+        publish_and_send(&sink, Some(3), chunks[0].0.to_vec());
+        let mark = swap_channel(&sink, Vec::new());
+        publish_and_send(&sink, Some(6), chunks[1].0.to_vec());
+        publish_and_send(&sink, Some(9), chunks[2].0.to_vec());
+        assert_exact_partition(&chunks, mark, &delivered(&sink));
+
+        // Swap cannot land between a publish and its own send — they are one
+        // locked operation — so a chunk is either wholly replayed or wholly
+        // delivered. Nothing published yet is missing from the mark.
+        let sink = test_sink();
+        publish_and_send(&sink, Some(3), chunks[0].0.to_vec());
+        publish_and_send(&sink, Some(6), chunks[1].0.to_vec());
+        let mark = swap_channel(&sink, Vec::new());
+        assert_eq!(mark, Some(6));
+        publish_and_send(&sink, Some(9), chunks[2].0.to_vec());
+        assert_exact_partition(&chunks, mark, &delivered(&sink));
+
+        // Swap racing a send: whichever side wins, the partition stays exact.
+        for _ in 0..64 {
+            let sink = Arc::new(test_sink());
+            publish_and_send(&sink, Some(3), chunks[0].0.to_vec());
+            let writer = sink.clone();
+            let reader = std::thread::spawn(move || {
+                publish_and_send(&writer, Some(6), b"bbb".to_vec());
+                publish_and_send(&writer, Some(9), b"ccc".to_vec());
+            });
+            let mark = swap_channel(&sink, Vec::new());
+            reader.join().unwrap();
+            assert_exact_partition(&chunks, mark, &delivered(&sink));
+        }
+    }
+
 
     fn strings(args: &[&str]) -> Vec<String> {
         args.iter().map(|s| s.to_string()).collect()
