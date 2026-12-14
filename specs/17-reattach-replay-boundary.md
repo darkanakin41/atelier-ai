@@ -35,10 +35,12 @@ The split point must be owned by Rust, atomically with the channel swap.
    A failed append publishes nothing (the previous offset stands, and the chunk is not in the
    file, so it must not be treated as replayed).
 2. **`pty_attach` returns the mark.** It reports `Option<u64>`: the published offset at the exact
-   moment it swapped the channel (`None` only when no live session exists for `id`, or the
-   session has no scrollback id). `pty_start` seeds the published offset with the scrollback
-   file's current size (0 when the file does not exist) so a live session that has not emitted a
-   chunk yet still reports a mark rather than "replay nothing".
+   moment it swapped the channel, and `None` **only** when no live session exists for `id` —
+   that `None` is what makes the hook fall through to `pty_start`, so it must never also mean
+   "attached but nothing to replay" (that would spawn a duplicate child). `pty_start` therefore
+   seeds the published offset with the scrollback file's current size (0 when the file does not
+   exist) so a live session that has not emitted a chunk yet reports a mark, and a live session
+   with no scrollback id at all reports `Some(0)`.
 3. **`scrollback_read` accepts an optional `upTo`.** `ScrollbackWriter` gains `dropped` — the
    number of bytes the ring-buffer trim has removed from the front since the writer opened — and
    `absolute_end() == dropped + len`. A limited read returns only the bytes still on disk at or
@@ -81,6 +83,8 @@ sink value, as the existing tests already do):
 1. **attach reports the mark published by the last sent chunk.** `attach_reports_the_end_published_with_the_last_chunk` — publish chunk A at 5, attach, assert the swap reported `Some(5)` and that A went to the old channel.
 2. **a chunk appended but not yet published is not in the reported prefix.** `attach_between_append_and_publish_leaves_the_chunk_to_the_new_channel` — publish A at 5, then append+attach at B, then publish+send B at 10; assert the reported mark is 5 and B was sent to the *new* channel, so B is delivered live and not replayed.
 3. **attach reports none when there is no live session.** the existing `attach_swaps_on_live_id_then_reports_missing_after_self_reap` must keep passing with the new return type (swap result `Option<u64>`).
+   **A live session without a scrollback id still reports a mark (`Some(0)`)**, never none —
+   `a_live_session_without_a_scrollback_id_still_reports_a_mark`.
 4. **nothing is ever both replayed and delivered.** `every_chunk_is_replayed_or_delivered_but_never_both` — drive the publish/send helper and the swap helper through all three interleavings (swap between chunks, swap between a publish and its send, swap during a send) and assert the partition is exact.
 
 Rust, `apps/desktop/src-tauri/src/commands/scrollback.rs`:
@@ -89,6 +93,8 @@ Rust, `apps/desktop/src-tauri/src/commands/scrollback.rs`:
 6. **a limited read returns exactly the prefix.** `read_blocking_at_returns_only_the_prefix_at_or_below_the_limit` — 11 bytes appended, limit 6, reads `b"hello "`; limit absent reads all 11.
 7. **a trim keeps offsets absolute.** `read_blocking_at_subtracts_the_dropped_front_from_the_limit` — fill past `MAX_SCROLLBACK_BYTES + TRIM_SLACK_BYTES`, append one byte, read with `upTo = absolute_end()`: the result is the surviving suffix (file length), not garbage and not truncated further; `upTo <= dropped` reads empty.
 8. **the start-time hint is the file's size or zero.** `scrollback_len_hint_reports_the_file_size_or_zero` — absent file → 0; after appends, the flushed size.
+   Test 3's second half (`a_live_session_without_a_scrollback_id_still_reports_a_mark`) lives in
+   `pty.rs` and exercises the pure seeding helper, not `pty_start` itself.
 
 Frontend, `apps/desktop/src/lib/SessionManager.test.ts`:
 
@@ -119,7 +125,7 @@ struct Sink { channel: Channel<InvokeResponseBody>, scrollback_end: Option<u64> 
 
 #[tauri::command]
 pub fn pty_attach(state: State<'_, PtyMap>, id: String, on_data: Channel<InvokeResponseBody>)
-    -> Result<Option<u64>, String>;
+    -> Result<Option<u64>, String>; // None strictly = no live session for `id`
 
 // scrollback.rs
 pub fn append_bytes_blocking(app: &AppHandle, locks: &ScrollbackLocks, id: &str, bytes: &[u8])
@@ -191,3 +197,45 @@ use `make rust` (containerised) instead and say so in the handoff — do not ski
   makes the read empty and the replay a no-op. Both are accepted (the byte cap is already lossy).
 - **Windows gate.** Nothing in this change is `#[cfg(windows)]`-specific, but `pty.rs`/`scrollback.rs`
   are compiled for MSVC only on Windows; `make rust-windows` is a backstop, not the gate.
+- **Spec revised during implementation.** The first draft of criterion 2 let `pty_attach` return
+  `None` for "no scrollback id" as well as "no live session". Since the hook reads `None` as
+  "fall through to `pty_start`", that would spawn a duplicate child for an attached session
+  without persistence. Ruled: `None` means no live session only; a live session without a
+  scrollback id reports `Some(0)` and gained its own test (criterion 3).
+- **Note (unfixed, out of scope):** the shared full `cargo test --lib` run reports 3 failures in
+  untouched modules (`file_watch`, `git_graph`, an `ssh` error-string assertion). They are
+  pre-existing on `main` and not caused by this change; see the review notes.
+
+## Review notes
+
+- **Tier at dispatch:** C. **Tier at review:** C (unchanged — concurrency-flavoured atomicity in
+  `src-tauri`, a new public shape for `pty_attach`/`scrollback_read`/`PtyTransport.attach`, and a
+  reordering of the reattach path).
+- **Outcome:** **parked for approval** — not merged. Branch `fix/reattach-replay-boundary` @
+  `1cff18cc`, worktree `.worktrees/17-reattach-replay-boundary` kept (see `worktree_list`).
+- **All 15 criteria met**, with red-then-green evidence in the handoff for 1–11 and 14; criteria 12
+  and 13 pin behaviour the old flow already had (12's non-vacuity was shown by mutating
+  `term.onData` above the replay, which fails it). Rust: `commands::scrollback` 24/24,
+  `commands::pty` 10/10. Frontend: `usePtySession.test.tsx` + `SessionManager.test.ts` 150/150.
+- **Gate run by the Lead on the branch:** `pnpm typecheck` clean, `pnpm --filter @atelier/desktop
+  lint` clean, `pnpm test` 420 files / 6533 tests green, `cargo check --all-targets` clean (1
+  pre-existing `ssh.rs` unused-mut warning). Full `cargo test --lib`: 1094 passed, 3 failed —
+  `commands::file_watch::…`, `commands::git_graph::local_graph_reports_parents_and_branch_ref_for_a_merge`
+  (`reference 'refs/heads/master' not found`: this checkout's default branch is `main`) and
+  `commands::ssh::parse_remote_ls_output_ssh_auth_failure…` — all in untouched modules and
+  environment-dependent, i.e. pre-existing on `main`.
+- **Gate item outstanding:** `pnpm check:rust` on Windows (`docs/development.md` pre-merge check;
+  the branch touches `apps/desktop/src-tauri/`). Not runnable from this Linux host. It must pass
+  on the merged result before the merge.
+- **Diff scope:** `pty.rs` (+228/−35), `scrollback.rs` (+166/−14), `usePtySession.ts` (+74/−44),
+  `usePtySession.test.tsx` (+112/−15), `SessionManager.ts` (+7/−5), `SessionManager.test.ts`
+  (+15/−6), `docs/architecture.md` (+4/−4). Nothing outside the spec; no manifest, dependency,
+  capability or lint-config change.
+- **Review round:** the first handoff conflated `None` = "no live session" with "live session
+  without a scrollback id", which would have spawned a duplicate child; sent back once, fixed and
+  covered by criterion 3's second test. No other findings.
+- **What the approver is deciding:** (1) the atomic publish+swap design (`Sink` behind one mutex,
+  reader appends outside it, `pty_attach` reads the mark and swaps under it); (2) `pty_attach`
+  moving ahead of `ensure_status_integration`/the title watch on every mount; (3) no forced
+  repaint on reattach (the prefix + live tail is contiguous); (4) running `pnpm check:rust` on a
+  Windows host before merge.
