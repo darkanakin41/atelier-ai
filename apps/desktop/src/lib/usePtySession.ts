@@ -171,7 +171,24 @@ export function usePtySession(
       if (options.scrollbackId) {
         try {
           const stored = await invoke<string>("scrollback_read", { id: options.scrollbackId });
-          if (stored && !disposed) term.write(fromBase64(stored));
+          if (stored && !disposed) {
+            // Wait for the *parse*, not just the call. xterm consumes the bytes
+            // on a later tick, and while consuming them it answers every query
+            // the recorded stream contains — `ESC[6n` DSR, `ESC[c` DA1, DECRQM,
+            // colour probes — through onData. Those answers belong to a process
+            // that already had them; forwarded to the one still running they
+            // arrive as typed input, and a shell echoes them as literal junk at
+            // the prompt (which gets persisted and re-answered next switch, so
+            // it compounds). Nothing subscribes to onData yet at this point, so
+            // finishing the parse before the subscription below is all it takes
+            // for them to go nowhere.
+            // This is an ordering fix, deliberately not a "replaying" drop-flag:
+            // a gate that discards onData would also discard the reply to a
+            // *live* startup query (Claude blocks on its initial DSR), so input
+            // must be subscribed normally — and queued on pendingInput — as soon
+            // as this resolves.
+            await new Promise<void>((resolve) => term.write(fromBase64(stored), () => resolve()));
+          }
         } catch {
           // best-effort
         }
