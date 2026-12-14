@@ -73,6 +73,13 @@ All in `apps/desktop/src/lib/usePtySession.test.tsx`, extending the existing
    `attaches only after the replay write has been parsed` — hold the fake's `write`
    callback open, assert neither `mockTransport.attach` nor `mockTransport.start` has been
    called, then resolve it and assert they are.
+   **Superseded by [#17](17-reattach-replay-boundary.md):** the attach *must* now precede the
+   read, because Rust owns the split point and reports it from `pty_attach`. The test is
+   replaced by #17's criterion 11 — live chunks are held until the replay has parsed, then
+   flushed in order — which preserves this criterion's intent (nothing the live channel
+   carries reaches the terminal ahead of the replayed history). Criteria 1, 3, 4 and 5 are
+   unaffected, and criterion 1's guarantee (replies emitted while parsing the replay never
+   reach the PTY) remains the reason the parse still gates `term.onData`.
 3. **A live reply is still forwarded, before `pty_start` resolves.** The existing
    `buffers terminal input emitted before start() resolves and flushes it after` must stay
    green, unmodified.
