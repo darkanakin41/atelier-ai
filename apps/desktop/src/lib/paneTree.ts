@@ -1,3 +1,4 @@
+import { sessionLabel } from "@/lib/sessionLabel";
 import type { PaneNode, LeafNode, SplitNode, Session, SplitDirection, DropZone, WorkspaceLayout } from "@/lib/workspaceTypes";
 import { ptyIdFor } from "@/lib/workspaceTypes";
 import { equalSizes, removeSize, resizeAt } from "@/lib/paneSizes";
@@ -45,6 +46,22 @@ export function findLeafByPtyId(
     if (leaf) return { workspaceId, sessionId: leaf.session.sessionId };
   }
   return undefined;
+}
+
+export type AgentTarget = Pick<Session, "sessionId" | "epoch"> & { label: string };
+
+// Where text Atelier composes for an agent goes: the last-focused pane when it
+// is a running agent, else the first one in the layout. Never a shell pane.
+export function findAgentTarget(
+  layout: WorkspaceLayout | undefined,
+  lastFocusedPtyId: string | undefined,
+): AgentTarget | undefined {
+  const leaves = collectLeaves(layout?.root ?? null);
+  const agents = leaves.filter((l) => l.session.kind === "agent" && l.session.status !== "exited");
+  const leaf = agents.find((l) => ptyIdFor(l.session) === lastFocusedPtyId) ?? agents[0];
+  if (!leaf) return undefined;
+  const { sessionId, epoch } = leaf.session;
+  return { sessionId, epoch, label: sessionLabel(leaf.session, leaves.indexOf(leaf)) };
 }
 
 export function replaceSession(

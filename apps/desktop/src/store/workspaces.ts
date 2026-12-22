@@ -3,7 +3,7 @@ import { subscribeWithSelector } from "zustand/middleware";
 import { useShallow } from "zustand/react/shallow";
 import { countByStatus, type SessionStatus } from "@/lib/sessionStatus";
 import { sessionLabel } from "@/lib/sessionLabel";
-import { collectLeaves, findLeaf } from "@/lib/paneTree";
+import { collectLeaves, findAgentTarget, findLeaf } from "@/lib/paneTree";
 import { ptyIdFor } from "@/lib/workspaceTypes";
 import type { State, WorkspaceLayout } from "./workspaceSlices/state";
 import { createWorkspaceSlice } from "./workspaceSlices/workspace.slice";
@@ -65,6 +65,9 @@ export const useLastFocusedTerminalPaneLabel = (workspaceId: string): string | u
     if (index === -1) return undefined;
     return sessionLabel(leaves[index].session, index);
   });
+
+export const useAgentTarget = (workspaceId: string) =>
+  useWorkspaces(useShallow((s) => findAgentTarget(s.layouts[workspaceId], s.lastFocusedTerminalPane[workspaceId])));
 
 // Global "needs a human" count — sums blocked sessions (leaves in the pane
 // tree, not workspaces) across every open workspace. Single source of truth

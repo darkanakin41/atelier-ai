@@ -335,7 +335,7 @@ export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
     const unregisterTerminalInput = registerTerminalInput(sessionId, (text) => {
       term.focus();
       term.input(text);
-    });
+    }, () => term.modes.bracketedPasteMode);
 
     const unregisterTerminalBuffer = registerTerminalBuffer(sessionId, (maxLines) => {
       const buffer = term.buffer.active;

@@ -23,11 +23,15 @@ export function readTerminalTranscript(sessionId: string, maxLines = 40): string
 type TerminalWriter = (text: string) => void;
 
 const writers = new Map<string, TerminalWriter>();
+const pasteModes = new Map<string, () => boolean>();
 
-export function registerTerminalInput(sessionId: string, writer: TerminalWriter): () => void {
+export function registerTerminalInput(sessionId: string, writer: TerminalWriter, isPasteMode: () => boolean = () => false): () => void {
   writers.set(sessionId, writer);
+  pasteModes.set(sessionId, isPasteMode);
   return () => {
-    if (writers.get(sessionId) === writer) writers.delete(sessionId);
+    if (writers.get(sessionId) !== writer) return;
+    writers.delete(sessionId);
+    pasteModes.delete(sessionId);
   };
 }
 
@@ -36,4 +40,8 @@ export function sendTerminalInput(sessionId: string, text: string): boolean {
   if (!writer) return false;
   writer(text);
   return true;
+}
+
+export function acceptsBracketedPaste(sessionId: string): boolean {
+  return pasteModes.get(sessionId)?.() ?? false;
 }

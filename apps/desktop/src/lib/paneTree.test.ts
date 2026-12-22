@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import type { LeafNode, SplitNode, Session } from "@/lib/workspaceTypes";
-import { makeLeaf, collectLeaves, findLeaf, findLeafByPtyId, replaceSession, splitLeaf, removeLeaf, dropLeaf, resizeChild, pruneKind, appendRootSplit, resolveActiveModel, reorganizeLayout } from "@/lib/paneTree";
+import { makeLeaf, collectLeaves, findLeaf, findLeafByPtyId, findAgentTarget, replaceSession, splitLeaf, removeLeaf, dropLeaf, resizeChild, pruneKind, appendRootSplit, resolveActiveModel, reorganizeLayout } from "@/lib/paneTree";
 
 function session(id: string, kind: Session["kind"] = "agent"): Session {
   return { sessionId: id, kind, status: "working" };
@@ -57,6 +57,28 @@ describe("paneTree traversal", () => {
     expect(findLeafByPtyId({}, "a:0")).toBeUndefined();
     const layouts = { w1: { root: leaf("a"), activeSessionId: "a" } };
     expect(findLeafByPtyId(layouts, "zzz:0")).toBeUndefined();
+  });
+
+  describe("findAgentTarget", () => {
+    const pane = (id: string, over: Partial<Session> = {}) => makeLeaf({ ...session(id), ...over });
+    const layout = (...leaves: LeafNode[]) => ({ root: split("horizontal", leaves), activeSessionId: "" });
+
+    it("prefers the last-focused pane when it is an agent", () => {
+      expect(findAgentTarget(layout(pane("a"), pane("b")), "b:0")).toEqual({ sessionId: "b", epoch: undefined, label: "#02" });
+    });
+
+    it("falls back to a live agent when a shell or an exited agent was focused last", () => {
+      const l = layout(pane("t", { kind: "terminal" }), pane("x", { status: "exited" }), pane("a", { name: "api", epoch: 1 }));
+      const target = { sessionId: "a", epoch: 1, label: "api" };
+      expect(findAgentTarget(l, "t:0")).toEqual(target);
+      expect(findAgentTarget(l, "x:0")).toEqual(target);
+      expect(findAgentTarget(l, undefined)).toEqual(target);
+    });
+
+    it("returns undefined when no agent is running", () => {
+      expect(findAgentTarget(layout(pane("t", { kind: "terminal" }), pane("s", { kind: "script" })), "t:0")).toBeUndefined();
+      expect(findAgentTarget(undefined, undefined)).toBeUndefined();
+    });
   });
 
   it("resolveActiveModel returns undefined when there's no layout", () => {

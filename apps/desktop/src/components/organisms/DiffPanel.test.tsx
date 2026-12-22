@@ -1,4 +1,4 @@
-import { screen, fireEvent, act } from "@testing-library/react";
+import { screen, fireEvent, act, waitFor } from "@testing-library/react";
 import { renderWithTooltip } from "@/test/renderWithProviders";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { DiffPanel } from "./DiffPanel";
@@ -682,23 +682,46 @@ describe("DiffPanel", () => {
       expect(mockToastError).not.toHaveBeenCalled();
     });
 
-    it("sends the review brief to the agent pane when a sender is provided", () => {
-      const onSendReview = vi.fn(() => true);
-      renderPanel({ onSendReview });
-      fireEvent.click(screen.getByRole("button", { name: "Send review notes to agent" }));
+    it("sends the review brief to the named agent and marks it as sent until the notes change", async () => {
+      const onSendReview = vi.fn().mockResolvedValue(undefined);
+      renderPanel({ onSendReview, reviewTarget: "#02" });
+      fireEvent.click(screen.getByRole("button", { name: "Send notes to #02" }));
       expect(onSendReview).toHaveBeenCalledWith(expect.stringContaining("Please review these changes before continuing"));
       expect(onSendReview).toHaveBeenCalledWith(expect.stringContaining("Review brief (scope: all)"));
-      expect(mockToastSuccess).toHaveBeenCalledWith("Review notes inserted into the agent pane");
+      expect(await screen.findByText("Sent to #02")).toBeInTheDocument();
+      expect(mockToastSuccess).toHaveBeenCalledWith("Review notes inserted into #02");
+
+      fireEvent.click(screen.getByRole("button", { name: "Notes" }));
+      fireEvent.change(screen.getByLabelText("Review notes"), { target: { value: "One more thing." } });
+      expect(screen.queryByText("Sent to #02")).not.toBeInTheDocument();
+    });
+
+    it("does not mark the notes as sent when the write fails", async () => {
+      const onSendReview = vi.fn().mockRejectedValue("no pty session: s1:0");
+      renderPanel({ onSendReview, reviewTarget: "#02" });
+      fireEvent.click(screen.getByRole("button", { name: "Send notes to #02" }));
+      await waitFor(() => expect(mockToastError).toHaveBeenCalledWith("no pty session: s1:0"));
+      expect(screen.queryByText("Sent to #02")).not.toBeInTheDocument();
+      expect(mockToastSuccess).not.toHaveBeenCalled();
+    });
+
+    it("disables sending when no agent session is running", () => {
+      const onSendReview = vi.fn();
+      renderPanel({ onSendReview, reviewTarget: null });
+      const button = screen.getByRole("button", { name: "No agent to send notes to" });
+      expect(button).toBeDisabled();
+      fireEvent.click(button);
+      expect(onSendReview).not.toHaveBeenCalled();
     });
 
     it("includes review notes in the copied and sent brief", () => {
-      const onSendReview = vi.fn(() => true);
-      renderPanel({ onSendReview });
+      const onSendReview = vi.fn().mockResolvedValue(undefined);
+      renderPanel({ onSendReview, reviewTarget: "#02" });
       fireEvent.click(screen.getByRole("button", { name: /Notes/ }));
       fireEvent.change(screen.getByLabelText("Review notes"), { target: { value: "Guard inflight before resolving." } });
       fireEvent.click(screen.getByRole("button", { name: "Copy review brief" }));
       expect(mockCopyText).toHaveBeenLastCalledWith(expect.stringContaining("Notes:\nGuard inflight before resolving."));
-      fireEvent.click(screen.getByRole("button", { name: "Send review notes to agent" }));
+      fireEvent.click(screen.getByRole("button", { name: "Send notes to #02" }));
       expect(onSendReview).toHaveBeenLastCalledWith(expect.stringContaining("Guard inflight before resolving."));
     });
 
@@ -785,11 +808,11 @@ describe("DiffPanel", () => {
     });
 
     it("includes comments in the sent brief", () => {
-      const onSendReview = vi.fn(() => true);
-      renderPanel({ onSendReview });
+      const onSendReview = vi.fn().mockResolvedValue(undefined);
+      renderPanel({ onSendReview, reviewTarget: "#02" });
       addComment("Send this to the agent.");
 
-      fireEvent.click(screen.getByRole("button", { name: "Send review notes to agent" }));
+      fireEvent.click(screen.getByRole("button", { name: "Send notes to #02" }));
       expect(onSendReview).toHaveBeenLastCalledWith(
         expect.stringContaining("L1 src/a.rs: Send this to the agent."),
       );

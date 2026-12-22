@@ -19,6 +19,7 @@ import { ResizeHandle } from "@/components/atoms/ResizeHandle";
 import { AsyncStatusIndicator } from "@/components/molecules/AsyncStatusIndicator";
 import { formatRelativeTime } from "@/lib/time";
 import { useElementWidth } from "@/lib/useElementWidth";
+import { parseError } from "@/lib/error";
 import { useConfirm } from "@/lib/useConfirm";
 
 export type { ReviewComment };
@@ -59,7 +60,10 @@ type Props = {
   // workspace root changes — otherwise a message typed for one repo would
   // survive a switch to another and could be committed there instead.
   commitBoxKey?: string;
-  onSendReview?: (brief: string) => boolean | void;
+  // Resolves once the brief has reached the agent session named by `reviewTarget`.
+  onSendReview?: (brief: string) => Promise<void>;
+  // Null when no agent session is running, which disables sending.
+  reviewTarget?: string | null;
   // Review mode widens the whole panel; the toggle here is the explicit
   // enter/exit affordance, so the width change is never a surprise.
   reviewMode?: boolean;
@@ -112,12 +116,13 @@ function buildReviewBrief(
   ].join("\n");
 }
 
-export function DiffPanel({ files, status, error, scope, onScopeChange, updatedAt, onRefresh, refreshing = false, onOpenFile, selectRequest, onToggleStage, onStageAll, onUnstageAll, onDiscard, hasStagedChanges = false, onCommit, commitBoxKey, onSendReview, reviewMode = false, onToggleReview }: Props) {
+export function DiffPanel({ files, status, error, scope, onScopeChange, updatedAt, onRefresh, refreshing = false, onOpenFile, selectRequest, onToggleStage, onStageAll, onUnstageAll, onDiscard, hasStagedChanges = false, onCommit, commitBoxKey, onSendReview, reviewTarget = null, reviewMode = false, onToggleReview }: Props) {
   const { confirm, confirmDialogJsx } = useConfirm();
   const list = useMemo(() => files ?? [], [files]);
   const [selectedPath, setSelectedPath] = useState<string | null>(list[0]?.path ?? null);
   const [reviewed, setReviewed] = useState<Set<string>>(() => new Set());
   const [notes, setNotes] = useState("");
+  const [sentReview, setSentReview] = useState<{ target: string; reviewKey: string; notes: string; comments: ReviewComment[] } | null>(null);
   const [notesOpen, setNotesOpen] = useState(false);
   const [comments, setComments] = useState<ReviewComment[]>([]);
   const [selectedHunks, setSelectedHunks] = useState<Set<string>>(() => new Set());
@@ -408,12 +413,25 @@ export function DiffPanel({ files, status, error, scope, onScopeChange, updatedA
     }
   };
 
-  const handleSendReview = () => {
-    if (!onSendReview) return;
+  const handleSendReview = async () => {
+    if (!onSendReview || !reviewTarget) return;
     const brief = buildReviewBrief(scope, reviewRows, reviewed, notes, comments);
-    const sent = onSendReview(`Please review these changes before continuing:\n\n${brief}`);
-    if (sent !== false) toast.success("Review notes inserted into the agent pane");
+    try {
+      await onSendReview(`Please review these changes before continuing:\n\n${brief}`);
+      setSentReview({ target: reviewTarget, reviewKey, notes, comments });
+      toast.success(`Review notes inserted into ${reviewTarget}`);
+    } catch (e) {
+      toast.error(parseError(e));
+    }
   };
+
+  // Comments whose line left the diff are dropped from `comments`, so what is
+  // left only has to be a subset of what was sent.
+  const reviewSent =
+    sentReview !== null &&
+    sentReview.reviewKey === reviewKey &&
+    sentReview.notes === notes &&
+    comments.every((comment) => sentReview.comments.includes(comment));
 
   const isLoading = files === null && !hasError;
 
@@ -455,7 +473,20 @@ export function DiffPanel({ files, status, error, scope, onScopeChange, updatedA
           </>
         )}
         {list.length > 0 && onSendReview && (
-          <IconButton icon={Send} label="Send review notes to agent" size="sm" onClick={handleSendReview} />
+          <button
+            type="button"
+            onClick={() => void handleSendReview()}
+            disabled={!reviewTarget}
+            className="flex h-6 min-w-0 items-center gap-1 rounded-sm border border-border px-1.5 font-mono text-xs text-subtle-foreground transition-colors hover:bg-surface-2 hover:text-foreground focus-ring disabled:pointer-events-none disabled:opacity-50"
+          >
+            <Send className="size-3 shrink-0" aria-hidden="true" />
+            <span className="max-w-40 truncate">{reviewTarget ? `Send notes to ${reviewTarget}` : "No agent to send notes to"}</span>
+          </button>
+        )}
+        {reviewSent && (
+          <span role="status" className="max-w-40 truncate font-mono text-xs text-subtle-foreground">
+            Sent to {sentReview.target}
+          </span>
         )}
         {list.length > 0 && (
           <button

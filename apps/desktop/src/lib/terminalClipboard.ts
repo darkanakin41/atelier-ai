@@ -1,25 +1,10 @@
 import { readImage, readText, writeText } from "@tauri-apps/plugin-clipboard-manager";
-import { IMAGE_PASTE_TRIGGER } from "@/lib/terminalInput";
+import { IMAGE_PASTE_TRIGGER, stripPasteMarkers } from "@/lib/terminalInput";
 
 export type PasteTarget = {
   paste: (text: string) => void;
   input: (data: string) => void;
 };
-
-// A pasted end marker would close xterm's bracketed paste early and let the
-// rest of the clipboard run as typed input.
-const BRACKETED_PASTE_MARKERS = /\x1b\[20[01]~/g;
-
-// Repeated so a marker split around another ("\x1b[20\x1b[201~1~") can't
-// reassemble after one pass.
-function stripPasteMarkers(text: string): string {
-  let prev;
-  do {
-    prev = text;
-    text = text.replace(BRACKETED_PASTE_MARKERS, "");
-  } while (text !== prev);
-  return text;
-}
 
 export function copyText(text: string): void {
   if (text) void writeText(text).catch(() => {});

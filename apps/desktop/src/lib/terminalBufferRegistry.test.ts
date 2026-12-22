@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { readTerminalTranscript, registerTerminalBuffer, registerTerminalInput, sendTerminalInput } from "./terminalBufferRegistry";
+import { acceptsBracketedPaste, readTerminalTranscript, registerTerminalBuffer, registerTerminalInput, sendTerminalInput } from "./terminalBufferRegistry";
 
 describe("terminalBufferRegistry", () => {
   it("reads from a registered buffer and caches it", () => {
@@ -33,6 +33,7 @@ describe("terminal input registry", () => {
   it("sends to a registered writer and reports delivery", () => {
     const writer = vi.fn();
     const dispose = registerTerminalInput("s1", writer);
+    expect(acceptsBracketedPaste("s1")).toBe(false);
     expect(sendTerminalInput("s1", "1\r")).toBe(true);
     expect(writer).toHaveBeenCalledWith("1\r");
     dispose();
@@ -47,5 +48,15 @@ describe("terminal input registry", () => {
     expect(sendTerminalInput("s1", "x")).toBe(true);
     expect(second).toHaveBeenCalledWith("x");
     disposeSecond();
+  });
+
+  it("reports whether the mounted terminal is in bracketed paste mode", () => {
+    let pasteMode = false;
+    const dispose = registerTerminalInput("s1", vi.fn(), () => pasteMode);
+    expect(acceptsBracketedPaste("s1")).toBe(false);
+    pasteMode = true;
+    expect(acceptsBracketedPaste("s1")).toBe(true);
+    dispose();
+    expect(acceptsBracketedPaste("s1")).toBe(false);
   });
 });
