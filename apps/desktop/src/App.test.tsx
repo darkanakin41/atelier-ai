@@ -9,6 +9,7 @@ import { CHANGELOG_ENTRIES } from "@/lib/changelog";
 import { useSettings } from "@/store/settings";
 import { useAttentionSnooze } from "@/store/attentionSnooze";
 import { useWorkspaceGitSummary } from "@/store/workspaceGitSummary";
+import { revealWorkspacePanelTab } from "@/lib/workspacePanelTab";
 import { registerTerminalBuffer, registerTerminalInput } from "@/lib/terminalBufferRegistry";
 
 // --- Tauri stubs ---
@@ -650,6 +651,74 @@ describe("responsive narrow-window layout", () => {
 
     fireEvent.pointerDown(screen.getByTestId("pane-tree-container"));
     expect(screen.queryByTestId("panel-overlay")).not.toBeInTheDocument();
+  });
+
+  const pressReviewShortcut = () => fireEvent.keyDown(window, { key: "D", ctrlKey: true, shiftKey: true });
+
+  it("reveals the overlay on Ctrl+Shift+D and hides it on a second press", () => {
+    elementWidthApi.width = 600;
+    renderWorkbench();
+
+    pressReviewShortcut();
+    expect(screen.getByTestId("panel-overlay")).toBeInTheDocument();
+    expect(useSettings.getState().layout.panelActiveTabByWorkspace[WORKBENCH.id]).toBe("diff");
+
+    pressReviewShortcut();
+    expect(screen.queryByTestId("panel-overlay")).not.toBeInTheDocument();
+  });
+
+  it("hides the overlay on a second press of the status bar's changes chip", () => {
+    elementWidthApi.width = 600;
+    useWorkspaceGitSummary.setState({ byWorkspace: { [WORKBENCH.id]: { files: 2, added: 12, removed: 3, entries: [] } } });
+    renderWorkbench();
+    const chip = screen.getByTitle(/^2 .*\+12/);
+    const press = () => { fireEvent.pointerDown(chip); fireEvent.click(chip); };
+
+    press();
+    expect(screen.getByTestId("panel-overlay")).toBeInTheDocument();
+    press();
+    expect(screen.queryByTestId("panel-overlay")).not.toBeInTheDocument();
+  });
+
+  it("hides a docked panel on a second press too, since entering review can dock the overlay", () => {
+    elementWidthApi.width = 1280;
+    renderWorkbench();
+
+    pressReviewShortcut();
+    expect(screen.getByTestId("workspace-panel")).toBeInTheDocument();
+    pressReviewShortcut();
+    expect(screen.queryByTestId("workspace-panel")).not.toBeInTheDocument();
+  });
+
+  it("switches an overlay on another tab to the changes instead of hiding it", () => {
+    elementWidthApi.width = 600;
+    renderWorkbench();
+    fireEvent.click(screen.getByRole("button", { name: "Show panel" }));
+
+    pressReviewShortcut();
+    expect(screen.getByTestId("panel-overlay")).toBeInTheDocument();
+    expect(useSettings.getState().layout.panelActiveTabByWorkspace[WORKBENCH.id]).toBe("diff");
+  });
+
+  it("does not leave an overlay behind when the panel was revealed docked", () => {
+    elementWidthApi.width = 1280;
+    const { rerender } = renderWorkbench();
+    pressReviewShortcut();
+    expect(screen.getByTestId("workspace-panel")).toBeInTheDocument();
+
+    resizeTo(600, rerender);
+    expect(screen.queryByTestId("panel-overlay")).not.toBeInTheDocument();
+  });
+
+  it("reveals the overlay of a workspace that is opened right after", () => {
+    elementWidthApi.width = 600;
+    const { rerender } = renderWorkbench();
+    act(() => revealWorkspacePanelTab(WORKBENCH_2.id, "git"));
+    expect(screen.queryByTestId("panel-overlay")).not.toBeInTheDocument();
+
+    mockStore.activeId = WORKBENCH_2.id;
+    rerender(<App />);
+    expect(screen.getByTestId("panel-overlay")).toBeInTheDocument();
   });
 
   it("closes the overlay when the active workspace changes", () => {

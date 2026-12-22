@@ -29,7 +29,7 @@ import { useSessionStats } from "@/store/sessionStats";
 import { WorkspacePaneLayer } from "@/components/organisms/WorkspacePaneLayer";
 import { computeDropZone } from "@/lib/dropZone";
 import { useConfirmedPaneClose } from "@/lib/useConfirmedPaneClose";
-import { revealWorkspacePanelTab } from "@/lib/workspacePanelTab";
+import { PANEL_REVEAL_EVENT, revealWorkspacePanelTab, type PanelRevealDetail } from "@/lib/workspacePanelTab";
 import { ErrorBoundary } from "@/components/atoms/ErrorBoundary";
 import { LoadingState } from "@/components/atoms/LoadingState";
 import { BootRecovery } from "@/components/organisms/BootRecovery";
@@ -312,7 +312,7 @@ function App() {
   );
   const [layoutRowRef, layoutRowWidth] = useElementWidth<HTMLDivElement>();
   const [sidebarPeek, setSidebarPeek] = useState(false);
-  const [panelPeek, setPanelPeek] = useState(false);
+  const [panelPeekWorkspaceId, setPanelPeekWorkspaceId] = useState<string | undefined>(undefined);
   const responsive = resolveResponsiveLayout({
     containerWidth: layoutRowWidth,
     sidebarWidth: layout.sidebarWidth,
@@ -320,7 +320,7 @@ function App() {
     sidebarCollapsed: layout.sidebarCollapsed,
     panelCollapsed,
     sidebarPeek,
-    panelPeek,
+    panelPeek: !!activeId && panelPeekWorkspaceId === activeId,
   });
   const sidebarCollapsed = responsive.sidebarCollapsed;
   const panelHidden = responsive.panelMode === "hidden";
@@ -331,9 +331,17 @@ function App() {
     if (!responsive.narrow) setSidebarPeek(false);
   }, [responsive.narrow]);
   useEffect(() => {
-    if (responsive.panelFits) setPanelPeek(false);
-  }, [responsive.panelFits]);
-  useEffect(() => setPanelPeek(false), [activeId]);
+    if (panelFits) {
+      setPanelPeekWorkspaceId(undefined);
+      return;
+    }
+    const peek = (e: Event) => setPanelPeekWorkspaceId((e as CustomEvent<PanelRevealDetail>).detail.workspaceId);
+    window.addEventListener(PANEL_REVEAL_EVENT, peek);
+    return () => window.removeEventListener(PANEL_REVEAL_EVENT, peek);
+  }, [panelFits]);
+  // Keeps a peek requested for the workspace being switched to: a reveal can
+  // come just before its workspace opens.
+  useEffect(() => setPanelPeekWorkspaceId((id) => (id === activeId ? id : undefined)), [activeId]);
   const [fullscreenSessionId, setFullscreenSessionId] = useState<string | undefined>(undefined);
   const mainView = layout.mainView;
   useEffect(() => {
@@ -667,28 +675,34 @@ function App() {
   );
   const togglePanel = useCallback(() => {
     if (panelFits) setPanelCollapsed((c) => !c);
-    else setPanelPeek((p) => !p);
-  }, [panelFits, setPanelCollapsed]);
+    else setPanelPeekWorkspaceId((id) => (id === activeId ? undefined : activeId));
+  }, [panelFits, setPanelCollapsed, activeId]);
   const panelOverlayOpen = isWorkbenchSpace && isWorkspaceView && responsive.panelMode === "overlay";
   const panelOverlayRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (panelOverlayOpen) panelOverlayRef.current?.focus();
   }, [panelOverlayOpen]);
-  const closePanelOverlay = useCallback(() => setPanelPeek(false), []);
+  const closePanelOverlay = useCallback(() => setPanelPeekWorkspaceId(undefined), []);
   const handlePanelOverlayKeyDown = useCallback(
     (e: KeyboardEvent) => {
       if (e.key !== "Escape" || e.defaultPrevented) return;
-      setPanelPeek(false);
+      closePanelOverlay();
       focusActiveTerminalIfWorkspace(true);
     },
-    [focusActiveTerminalIfWorkspace],
+    [closePanelOverlay, focusActiveTerminalIfWorkspace],
   );
   const openPanelTab = useCallback(
     (tab: "diff" | "files") => {
       if (!activeId) return;
+      const shownTab = useSettings.getState().layout.panelActiveTabByWorkspace[activeId] ?? "files";
+      if (!panelHidden && shownTab === tab) {
+        togglePanel();
+        focusActiveTerminalIfWorkspace(true);
+        return;
+      }
       revealWorkspacePanelTab(activeId, tab);
     },
-    [activeId],
+    [activeId, panelHidden, togglePanel, focusActiveTerminalIfWorkspace],
   );
 
   const handleShortcut = useGlobalShortcuts({
@@ -988,7 +1002,7 @@ function App() {
                 <TooltipTrigger asChild>
                   <button
                     type="button"
-                    onClick={() => revealWorkspacePanelTab(activeId, "diff")}
+                    onClick={() => openPanelTab("diff")}
                     className="flex h-7 shrink-0 items-center gap-1.5 rounded-md border border-border px-2 font-mono text-xs text-muted-foreground transition-colors hover:bg-surface-2 hover:text-foreground focus-ring"
                   >
                     <GitCompare className="size-3.5" aria-hidden="true" />
@@ -1126,13 +1140,13 @@ function App() {
 
         <main id="main-content" tabIndex={-1} className="flex min-w-0 flex-1 flex-col overflow-hidden outline-none">
         <div className="relative flex flex-1 overflow-hidden">
-        <section
-          className="relative flex min-w-0 flex-1 flex-col overflow-hidden"
-          onPointerDown={panelOverlayOpen ? closePanelOverlay : undefined}
-        >
+        <section className="relative flex min-w-0 flex-1 flex-col overflow-hidden">
           {/* terminal area */}
           <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-          <div className="relative flex min-h-0 flex-1 overflow-hidden bg-background">
+          <div
+            className="relative flex min-h-0 flex-1 overflow-hidden bg-background"
+            onPointerDown={panelOverlayOpen ? closePanelOverlay : undefined}
+          >
             {!loaded ? (
               loadError ? (
                 <BootRecovery error={loadError} onRetry={() => void loadWorkspaces()} />
@@ -1330,7 +1344,7 @@ function App() {
               sessionWorking={focusedSession?.status === "working"}
               workspaceName={activeWorkspace?.name}
               changes={gitSummary ? { files: gitSummary.files, added: gitSummary.added, removed: gitSummary.removed } : undefined}
-              onOpenChanges={activeId ? () => revealWorkspacePanelTab(activeId, "diff") : undefined}
+              onOpenChanges={activeId ? () => openPanelTab("diff") : undefined}
               cwd={focusedSession?.liveCwd}
               blockedCount={blockedSessionCount}
               onOpenAttention={openAttentionQueue}

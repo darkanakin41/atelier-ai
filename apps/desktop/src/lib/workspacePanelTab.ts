@@ -1,5 +1,10 @@
 import { useSettings } from "@/store/settings";
 
+// App.tsx listens for this to open the panel as an overlay when the window is
+// too narrow to dock it: un-collapsing alone shows nothing there.
+export const PANEL_REVEAL_EVENT = "workspace-panel-reveal";
+export type PanelRevealDetail = { workspaceId: string };
+
 // Un-collapses the workspace panel and jumps it straight to `tab`, in one
 // atomic settings write. Used by every "reveal the panel already showing a
 // specific tab" action (the preview/browser pane's Globe button, the
@@ -28,4 +33,5 @@ export function revealWorkspacePanelTab(workspaceId: string, tab: string, root?:
     panelActiveTabByWorkspace: { ...current.panelActiveTabByWorkspace, [workspaceId]: tab },
     ...(root ? { panelActiveRootByWorkspace: { ...current.panelActiveRootByWorkspace, [workspaceId]: root } } : {}),
   });
+  window.dispatchEvent(new CustomEvent<PanelRevealDetail>(PANEL_REVEAL_EVENT, { detail: { workspaceId } }));
 }

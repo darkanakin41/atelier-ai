@@ -67,8 +67,8 @@ export const SHORTCUTS = [
   { id: "resize-mode", label: "Toggle pane resize mode", scope: "panes", keys: ["Ctrl+Shift+R"] },
 
   { id: "toggle-panel", label: "Toggle workspace panel", scope: "panel", keys: ["Ctrl+Shift+B"] },
-  { id: "panel-diff", label: "Open panel on the Diff tab", scope: "panel", keys: ["Ctrl+Shift+D"] },
-  { id: "panel-files", label: "Open panel on the Files tab", scope: "panel", keys: ["Ctrl+Shift+X"] },
+  { id: "panel-diff", label: "Show or hide the panel on the Diff tab", scope: "panel", keys: ["Ctrl+Shift+D"] },
+  { id: "panel-files", label: "Show or hide the panel on the Files tab", scope: "panel", keys: ["Ctrl+Shift+X"] },
 
   { id: "terminal-search", label: "Search terminal output", scope: "terminal", keys: ["Ctrl+Shift+F"] },
   { id: "soft-newline", label: "Insert line break (don't submit)", scope: "terminal", keys: ["Shift+Enter"] },

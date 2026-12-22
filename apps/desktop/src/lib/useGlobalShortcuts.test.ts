@@ -94,6 +94,15 @@ describe("useGlobalShortcuts", () => {
     expect(options.setShortcutsOpen).toHaveBeenCalledWith(true);
   });
 
+  it("runs the latest callbacks through a handler a memoized pane still holds", () => {
+    const { result, rerender } = render();
+    const held = result.current;
+    options = makeOptions();
+    rerender();
+    expect(held(keydown({ key: "D", ctrlKey: true, shiftKey: true }))).toBe(true);
+    expect(options.openPanelTab).toHaveBeenCalledWith("diff");
+  });
+
   it("moves focus to the workspace list with F6 from outside the terminal", () => {
     const { result } = render();
     const listener = vi.fn();
