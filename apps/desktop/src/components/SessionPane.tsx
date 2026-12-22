@@ -8,7 +8,7 @@ import { ATTENTION_BUTTON_CLASSES } from "@/lib/attentionButtonClasses";
 import { copyText } from "@/lib/terminalClipboard";
 import { sendTerminalInput } from "@/lib/terminalBufferRegistry";
 import { attentionApproval } from "@/lib/attentionApproval";
-import { withShortcut } from "@/lib/shortcuts";
+import { attentionOptionFromEvent, withShortcut } from "@/lib/shortcuts";
 import { FLAGGED_COLOR } from "@/lib/flagColors";
 import { writeTextFile } from "@/lib/localFile";
 import { IconButton } from "@/components/atoms/IconButton";
@@ -274,23 +274,32 @@ export const SessionPane = memo(function SessionPane({
     : null;
   const certifiedOption = approval ? Number(approval.keystroke.split("\r")[0]) - 1 : -1;
 
-  // Alt+1…3 picks a numbered option in the active pane. The terminal owns the
-  // keyboard, so this listens at the window; only the focused pane answers so
+  const answerAttention = (optionNumber: number) => {
+    if (!sendTerminalInput(session.sessionId, `${optionNumber}\r`)) termRef.current?.focus();
+  };
+
+  // A held key's repeats are claimed but not sent: they would answer the next prompt.
+  const answerAttentionFromKey = (event: KeyboardEvent): boolean => {
+    const optionNumber = attentionOptionFromEvent(event);
+    if (optionNumber === null || optionNumber > attentionOptions.length) return false;
+    if (!event.repeat) answerAttention(optionNumber);
+    return true;
+  };
+
+  // Covers focus on the pane outside its terminal (e.g. the permission card).
+  // The terminal stops the keys it handles from reaching the window, and offers
+  // them through onShortcut below instead. Only the focused pane answers, so
   // split panes can't all submit at once.
   useEffect(() => {
     if (!isActive || attentionOptions.length === 0) return;
     const handler = (event: KeyboardEvent) => {
-      if (!event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
       const wrapper = document.querySelector(`[data-pane-focus-wrapper="${session.sessionId}"]`);
-      if (!wrapper || !wrapper.contains(document.activeElement)) return;
-      const optionNumber = Number(event.key);
-      if (!Number.isInteger(optionNumber) || optionNumber < 1 || optionNumber > attentionOptions.length) return;
-      event.preventDefault();
-      if (!sendTerminalInput(session.sessionId, `${optionNumber}\r`)) termRef.current?.focus();
+      if (!wrapper?.contains(document.activeElement)) return;
+      if (answerAttentionFromKey(event)) event.preventDefault();
     };
     window.addEventListener("keydown", handler);
     return () => window.removeEventListener("keydown", handler);
-  }, [isActive, session.sessionId, attentionOptions.length]);
+  });
 
   return (
     // Click-anywhere-to-focus-this-pane convenience wrapper, not itself the
@@ -687,7 +696,7 @@ export const SessionPane = memo(function SessionPane({
                       title={option}
                       onClick={(e) => {
                         e.stopPropagation();
-                        if (!sendTerminalInput(session.sessionId, `${i + 1}\r`)) termRef.current?.focus();
+                        answerAttention(i + 1);
                       }}
                       className={cn(
                         "flex min-h-7 min-w-0 items-center gap-1.5 rounded-md border px-1.5 py-px text-left font-mono text-xs transition-colors",
@@ -774,7 +783,7 @@ export const SessionPane = memo(function SessionPane({
               visible={visible}
               onExit={onExit}
               onEvent={onEvent}
-              onShortcut={onShortcut}
+              onShortcut={(e) => onShortcut(e) || answerAttentionFromKey(e)}
               onTitle={onTitleDetected}
               onCwdChange={onCwdChange}
               onShellReady={onShellReady}

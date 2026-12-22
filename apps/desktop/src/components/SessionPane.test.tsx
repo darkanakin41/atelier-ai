@@ -255,6 +255,56 @@ describe("SessionPane permission card", () => {
       unregister();
     }
   });
+
+  describe("Alt+1…3 with the terminal focused", () => {
+    const writer = vi.fn();
+    let unregister: () => void;
+    beforeEach(() => {
+      writer.mockReset();
+      unregister = registerTerminalInput("s1", writer);
+    });
+    afterEach(() => unregister());
+
+    const pressInTerminal = (init: KeyboardEventInit = {}) =>
+      vi.mocked(Terminal).mock.lastCall![0].onShortcut!(
+        new KeyboardEvent("keydown", { altKey: true, code: "Digit2", key: "2", ...init }),
+      );
+
+    it("answers the prompt and claims the key", () => {
+      render(<SessionPane {...baseProps} isActive session={makeSession({ status: "blocked", attention })} />);
+      expect(pressInTerminal()).toBe(true);
+      expect(writer.mock.calls).toEqual([["2\r"]]);
+    });
+
+    it("leaves the key to the program when no prompt is showing or the option does not exist", () => {
+      const { rerender } = render(
+        <SessionPane {...baseProps} isActive session={makeSession({ status: "working", attention })} />,
+      );
+      expect(pressInTerminal()).toBe(false);
+      rerender(<SessionPane {...baseProps} isActive session={makeSession({ status: "blocked", attention })} />);
+      expect(pressInTerminal({ code: "Digit3", key: "3" })).toBe(false);
+      expect(writer).not.toHaveBeenCalled();
+    });
+
+    it("claims a held key's repeats without answering again", () => {
+      render(<SessionPane {...baseProps} isActive session={makeSession({ status: "blocked", attention })} />);
+      expect(pressInTerminal({ repeat: true })).toBe(true);
+      expect(writer).not.toHaveBeenCalled();
+    });
+
+    it("lets an app shortcut remapped onto the same keys win", () => {
+      render(
+        <SessionPane
+          {...baseProps}
+          onShortcut={() => true}
+          isActive
+          session={makeSession({ status: "blocked", attention })}
+        />,
+      );
+      expect(pressInTerminal()).toBe(true);
+      expect(writer).not.toHaveBeenCalled();
+    });
+  });
 });
 
 describe("SessionPane status badge modifiers (#452)", () => {

@@ -1,5 +1,6 @@
 import { beforeEach, describe, it, expect } from "vitest";
 import {
+  attentionOptionFromEvent,
   SHORTCUTS,
   SHORTCUT_SCOPES,
   chordFromEvent,
@@ -275,5 +276,25 @@ describe("paneIndexFromEvent", () => {
     expect(paneIndexFromEvent(key({ key: "2", code: "Digit2", ctrlKey: true }))).toBeNull();
     expect(paneIndexFromEvent(key({ key: "2", code: "Digit2", ctrlKey: true, altKey: true, shiftKey: true }))).toBeNull();
     expect(paneIndexFromEvent(key({ key: "0", code: "Digit0", ctrlKey: true, altKey: true }))).toBeNull();
+  });
+});
+
+describe("attentionOptionFromEvent", () => {
+  it("returns the physical digit for Alt+digit, including AZERTY and macOS Option characters", () => {
+    expect(attentionOptionFromEvent(key({ key: "1", code: "Digit1", altKey: true }))).toBe(1);
+    expect(attentionOptionFromEvent(key({ key: "&", code: "Digit1", altKey: true }))).toBe(1);
+    expect(attentionOptionFromEvent(key({ key: "™", code: "Digit2", altKey: true }))).toBe(2);
+  });
+
+  it("rejects other modifiers and digits above 3", () => {
+    expect(attentionOptionFromEvent(key({ key: "1", code: "Digit1" }))).toBeNull();
+    expect(attentionOptionFromEvent(key({ key: "1", code: "Digit1", altKey: true, ctrlKey: true }))).toBeNull();
+    expect(attentionOptionFromEvent(key({ key: "!", code: "Digit1", altKey: true, shiftKey: true }))).toBeNull();
+    expect(attentionOptionFromEvent(key({ key: "1", code: "Digit1", altKey: true, metaKey: true }))).toBeNull();
+    expect(attentionOptionFromEvent(key({ key: "4", code: "Digit4", altKey: true }))).toBeNull();
+  });
+
+  it("leaves the numpad alone, since Alt+numpad types a character code on Windows", () => {
+    expect(attentionOptionFromEvent(key({ key: "1", code: "Numpad1", altKey: true }))).toBeNull();
   });
 });
