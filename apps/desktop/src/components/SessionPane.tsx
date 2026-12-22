@@ -44,6 +44,8 @@ import type { AgentId } from "@/lib/agents";
 import { useWorkspaces } from "@/store/workspaces";
 import { resolveWikilinkPath } from "@/lib/wikilinks";
 
+const PROMPT_KEYS_DELAY_MS = 500;
+
 type Props = {
   session: Session;
   index: number;
@@ -179,13 +181,18 @@ export const SessionPane = memo(function SessionPane({
   const [noteOpen, setNoteOpen] = useState(false);
   const [noteDraft, setNoteDraft] = useState("");
   const [noteDismissed, setNoteDismissed] = useState(false);
-  const [dismissedPromptId, setDismissedPromptId] = useState<string | null>(null);
+  const [cardDismissed, setCardDismissed] = useState(false);
   const noteRequestedRef = useRef(false);
   const noteInteractedOutsideRef = useRef(false);
   const menuInteractedOutsideRef = useRef(false);
   const [moreTooltipOpen, setMoreTooltipOpen] = useState(false);
   const suppressMoreTooltipRef = useRef(false);
   useEffect(() => setNoteDismissed(false), [session.handoffNote]);
+  // Not tied to the prompt: closing the card gives rows back to the terminal, so
+  // the same prompt can be read again under another id, or be unread for a moment.
+  useEffect(() => {
+    if (session.status !== "blocked") setCardDismissed(false);
+  }, [session.status]);
   const termRef = useRef<TerminalHandle | null>(null);
 
   const workspaceFolder = useWorkspaces((s) => s.workspaces.find((w) => w.id === workspaceId)?.folder);
@@ -285,6 +292,11 @@ export const SessionPane = memo(function SessionPane({
     cardRef.current.style.minHeight = `${tallestCardRef.current}px`;
   }, [attention]);
 
+  const promptShownAtRef = useRef(0);
+  useLayoutEffect(() => {
+    promptShownAtRef.current = performance.now();
+  }, [promptId]);
+
   const answerOption = useCallback(
     async (keystroke: string) => {
       if (!promptId) return;
@@ -299,13 +311,15 @@ export const SessionPane = memo(function SessionPane({
     [promptId, session.sessionId],
   );
 
-  // A held key's repeats are claimed but not sent: they would answer the next prompt.
-  // So is a key that picks no answer: the program would get ESC and a digit, and
-  // ESC can cancel its prompt.
+  // A key that does not answer is still claimed, and a held key's repeats even after
+  // the prompt: the program would get ESC and a digit, and ESC can cancel its prompt.
   const answerAttentionFromKey = (event: KeyboardEvent): boolean => {
     const optionNumber = attentionOptionFromEvent(event);
-    if (!attention || optionNumber === null) return false;
-    if (!event.repeat && optionNumber <= attentionOptions.length) void answerOption(optionKeystroke(optionNumber - 1));
+    if (optionNumber === null) return false;
+    if (event.repeat) return true;
+    if (!attention) return false;
+    const readable = performance.now() - promptShownAtRef.current >= PROMPT_KEYS_DELAY_MS;
+    if (readable && optionNumber <= attentionOptions.length) void answerOption(optionKeystroke(optionNumber - 1));
     return true;
   };
 
@@ -668,7 +682,7 @@ export const SessionPane = memo(function SessionPane({
       )}
 
       <div className="flex min-h-0 flex-1 flex-col bg-background">
-        {attention && dismissedPromptId !== attention.id && (
+        {attention && !cardDismissed && (
           <div
             ref={cardRef}
             role="region"
@@ -692,7 +706,7 @@ export const SessionPane = memo(function SessionPane({
                 aria-label="Dismiss permission details"
                 onClick={(e) => {
                   e.stopPropagation();
-                  setDismissedPromptId(attention.id);
+                  setCardDismissed(true);
                 }}
                 className="shrink-0 text-subtle-foreground transition-colors hover:text-foreground"
               >

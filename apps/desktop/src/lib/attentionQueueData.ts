@@ -48,7 +48,7 @@ export function buildAttentionQueueItems(
         host: ws.remoteHost,
         agentLabel: agentLabel(agentId),
         sessionName: sessionLabel(session, index),
-        waitingMs: attention ? Math.max(0, now - attention.capturedAt) : 0,
+        waitingMs: session.attention ? Math.max(0, now - session.attention.capturedAt) : 0,
         promptId: attention?.id,
         complete: attention?.complete,
         tool: attention?.tool,

@@ -386,6 +386,24 @@ describe("AttentionQueue", () => {
     expect(onOpen).toHaveBeenCalledWith(unread);
   });
 
+  it("shows how long an uncaptured prompt has waited, or a dash when that is unknown", () => {
+    const unread = { promptId: undefined, complete: undefined };
+    render(
+      <AttentionQueue
+        items={[
+          item({ sessionId: "s7", sessionName: "elsewhere", waitingMs: 12 * 60_000, ...unread }),
+          item({ sessionId: "s8", sessionName: "never-read", waitingMs: 0, ...unread }),
+        ]}
+        selectedIndex={0}
+        onSelect={vi.fn()}
+        onOpen={vi.fn()}
+        onClose={vi.fn()}
+      />,
+    );
+    expect(queueRow(/elsewhere/)).toHaveTextContent("12m");
+    expect(queueRow(/never-read/)).toHaveTextContent("—");
+  });
+
   it("asks again when the prompt changes between the two presses", async () => {
     const onAnswer = vi.fn(async () => true);
     const props = { selectedIndex: 0, onSelect: vi.fn(), onOpen: vi.fn(), onClose: vi.fn(), onAnswer };
@@ -432,6 +450,26 @@ describe("AttentionQueue", () => {
     command.getBoundingClientRect = rect(400);
     await userEvent.keyboard("a");
     expect(screen.getByRole("group", { name: "Confirm approval" })).toBeInTheDocument();
+  });
+
+  it("checks again on Confirm that the whole command has been shown", async () => {
+    const onAnswer = vi.fn(async () => true);
+    render(
+      <AttentionQueue items={ITEMS} selectedIndex={0} onSelect={vi.fn()} onOpen={vi.fn()} onClose={vi.fn()} onAnswer={onAnswer} />,
+    );
+    const command = document.querySelector("pre")!;
+    const detail = screen.getByRole("region", { name: "Selected session" });
+    const rect = (bottom: number) => () => ({ top: 0, bottom, height: bottom }) as DOMRect;
+    detail.getBoundingClientRect = rect(400);
+    detail.scrollBy = vi.fn() as typeof detail.scrollBy;
+    command.getBoundingClientRect = rect(400);
+
+    await userEvent.keyboard("a");
+    command.getBoundingClientRect = rect(900);
+    await userEvent.click(screen.getByRole("button", { name: "Confirm" }));
+    expect(onAnswer).not.toHaveBeenCalled();
+    expect(detail.scrollBy).toHaveBeenCalled();
+    expect(screen.getByRole("status")).toHaveTextContent("There is more to read");
   });
 
   it("closes on Escape and on the close button", async () => {

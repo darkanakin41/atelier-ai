@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, afterEach, beforeEach } from "vitest";
 import { useImperativeHandle } from "react";
-import { screen, fireEvent, waitFor } from "@testing-library/react";
+import { act, screen, fireEvent, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { save } from "@tauri-apps/plugin-dialog";
 import { renderWithTooltip as render } from "@/test/renderWithProviders";
@@ -187,20 +187,59 @@ describe("SessionPane permission card", () => {
     expect(mockFocus).toHaveBeenCalledOnce();
   });
 
-  it("hides the card for this session until another prompt appears", () => {
+  it("keeps a dismissed card closed until the agent is no longer blocked", () => {
     const { rerender } = render(
       <SessionPane {...baseProps} session={makeSession({ status: "blocked", attention })} />,
     );
+    const show = (overrides: Partial<Session>) =>
+      rerender(<SessionPane {...baseProps} session={makeSession(overrides)} />);
+    const card = () => screen.queryByRole("region", { name: "Permission required" });
     fireEvent.click(screen.getByRole("button", { name: "Dismiss permission details" }));
-    expect(screen.queryByRole("region", { name: "Permission required" })).not.toBeInTheDocument();
+    expect(card()).not.toBeInTheDocument();
 
-    rerender(
-      <SessionPane
-        {...baseProps}
-        session={makeSession({ status: "blocked", attention: { ...attention, id: "prompt-2" } })}
-      />,
+    show({ status: "blocked", attention: { ...attention, id: "prompt-2", complete: false } });
+    expect(card()).not.toBeInTheDocument();
+    show({ status: "blocked", attention: undefined });
+    show({ status: "blocked", attention: { ...attention, id: "prompt-3" } });
+    expect(card()).not.toBeInTheDocument();
+
+    show({ status: "working" });
+    show({ status: "blocked", attention: { ...attention, id: "prompt-4" } });
+    expect(card()).toBeInTheDocument();
+  });
+
+  it("still shows that the agent is waiting while the card is dismissed", () => {
+    const { container } = render(
+      <SessionPane {...baseProps} session={makeSession({ status: "blocked", attention })} />,
     );
-    expect(screen.getByRole("region", { name: "Permission required" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Dismiss permission details" }));
+    expect(container.querySelector('[data-status-ring="blocked"]')).toBeInTheDocument();
+    expect(screen.getByRole("group", { name: /, blocked$/ })).toBeInTheDocument();
+    expect(screen.getByRole("img", { name: "blocked" })).toBeInTheDocument();
+  });
+
+  it("never shrinks the card while the agent is blocked, and starts again after", () => {
+    let contentHeight = 120;
+    const height = vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockImplementation(() => contentHeight);
+    try {
+      const { rerender } = render(
+        <SessionPane {...baseProps} session={makeSession({ status: "blocked", attention })} />,
+      );
+      const show = (overrides: Partial<Session>) =>
+        rerender(<SessionPane {...baseProps} session={makeSession(overrides)} />);
+      const card = () => screen.getByRole("region", { name: "Permission required" });
+      expect(card().style.minHeight).toBe("120px");
+
+      contentHeight = 60;
+      show({ status: "blocked", attention: { ...attention, id: "prompt-2", complete: false } });
+      expect(card().style.minHeight).toBe("120px");
+
+      show({ status: "working" });
+      show({ status: "blocked", attention: { ...attention, id: "prompt-3" } });
+      expect(card().style.minHeight).toBe("60px");
+    } finally {
+      height.mockRestore();
+    }
   });
 
   it("hides Copy prompt text when there is no command to copy", () => {
@@ -251,6 +290,7 @@ describe("SessionPane permission card", () => {
   });
 
   it("offers no answer, by button or shortcut, for a prompt that was not fully read", async () => {
+    vi.useFakeTimers({ toFake: ["performance"] });
     const answer = vi.fn(async (): Promise<AnswerOutcome> => "sent");
     const unregister = registerPromptAnswer("s1", answer);
     try {
@@ -263,11 +303,13 @@ describe("SessionPane permission card", () => {
       );
       expect(screen.getByText(/did not read all of this prompt/)).toBeInTheDocument();
       expect(screen.queryByRole("group", { name: "Permission choices" })).not.toBeInTheDocument();
+      vi.advanceTimersByTime(500);
       screen.getByRole("button", { name: "Focus terminal" }).focus();
       await userEvent.keyboard("{Alt>}1{/Alt}");
       expect(answer).not.toHaveBeenCalled();
     } finally {
       unregister();
+      vi.useRealTimers();
     }
   });
 
@@ -296,6 +338,7 @@ describe("SessionPane permission card", () => {
   });
 
   it("picks an option with Alt+1…3 in the active pane only", async () => {
+    vi.useFakeTimers({ toFake: ["performance"] });
     const answer = vi.fn(async (): Promise<AnswerOutcome> => "sent");
     const unregister = registerPromptAnswer("s1", answer);
     try {
@@ -308,11 +351,13 @@ describe("SessionPane permission card", () => {
       rerender(
         <SessionPane {...baseProps} isActive session={makeSession({ status: "blocked", attention })} />,
       );
+      vi.advanceTimersByTime(500);
       screen.getByRole("button", { name: "Focus terminal" }).focus();
       await userEvent.keyboard("{Alt>}2{/Alt}");
       expect(answer).toHaveBeenCalledWith("prompt-1", "2\r");
     } finally {
       unregister();
+      vi.useRealTimers();
     }
   });
 
@@ -320,10 +365,14 @@ describe("SessionPane permission card", () => {
     const answer = vi.fn(async (): Promise<AnswerOutcome> => "sent");
     let unregister: () => void;
     beforeEach(() => {
+      vi.useFakeTimers({ toFake: ["performance"] });
       answer.mockClear();
       unregister = registerPromptAnswer("s1", answer);
     });
-    afterEach(() => unregister());
+    afterEach(() => {
+      unregister();
+      vi.useRealTimers();
+    });
 
     const pressInTerminal = (init: KeyboardEventInit = {}) =>
       vi.mocked(Terminal).mock.lastCall![0].onShortcut!(
@@ -332,8 +381,45 @@ describe("SessionPane permission card", () => {
 
     it("answers the prompt and claims the key", () => {
       render(<SessionPane {...baseProps} isActive session={makeSession({ status: "blocked", attention })} />);
+      vi.advanceTimersByTime(500);
       expect(pressInTerminal()).toBe(true);
       expect(answer.mock.calls).toEqual([["prompt-1", "2\r"]]);
+    });
+
+    it("claims but ignores the keys until a prompt has been up for 500 ms", async () => {
+      const { rerender } = render(
+        <SessionPane {...baseProps} isActive session={makeSession({ status: "blocked", attention })} />,
+      );
+      expect(pressInTerminal()).toBe(true);
+      vi.advanceTimersByTime(499);
+      expect(pressInTerminal()).toBe(true);
+      expect(answer).not.toHaveBeenCalled();
+      vi.advanceTimersByTime(1);
+      await act(async () => void pressInTerminal());
+      expect(answer.mock.calls).toEqual([["prompt-1", "2\r"]]);
+
+      const next = { ...attention, id: "prompt-2" };
+      rerender(<SessionPane {...baseProps} isActive session={makeSession({ status: "blocked", attention: next })} />);
+      expect(pressInTerminal()).toBe(true);
+      expect(answer).toHaveBeenCalledTimes(1);
+
+      vi.advanceTimersByTime(400);
+      rerender(
+        <SessionPane {...baseProps} isActive session={makeSession({ status: "blocked", attention: { ...next } })} />,
+      );
+      vi.advanceTimersByTime(100);
+      await act(async () => void pressInTerminal());
+      expect(answer).toHaveBeenLastCalledWith("prompt-2", "2\r");
+    });
+
+    it("claims a held key's repeats after the prompt has cleared", () => {
+      const { rerender } = render(
+        <SessionPane {...baseProps} isActive session={makeSession({ status: "blocked", attention })} />,
+      );
+      rerender(<SessionPane {...baseProps} isActive session={makeSession({ status: "working" })} />);
+      expect(pressInTerminal({ repeat: true })).toBe(true);
+      expect(pressInTerminal({ repeat: true, code: "KeyB", key: "b" })).toBe(false);
+      expect(pressInTerminal()).toBe(false);
     });
 
     it("leaves the key to the program only when no prompt is showing", () => {
@@ -342,6 +428,7 @@ describe("SessionPane permission card", () => {
       );
       expect(pressInTerminal()).toBe(false);
       rerender(<SessionPane {...baseProps} isActive session={makeSession({ status: "blocked", attention })} />);
+      vi.advanceTimersByTime(500);
       expect(pressInTerminal({ code: "Digit3", key: "3" })).toBe(true);
       expect(answer).not.toHaveBeenCalled();
     });
@@ -349,12 +436,14 @@ describe("SessionPane permission card", () => {
     it("never answers a prompt that was not fully read", () => {
       const partial = { ...attention, complete: false };
       render(<SessionPane {...baseProps} isActive session={makeSession({ status: "blocked", attention: partial })} />);
+      vi.advanceTimersByTime(500);
       expect(pressInTerminal()).toBe(true);
       expect(answer).not.toHaveBeenCalled();
     });
 
     it("claims a held key's repeats without answering again", () => {
       render(<SessionPane {...baseProps} isActive session={makeSession({ status: "blocked", attention })} />);
+      vi.advanceTimersByTime(500);
       expect(pressInTerminal({ repeat: true })).toBe(true);
       expect(answer).not.toHaveBeenCalled();
     });
@@ -368,6 +457,7 @@ describe("SessionPane permission card", () => {
           session={makeSession({ status: "blocked", attention })}
         />,
       );
+      vi.advanceTimersByTime(500);
       expect(pressInTerminal()).toBe(true);
       expect(answer).not.toHaveBeenCalled();
     });

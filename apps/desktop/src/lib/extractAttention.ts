@@ -1,4 +1,5 @@
 import { classifyScreen } from "./classifyScreen";
+import { HIDDEN_CHARACTER } from "./hiddenCharacters";
 import type { SessionAttention } from "./workspaceTypes";
 
 /** What one screen shows of a prompt, before it has an identity (see promptTracker). */
@@ -26,10 +27,30 @@ const BLOCKED_PHRASES = [
 
 const NUMBERED_OPTION = /^[❯>]?\s*(\d+)\.(?!\d)\s*(\S.*)$/;
 const FOOTER_HINT = /^(?:enter|esc|tab|ctrl|shift|[↑?])/i;
+const KNOWN_FOOTER_HINTS = new Set([
+  "enter to select",
+  "enter to confirm",
+  "esc to cancel",
+  "tab to amend",
+  "ctrl+e to explain",
+  "? for shortcuts",
+  "↑/↓ to navigate",
+  "↑↓ to navigate",
+  "arrow keys to navigate",
+  "arrows to navigate",
+  "tab/arrow keys to navigate",
+]);
 
-// Claude's own "text was left out here" marks, and characters that make the
-// text on screen differ from the text that runs (bidi overrides, zero width).
-const HIDDEN_TEXT = /…|\p{Cf}/u;
+// Text that can differ from what runs: Claude's own "left out here" mark, hidden
+// characters, and characters that pass for others. Claude draws its prompts with
+// plain spaces only, so any other space comes from the text it shows.
+const UNRELIABLE_TEXT = [
+  /…/,
+  HIDDEN_CHARACTER,
+  /[^\P{Zs} ]/u,
+  /(?!\p{Script=Latin})\p{L}/u,
+  /[\uff00-\uffef]/,
+];
 
 function stripBoxBorders(line: string): string {
   return line.replace(LEADING_BOX, "").replace(TRAILING_BOX, "");
@@ -65,6 +86,10 @@ function isFooter(text: string): boolean {
   );
 }
 
+function isKnownFooter(text: string): boolean {
+  return text.toLowerCase().split(" · ").every((hint) => KNOWN_FOOTER_HINTS.has(hint));
+}
+
 function toolForLine(text: string): string | undefined {
   const trimmed = text.trim();
   const lower = trimmed.toLowerCase();
@@ -77,6 +102,10 @@ function toolForLine(text: string): string | undefined {
     }
   }
   return undefined;
+}
+
+function isPlainHeading(text: string): boolean {
+  return /^\w+(?: (?:file|command))?$/.test(text.trim());
 }
 
 function withoutTrailingComposer(lines: string[]): string[] {
@@ -129,6 +158,7 @@ function readAnswers(lines: string[], questionIndex: number): Answers {
       continue;
     }
     if (isFooter(text)) {
+      if (!isKnownFooter(text)) complete = false;
       optionsEnded = true;
       continue;
     }
@@ -248,8 +278,12 @@ export function extractAttention(screen: string, wrapped: boolean[] = []): Promp
   const block = trimBlankEnds(rows);
   const tool = block.length > 0 ? toolForLine(block[0]) : undefined;
   const body = withoutCommonIndent(trimBlankEnds(tool ? block.slice(1) : block));
+  const heading = tool && !isPlainHeading(block[0]) ? [block[0].trim()] : [];
+  const command = [...heading, ...body].join("\n");
   const path = tool === "Edit" || tool === "Write" || tool === "Read" ? firstPathToken(body.join("\n")) : undefined;
 
+  // Not the cleaned rows: trimming them also removes some of these characters.
+  const promptText = screen.split("\n").slice(topEdge).join("\n");
   const complete =
     answersComplete &&
     topEdge !== -1 &&
@@ -257,11 +291,11 @@ export function extractAttention(screen: string, wrapped: boolean[] = []): Promp
     body.length > 0 &&
     lines === allLines &&
     !wrapped.slice(topEdge).some(Boolean) &&
-    ![...body, question, ...options].some((text) => HIDDEN_TEXT.test(text));
+    !UNRELIABLE_TEXT.some((pattern) => pattern.test(promptText));
 
   return {
     tool,
-    command: body.length > 0 ? body.join("\n") : undefined,
+    command: command || undefined,
     options,
     summary: buildSummary(tool, path),
     detail: question,

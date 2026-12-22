@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { PromptCapture } from "./extractAttention";
+import { extractAttention, type PromptCapture } from "./extractAttention";
 import { createPromptTracker } from "./promptTracker";
 
 function capture(overrides: Partial<PromptCapture> = {}): PromptCapture {
@@ -53,6 +53,16 @@ describe("createPromptTracker", () => {
     expect(tracker.canAnswer(first!.id)).toBe(false);
   });
 
+  it("gives a new id when only the text next to the tool heading changes", () => {
+    const screen = (heading: string) =>
+      ["─".repeat(20), ` ${heading}`, " npm test", " Do you want to proceed?", " ❯ 1. Yes", "   2. No"].join("\n");
+    const tracker = createPromptTracker();
+    const first = tracker.observe(see(extractAttention(screen("Bash command"))));
+    const second = tracker.observe(see(extractAttention(screen("Bash command (unsandboxed)"))));
+    expect(first?.complete).toBe(true);
+    expect(second?.id).not.toBe(first?.id);
+  });
+
   it("gives an identical prompt a new id once the screen showed something else", () => {
     const tracker = createPromptTracker();
     const first = tracker.observe(see(capture()));
@@ -75,6 +85,13 @@ describe("createPromptTracker", () => {
     expect(tracker.canAnswer(id)).toBe(true);
     tracker.noteInput(input);
     expect(tracker.canAnswer(id)).toBe(false);
+  });
+
+  it.each(["0", "3"])("does not take %j for an answer to a prompt with two options", (input) => {
+    const tracker = createPromptTracker();
+    const { id } = tracker.observe(see(capture()))!;
+    tracker.noteInput(input);
+    expect(tracker.canAnswer(id)).toBe(true);
   });
 
   it("does not take a cursor key for an answer", () => {

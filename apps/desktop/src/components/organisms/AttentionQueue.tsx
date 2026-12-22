@@ -442,7 +442,7 @@ export function AttentionQueue({
                         <TruncatedText value={item.sessionName} className="min-w-0 flex-1 font-mono text-xs font-medium" />
                         {item.tool && <Chip tone="warning">{item.tool}</Chip>}
                         <span className="shrink-0 font-mono text-micro tabular-nums text-subtle-foreground">
-                          {item.promptId ? formatWaiting(item.waitingMs) : "—"}
+                          {item.promptId || item.waitingMs > 0 ? formatWaiting(item.waitingMs) : "—"}
                         </span>
                       </span>
                       <TruncatedText

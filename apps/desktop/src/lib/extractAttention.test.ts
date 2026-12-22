@@ -170,6 +170,45 @@ describe("extractAttention", () => {
     });
   });
 
+  describe("text next to the tool heading", () => {
+    const withHeading = (heading: string, rows = ["   npm test"]) => prompt(rows).replace("Bash command", heading);
+
+    it("shows it above the command", () => {
+      expect(extractAttention(withHeading("Bash command (unsandboxed)"))).toMatchObject({
+        tool: "Bash",
+        command: "Bash command (unsandboxed)\nnpm test",
+        complete: true,
+      });
+    });
+
+    it("does not take it for the path of the file", () => {
+      const attention = extractAttention(withHeading("Edit file (outside /srv/app)", ["   src/a.ts"]));
+      expect(attention?.summary).toBe("Claude wants to edit src/a.ts");
+    });
+
+    it.each([
+      ["a hidden character", withHeading("Bash command \u202e(note)")],
+      ["text that was left out", withHeading("Bash command (note…")],
+      ["no command below it", withHeading("Bash command (unsandboxed)", [])],
+    ])("is incomplete with %s", (_name, screen) => {
+      expect(extractAttention(screen)?.complete).toBe(false);
+    });
+  });
+
+  it.each([
+    "tab to amend · esc to cancel",
+    "enter to confirm · esc to cancel",
+    "Esc to cancel · Tab to amend · ctrl+e to explain",
+  ])("reads a prompt that ends with the footer %j", (footer) => {
+    const screen = prompt(["   ls"], { answers: [" ❯ 1. Yes", "   2. No", "", ` ${footer}`] });
+    expect(extractAttention(screen)).toMatchObject({ options: ["Yes", "No"], complete: true });
+  });
+
+  it("reads a command with accented Latin letters", () => {
+    const command = "git commit -m \"Créer l’accès où ça manque, façon naïve : e\u0301té, Übung, œuvre\"";
+    expect(extractAttention(prompt([`   ${command}`]))).toMatchObject({ command, complete: true });
+  });
+
   describe("an incomplete reading", () => {
     it.each([
       ["the top scrolled off screen", prompt(["   && rm -rf /srv"], { above: [] })],
@@ -179,6 +218,32 @@ describe("extractAttention", () => {
       ["text that Claude left out", prompt(["   ls", "   … +12 lines (ctrl+o to expand)"])],
       ["a character that reorders text", prompt(["   ls \u202egpj.exe"])],
       ["a zero-width character", prompt(["   ls a\u200bb"])],
+      ["a variation selector", prompt(["   ls a\ufe0fb"])],
+      ["a filler that looks like a space", prompt(["   ls a\u3164b"])],
+      ["a no-break space", prompt(["   ls a\u00a0b"])],
+      ["a no-break space at the end of a row", prompt(["   ls a\u00a0"])],
+      ["a line separator at the end of a row", prompt(["   ls a\u2028"])],
+      ["a Cyrillic letter", prompt(["   ls \u0430.txt"])],
+      ["a Greek letter", prompt(["   ls \u03bf.txt"])],
+      ["a mathematical letter", prompt(["   ls \u{1d41a}.txt"])],
+      ["a full-width letter", prompt(["   ls \uff41.txt"])],
+      ["a full-width symbol", prompt(["   ls \uff0fsrv"])],
+      ["a hidden character in an option", prompt(["   ls"], { answers: [" ❯ 1. Yes\u200b", "   2. No"] })],
+      ["a footer with more text", prompt(["   ls"], { answers: [" ❯ 1. Yes", "   2. No", "", " Esc to cancel: more text"] })],
+      [
+        "a known footer with an unknown hint",
+        prompt(["   ls"], { answers: [" ❯ 1. Yes", "   2. No", "", " Esc to cancel · Tab to amend · more text"] }),
+      ],
+      [
+        "a footer with more text right below the options",
+        prompt(["   ls"], { answers: [" ❯ 1. Yes", "   2. No", " Esc to cancel: more text"] }),
+      ],
+      [
+        "a composer below the prompt",
+        prompt(["   ls"], {
+          answers: [...ANSWERS, RULE, "❯ draft", RULE, "enter to select · esc to cancel · ↑/↓ to navigate"],
+        }),
+      ],
       ["an option missing from the list", prompt(["   ls"], { answers: [" ❯ 1. Yes", "   3. No"] })],
       ["options without numbers", prompt(["   ls"], { answers: [" ❯ Yes", "   No"] })],
       ["text after the options", prompt(["   ls"], { answers: [...ANSWERS, " Something else"] })],

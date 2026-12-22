@@ -57,6 +57,7 @@ export function createPromptTracker(previous?: SessionAttention) {
 
     noteInput(data: string) {
       if (!ANSWERING_INPUT.test(data)) return;
+      if (/^\d$/.test(data) && !current?.options[Number(data) - 1]) return;
       answered = true;
       printedSinceAnswer = false;
     },

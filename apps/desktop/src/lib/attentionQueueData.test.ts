@@ -86,15 +86,19 @@ describe("buildAttentionQueueItems", () => {
   });
 
   it.each([
-    ["was never read", undefined],
+    ["was never read", undefined, 0],
     [
-      "belongs to a pane that is no longer mounted",
-      { id: "prompt-1", complete: true, stale: true, tool: "Bash", command: "ls", options: ["Yes", "No"], summary: "Old", capturedAt: 1 },
+      "belongs to a pane that is no longer mounted, but keeps its wait",
+      { id: "prompt-1", complete: true, stale: true, tool: "Bash", command: "ls", options: ["Yes", "No"], summary: "Old", detail: "ls", capturedAt: NOW - 600_000 },
+      600_000,
     ],
-  ])("says that the prompt was not captured when it %s", (_name, attention) => {
+  ])("says that the prompt was not captured when it %s", (_name, attention, waitingMs) => {
     const item = buildAttentionQueueItems([workspace()], { w1: layout(session({ attention })) }, projects, NOW)[0];
-    expect(item).toMatchObject({ summary: "Prompt not captured", waitingMs: 0 });
+    expect(item).toMatchObject({ summary: "Prompt not captured", waitingMs });
     expect(item.promptId).toBeUndefined();
+    expect(item.complete).toBeUndefined();
+    expect(item.tool).toBeUndefined();
+    expect(item.detail).toBeUndefined();
     expect(item.command).toBeUndefined();
     expect(item.options).toBeUndefined();
   });
@@ -113,6 +117,20 @@ describe("buildAttentionQueueItems", () => {
       NOW,
     );
     expect(items.map((i) => i.workspaceName)).toEqual(["old", "young"]);
+  });
+
+  it("sorts a pane that is no longer mounted by its real wait", () => {
+    const prompt = { id: "p", complete: true, summary: "s", options: [] };
+    const items = buildAttentionQueueItems(
+      [workspace({ id: "w1", name: "on screen" }), workspace({ id: "w2", name: "elsewhere" })],
+      {
+        w1: layout(session({ sessionId: "s1", attention: { ...prompt, capturedAt: NOW - 60_000 } })),
+        w2: layout(session({ sessionId: "s2", attention: { ...prompt, stale: true, capturedAt: NOW - 600_000 } })),
+      },
+      projects,
+      NOW,
+    );
+    expect(items.map((i) => i.workspaceName)).toEqual(["elsewhere", "on screen"]);
   });
 
   it("preserves flags and mutes from the session", () => {

@@ -1,4 +1,5 @@
 import type { BrowserGrabPayload, GrabIntent, GrabPriority } from "@atelier/shared";
+import { stripHiddenCharacters } from "@/lib/hiddenCharacters";
 import { toSingleLine } from "@/lib/terminalInput";
 
 const INTENT_LABELS: Record<GrabIntent, string> = {
@@ -15,10 +16,10 @@ const PRIORITY_LABELS: Record<GrabPriority, string> = {
 };
 
 // Every field below except the user's own comment comes from an arbitrary web page.
-// Keeping each on the single line it was placed on, with no control characters and no
-// code fence, stops it from reading as part of the user's own request.
+// Keeping each on the single line it was placed on, with no control or hidden
+// characters and no code fence, stops it from reading as part of the user's own request.
 function sanitizeUntrustedText(text: string): string {
-  return toSingleLine(text).replace(/`{3,}/g, (run) => run.split("").join("​"));
+  return toSingleLine(stripHiddenCharacters(text)).replace(/`{3,}/g, (run) => run.split("").join("​"));
 }
 
 // #207 (Copy) reuses this to format the same single-annotation grab payload,

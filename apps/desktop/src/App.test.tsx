@@ -67,7 +67,7 @@ vi.mock("@dnd-kit/core", async (importOriginal) => {
 // --- Toast + Toaster stubs (exit-toast branching) ---
 const toastApi = vi.hoisted(() => {
   const fn = vi.fn();
-  return { toast: Object.assign(fn, { error: vi.fn(), info: vi.fn() }) };
+  return { toast: Object.assign(fn, { error: vi.fn(), info: vi.fn(), warning: vi.fn() }) };
 });
 vi.mock("sonner", () => ({ toast: toastApi.toast }));
 vi.mock("@/components/ui/sonner", () => ({ Toaster: () => <div /> }));
@@ -461,6 +461,7 @@ beforeEach(() => {
   toastApi.toast.mockReset();
   toastApi.toast.error.mockReset();
   toastApi.toast.info.mockReset();
+  toastApi.toast.warning.mockReset();
   mockStore.openPreviewPane.mockReset();
   mockStore.applyDerivedTitle.mockReset();
   mockStore.updateLiveCwd.mockReset();
@@ -933,6 +934,56 @@ describe("header — needs-you chip", () => {
       undefined,
       expect.stringContaining("taking over a session"),
     );
+  });
+
+  it.each([
+    ["changed", "warning"],
+    ["unavailable", "error"],
+  ] as const)("keeps the row and reports no success when the answer is refused as %s", async (outcome, level) => {
+    mockStore.workspaces = [WORKBENCH];
+    mockStore.activeId = WORKBENCH.id;
+    mockStore.layouts = {
+      [WORKBENCH.id]: {
+        activeSessionId: "s1",
+        root: {
+          id: "r",
+          type: "leaf" as const,
+          session: {
+            sessionId: "s1",
+            kind: "agent" as const,
+            status: "blocked",
+            name: "Claude",
+            attention: {
+              id: "prompt-1",
+              complete: true,
+              tool: "Bash",
+              command: "pnpm test:e2e",
+              options: ["Yes", "No"],
+              summary: "Claude wants to run a Bash command",
+              capturedAt: Date.now(),
+            },
+          },
+        },
+      },
+    };
+    mockStore.blockedSessionCount = 1;
+    const answer = vi.fn(async (): Promise<AnswerOutcome> => outcome);
+    const unregister = registerPromptAnswer("s1", answer);
+    try {
+      renderApp();
+      fireEvent.click(screen.getByRole("button", { name: "1 needs you" }));
+      const queue = screen.getByTestId("attention-queue");
+      await act(async () => {
+        fireEvent.click(within(queue).getByRole("button", { name: /^No/ }));
+      });
+      expect(answer).toHaveBeenCalledExactlyOnceWith("prompt-1", "2\r");
+      expect(toastApi.toast[level]).toHaveBeenCalledOnce();
+      expect(toastApi.toast).not.toHaveBeenCalled();
+      expect(within(queue).getByRole("button", { name: /Blocked.*Claude/ })).toBeInTheDocument();
+      expect(within(queue).getByText("1 of 1")).toBeInTheDocument();
+    } finally {
+      unregister();
+    }
   });
 
   it("shows the captured prompt context in the Attention Queue", () => {
