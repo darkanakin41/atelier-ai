@@ -504,9 +504,11 @@ export function remotePathArg(path: string): string {
 // surface this to the user instead of silently dropping.
 export const ENV_KEY_PATTERN = /^[A-Za-z_][A-Za-z0-9_]*$/;
 
+// TERM is absent: ssh sends its own with the pty request (see set_session_env in pty.rs).
+const REMOTE_TERMINAL_ENV = { COLORTERM: "truecolor", TERM_PROGRAM: "atelier" };
+
 export function remoteEnvExports(env: Record<string, string> | undefined): string {
-  if (!env) return "";
-  return Object.entries(env)
+  return Object.entries({ ...REMOTE_TERMINAL_ENV, ...env })
     .filter(([key]) => ENV_KEY_PATTERN.test(key))
     .map(([key, value]) => `export ${key}='${escapeSingleQuotes(value)}'; `)
     .join("");
