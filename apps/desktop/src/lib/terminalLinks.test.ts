@@ -6,6 +6,7 @@ import {
   computeTerminalLinks,
   computeTerminalFileLinks,
   FILE_LINE_REGEX,
+  embeddedLinkTarget,
   type LineInfo,
   type LineReader,
 } from "./terminalLinks";
@@ -315,5 +316,23 @@ describe("computeTerminalFileLinks", () => {
 describe("FILE_LINE_REGEX", () => {
   it("accepts a plain path and line", () => {
     expect(FILE_LINE_REGEX.test("src/a.ts:7")).toBe(true);
+  });
+});
+
+describe("embeddedLinkTarget", () => {
+  it("keeps an ordinary address as it is", () => {
+    expect(embeddedLinkTarget("https://example.com:8080/a?b=c#d")).toBe("https://example.com:8080/a?b=c#d");
+  });
+
+  it("exposes a lookalike host as punycode", () => {
+    expect(embeddedLinkTarget("https://\u0430pple.com/")).toBe("https://xn--pple-43d.com/");
+  });
+
+  it("drops credentials that pose as the host", () => {
+    expect(embeddedLinkTarget("https://github.com:x@evil.com/")).toBe("https://evil.com/");
+  });
+
+  it("escapes direction-override characters", () => {
+    expect(embeddedLinkTarget("https://example.com/\u202egpj.exe")).toBe("https://example.com/%E2%80%AEgpj.exe");
   });
 });

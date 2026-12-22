@@ -997,6 +997,41 @@ describe("Terminal link provider wiring", () => {
   });
 });
 
+describe("Terminal embedded (OSC 8) links", () => {
+  type Handler = {
+    activate: (e: MouseEvent, uri: string) => void;
+    hover: (e: MouseEvent, uri: string) => void;
+    leave: () => void;
+    allowNonHttpProtocols?: boolean;
+  };
+  const linkHandler = () => h.xtermInstance!.options.linkHandler as Handler;
+
+  it("opens on Ctrl+click only", () => {
+    render(<Terminal {...baseProps} />);
+    linkHandler().activate({ ctrlKey: false, metaKey: false } as MouseEvent, "https://example.com/a");
+    expect(openUrl).not.toHaveBeenCalled();
+    linkHandler().activate({ ctrlKey: true, metaKey: false } as MouseEvent, "https://example.com/a");
+    expect(openUrl).toHaveBeenCalledExactlyOnceWith("https://example.com/a");
+  });
+
+  it("shows the address it opens in the hover tooltip", () => {
+    render(<Terminal {...baseProps} />);
+    act(() => linkHandler().hover({ clientX: 10, clientY: 20 } as MouseEvent, "https://good.com@evil.com/a"));
+    expect(screen.getByRole("tooltip")).toHaveTextContent("https://evil.com/a");
+    expect(screen.getByRole("tooltip")).toHaveTextContent("Ctrl+click to open");
+    linkHandler().activate({ ctrlKey: true, metaKey: false } as MouseEvent, "https://good.com@evil.com/a");
+    expect(openUrl).toHaveBeenCalledExactlyOnceWith("https://evil.com/a");
+
+    act(() => linkHandler().leave());
+    expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
+  });
+
+  it("leaves xterm's http/https filter on", () => {
+    render(<Terminal {...baseProps} />);
+    expect(linkHandler().allowNonHttpProtocols).toBeFalsy();
+  });
+});
+
 describe("Terminal live font size", () => {
   it("applies a changed fontSize to the open terminal and refits", () => {
     const { rerender } = render(<Terminal {...baseProps} fontSize={14} />);

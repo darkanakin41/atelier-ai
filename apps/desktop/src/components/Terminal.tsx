@@ -24,7 +24,7 @@ import { RendererPool } from "@/lib/rendererPool";
 import { TERMINAL_FONT_STACK, DEFAULT_TERMINAL_FONT_SIZE } from "@/lib/terminalThemes";
 import { useResolvedTheme } from "@/lib/useResolvedTheme";
 import { decodeOsc52, formatOsc52ToastMessage } from "@/lib/osc52";
-import { computeTerminalLinks, computeTerminalFileLinks, type LineReader } from "@/lib/terminalLinks";
+import { computeTerminalLinks, computeTerminalFileLinks, embeddedLinkTarget, type LineReader } from "@/lib/terminalLinks";
 import {
   enterCopyMode,
   reduceCopyMode,
@@ -243,6 +243,20 @@ export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
   useEffect(() => {
     if (!containerRef.current) return;
 
+    const openLink = (event: MouseEvent, url: string) => {
+      if (isLinkActivation(event, IS_MAC)) void openUrl(url);
+    };
+    const showLinkTooltip = (event: MouseEvent, url: string) => {
+      const rect = containerRef.current?.getBoundingClientRect();
+      setHoveredLink({
+        url,
+        x: event.clientX - (rect?.left ?? 0),
+        y: event.clientY - (rect?.top ?? 0),
+        width: rect?.width ?? 0,
+      });
+    };
+    const hideLinkTooltip = () => setHoveredLink(null);
+
     const term = new XTerm({
       allowProposedApi: true,
       cursorBlink: true,
@@ -260,6 +274,13 @@ export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
       // ssh's own warnings printed just before it stay recoverable.
       scrollOnEraseInDisplay: true,
       screenReaderMode,
+      // OSC 8 links. xterm drops any that aren't valid http(s) URLs before
+      // calling these, the same schemes URL_REGEX accepts for plain text.
+      linkHandler: {
+        activate: (event, uri) => openLink(event, embeddedLinkTarget(uri)),
+        hover: (event, uri) => showLinkTooltip(event, embeddedLinkTarget(uri)),
+        leave: hideLinkTooltip,
+      },
     });
 
     const fitAddon = new FitAddon();
@@ -287,19 +308,9 @@ export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
         const links = computeTerminalLinks(y - 1, term.cols, getLine).map(({ range, text }) => ({
           range,
           text,
-          activate: (event: MouseEvent) => {
-            if (isLinkActivation(event, IS_MAC)) void openUrl(text);
-          },
-          hover: (event: MouseEvent) => {
-            const rect = containerRef.current?.getBoundingClientRect();
-            setHoveredLink({
-              url: text,
-              x: event.clientX - (rect?.left ?? 0),
-              y: event.clientY - (rect?.top ?? 0),
-              width: rect?.width ?? 0,
-            });
-          },
-          leave: () => setHoveredLink(null),
+          activate: (event: MouseEvent) => openLink(event, text),
+          hover: (event: MouseEvent) => showLinkTooltip(event, text),
+          leave: hideLinkTooltip,
         }));
         const fileLinks =
           workspaceId && !remoteHost
@@ -318,16 +329,8 @@ export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
                     if (!isLinkActivation(event, IS_MAC)) return;
                     useWorkspaces.getState().openFile(workspaceId, { name: basename(resolved), path: resolved });
                   },
-                  hover: (event: MouseEvent) => {
-                    const rect = containerRef.current?.getBoundingClientRect();
-                    setHoveredLink({
-                      url: text,
-                      x: event.clientX - (rect?.left ?? 0),
-                      y: event.clientY - (rect?.top ?? 0),
-                      width: rect?.width ?? 0,
-                    });
-                  },
-                  leave: () => setHoveredLink(null),
+                  hover: (event: MouseEvent) => showLinkTooltip(event, text),
+                  leave: hideLinkTooltip,
                 }];
               })
             : [];
@@ -811,7 +814,7 @@ export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
               : { left: hoveredLink.x }),
           }}
         >
-          <span className="truncate">{hoveredLink.url}</span>
+          <span className="line-clamp-4 break-all">{hoveredLink.url}</span>
           <span className="text-subtle-foreground">{linkOpenHint(IS_MAC)}</span>
         </div>
       )}
