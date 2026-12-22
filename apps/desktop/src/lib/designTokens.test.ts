@@ -54,6 +54,18 @@ describe("chart tokens", () => {
     }
   });
 
+  it.each([":root", ":root.light"])("keeps every %s series hue away from running and needs you", (selector) => {
+    const hue = (block: string, token: string) => Number(new RegExp(`--${token}:\\s*oklch\\(\\S+\\s+\\S+\\s+([\\d.]+)`).exec(block)![1]);
+    // A light theme takes --pulse from its own green, which shares the default's hue.
+    const status = [hue(blockOf(":root"), "pulse"), hue(blockOf(selector), "signal-amber")];
+    for (let i = 1; i <= 5; i++) {
+      for (const s of status) {
+        const apart = Math.abs(hue(blockOf(selector), `chart-${i}`) - s);
+        expect(Math.min(apart, 360 - apart), `--chart-${i}`).toBeGreaterThanOrEqual(40);
+      }
+    }
+  });
+
   it("registers a Tailwind color alias for every series", () => {
     const theme = blockOf("@theme inline");
     for (let i = 1; i <= 5; i++) {
