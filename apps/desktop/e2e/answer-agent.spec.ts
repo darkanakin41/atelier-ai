@@ -41,6 +41,8 @@ test("the queue shows the whole command and answers with the agent's own options
   await expect(detail.locator("pre")).toHaveText("rm -rf /");
   expect(await answers(page)).toEqual([]);
 
+  // D does nothing for 500 ms after one prompt replaces another.
+  await page.waitForTimeout(600);
   await page.keyboard.press("d");
   await expect.poll(() => answers(page)).toEqual(["3\r"]);
 });

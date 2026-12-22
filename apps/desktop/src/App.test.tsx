@@ -2723,6 +2723,27 @@ describe("navbar — Settings and version buttons", () => {
       stop();
     });
 
+    it("opens on the oldest request when its snooze ran out since the last tick", async () => {
+      const now = vi.spyOn(Date, "now").mockReturnValue(1_000_000);
+      try {
+        const { answers, stop } = watchAnswers("a", "b");
+        useAttentionSnooze.setState({ snoozedUntil: { "a:a": 1_001_000 }, snoozedCapturedAt: { "a:a": 1000 } });
+        mockStore.workspaces = ["a", "b"].map((id) => ({ ...WORKBENCH, id, name: id }));
+        mockStore.activeId = "a";
+        mockStore.blockedSessionCount = 2;
+        setBlocked("a", "b");
+        renderApp();
+        now.mockReturnValue(1_002_000);
+        fireEvent.click(screen.getByRole("button", { name: "2 need you" }));
+        await press("d");
+        expect(answers.a).toHaveBeenCalledOnce();
+        expect(answers.b).not.toHaveBeenCalled();
+        stop();
+      } finally {
+        now.mockRestore();
+      }
+    });
+
     it("goes back to the row above after the last one is answered", async () => {
       const { answers, stop } = watchAnswers("a", "b", "c");
       const show = openQueue("a", "b", "c");

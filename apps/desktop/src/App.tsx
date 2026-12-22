@@ -439,9 +439,11 @@ function App() {
     setMainView({ kind: "usage" });
   }, [setMainView]);
   const openAttentionQueue = useCallback(() => {
-    selectAttentionItem(0);
+    // A snooze can have run out since the last tick: start from the top of the new list.
+    setAttentionClock(Date.now());
+    setAttentionSelection(null);
     setMainView({ kind: "attention" });
-  }, [selectAttentionItem, setMainView]);
+  }, [setMainView]);
   const openAttentionQueueAt = useCallback(
     (workspaceId: string, sessionId: string) => {
       const index = attentionItems.findIndex((item) => item.workspaceId === workspaceId && item.sessionId === sessionId);

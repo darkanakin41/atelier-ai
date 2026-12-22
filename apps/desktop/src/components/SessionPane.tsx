@@ -8,7 +8,7 @@ import { cn } from "@/lib/utils";
 import { ATTENTION_BUTTON_CLASSES } from "@/lib/attentionButtonClasses";
 import { copyText } from "@/lib/terminalClipboard";
 import { answerPrompt } from "@/lib/terminalBufferRegistry";
-import { attentionAnswers, optionKeystroke, PROMPT_KEYS_DELAY_MS } from "@/lib/attentionApproval";
+import { attentionAnswers, hasTimeToRead, optionKeystroke } from "@/lib/attentionApproval";
 import { scrollUnread } from "@/lib/scrollUnread";
 import { toastAnswerRefused } from "@/lib/toastAnswerRefused";
 import { attentionOptionFromEvent, withShortcut } from "@/lib/shortcuts";
@@ -309,18 +309,13 @@ export const SessionPane = memo(function SessionPane({
     [promptId, session.sessionId],
   );
 
-  // A key that does not answer is still claimed, and so are the repeats of a claimed
-  // key once its prompt is gone: the program would get ESC and a digit, and ESC can
-  // cancel its next prompt.
-  const claimedKeyRef = useRef<string | null>(null);
+  // A key that does not answer is still claimed: the program would get ESC and a
+  // digit, and ESC can cancel its prompt. Terminal claims the repeats that follow.
   const answerAttentionFromKey = (event: KeyboardEvent): boolean => {
     const optionNumber = attentionOptionFromEvent(event);
-    if (optionNumber === null) return false;
-    if (attention) claimedKeyRef.current = event.code;
-    else if (!event.repeat) claimedKeyRef.current = null;
-    if (event.repeat) return claimedKeyRef.current === event.code;
-    if (!attention) return false;
-    const readable = performance.now() - promptShownAtRef.current >= PROMPT_KEYS_DELAY_MS;
+    if (optionNumber === null || !attention) return false;
+    if (event.repeat) return true;
+    const readable = hasTimeToRead(promptShownAtRef.current);
     if (readable && optionNumber <= attentionOptions.length) void answerOption(optionKeystroke(optionNumber - 1));
     return true;
   };

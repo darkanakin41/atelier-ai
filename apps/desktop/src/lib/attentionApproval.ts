@@ -10,9 +10,14 @@ const ALLOW_OPTION = /^(?:yes|allow|always allow|approve)\b/i;
 const DENY_OPTION = /^(?:no|deny)\b/i;
 const MAX_OPTIONS = 3;
 
-/** How long a prompt shows before a single key can answer it, so that a press
+/** How long a prompt shows before one key or click can answer it, so that a press
  * meant for the prompt before it does not. */
-export const PROMPT_KEYS_DELAY_MS = 500;
+const PROMPT_READ_DELAY_MS = 500;
+
+/** `shownAt`: the `performance.now()` at which the prompt appeared. */
+export function hasTimeToRead(shownAt: number): boolean {
+  return performance.now() - shownAt >= PROMPT_READ_DELAY_MS;
+}
 
 /** What picks option `index` (from 0) in a numbered prompt. */
 export function optionKeystroke(index: number): string {

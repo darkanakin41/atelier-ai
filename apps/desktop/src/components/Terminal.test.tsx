@@ -1417,6 +1417,31 @@ describe("Terminal copy mode and digit-row shortcuts", () => {
   });
 });
 
+describe("Terminal keys claimed by a shortcut", () => {
+  const ALT_1 = { altKey: true, key: "1", code: "Digit1" };
+
+  it.each([
+    ["the shortcut no longer applies", ALT_1],
+    ["its modifier is released first", { ...ALT_1, altKey: false }],
+  ])("keeps the repeats from the program when %s", (_, held) => {
+    const onShortcut = vi.fn(() => false).mockReturnValueOnce(true);
+    render(<Terminal {...baseProps} onShortcut={onShortcut} />);
+    expect(pressKey(ALT_1).handled).toBe(false);
+    const { handled, preventDefault } = pressKey({ ...held, repeat: true });
+    expect(handled).toBe(false);
+    expect(preventDefault).toHaveBeenCalled();
+    expect(pressKey({ key: "b", code: "KeyB", repeat: true }).handled).toBe(true);
+  });
+
+  it("gives the key back once it is pressed again", () => {
+    const onShortcut = vi.fn(() => false).mockReturnValueOnce(true);
+    render(<Terminal {...baseProps} onShortcut={onShortcut} />);
+    pressKey(ALT_1);
+    expect(pressKey(ALT_1).handled).toBe(true);
+    expect(pressKey({ ...ALT_1, repeat: true }).handled).toBe(true);
+  });
+});
+
 describe("Terminal clipboard shortcuts", () => {
   it("Ctrl+Shift+C copies the selection without reaching the PTY", () => {
     h.writeText.mockResolvedValue(undefined);

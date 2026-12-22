@@ -34,7 +34,7 @@ import {
   type AttentionQueueItem,
   type AttentionQueueStats,
 } from "@/lib/attentionQueue";
-import { attentionAnswers, type AttentionAnswer, PROMPT_KEYS_DELAY_MS } from "@/lib/attentionApproval";
+import { attentionAnswers, hasTimeToRead, type AttentionAnswer } from "@/lib/attentionApproval";
 import { scrollUnread } from "@/lib/scrollUnread";
 
 type Props = {
@@ -144,6 +144,8 @@ export function AttentionQueue({
 
   const send = async (answer: AttentionAnswer) => {
     if (!active || !promptId || !onAnswer) return;
+    // An approval has its own confirmation instead.
+    if (answer.kind === "deny" && !hasTimeToRead(promptShownAtRef.current)) return;
     setPendingApproval(null);
     if (await onAnswer(active, answer)) setDecided((previous) => new Set(previous).add(promptId));
   };
@@ -184,7 +186,9 @@ export function AttentionQueue({
         target?.tagName === "INPUT" ||
         target?.tagName === "TEXTAREA" ||
         target?.tagName === "SELECT" ||
-        target?.isContentEditable
+        target?.isContentEditable ||
+        // An open menu or dialog has the keyboard, and lets its letter keys through.
+        target?.closest('[role="menu"], [role="listbox"], [role="dialog"], [role="alertdialog"]')
       ) {
         return;
       }
@@ -250,7 +254,7 @@ export function AttentionQueue({
           break;
         case "deny":
           event.preventDefault();
-          if (denial && performance.now() - promptShownAtRef.current >= PROMPT_KEYS_DELAY_MS) void send(denial);
+          if (denial) void send(denial);
           break;
         case "flag":
           if (active && onFlag) {
@@ -294,7 +298,8 @@ export function AttentionQueue({
   const decideActions: AttentionActionDescriptor[] = active
     ? [
         ...answers.map((answer) => ({
-          key: answer.keystroke,
+          // A new button for each prompt, so that focus never stays on the next one's.
+          key: `${promptId}:${answer.keystroke}`,
           label: answer.label,
           hint: answer === allow ? "A" : answer === denial ? "D" : undefined,
           meta: formatKeystroke(answer.keystroke),

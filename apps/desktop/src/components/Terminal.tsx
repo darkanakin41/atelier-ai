@@ -471,6 +471,7 @@ export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
       term.select(col, row, length);
     };
 
+    let claimedCode: string | null = null;
     term.attachCustomKeyEventHandler((e) => {
       if (e.type !== "keydown") return true;
 
@@ -552,7 +553,17 @@ export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
         }
         return true;
       }
-      if (consumeAppShortcut(e, onShortcutRef.current)) return false;
+      if (consumeAppShortcut(e, onShortcutRef.current)) {
+        claimedCode = e.code;
+        return false;
+      }
+      // Its repeats stay claimed when the shortcut no longer applies or its modifier
+      // is released first: the program would get a stray digit, or ESC and a digit.
+      if (e.repeat && e.code === claimedCode) {
+        e.preventDefault();
+        return false;
+      }
+      claimedCode = null;
       return true;
     });
 

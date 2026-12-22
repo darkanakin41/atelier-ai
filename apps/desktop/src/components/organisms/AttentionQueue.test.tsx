@@ -4,6 +4,8 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { AttentionQueue } from "./AttentionQueue";
 import type { AttentionQueueItem } from "@/lib/attentionQueue";
+import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 
 function item(overrides: Partial<AttentionQueueItem> = {}): AttentionQueueItem {
   return {
@@ -489,6 +491,82 @@ describe("AttentionQueue", () => {
 
     await userEvent.click(screen.getByRole("button", { name: "Close attention queue" }));
     expect(onClose).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([
+    [
+      "menu",
+      <DropdownMenu key="menu" defaultOpen>
+        <DropdownMenuTrigger>Workspace</DropdownMenuTrigger>
+        <DropdownMenuContent>
+          <DropdownMenuItem>Add terminal</DropdownMenuItem>
+          <DropdownMenuItem>Delete</DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>,
+    ],
+    [
+      "dialog",
+      <Dialog key="dialog" open>
+        <DialogContent aria-describedby={undefined}>
+          <DialogTitle>Quit?</DialogTitle>
+        </DialogContent>
+      </Dialog>,
+    ],
+  ])("leaves the keys to an open %s", async (role, overlay) => {
+    const onAnswer = vi.fn(async () => true);
+    const onClose = vi.fn();
+    render(
+      <>
+        <AttentionQueue items={ITEMS} selectedIndex={0} onSelect={noop} onOpen={noop} onClose={onClose} onAnswer={onAnswer} />
+        {overlay}
+      </>,
+    );
+    await waitFor(() => expect(screen.getByRole(role)).toContainElement(document.activeElement as HTMLElement));
+    await userEvent.keyboard("d");
+    await userEvent.keyboard("a{Enter}");
+    expect(onAnswer).not.toHaveBeenCalled();
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  describe("the deny button", () => {
+    const answered: string[] = [];
+    function Queue() {
+      const [items, setItems] = useState(["p1", "p2", "p3"].map((id) => item({ sessionId: id, options: ["Yes", "No"] })));
+      const answer = async (target: AttentionQueueItem) => {
+        answered.push(target.sessionId);
+        setItems((current) => current.filter((other) => other !== target));
+        return true;
+      };
+      return <AttentionQueue items={items} selectedIndex={0} onSelect={noop} onOpen={noop} onClose={noop} onAnswer={answer} />;
+    }
+    const denyButton = () => screen.getByRole("button", { name: /^No/ });
+
+    afterEach(() => {
+      vi.restoreAllMocks();
+      answered.length = 0;
+    });
+
+    it("denies one prompt per double click", async () => {
+      const clock = vi.spyOn(performance, "now").mockReturnValue(10_000);
+      render(<Queue />);
+      await userEvent.click(denyButton());
+      clock.mockReturnValue(10_499);
+      await userEvent.click(denyButton());
+      expect(answered).toEqual(["p1"]);
+      clock.mockReturnValue(10_500);
+      await userEvent.click(denyButton());
+      expect(answered).toEqual(["p1", "p2"]);
+    });
+
+    it("does not keep focus on the next prompt", async () => {
+      const clock = vi.spyOn(performance, "now").mockReturnValue(10_000);
+      render(<Queue />);
+      await userEvent.click(denyButton());
+      expect(denyButton()).not.toHaveFocus();
+      clock.mockReturnValue(20_000);
+      await userEvent.keyboard("{Enter}");
+      expect(answered).toEqual(["p1"]);
+    });
   });
 
   it("ignores shortcuts while typing in an input", async () => {
