@@ -1023,6 +1023,18 @@ describe("Terminal link provider wiring", () => {
     expect(screen.getByText(path)).toHaveClass("line-clamp-4");
   });
 
+  it("shows the host a plain-text link goes to, whole and on its own", () => {
+    render(<Terminal {...baseProps} />);
+    const host = `https://${"sub.".repeat(20)}example.com`;
+    const text = `${host.replace("https://", "https://user@")}/path`;
+    h.getLine.mockImplementation((i: number) => (i === 0 ? { translateToString: () => text, isWrapped: false } : null));
+    const callback = vi.fn();
+    h.provideLinks!(1, callback);
+    act(() => (callback.mock.calls[0][0] as Link[])[0].hover({ clientX: 10, clientY: 20 } as MouseEvent));
+    expect(screen.getByText(host).className).not.toMatch(/line-clamp|truncate/);
+    expect(screen.getByText("/path")).toBeInTheDocument();
+  });
+
   it("shows a file reference as it is written", () => {
     h.getLine.mockImplementation((i: number) =>
       i === 0 ? { translateToString: () => "see src/a.ts:42 now", isWrapped: false } : null,

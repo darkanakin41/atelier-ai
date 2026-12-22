@@ -251,6 +251,11 @@ describe("extractAttention", () => {
       expect(extractAttention(screen)?.complete).toBe(false);
     });
 
+    it("ignores the same characters in the output above the prompt", () => {
+      const above = ["● Read 3 files…", "  \u0430\u00a0\uff41\u200b", RULE];
+      expect(extractAttention(prompt(["   ls"], { above }))?.complete).toBe(true);
+    });
+
     it("reports a prompt that the terminal folded, but not folded output above it", () => {
       const screen = prompt(["   ls"]);
       const wrappedAt = (row: number) => screen.split("\n").map((_, i) => i === row);
