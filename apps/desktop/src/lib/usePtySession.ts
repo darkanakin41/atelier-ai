@@ -2,8 +2,10 @@ import { useEffect } from "react";
 import type { RefObject } from "react";
 import type { Terminal as XTerm } from "@xterm/xterm";
 import { invoke } from "@tauri-apps/api/core";
+import { toast } from "sonner";
 import { AGENTS, type AgentId } from "./agents";
 import tauriTransport from "./SessionManager";
+import { isParseError, parseError } from "./error";
 import { base64ToBytes as fromBase64 } from "./dataUrlBase64";
 import { classifyScreen, type ScreenStatus } from "./classifyScreen";
 import { extractAttention } from "./extractAttention";
@@ -504,8 +506,14 @@ export function usePtySession(
             });
             confirmedIntegrations.add(integrationKey);
             deterministic = true;
-          } catch {
+          } catch (e) {
             deterministic = false; // falls back to a generic minimal status (or classifyScreen for Claude)
+            if (isParseError(e)) {
+              toast.error("Couldn't add the status hooks. The settings file was left unchanged.", {
+                id: integrationKey,
+                description: parseError(e),
+              });
+            }
           }
           if (disposed) return;
         }

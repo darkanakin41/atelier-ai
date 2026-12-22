@@ -10,8 +10,12 @@ function hasErrorCode(e: unknown, code: string): boolean {
   return e !== null && typeof e === "object" && (e as { code?: unknown }).code === code;
 }
 
-export function isBinaryFileError(e: unknown): boolean {
+export function isParseError(e: unknown): boolean {
   return hasErrorCode(e, "parse_error");
+}
+
+export function isBinaryFileError(e: unknown): boolean {
+  return isParseError(e);
 }
 
 export function isNotFoundError(e: unknown): boolean {

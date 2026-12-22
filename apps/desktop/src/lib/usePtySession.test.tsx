@@ -103,6 +103,8 @@ vi.mock("./sessionTitleTransport", () => ({
 
 const mockInvoke = vi.hoisted(() => vi.fn());
 vi.mock("@tauri-apps/api/core", () => ({ invoke: mockInvoke }));
+const mockToastError = vi.hoisted(() => vi.fn());
+vi.mock("sonner", () => ({ toast: { error: mockToastError } }));
 
 // remoteBackgroundShellDetector.ts (#447) subscribes via the real
 // subscribeById, which calls the real @tauri-apps/api/event listen — mock it
@@ -1860,6 +1862,20 @@ describe("usePtySession", () => {
       expect(mockStatus.startLocal).toHaveBeenCalled();
       act(() => { dispatchStatusEvent("s2", "blocked"); });
       expect(onEvent).toHaveBeenCalledWith("blocked");
+    });
+
+    it("tells the user when the agent's settings file can't be parsed, and still starts the session", async () => {
+      const message = "/home/u/.claude/settings.json is not valid JSON: trailing comma at line 3 column 1";
+      mockInvoke.mockRejectedValueOnce({ code: "parse_error", message }).mockResolvedValue(undefined);
+      const ref = { current: makeFakeTerm() };
+      renderHook(() => usePtySession("s1", ref as any, { command: "claude", args: [], agentId: "claude", agentSession: true }));
+      await act(async () => {});
+
+      expect(mockToastError).toHaveBeenCalledWith(
+        expect.stringContaining("left unchanged"),
+        expect.objectContaining({ description: message }),
+      );
+      expect(mockTransport.start).toHaveBeenCalled();
     });
 
     it("passes the remote host when the session is remote", async () => {
