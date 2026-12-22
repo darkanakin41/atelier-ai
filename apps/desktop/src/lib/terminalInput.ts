@@ -36,20 +36,11 @@ export function stripPasteMarkers(text: string): string {
   return text;
 }
 
-function printableLines(text: string): string[] {
+export function toSingleLine(text: string): string {
   return stripPasteMarkers(text)
     .replace(/\t/g, " ")
     .split(/\r\n?|\n/)
-    .map(stripControlChars);
-}
-
-// CR between lines is what a real terminal paste sends.
-export function toBracketedPaste(text: string): string {
-  return `\x1b[200~${printableLines(text).join("\r")}\x1b[201~`;
-}
-
-export function toSingleLine(text: string): string {
-  return printableLines(text)
+    .map(stripControlChars)
     .filter((line) => line.trim())
     .join(" ");
 }

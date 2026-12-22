@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { renderHook, act } from "@testing-library/react";
 import { collectLeaves, findLeaf, makeLeaf } from "@/lib/paneTree";
-import { ptyIdFor, type PaneNode, type LeafNode, type SplitNode, type Session } from "@/lib/workspaceTypes";
+import { ptyIdFor, type PaneNode, type LeafNode, type SplitNode, type Session, type SessionAttention } from "@/lib/workspaceTypes";
 import { useRecentFiles } from "./recentFiles";
 import { useSettings } from "./settings";
 import * as backgroundShellDetector from "@/lib/backgroundShellDetector";
@@ -2032,6 +2032,61 @@ describe("tree layout actions", () => {
     const before = useWorkspaces.getState().layouts;
     useWorkspaces.getState().setSessionScheduled("no-such-workspace", sid, true);
     expect(useWorkspaces.getState().layouts).toBe(before);
+  });
+
+  describe("setSessionAttention", () => {
+    const prompt: SessionAttention = {
+      id: "prompt-1",
+      tool: "Bash",
+      command: "ls",
+      options: ["Yes", "No"],
+      summary: "Claude wants to run a Bash command",
+      detail: "Do you want to proceed?",
+      complete: true,
+      stale: false,
+      capturedAt: 1,
+    };
+
+    function seedPrompt() {
+      const id = seedActiveWorkspace();
+      useWorkspaces.getState().addSession(id);
+      const sid = leavesOf(id)[0].session.sessionId;
+      const set = (attention: SessionAttention | undefined) =>
+        useWorkspaces.getState().setSessionAttention(id, sid, attention);
+      set(prompt);
+      return { set, stored: () => leavesOf(id)[0].session.attention };
+    }
+
+    it.each<Partial<SessionAttention>>([
+      { id: "prompt-2" },
+      { complete: false },
+      { stale: true },
+      { tool: "Read" },
+      { command: "pwd" },
+      { summary: "Claude needs your input" },
+      { detail: "Would you like to proceed?" },
+      { options: ["Yes", "No", "Never"] },
+      { options: ["Yes", "Never"] },
+    ])("replaces a prompt that differs only by %o", (change) => {
+      const { set, stored } = seedPrompt();
+      const next = { ...prompt, ...change };
+      set(next);
+      expect(stored()).toBe(next);
+    });
+
+    it("does not update the store for an identical prompt", () => {
+      const { set, stored } = seedPrompt();
+      const before = useWorkspaces.getState().layouts;
+      set({ ...prompt, options: [...prompt.options] });
+      expect(useWorkspaces.getState().layouts).toBe(before);
+      expect(stored()).toBe(prompt);
+    });
+
+    it("clears the prompt", () => {
+      const { set, stored } = seedPrompt();
+      set(undefined);
+      expect(stored()).toBeUndefined();
+    });
   });
 
   it("applySessionEvent drives status through the reducer", () => {

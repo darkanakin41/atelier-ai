@@ -14,7 +14,6 @@ import {
   quotePathForShell,
   extractDroppedFilePath,
   stripControlChars,
-  toBracketedPaste,
   toSingleLine,
 } from "./terminalInput";
 
@@ -197,26 +196,19 @@ describe("stripControlChars", () => {
   });
 });
 
-describe("toBracketedPaste", () => {
-  it("wraps multi-line text in a single paste, with no trailing Enter", () => {
-    expect(toBracketedPaste("one\ntwo\r\nthree")).toBe("\x1b[200~one\rtwo\rthree\x1b[201~");
+describe("toSingleLine", () => {
+  it("joins lines with spaces, drops blank ones and strips controls", () => {
+    expect(toSingleLine("one\r\n\n  \ntwo\x1b\x9b\rthree")).toBe("one two three");
   });
 
-  it("keeps an embedded end marker from closing the paste early", () => {
+  it("leaves no control character from a paste marker, whole or split", () => {
     for (const marker of ["\x1b[201~", "\x1b[20\x1b[201~1~", "\x1b\x00[201~", "\x9b201~"]) {
-      const body = toBracketedPaste(`a${marker}b`).slice("\x1b[200~".length, -"\x1b[201~".length);
-      expect(body).not.toMatch(/[\x00-\x1f\x7f-\x9f]/);
+      expect(toSingleLine(`a${marker}b`)).not.toMatch(/[\x00-\x1f\x7f-\x9f]/);
     }
   });
 
   it("turns tabs into spaces rather than joining words", () => {
-    expect(toBracketedPaste("a\tb")).toBe("\x1b[200~a b\x1b[201~");
-  });
-});
-
-describe("toSingleLine", () => {
-  it("joins lines with spaces, drops blank ones and strips controls", () => {
-    expect(toSingleLine("one\r\n\n  \ntwo\x1b\x9b\rthree")).toBe("one two three");
+    expect(toSingleLine("a\tb")).toBe("a b");
   });
 });
 

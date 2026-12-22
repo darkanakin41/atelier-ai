@@ -1,5 +1,4 @@
 import type { AgentTarget } from "@/lib/paneTree";
-import { registerTerminalInput } from "@/lib/terminalBufferRegistry";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { screen, fireEvent, waitFor, act } from "@testing-library/react";
 import { renderWithTooltip as render } from "@/test/renderWithProviders";
@@ -358,22 +357,7 @@ describe("PreviewPaneBody", () => {
       await waitFor(() => expect(screen.queryByText(/Grabbed element/)).not.toBeInTheDocument());
     });
 
-    it("writes a single bracketed paste to a pane that accepts one", async () => {
-      const unregister = registerTerminalInput("agent-1", vi.fn(), () => true);
-      mockUseAgentTarget.mockReturnValue(AGENT);
-      render(<PreviewPaneBody {...baseProps} />);
-      armAndSelect();
-
-      fireEvent.click(screen.getByRole("button", { name: /^attach to/i }));
-
-      await waitFor(() => expect(ptyWriteCalls()).toHaveLength(1));
-      unregister();
-      const data: string = ptyWriteCalls()[0][1].data;
-      expect(data).toMatch(/^\x1b\[200~[^\x1b]*\x1b\[201~$/);
-      expect(data).toContain("\r");
-    });
-
-    it("writes no line break to a pane that does not accept a bracketed paste", async () => {
+    it("writes the grabbed text as one line", async () => {
       mockUseAgentTarget.mockReturnValue(AGENT);
       render(<PreviewPaneBody {...baseProps} />);
       armAndSelect();

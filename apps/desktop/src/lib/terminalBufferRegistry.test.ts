@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { acceptsBracketedPaste, answerPrompt, readTerminalTranscript, registerPromptAnswer, registerTerminalBuffer, registerTerminalInput, sendTerminalInput } from "./terminalBufferRegistry";
+import { answerPrompt, readTerminalTranscript, registerPromptAnswer, registerPromptGuard, registerTerminalBuffer, registerTerminalInput, sendTerminalInput, writeUnlessPrompt } from "./terminalBufferRegistry";
 
 describe("terminalBufferRegistry", () => {
   it("reads from a registered buffer and caches it", () => {
@@ -33,7 +33,6 @@ describe("terminal input registry", () => {
   it("sends to a registered writer and reports delivery", () => {
     const writer = vi.fn();
     const dispose = registerTerminalInput("s1", writer);
-    expect(acceptsBracketedPaste("s1")).toBe(false);
     expect(sendTerminalInput("s1", "1\r")).toBe(true);
     expect(writer).toHaveBeenCalledWith("1\r");
     dispose();
@@ -49,16 +48,6 @@ describe("terminal input registry", () => {
     expect(second).toHaveBeenCalledWith("x");
     disposeSecond();
   });
-
-  it("reports whether the mounted terminal is in bracketed paste mode", () => {
-    let pasteMode = false;
-    const dispose = registerTerminalInput("s1", vi.fn(), () => pasteMode);
-    expect(acceptsBracketedPaste("s1")).toBe(false);
-    pasteMode = true;
-    expect(acceptsBracketedPaste("s1")).toBe(true);
-    dispose();
-    expect(acceptsBracketedPaste("s1")).toBe(false);
-  });
 });
 
 describe("prompt answer registry", () => {
@@ -69,5 +58,26 @@ describe("prompt answer registry", () => {
     expect(answerer).toHaveBeenCalledWith("prompt-1", "1\r");
     dispose();
     expect(await answerPrompt("s1", "prompt-1", "1\r")).toBe("unavailable");
+  });
+});
+
+describe("prompt guard registry", () => {
+  it("hands the write to the mounted pane, and writes nothing without one", async () => {
+    const write = vi.fn(async () => {});
+    const guard = vi.fn(async () => "prompt" as const);
+    const dispose = registerPromptGuard("s1", guard);
+    expect(await writeUnlessPrompt("s1", write)).toBe("prompt");
+    expect(guard).toHaveBeenCalledWith(write);
+    dispose();
+    expect(await writeUnlessPrompt("s1", write)).toBe("unavailable");
+    expect(write).not.toHaveBeenCalled();
+  });
+
+  it("does not delete a newer guard when an older one unregisters", async () => {
+    const first = registerPromptGuard("s1", async () => "prompt");
+    const second = registerPromptGuard("s1", async () => "sent");
+    first();
+    expect(await writeUnlessPrompt("s1", async () => {})).toBe("sent");
+    second();
   });
 });

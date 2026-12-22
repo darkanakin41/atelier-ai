@@ -25,7 +25,7 @@ import {
   type FileDiff,
 } from "@/lib/gitDiff";
 import { DiffPanel } from "@/components/organisms/DiffPanel";
-import { collectLeaves, findLeafByPtyId } from "@/lib/paneTree";
+import { collectLeaves, findInputTarget } from "@/lib/paneTree";
 import { FileExplorer } from "@/components/organisms/FileExplorer";
 import { GitPanel } from "@/components/organisms/GitPanel";
 import { ErrorBoundary } from "@/components/atoms/ErrorBoundary";
@@ -520,22 +520,20 @@ export function WorkspacePanel({
   // that pane's xterm instance.
   const handleInsertIntoTerminal = (path: string) => {
     const state = useWorkspaces.getState();
-    const layout = state.layouts[workspaceId];
     // `activeSessionId` tracks whichever pane is focused, including a file or
     // log viewer with no PTY at all — `lastFocusedTerminalPane` is the store's
     // own answer to "which pane would actually receive typed input", but it's
     // in-memory only and isn't re-seeded for a terminal pane restored alongside a non-terminal active
     // one — so a workspace just reopened with, say, a file pane focused
     // falls back to whichever terminal-kind leaf the layout still has.
-    const ptyId = state.lastFocusedTerminalPane[workspaceId];
-    const sessionId =
-      (ptyId && layout ? findLeafByPtyId({ [workspaceId]: layout }, ptyId)?.sessionId : undefined) ??
-      (layout?.root ? collectLeaves(layout.root).find((l) => TERMINAL_PANE_KINDS.has(l.session.kind))?.session.sessionId : undefined);
-    if (!sessionId) {
+    const target = findInputTarget(state.layouts[workspaceId], state.lastFocusedTerminalPane[workspaceId], (s) =>
+      TERMINAL_PANE_KINDS.has(s.kind),
+    );
+    if (!target) {
       toast.error("No terminal to insert into");
       return;
     }
-    window.dispatchEvent(new CustomEvent(`insert-text:${sessionId}`, { detail: quotePathForShell(path) }));
+    window.dispatchEvent(new CustomEvent(`insert-text:${target.sessionId}`, { detail: quotePathForShell(path) }));
   };
 
   const agentTarget = useAgentTarget(workspaceId);

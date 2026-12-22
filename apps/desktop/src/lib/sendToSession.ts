@@ -1,9 +1,11 @@
 import { writePtyAwaited } from "@/lib/SessionManager";
-import { acceptsBracketedPaste, sendTerminalInput } from "@/lib/terminalBufferRegistry";
-import { toBracketedPaste, toSingleLine } from "@/lib/terminalInput";
+import { sendTerminalInput, writeUnlessPrompt } from "@/lib/terminalBufferRegistry";
+import { toSingleLine } from "@/lib/terminalInput";
 import { ptyIdFor, type Session } from "@/lib/workspaceTypes";
-import { findLeaf, findLeafByPtyId } from "@/lib/paneTree";
+import { findSessionByPtyId } from "@/lib/paneTree";
 import { useWorkspaces } from "@/store/workspaces";
+
+const WAITING_FOR_ANSWER = "This agent is waiting for your answer. Answer it, then send again.";
 
 // Types into a session: through its mounted terminal when there is one, else
 // straight to its PTY, so a pane in a background workspace still receives it.
@@ -11,16 +13,17 @@ export function sendToSession(session: Pick<Session, "sessionId" | "epoch">, dat
   return sendTerminalInput(session.sessionId, data) ? Promise.resolve() : writePtyAwaited(ptyIdFor(session), data);
 }
 
-// Inserts text without submitting it, for text Atelier composes itself. A pane
-// not in bracketed paste mode may be a plain shell (a remote agent pane drops
-// back to one when its agent exits), where each line break would run a command.
-// A permission prompt would swallow the text, or take part of it as an answer.
+// Inserts text without submitting it, for text Atelier composes itself. It can
+// hold text from a web page or a repository, and the pane may have dropped back to
+// a shell, where a line break runs a command: so it is always one line.
 export async function pasteIntoSession(session: Pick<Session, "sessionId" | "epoch">, text: string): Promise<void> {
   const ptyId = ptyIdFor(session);
-  const { layouts } = useWorkspaces.getState();
-  const owner = findLeafByPtyId(layouts, ptyId);
-  const status = owner && findLeaf(layouts[owner.workspaceId].root, owner.sessionId)?.session.status;
-  if (status === "blocked") throw new Error("This agent is waiting for your answer. Answer it, then send again.");
-  const data = acceptsBracketedPaste(session.sessionId) ? toBracketedPaste(text) : toSingleLine(text);
-  return writePtyAwaited(ptyId, data);
+  const write = async () => {
+    const status = findSessionByPtyId(useWorkspaces.getState().layouts, ptyId)?.status;
+    if (status === "blocked") throw new Error(WAITING_FOR_ANSWER);
+    await writePtyAwaited(ptyId, toSingleLine(text));
+  };
+  const outcome = await writeUnlessPrompt(session.sessionId, write);
+  if (outcome === "prompt") throw new Error(WAITING_FOR_ANSWER);
+  if (outcome === "unavailable") await write();
 }

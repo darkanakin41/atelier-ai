@@ -1,7 +1,7 @@
 import { StrictMode } from "react";
 import { renderHook, act } from "@testing-library/react";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { answerPrompt } from "./terminalBufferRegistry";
+import { answerPrompt, writeUnlessPrompt } from "./terminalBufferRegistry";
 import type { SessionAttention } from "./workspaceTypes";
 // Real (unmocked) — usePtySession no longer processes the raw hook-driven
 // status-event stream itself; it subscribes to this module's already-
@@ -136,6 +136,7 @@ function makeFakeTerm() {
   const onDataCbs: ((data: string) => void)[] = [];
   const onResizeCbs: ((size: { rows: number; cols: number }) => void)[] = [];
   let screenLines: string[] = [];
+  let wrappedRows: number[] = [];
   // xterm's write() parses on a later tick than the call: the bytes only reach
   // the parser (and its completion callback) after the caller has moved on.
   // That deferral is the whole replay-query leak — an answer to a query in the
@@ -164,14 +165,14 @@ function makeFakeTerm() {
     buffer: {
       active: {
         baseY: 0,
-        getLine: (i: number) => ({ translateToString: () => screenLines[i] ?? "" }),
+        getLine: (i: number) => ({ translateToString: () => screenLines[i] ?? "", isWrapped: wrappedRows.includes(i) }),
       },
     },
     onData: vi.fn((cb) => { onDataCbs.push(cb); return { dispose: vi.fn() }; }),
     onResize: vi.fn((cb) => { onResizeCbs.push(cb); return { dispose: vi.fn() }; }),
     _fireData: (d: string) => onDataCbs.forEach((cb) => cb(d)),
     _fireResize: (r: number, c: number) => onResizeCbs.forEach((cb) => cb({ rows: r, cols: c })),
-    _setScreen: (text: string) => { screenLines = text.split("\n"); term.rows = screenLines.length; },
+    _setScreen: (text: string, wrapped: number[] = []) => { screenLines = text.split("\n"); wrappedRows = wrapped; term.rows = screenLines.length; },
     _onParse: (fn: () => void) => { onParse = fn; },
     _holdWrites: () => { holdParse = true; },
     _releaseWrites: () => { holdParse = false; heldParses.splice(0).forEach((run) => run()); },
@@ -1258,6 +1259,31 @@ describe("usePtySession", () => {
       expect(await answerPrompt("s1", shown.id, "1\r")).toBe("changed");
     });
 
+    it("does not answer a prompt that a resize folded", async () => {
+      const { term } = await mount();
+      await show(term, bash("ls"));
+      const shown = captured()!;
+      mockTransport.write.mockClear();
+      const commandRow = bash("ls").split("\n").indexOf("   ls");
+      act(() => { term._setScreen(bash("ls"), [commandRow]); capturedDataHandler?.(BYTES); });
+
+      expect(await answerPrompt("s1", shown.id, "1\r")).toBe("changed");
+      expect(mockTransport.write).not.toHaveBeenCalled();
+      expect(captured()).toMatchObject({ command: "ls", complete: false });
+    });
+
+    it("keeps the prompt's identity when only the width of the pane moved its line breaks", async () => {
+      const { term } = await mount();
+      await show(term, bash("ls -la"));
+      const shown = captured()!;
+      term.cols = 40;
+      await show(term, bash("ls\n   -la"));
+      expect(captured()!.id).toBe(shown.id);
+
+      await show(term, bash("ls -la"));
+      expect(captured()!.id).not.toBe(shown.id);
+    });
+
     it("captures the next prompt of a pane with hooks that never left 'blocked'", async () => {
       const { term } = await mount({ hooks: true });
       await show(term, bash("ls"));
@@ -1300,6 +1326,65 @@ describe("usePtySession", () => {
 
       expect(captured()).toEqual({ ...shown, stale: true });
       expect(await answerPrompt("s1", shown.id, "1\r")).toBe("unavailable");
+    });
+  });
+
+  describe("guarding composed text", () => {
+    const PROMPT = `${"─".repeat(40)}\n Bash command\n\n   ls\n\n Do you want to proceed?\n ❯ 1. Yes\n   2. No`;
+
+    async function mount(agentId: "claude" | "codex" = "claude") {
+      const term = makeFakeTerm();
+      const view = renderHook(() =>
+        usePtySession("s1:0", { current: term } as any, {
+          agentId, agentSession: true, command: "pwsh", args: [], workspaceId: "ws-1", sessionId: "s1",
+        }),
+      );
+      await act(async () => {});
+      return { term, ...view };
+    }
+
+    it("writes while the pane shows no prompt", async () => {
+      const { term } = await mount();
+      term._setScreen(IDLE_COMPOSER);
+      const write = vi.fn(async () => {});
+      expect(await writeUnlessPrompt("s1", write)).toBe("sent");
+      expect(write).toHaveBeenCalledOnce();
+    });
+
+    it("does not write over a prompt that was received but not drawn yet", async () => {
+      const { term } = await mount();
+      term._setScreen(IDLE_COMPOSER);
+      term._holdWrites();
+      act(() => { capturedDataHandler?.(BYTES); });
+      const write = vi.fn(async () => {});
+      const outcome = writeUnlessPrompt("s1", write);
+      term._setScreen(PROMPT);
+      term._releaseWrites();
+      expect(await outcome).toBe("prompt");
+      expect(write).not.toHaveBeenCalled();
+    });
+
+    it("does not read the screen of an agent whose prompts it does not know", async () => {
+      const { term } = await mount("codex");
+      term._setScreen(PROMPT);
+      expect(await writeUnlessPrompt("s1", async () => {})).toBe("sent");
+    });
+
+    it("passes on a failed write", async () => {
+      await mount();
+      await expect(writeUnlessPrompt("s1", () => Promise.reject(new Error("gone")))).rejects.toThrow("gone");
+    });
+
+    it("writes nothing itself once the pane is gone", async () => {
+      const { term, unmount } = await mount();
+      const write = vi.fn(async () => {});
+      term._holdWrites();
+      const outcome = writeUnlessPrompt("s1", write);
+      unmount();
+      term._releaseWrites();
+      expect(await outcome).toBe("unavailable");
+      expect(await writeUnlessPrompt("s1", write)).toBe("unavailable");
+      expect(write).not.toHaveBeenCalled();
     });
   });
 

@@ -23,10 +23,9 @@ import {
 } from "./remoteBackgroundShellDetector";
 import { isHoverMouseReport } from "./mouseReports";
 import { createPromptTracker } from "./promptTracker";
-import { registerPromptAnswer, type AnswerOutcome } from "./terminalBufferRegistry";
+import { registerPromptAnswer, registerPromptGuard, type AnswerOutcome, type GuardedWriteOutcome } from "./terminalBufferRegistry";
 import { useWorkspaces } from "@/store/workspaces";
-import { findLeaf, findLeafByPtyId } from "./paneTree";
-import type { Session } from "./workspaceTypes";
+import { findSessionByPtyId } from "./paneTree";
 
 // Reclassify shortly after output settles. The screen itself reports whether
 // the agent is still working (interrupt chrome / spinner / "still running"), so
@@ -100,19 +99,6 @@ type Options = {
   onShellReady?: () => void;
 };
 
-// The session that still owns `ptyId` in some workspace's layout. When cleanup
-// finds one, this pane is unmounting only because its workspace became inactive (App.tsx
-// no longer mounts inactive workspaces' pane trees), not because the session
-// was actually closed/reset/removed. Closing, resetting (bumps epoch), and
-// removing a workspace all drop the leaf from `layouts` immediately, so this
-// check distinguishes "just backgrounded" (keep the Rust PTY alive) from
-// "really gone" (kill it) without any extra prop plumbing.
-function findSessionByPtyId(ptyId: string): Session | undefined {
-  const { layouts } = useWorkspaces.getState();
-  const found = findLeafByPtyId(layouts, ptyId);
-  return found && findLeaf(layouts[found.workspaceId].root, found.sessionId)?.session;
-}
-
 type Screen = { text: string; wrapped: boolean[] };
 
 function readScreen(term: XTerm): Screen {
@@ -162,6 +148,7 @@ export function usePtySession(
     let unStatus: (() => void) | undefined;
     let unTitle: (() => void) | undefined;
     let unregisterAnswer: (() => void) | undefined;
+    let unregisterGuard: (() => void) | undefined;
 
     (async () => {
       // Yield one microtask so React StrictMode's synchronous effect cleanup
@@ -233,7 +220,9 @@ export function usePtySession(
         }
       };
 
-      const promptTracker = createPromptTracker(findSessionByPtyId(ptySessionId)?.attention);
+      const promptTracker = createPromptTracker(
+        findSessionByPtyId(useWorkspaces.getState().layouts, ptySessionId)?.attention,
+      );
 
       // The blocked prompt's own details live only in the rendered buffer, so
       // capture them at the same moment the screen classifies as blocked and
@@ -248,18 +237,26 @@ export function usePtySession(
           .setSessionAttention(workspaceId, sessionId, promptTracker.observe({ capture, cols: term.cols }));
       };
 
-      // The check and the write share one tick, after everything already
-      // received has been drawn, so no other prompt can slip in between them.
+      // `act` checks the screen and writes in one tick, after everything already
+      // received has been drawn. A prompt still on its way here is not seen.
+      const withDrawnScreen = <T>(act: (screen: Screen) => T | Promise<T>) =>
+        new Promise<T | "unavailable">((resolve) => {
+          term.write("", () => resolve(disposed || !ptyReady ? "unavailable" : act(readScreen(term))));
+        });
+
       const answerPrompt = (promptId: string, keystroke: string) =>
-        new Promise<AnswerOutcome>((resolve) => {
-          term.write("", () => {
-            if (disposed || !ptyReady) return resolve("unavailable");
-            const screen = readScreen(term);
-            syncAttention(classifyScreen(screen.text), screen);
-            if (!promptTracker.canAnswer(promptId)) return resolve("changed");
-            term.input(keystroke);
-            resolve("sent");
-          });
+        withDrawnScreen<AnswerOutcome>((screen) => {
+          syncAttention(classifyScreen(screen.text), screen);
+          if (!promptTracker.canAnswer(promptId)) return "changed";
+          term.input(keystroke);
+          return "sent";
+        });
+
+      const guardPrompt = (write: () => Promise<void>) =>
+        withDrawnScreen<GuardedWriteOutcome>(async ({ text }) => {
+          if (isClaudeAgentSession && classifyScreen(text) === "blocked") return "prompt";
+          await write();
+          return "sent";
         });
 
       // Shared by both classify functions: the mount-time seed tick (armed
@@ -510,7 +507,10 @@ export function usePtySession(
         }
       });
 
-      if (options.sessionId) unregisterAnswer = registerPromptAnswer(options.sessionId, answerPrompt);
+      if (options.sessionId) {
+        unregisterAnswer = registerPromptAnswer(options.sessionId, answerPrompt);
+        unregisterGuard = registerPromptGuard(options.sessionId, guardPrompt);
+      }
 
       // Everything the channel delivered while the replay parsed is live, and
       // belongs after that prefix: delivered through the normal onData path (so
@@ -722,6 +722,7 @@ export function usePtySession(
       unStatus?.();
       unTitle?.();
       unregisterAnswer?.();
+      unregisterGuard?.();
       sessionTitleTransport.stop(ptySessionId);
       // Only stop the status watcher (and kill the Rust PTY, below) when this
       // session is really gone (closed, reset, or its workspace removed) — a
@@ -729,7 +730,9 @@ export function usePtySession(
       // must leave the child process AND its status watcher running, so
       // globalStatusListener keeps receiving status transitions for it. See
       // shouldStopStatusWatcher's tests for the exact regression this guards.
-      const session = findSessionByPtyId(ptySessionId);
+      // Closing or resetting a session, or removing its workspace, drops the leaf
+      // from `layouts` at once, so a leaf still there means "only backgrounded".
+      const session = findSessionByPtyId(useWorkspaces.getState().layouts, ptySessionId);
       const stillMounted = !!session;
       if (options.workspaceId && session?.attention) {
         useWorkspaces

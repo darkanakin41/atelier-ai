@@ -23,15 +23,11 @@ export function readTerminalTranscript(sessionId: string, maxLines = 40): string
 type TerminalWriter = (text: string) => void;
 
 const writers = new Map<string, TerminalWriter>();
-const pasteModes = new Map<string, () => boolean>();
 
-export function registerTerminalInput(sessionId: string, writer: TerminalWriter, isPasteMode: () => boolean = () => false): () => void {
+export function registerTerminalInput(sessionId: string, writer: TerminalWriter): () => void {
   writers.set(sessionId, writer);
-  pasteModes.set(sessionId, isPasteMode);
   return () => {
-    if (writers.get(sessionId) !== writer) return;
-    writers.delete(sessionId);
-    pasteModes.delete(sessionId);
+    if (writers.get(sessionId) === writer) writers.delete(sessionId);
   };
 }
 
@@ -40,10 +36,6 @@ export function sendTerminalInput(sessionId: string, text: string): boolean {
   if (!writer) return false;
   writer(text);
   return true;
-}
-
-export function acceptsBracketedPaste(sessionId: string): boolean {
-  return pasteModes.get(sessionId)?.() ?? false;
 }
 
 export type AnswerOutcome = "sent" | "changed" | "unavailable";
@@ -61,4 +53,21 @@ export function registerPromptAnswer(sessionId: string, answerer: PromptAnswerer
 /** Types `keystroke` only if the pane still shows the prompt `promptId`. */
 export function answerPrompt(sessionId: string, promptId: string, keystroke: string): Promise<AnswerOutcome> {
   return answerers.get(sessionId)?.(promptId, keystroke) ?? Promise.resolve("unavailable");
+}
+
+export type GuardedWriteOutcome = "sent" | "prompt" | "unavailable";
+type PromptGuard = (write: () => Promise<void>) => Promise<GuardedWriteOutcome>;
+
+const promptGuards = new Map<string, PromptGuard>();
+
+export function registerPromptGuard(sessionId: string, guard: PromptGuard): () => void {
+  promptGuards.set(sessionId, guard);
+  return () => {
+    if (promptGuards.get(sessionId) === guard) promptGuards.delete(sessionId);
+  };
+}
+
+/** Runs `write` only if the pane is mounted and shows no prompt. */
+export function writeUnlessPrompt(sessionId: string, write: () => Promise<void>): Promise<GuardedWriteOutcome> {
+  return promptGuards.get(sessionId)?.(write) ?? Promise.resolve("unavailable");
 }
