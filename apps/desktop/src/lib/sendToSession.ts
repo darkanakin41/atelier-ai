@@ -18,6 +18,7 @@ export function sendToSession(session: Pick<Session, "sessionId" | "epoch">, dat
 // a shell, where a line break runs a command: so it is always one line. Always
 // marked as a paste too, since some agents take single letters as answers: xterm can
 // lose track of the pane's paste mode, and bash and zsh accept the marks without it.
+// Some other shells (dash, PowerShell) garble or drop the line, but run nothing.
 export async function pasteIntoSession(session: Pick<Session, "sessionId" | "epoch">, text: string): Promise<void> {
   const ptyId = ptyIdFor(session);
   const write = async () => {

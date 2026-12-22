@@ -365,7 +365,7 @@ describe("PreviewPaneBody", () => {
       fireEvent.click(screen.getByRole("button", { name: /^attach to/i }));
 
       await waitFor(() => expect(ptyWriteCalls()).toHaveLength(1));
-      expect(ptyWriteCalls()[0][1].data).not.toMatch(/[\x00-\x1f\x7f-\x9f]/);
+      expect(ptyWriteCalls()[0][1].data).toMatch(/^\x1b\[200~[^\x00-\x1f\x7f-\x9f]+\x1b\[201~$/);
     });
 
     it("enables Attach once a pane becomes focused after being disabled with none focused (#328)", async () => {
