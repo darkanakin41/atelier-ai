@@ -5,6 +5,18 @@ export type TauriMockSeed = {
   folderPath?: string;
 };
 
+/** The most recently started PTY: what the app wrote to it, and a way to print on its screen. */
+export type MockPty = {
+  writes: string[];
+  emit: (text: string) => void;
+};
+
+declare global {
+  interface Window {
+    __mockPty: MockPty;
+  }
+}
+
 /**
  * Installs a fake Tauri runtime on `window` so the desktop app — which talks to
  * the OS exclusively through `@tauri-apps/api` invoke calls — can boot and be
@@ -56,6 +68,14 @@ export async function installTauriMock(page: Page, seed: TauriMockSeed = {}): Pr
       return (path && storeDataByPath.get(path)) || new Map();
     }
 
+    const pty: MockPty = {
+      writes: [],
+      emit: () => {
+        throw new Error("no pty has started");
+      },
+    };
+    window.__mockPty = pty;
+
     function handle(cmd: string, payload: Record<string, unknown>): unknown {
       switch (cmd) {
         case "plugin:store|load":
@@ -100,6 +120,19 @@ export async function installTauriMock(page: Page, seed: TauriMockSeed = {}): Pr
 
         case "plugin:dialog|open":
           return seedArg.folderPath ?? null;
+
+        case "pty_start": {
+          const channel = payload.onData as { id: number };
+          let index = 0;
+          pty.emit = (text) => {
+            const message = Array.from(new TextEncoder().encode(text));
+            callbacks[channel.id]({ index: index++, message });
+          };
+          return null;
+        }
+        case "pty_write":
+          pty.writes.push(payload.data as string);
+          return null;
 
         case "read_ssh_hosts":
           return [];

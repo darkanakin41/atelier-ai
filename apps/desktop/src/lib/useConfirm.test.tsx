@@ -1,7 +1,8 @@
 import { useState } from "react";
 import { describe, it, expect, vi } from "vitest";
-import { render, screen, fireEvent, act } from "@testing-library/react";
-import { useConfirm } from "./useConfirm";
+import { render, screen, fireEvent, act, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { useConfirm, type ConfirmOptions } from "./useConfirm";
 
 function Fixture({ onResolve }: { onResolve: (v: boolean) => void }) {
   const { confirm, confirmDialogJsx } = useConfirm();
@@ -125,5 +126,74 @@ describe("useConfirm", () => {
     fireEvent.click(screen.getByRole("button", { name: "Confirm" }));
     await Promise.resolve();
     expect(onResolve2).toHaveBeenCalledWith(true);
+  });
+
+  describe("keyboard focus", () => {
+    let ask: (options: ConfirmOptions) => Promise<boolean>;
+
+    function TerminalFixture({ onKeyDown }: { onKeyDown: () => void }) {
+      const { confirm, confirmDialogJsx } = useConfirm();
+      ask = confirm;
+      return (
+        <>
+          <textarea aria-label="Terminal input" onKeyDown={onKeyDown} />
+          {confirmDialogJsx}
+        </>
+      );
+    }
+
+    async function openOverTerminal(options: ConfirmOptions) {
+      const onTerminalKey = vi.fn();
+      render(<TerminalFixture onKeyDown={onTerminalKey} />);
+      const terminal = screen.getByLabelText("Terminal input");
+      terminal.focus();
+      let answer!: Promise<boolean>;
+      act(() => { answer = ask(options); });
+      await screen.findByRole("alertdialog");
+      return { onTerminalKey, terminal, answer };
+    }
+
+    it.each([true, false])("starts on the safe button (destructive: %s)", async (destructive) => {
+      await openOverTerminal({ title: "Close running session?", destructive });
+      expect(screen.getByRole("button", { name: "Cancel" })).toHaveFocus();
+    });
+
+    it.each(["{Enter}", "{Escape}"])("answers %s itself and gives focus back", async (key) => {
+      const { onTerminalKey, terminal, answer } = await openOverTerminal({
+        title: "Close running session?",
+        destructive: true,
+      });
+
+      await userEvent.keyboard(key);
+
+      expect(await answer).toBe(false);
+      expect(onTerminalKey).not.toHaveBeenCalled();
+      await waitFor(() => expect(terminal).toHaveFocus());
+    });
+
+    it("gives focus back after confirming", async () => {
+      const { onTerminalKey, terminal, answer } = await openOverTerminal({ title: "Discard?" });
+
+      await userEvent.tab();
+      await userEvent.keyboard("{Enter}");
+
+      expect(await answer).toBe(true);
+      expect(onTerminalKey).not.toHaveBeenCalled();
+      await waitFor(() => expect(terminal).toHaveFocus());
+    });
+
+    it("leaves focus where the confirmed action put it", async () => {
+      const { terminal, answer } = await openOverTerminal({ title: "Discard?" });
+      const elsewhere = document.body.appendChild(document.createElement("button"));
+      void answer.then(() => elsewhere.focus());
+
+      await userEvent.click(screen.getByRole("button", { name: "Confirm" }));
+      await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
+      await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
+
+      expect(terminal).not.toHaveFocus();
+      expect(elsewhere).toHaveFocus();
+      elsewhere.remove();
+    });
   });
 });
