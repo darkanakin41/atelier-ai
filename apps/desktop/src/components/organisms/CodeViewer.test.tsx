@@ -22,7 +22,10 @@ vi.mock("@tauri-apps/api/event", () => ({
 }));
 
 const { mockGetHljs } = vi.hoisted(() => ({ mockGetHljs: vi.fn() }));
-vi.mock("@/lib/highlight", () => ({ getHljs: mockGetHljs, highlightExtension: {} }));
+vi.mock("@/lib/highlight", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/highlight")>();
+  return { ...actual, getHljs: mockGetHljs, highlightExtension: {} };
+});
 
 const { mockMarkedParse } = vi.hoisted(() => ({ mockMarkedParse: vi.fn() }));
 // markdown.ts builds its own Marked instance from highlight.ts's and
@@ -81,8 +84,8 @@ import { focusActivePane } from "@/lib/paneFocusRegistry";
 import { findMatches } from "@/lib/codeSearch";
 
 const fakeHljs = {
-  highlight: (code: string) => ({ value: code }),
-  highlightAuto: (code: string) => ({ value: code }),
+  highlight: vi.fn((code: string) => ({ value: code })),
+  highlightAuto: vi.fn((code: string) => ({ value: code })),
 };
 
 const DEFAULT_PROPS = {
@@ -125,6 +128,25 @@ describe("CodeViewer", () => {
     mockInvoke.mockResolvedValue("const x = 1;");
     render(<CodeViewer {...DEFAULT_PROPS} path="/home/user/foo.ts" />);
     await waitFor(() => expect(mockInvoke).toHaveBeenCalledWith("local_read_file", { path: "/home/user/foo.ts" }));
+  });
+
+  it("opens an unknown extension as escaped plain text, without language detection", async () => {
+    fakeHljs.highlight.mockClear();
+    fakeHljs.highlightAuto.mockClear();
+    const line = `<img src=x onerror="alert(1)"> & done`;
+    mockInvoke.mockResolvedValue(line);
+    const { container } = render(<CodeViewer {...DEFAULT_PROPS} filename="server.log" path="/workspace/server.log" />);
+    expect(await screen.findByText(line)).toBeInTheDocument();
+    expect(container.querySelector("img")).toBeNull();
+    expect(fakeHljs.highlight).not.toHaveBeenCalled();
+    expect(fakeHljs.highlightAuto).not.toHaveBeenCalled();
+  });
+
+  it("still highlights a known extension", async () => {
+    fakeHljs.highlight.mockReturnValueOnce({ value: '<span class="hljs-keyword">const</span> x' });
+    mockInvoke.mockResolvedValue("const x");
+    render(<CodeViewer {...DEFAULT_PROPS} />);
+    expect(await screen.findByText("const")).toHaveClass("hljs-keyword");
   });
 
   it("calls remote_read_file when remoteHost is provided", async () => {

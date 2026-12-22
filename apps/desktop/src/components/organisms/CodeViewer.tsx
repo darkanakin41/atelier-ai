@@ -30,8 +30,9 @@ import { registerPaneFocus } from "@/lib/paneFocusRegistry";
 function highlightCode(hljs: Hljs, content: string, filename: string): string {
   const lang = detectLanguage(filename);
   try {
-    if (lang) return hljs.highlight(content, { language: lang }).value;
-    return hljs.highlightAuto(content).value;
+    // No highlightAuto fallback: it runs every registered language over the
+    // whole file on the main thread, which freezes the app on a large log.
+    return lang ? hljs.highlight(content, { language: lang }).value : escapeHtml(content);
   } catch {
     return escapeHtml(content);
   }
