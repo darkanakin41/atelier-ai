@@ -70,7 +70,7 @@ function grabSelectedPayload(overrides: Partial<GrabSelectedPayload> & Pick<Grab
   };
 }
 
-const AGENT: AgentTarget = { sessionId: "agent-1", epoch: undefined, label: "#02" };
+const AGENT: AgentTarget = { sessionId: "agent-1", epoch: undefined, status: "working", label: "#02" };
 
 const {
   mockInvoke,

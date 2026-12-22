@@ -12,7 +12,9 @@ export function sendToSession(session: Pick<Session, "sessionId" | "epoch">, dat
 // Inserts text without submitting it, for text Atelier composes itself. A pane
 // not in bracketed paste mode may be a plain shell (a remote agent pane drops
 // back to one when its agent exits), where each line break would run a command.
-export function pasteIntoSession(session: Pick<Session, "sessionId" | "epoch">, text: string): Promise<void> {
+// A permission prompt would swallow the text, or take part of it as an answer.
+export async function pasteIntoSession(session: Pick<Session, "sessionId" | "epoch" | "status">, text: string): Promise<void> {
+  if (session.status === "blocked") throw new Error("This agent is waiting for your answer. Answer it, then send again.");
   const data = acceptsBracketedPaste(session.sessionId) ? toBracketedPaste(text) : toSingleLine(text);
   return writePtyAwaited(ptyIdFor(session), data);
 }

@@ -139,6 +139,16 @@ function isSafeUrl(url: string): boolean {
   }
 }
 
+// Where an OSC 8 link really goes, in a form safe to show: the parser turns
+// lookalike hosts into punycode and escapes direction overrides, and credentials
+// (`https://github.com@evil.com`) are dropped because they can pose as the host.
+export function embeddedLinkTarget(uri: string): string {
+  const url = new URL(uri);
+  url.username = "";
+  url.password = "";
+  return url.href;
+}
+
 export function computeTerminalLinks(
   anchorIndex: number,
   cols: number,

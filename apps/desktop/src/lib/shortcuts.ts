@@ -217,6 +217,14 @@ export function paneIndexFromEvent(e: KeyEventLike): number | null {
   return m ? Number(m[1]) : null;
 }
 
+// Alt+1…3 answers a permission prompt. Numpad digits are left out: on Windows
+// Alt+numpad types a character by its code.
+export function attentionOptionFromEvent(e: KeyEventLike): number | null {
+  if (!e.altKey || e.ctrlKey || e.shiftKey || e.metaKey) return null;
+  const m = /^Digit([1-3])$/.exec(e.code ?? "");
+  return m ? Number(m[1]) : null;
+}
+
 export function workspaceIndexFromEvent(e: KeyEventLike): number | null {
   if (!e.ctrlKey || e.shiftKey || e.altKey || e.metaKey) return null;
   const m = WORKSPACE_DIGIT_CODE.exec(e.code ?? "") ?? /^([1-9])$/.exec(e.key);

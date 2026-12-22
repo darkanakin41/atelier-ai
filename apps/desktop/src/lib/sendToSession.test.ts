@@ -40,7 +40,7 @@ describe("pasteIntoSession", () => {
   it("writes one bracketed paste when the pane accepts it", async () => {
     acceptsBracketedPaste.mockReturnValue(true);
     writePtyAwaited.mockResolvedValue(undefined);
-    await pasteIntoSession({ sessionId: "s1", epoch: 2 }, "one\ntwo");
+    await pasteIntoSession({ sessionId: "s1", epoch: 2, status: "working" }, "one\ntwo");
     expect(acceptsBracketedPaste).toHaveBeenCalledWith("s1");
     expect(writePtyAwaited.mock.calls).toEqual([["s1:2", "\x1b[200~one\rtwo\x1b[201~"]]);
   });
@@ -48,12 +48,17 @@ describe("pasteIntoSession", () => {
   it("writes a single line when the pane may be a shell without bracketed paste", async () => {
     acceptsBracketedPaste.mockReturnValue(false);
     writePtyAwaited.mockResolvedValue(undefined);
-    await pasteIntoSession({ sessionId: "s1" }, "one\ntwo\n");
+    await pasteIntoSession({ sessionId: "s1", status: "working" }, "one\ntwo\n");
     expect(writePtyAwaited.mock.calls).toEqual([["s1:0", "one two"]]);
   });
 
   it("rejects when the write fails", async () => {
     writePtyAwaited.mockRejectedValue(new Error("gone"));
-    await expect(pasteIntoSession({ sessionId: "s1" }, "x")).rejects.toThrow("gone");
+    await expect(pasteIntoSession({ sessionId: "s1", status: "working" }, "x")).rejects.toThrow("gone");
+  });
+
+  it("sends nothing to an agent that is waiting for an answer", async () => {
+    await expect(pasteIntoSession({ sessionId: "s1", status: "blocked" }, "1")).rejects.toThrow("waiting for your answer");
+    expect(writePtyAwaited).not.toHaveBeenCalled();
   });
 });
