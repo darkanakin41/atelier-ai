@@ -262,4 +262,29 @@ describe("formatGrabPayloadAsMarkdown", () => {
     expect(bulletLines).toHaveLength(2);
     expect(bulletLines.some((line) => line.includes("```"))).toBe(false);
   });
+
+  it("keeps every page-provided field on one line, without control characters", () => {
+    const dirty = "a\r\nb\x1b\x7f\x9bc";
+    const { target } = basePayload();
+    const clean = formatGrabPayloadAsMarkdown(basePayload());
+    const md = formatGrabPayloadAsMarkdown(
+      basePayload({
+        target: {
+          ...target,
+          selector: dirty,
+          accessibility: { role: dirty, accessibleName: dirty },
+          htmlSnippet: dirty,
+          nearbyText: [dirty, dirty],
+          reactComponentName: dirty,
+          reactSourceFile: dirty,
+        },
+        pageContext: { url: dirty, title: dirty },
+      }),
+    );
+    expect(md).not.toMatch(/[\x00-\x09\x0b-\x1f\x7f-\x9f]/);
+    expect(md.split("\n")).toHaveLength(clean.split("\n").length);
+    expect(md).toContain("Element: `a bc`");
+    expect(md).toContain("Page: a bc");
+    expect(md).toContain("Accessible name/role: a bc / a bc");
+  });
 });

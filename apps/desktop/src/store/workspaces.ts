@@ -2,9 +2,7 @@ import { create } from "zustand";
 import { subscribeWithSelector } from "zustand/middleware";
 import { useShallow } from "zustand/react/shallow";
 import { countByStatus, type SessionStatus } from "@/lib/sessionStatus";
-import { sessionLabel } from "@/lib/sessionLabel";
 import { collectLeaves, findAgentTarget, findLeaf } from "@/lib/paneTree";
-import { ptyIdFor } from "@/lib/workspaceTypes";
 import type { State, WorkspaceLayout } from "./workspaceSlices/state";
 import { createWorkspaceSlice } from "./workspaceSlices/workspace.slice";
 import { createSessionSlice } from "./workspaceSlices/session.slice";
@@ -42,28 +40,6 @@ export const useActiveSessionAccountId = () =>
   useWorkspaces((s) => {
     const layout = s.activeId ? s.layouts[s.activeId] : undefined;
     return layout ? findLeaf(layout.root, layout.activeSessionId)?.session.launchOptions?.accountId : undefined;
-  });
-
-// The last-focused terminal-kind pane for a given workspace (see
-// TERMINAL_PANE_KINDS/trackTerminalFocus) — undefined if none has been
-// focused yet, or the tracked pane was closed with no live fallback.
-// Returns the raw string | undefined from state, never a new literal, so
-// it's stable across renders per the project's Zustand selector convention.
-export const useLastFocusedTerminalPane = (workspaceId: string) =>
-  useWorkspaces((s) => s.lastFocusedTerminalPane[workspaceId]);
-
-// The display label (same convention as SessionPane's tab label — a custom
-// name, or the kind/index default) of the last-focused terminal pane, so
-// UI routing feedback to it (grab-mode Attach, #328) can name its actual
-// destination instead of a raw, invisible pty id.
-export const useLastFocusedTerminalPaneLabel = (workspaceId: string): string | undefined =>
-  useWorkspaces((s) => {
-    const ptyId = s.lastFocusedTerminalPane[workspaceId];
-    if (!ptyId) return undefined;
-    const leaves = collectLeaves(s.layouts[workspaceId]?.root ?? null);
-    const index = leaves.findIndex((l) => ptyIdFor(l.session) === ptyId);
-    if (index === -1) return undefined;
-    return sessionLabel(leaves[index].session, index);
   });
 
 export const useAgentTarget = (workspaceId: string) =>

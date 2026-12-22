@@ -842,7 +842,7 @@ describe("GrabConfirmationSheet", () => {
 
   it("states in the footer that Attach inserts into the pane rather than sending it", () => {
     renderSheet();
-    expect(screen.getByText(/inserts this into the focused pane — it is not sent until you submit it there/i)).toBeInTheDocument();
+    expect(screen.getByText(/inserts this into the agent pane — it is not sent until you submit it there/i)).toBeInTheDocument();
   });
 
   describe("Attach target (#328)", () => {
@@ -863,12 +863,12 @@ describe("GrabConfirmationSheet", () => {
     it("disables Attach and shows an inline reason when there is no target pane", () => {
       renderSheet({ attachTargetPtyId: null, attachTargetLabel: null });
       expect(screen.getByRole("button", { name: /attach to ai/i })).toBeDisabled();
-      expect(screen.getByText(/focus a terminal pane first/i)).toBeInTheDocument();
+      expect(screen.getByText(/open an agent pane first/i)).toBeInTheDocument();
     });
 
     it("does not show the inline reason when a target pane is resolved", () => {
       renderSheet({ attachTargetPtyId: "pty-1", attachTargetLabel: "#02" });
-      expect(screen.queryByText(/focus a terminal pane first/i)).not.toBeInTheDocument();
+      expect(screen.queryByText(/open an agent pane first/i)).not.toBeInTheDocument();
     });
 
     it("flashes the target pane on hover and clears it on mouse leave", () => {
@@ -918,7 +918,7 @@ describe("GrabConfirmationSheet", () => {
     });
 
     it("renders the error message when the error prop is set", () => {
-      renderSheet({ error: "No active AI pane to attach to — focus a terminal pane first." });
+      renderSheet({ error: "No active AI pane to attach to — open an agent pane first." });
       expect(screen.getByText(/no active ai pane/i)).toBeInTheDocument();
     });
 

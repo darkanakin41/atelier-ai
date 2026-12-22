@@ -523,9 +523,8 @@ export function WorkspacePanel({
     const layout = state.layouts[workspaceId];
     // `activeSessionId` tracks whichever pane is focused, including a file or
     // log viewer with no PTY at all — `lastFocusedTerminalPane` is the store's
-    // own answer to "which pane would actually receive typed input" (grab
-    // mode uses it for the same reason), but it's in-memory only and isn't
-    // re-seeded for a terminal pane restored alongside a non-terminal active
+    // own answer to "which pane would actually receive typed input", but it's
+    // in-memory only and isn't re-seeded for a terminal pane restored alongside a non-terminal active
     // one — so a workspace just reopened with, say, a file pane focused
     // falls back to whichever terminal-kind leaf the layout still has.
     const ptyId = state.lastFocusedTerminalPane[workspaceId];

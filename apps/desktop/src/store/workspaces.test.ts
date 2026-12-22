@@ -41,8 +41,7 @@ const {
   useActiveWorkspace,
   useActiveLayout,
   useBlockedSessionCount,
-  useLastFocusedTerminalPane,
-  useLastFocusedTerminalPaneLabel,
+  useAgentTarget,
   collectBlockedQueue,
   collectSessionIds,
   findOrCreateProjectByFolder,
@@ -1719,61 +1718,29 @@ describe("tree layout actions", () => {
     });
   });
 
-  describe("useLastFocusedTerminalPane selector", () => {
-    it("returns undefined when nothing has been tracked for the workspace", () => {
-      const { result } = renderHook(() => useLastFocusedTerminalPane("ws-none"));
+  describe("useAgentTarget selector", () => {
+    it("returns undefined for a workspace with no agent pane", () => {
+      const { result } = renderHook(() => useAgentTarget("ws-none"));
       expect(result.current).toBeUndefined();
     });
 
-    it("returns the tracked session id for the workspace", () => {
-      const id = seedActiveWorkspace();
-      useWorkspaces.getState().addSession(id);
-      const agent = leavesOf(id)[0].session.sessionId;
-      const { result } = renderHook(() => useLastFocusedTerminalPane(id));
-      expect(result.current).toBe(ptyIdFor({ sessionId: agent }));
-    });
-
-    it("does not return a new literal on repeated calls with an unchanged value", () => {
-      const id = seedActiveWorkspace();
-      useWorkspaces.getState().addSession(id);
-      const first = useWorkspaces.getState().lastFocusedTerminalPane[id];
-      const second = useWorkspaces.getState().lastFocusedTerminalPane[id];
-      expect(first).toBe(second);
-    });
-  });
-
-  describe("useLastFocusedTerminalPaneLabel selector (#328)", () => {
-    it("returns undefined when nothing has been tracked for the workspace", () => {
-      const { result } = renderHook(() => useLastFocusedTerminalPaneLabel("ws-none"));
-      expect(result.current).toBeUndefined();
-    });
-
-    it("returns the default index-based label for an untitled tracked pane", () => {
-      const id = seedActiveWorkspace();
-      useWorkspaces.getState().addSession(id);
-      const { result } = renderHook(() => useLastFocusedTerminalPaneLabel(id));
-      expect(result.current).toBe("#01");
-    });
-
-    it("returns the custom name once the tracked pane is renamed", () => {
+    it("names the agent pane, even when a shell was focused last", () => {
       const id = seedActiveWorkspace();
       useWorkspaces.getState().addSession(id);
       const sid = leavesOf(id)[0].session.sessionId;
       useWorkspaces.getState().renameSession(id, sid, "build");
-      const { result } = renderHook(() => useLastFocusedTerminalPaneLabel(id));
-      expect(result.current).toBe("build");
+      useWorkspaces.getState().addTerminalSession(id);
+      const { result } = renderHook(() => useAgentTarget(id));
+      expect(result.current).toMatchObject({ sessionId: sid, label: "build" });
     });
 
-    it("returns undefined when the tracked pty id no longer matches any leaf", () => {
+    it("keeps its identity when an unrelated session field changes", () => {
       const id = seedActiveWorkspace();
       useWorkspaces.getState().addSession(id);
-      // Simulates a stale tracked pty id outliving its leaf — not reachable through the
-      // public actions (they keep the tracker in sync), but the selector must not throw.
-      useWorkspaces.setState({
-        lastFocusedTerminalPane: { [id]: "stale-pty-id" },
-      } as unknown as Parameters<typeof useWorkspaces.setState>[0]);
-      const { result } = renderHook(() => useLastFocusedTerminalPaneLabel(id));
-      expect(result.current).toBeUndefined();
+      const { result } = renderHook(() => useAgentTarget(id));
+      const first = result.current;
+      act(() => useWorkspaces.getState().applySessionEvent(id, leavesOf(id)[0].session.sessionId, "blocked"));
+      expect(result.current).toBe(first);
     });
   });
 

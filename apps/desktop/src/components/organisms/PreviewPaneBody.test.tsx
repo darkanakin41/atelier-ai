@@ -1,3 +1,5 @@
+import type { AgentTarget } from "@/lib/paneTree";
+import { registerTerminalInput } from "@/lib/terminalBufferRegistry";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { screen, fireEvent, waitFor, act } from "@testing-library/react";
 import { renderWithTooltip as render } from "@/test/renderWithProviders";
@@ -68,14 +70,15 @@ function grabSelectedPayload(overrides: Partial<GrabSelectedPayload> & Pick<Grab
   };
 }
 
+const AGENT: AgentTarget = { sessionId: "agent-1", epoch: undefined, label: "#02" };
+
 const {
   mockInvoke,
   mockOpenUrl,
   mockSaveDialog,
   mockSubscribeById,
   mockSubscribeByPaneId,
-  mockUseLastFocusedTerminalPane,
-  mockUseLastFocusedTerminalPaneLabel,
+  mockUseAgentTarget,
   mockWriteText,
   mockSettingsState,
 } = vi.hoisted(() => ({
@@ -84,8 +87,7 @@ const {
   mockSaveDialog: vi.fn().mockResolvedValue(null),
   mockSubscribeById: vi.fn((_event: string, _id: string, _onMatch: (p: GrabSelectedPayload) => void) => () => {}),
   mockSubscribeByPaneId: vi.fn((_event: string, _paneId: string, _onMatch: (p: PreviewNavigatedPayload) => void) => () => {}),
-  mockUseLastFocusedTerminalPane: vi.fn(() => undefined as string | undefined),
-  mockUseLastFocusedTerminalPaneLabel: vi.fn(() => undefined as string | undefined),
+  mockUseAgentTarget: vi.fn((_workspaceId: string) => undefined as AgentTarget | undefined),
   mockWriteText: vi.fn().mockResolvedValue(undefined),
   mockSettingsState: { previewBrowserPath: undefined as string | undefined },
 }));
@@ -98,8 +100,7 @@ vi.mock("@/lib/tauriEventSubscription", () => ({
   subscribeByPaneId: mockSubscribeByPaneId,
 }));
 vi.mock("@/store/workspaces", () => ({
-  useLastFocusedTerminalPane: mockUseLastFocusedTerminalPane,
-  useLastFocusedTerminalPaneLabel: mockUseLastFocusedTerminalPaneLabel,
+  useAgentTarget: mockUseAgentTarget,
   useWorkspaces: (sel: (s: { setAttachHoverTarget: () => void }) => unknown) => sel({ setAttachHoverTarget: () => {} }),
 }));
 vi.mock("@/store/settings", () => ({
@@ -136,7 +137,6 @@ const baseProps = {
 beforeEach(() => {
   vi.clearAllMocks();
   mockInvoke.mockResolvedValue(undefined);
-  mockUseLastFocusedTerminalPaneLabel.mockReturnValue(undefined);
   mockSettingsState.previewBrowserPath = undefined;
   // GrabConfirmationSheet's Radix Sheet portals into document.body, outside RTL's
   // per-render container — clear any leftover content between tests.
@@ -340,51 +340,63 @@ describe("PreviewPaneBody", () => {
       emitGrabSelected(grabSelectedPayload({ id: "s1", selector: "div:nth-of-type(2)", htmlSnippet: "<div>hi</div>" }));
     }
 
-    it("writes the formatted markdown into the last-focused pane's PTY input and closes the sheet", async () => {
-      mockUseLastFocusedTerminalPane.mockReturnValue("agent-session-1");
+    it("writes the formatted markdown into the agent pane's PTY input and closes the sheet", async () => {
+      mockUseAgentTarget.mockReturnValue(AGENT);
       render(<PreviewPaneBody {...baseProps} />);
       armAndSelect();
 
-      fireEvent.click(screen.getByRole("button", { name: /attach to ai/i }));
+      fireEvent.click(screen.getByRole("button", { name: /^attach to/i }));
 
       await waitFor(() => expect(ptyWriteCalls()).toHaveLength(1));
       const [, { id, data }] = ptyWriteCalls()[0];
-      expect(id).toBe("agent-session-1");
+      expect(id).toBe("agent-1:0");
       expect(data).toContain("div:nth-of-type(2)");
       expect(data).not.toMatch(/\n$/);
       await waitFor(() => expect(screen.queryByText(/Grabbed element/)).not.toBeInTheDocument());
     });
 
-    it("writes soft newlines, not raw \\n, so the shell/agent can't treat a line break as Enter", async () => {
-      mockUseLastFocusedTerminalPane.mockReturnValue("agent-session-1");
+    it("writes a single bracketed paste to a pane that accepts one", async () => {
+      const unregister = registerTerminalInput("agent-1", vi.fn(), () => true);
+      mockUseAgentTarget.mockReturnValue(AGENT);
       render(<PreviewPaneBody {...baseProps} />);
       armAndSelect();
 
-      fireEvent.click(screen.getByRole("button", { name: /attach to ai/i }));
+      fireEvent.click(screen.getByRole("button", { name: /^attach to/i }));
 
       await waitFor(() => expect(ptyWriteCalls()).toHaveLength(1));
+      unregister();
       const data: string = ptyWriteCalls()[0][1].data;
-      expect(data).not.toContain("\n");
-      expect(data).toContain("\x1b\r");
+      expect(data).toMatch(/^\x1b\[200~[^\x1b]*\x1b\[201~$/);
+      expect(data).toContain("\r");
+    });
+
+    it("writes no line break to a pane that does not accept a bracketed paste", async () => {
+      mockUseAgentTarget.mockReturnValue(AGENT);
+      render(<PreviewPaneBody {...baseProps} />);
+      armAndSelect();
+
+      fireEvent.click(screen.getByRole("button", { name: /^attach to/i }));
+
+      await waitFor(() => expect(ptyWriteCalls()).toHaveLength(1));
+      expect(ptyWriteCalls()[0][1].data).not.toMatch(/[\x00-\x1f\x7f-\x9f]/);
     });
 
     it("enables Attach once a pane becomes focused after being disabled with none focused (#328)", async () => {
-      mockUseLastFocusedTerminalPane.mockReturnValue(undefined);
+      mockUseAgentTarget.mockReturnValue(undefined);
       const { rerender } = render(<PreviewPaneBody {...baseProps} />);
       armAndSelect();
-      expect(screen.getByRole("button", { name: /attach to ai/i })).toBeDisabled();
+      expect(screen.getByRole("button", { name: /^attach to/i })).toBeDisabled();
 
-      mockUseLastFocusedTerminalPane.mockReturnValue("agent-session-1");
+      mockUseAgentTarget.mockReturnValue(AGENT);
       rerender(<PreviewPaneBody {...baseProps} />);
-      expect(screen.getByRole("button", { name: /attach to ai/i })).toBeEnabled();
-      fireEvent.click(screen.getByRole("button", { name: /attach to ai/i }));
+      expect(screen.getByRole("button", { name: /^attach to/i })).toBeEnabled();
+      fireEvent.click(screen.getByRole("button", { name: /^attach to/i }));
 
       await waitFor(() => expect(ptyWriteCalls()).toHaveLength(1));
     });
 
     it("labels Attach with the resolved target pane's name (#328)", () => {
-      mockUseLastFocusedTerminalPane.mockReturnValue("agent-session-1");
-      mockUseLastFocusedTerminalPaneLabel.mockReturnValue("#02");
+      mockUseAgentTarget.mockReturnValue(AGENT);
       render(<PreviewPaneBody {...baseProps} />);
       armAndSelect();
 
@@ -392,23 +404,23 @@ describe("PreviewPaneBody", () => {
     });
 
     it("resolves the last-focused pane by workspaceId, not paneId", () => {
-      mockUseLastFocusedTerminalPane.mockReturnValue("agent-session-1");
+      mockUseAgentTarget.mockReturnValue(AGENT);
       render(<PreviewPaneBody {...baseProps} workspaceId="ws-42" />);
       armAndSelect();
 
-      fireEvent.click(screen.getByRole("button", { name: /attach to ai/i }));
+      fireEvent.click(screen.getByRole("button", { name: /^attach to/i }));
 
-      expect(mockUseLastFocusedTerminalPane).toHaveBeenCalledWith("ws-42");
+      expect(mockUseAgentTarget).toHaveBeenCalledWith("ws-42");
     });
 
     it("disables Attach with an inline reason, rather than failing on click, when no pane is focused (#328)", () => {
-      mockUseLastFocusedTerminalPane.mockReturnValue(undefined);
+      mockUseAgentTarget.mockReturnValue(undefined);
       render(<PreviewPaneBody {...baseProps} />);
       armAndSelect();
 
-      const attachButton = screen.getByRole("button", { name: /attach to ai/i });
+      const attachButton = screen.getByRole("button", { name: /^attach to/i });
       expect(attachButton).toBeDisabled();
-      expect(screen.getByText(/focus a terminal pane first/i)).toBeInTheDocument();
+      expect(screen.getByText(/open an agent pane first/i)).toBeInTheDocument();
 
       fireEvent.click(attachButton);
 
@@ -418,16 +430,16 @@ describe("PreviewPaneBody", () => {
     });
 
     it("surfaces a pty_write failure via the in-sheet error banner instead of silently closing", async () => {
-      mockUseLastFocusedTerminalPane.mockReturnValue("stale-session");
+      mockUseAgentTarget.mockReturnValue(AGENT);
       mockInvoke.mockImplementation((cmd: string) =>
-        cmd === "pty_write" ? Promise.reject({ message: "no pty session: stale-session" }) : Promise.resolve(undefined),
+        cmd === "pty_write" ? Promise.reject({ message: "no pty session: agent-1:0" }) : Promise.resolve(undefined),
       );
       render(<PreviewPaneBody {...baseProps} />);
       armAndSelect();
 
-      fireEvent.click(screen.getByRole("button", { name: /attach to ai/i }));
+      fireEvent.click(screen.getByRole("button", { name: /^attach to/i }));
 
-      await waitFor(() => expect(screen.getByText("no pty session: stale-session")).toBeInTheDocument());
+      await waitFor(() => expect(screen.getByText("no pty session: agent-1:0")).toBeInTheDocument());
       expect(screen.getByText(/Grabbed element/)).toBeInTheDocument();
     });
   });
@@ -456,7 +468,7 @@ describe("PreviewPaneBody", () => {
     }
 
     beforeEach(() => {
-      mockUseLastFocusedTerminalPane.mockReturnValue("agent-session-1");
+      mockUseAgentTarget.mockReturnValue(AGENT);
     });
 
     it("writes the PNG under the workspace's .atelier/screenshots and sends its path into the PTY", async () => {
@@ -464,7 +476,7 @@ describe("PreviewPaneBody", () => {
       render(<PreviewPaneBody {...baseProps} />);
       armAndSelectWithScreenshot();
 
-      fireEvent.click(screen.getByRole("button", { name: /attach to ai/i }));
+      fireEvent.click(screen.getByRole("button", { name: /^attach to/i }));
 
       await waitFor(() => expect(writeCalls("write_atelier_binary_file")).toHaveLength(1));
       const [, args] = writeCalls("write_atelier_binary_file")[0];
@@ -482,7 +494,7 @@ describe("PreviewPaneBody", () => {
       render(<PreviewPaneBody {...baseProps} />);
       armAndSelectWithScreenshot();
 
-      fireEvent.click(screen.getByRole("button", { name: /attach to ai/i }));
+      fireEvent.click(screen.getByRole("button", { name: /^attach to/i }));
 
       await waitFor(() => expect(ptyWriteCalls()).toHaveLength(1));
       expect(ptyWriteCalls()[0][1].data).toContain("Screenshot: .atelier/screenshots/localhost_2026-2.png");
@@ -493,7 +505,7 @@ describe("PreviewPaneBody", () => {
       render(<PreviewPaneBody {...baseProps} remoteHost="build-box" />);
       armAndSelectWithScreenshot();
 
-      fireEvent.click(screen.getByRole("button", { name: /attach to ai/i }));
+      fireEvent.click(screen.getByRole("button", { name: /^attach to/i }));
 
       await waitFor(() => expect(writeCalls("remote_write_atelier_binary_file")).toHaveLength(1));
       expect(writeCalls("write_atelier_binary_file")).toHaveLength(0);
@@ -512,7 +524,7 @@ describe("PreviewPaneBody", () => {
       render(<PreviewPaneBody {...baseProps} />);
       armAndSelectWithScreenshot();
 
-      fireEvent.click(screen.getByRole("button", { name: /attach to ai/i }));
+      fireEvent.click(screen.getByRole("button", { name: /^attach to/i }));
 
       await waitFor(() => expect(screen.getByText("`base64` is not available on build-box")).toBeInTheDocument());
       expect(ptyWriteCalls()).toHaveLength(0);
@@ -524,7 +536,7 @@ describe("PreviewPaneBody", () => {
       fireEvent.click(screen.getByRole("button", { name: /enter grab mode/i }));
       emitGrabSelected(grabSelectedPayload({ id: "s1", selector: "div:nth-of-type(2)", htmlSnippet: "<div>hi</div>" }));
 
-      fireEvent.click(screen.getByRole("button", { name: /attach to ai/i }));
+      fireEvent.click(screen.getByRole("button", { name: /^attach to/i }));
 
       await waitFor(() => expect(ptyWriteCalls()).toHaveLength(1));
       expect(writeCalls("write_atelier_binary_file")).toHaveLength(0);
@@ -573,7 +585,7 @@ describe("PreviewPaneBody", () => {
     });
 
     it("works with zero panes/sessions running — writes to the clipboard without any active-pane check", async () => {
-      mockUseLastFocusedTerminalPane.mockReturnValue(undefined);
+      mockUseAgentTarget.mockReturnValue(undefined);
       render(<PreviewPaneBody {...baseProps} />);
       armAndSelect();
 
@@ -595,7 +607,7 @@ describe("PreviewPaneBody", () => {
     });
 
     it("allows a subsequent Attach after a Copy in the same sheet session", async () => {
-      mockUseLastFocusedTerminalPane.mockReturnValue("agent-session-1");
+      mockUseAgentTarget.mockReturnValue(AGENT);
       render(<PreviewPaneBody {...baseProps} />);
       armAndSelect();
 
@@ -603,10 +615,10 @@ describe("PreviewPaneBody", () => {
       await waitFor(() => expect(mockWriteText).toHaveBeenCalledTimes(1));
       expect(screen.getByText(/Grabbed element/)).toBeInTheDocument();
 
-      fireEvent.click(screen.getByRole("button", { name: /attach to ai/i }));
+      fireEvent.click(screen.getByRole("button", { name: /^attach to/i }));
 
       await waitFor(() => expect(ptyWriteCalls()).toHaveLength(1));
-      expect(ptyWriteCalls()[0][1].id).toBe("agent-session-1");
+      expect(ptyWriteCalls()[0][1].id).toBe("agent-1:0");
       await waitFor(() => expect(screen.queryByText(/Grabbed element/)).not.toBeInTheDocument());
     });
 

@@ -125,7 +125,8 @@ There is no backend service — every store persists locally via `tauri-plugin-s
 | `lib/invokeList.ts` | `invokeList<T>(cmd, args)`: `invoke` for list-returning commands, coercing a `null` reply to `[]` at the IPC boundary. The side-panel loaders (files, diff, git lists) go through it so a null reply can't crash a panel on `.length`. |
 
 Preview-grab markup (Milestone E): after grabbing an element in the preview pane,
-`GrabConfirmationSheet` can annotate the captured crop before it is delivered.
+`GrabConfirmationSheet` can annotate the captured crop before it is delivered. Attach goes
+to the agent session named on its button, through `useAgentTarget` and `pasteIntoSession`.
 `lib/markupShapes.ts` defines the five shapes (rect, arrow, freehand, pin, text), the
 colour/stroke-width palette (`MARKUP_COLORS`, `MARKUP_STROKE_WIDTHS`) both renderers share,
 and the SVG path builder;

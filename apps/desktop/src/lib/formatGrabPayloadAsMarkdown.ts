@@ -1,4 +1,5 @@
 import type { BrowserGrabPayload, GrabIntent, GrabPriority } from "@atelier/shared";
+import { toSingleLine } from "@/lib/terminalInput";
 
 const INTENT_LABELS: Record<GrabIntent, string> = {
   fix: "Fix",
@@ -13,14 +14,11 @@ const PRIORITY_LABELS: Record<GrabPriority, string> = {
   suggestion: "suggestion",
 };
 
-// target.htmlSnippet/nearbyText are page-authored text from an arbitrary, untrusted web
-// page, not the user — a crafted page could embed a literal ``` to break out of the
-// fenced code block below, or embedded newlines to fabricate extra "bulleted" lines, and
-// have the result read as if it were part of the user's own request once this markdown is
-// typed into an agent's input. Collapsing embedded newlines to spaces and escaping any
-// backtick run keeps every untrusted field confined to the single line it was placed on.
+// Every field below except the user's own comment comes from an arbitrary web page.
+// Keeping each on the single line it was placed on, with no control characters and no
+// code fence, stops it from reading as part of the user's own request.
 function sanitizeUntrustedText(text: string): string {
-  return text.replace(/[\r\n]+/g, " ").replace(/`{3,}/g, (run) => run.split("").join("​"));
+  return toSingleLine(text).replace(/`{3,}/g, (run) => run.split("").join("​"));
 }
 
 // #207 (Copy) reuses this to format the same single-annotation grab payload,
@@ -34,17 +32,17 @@ export function formatGrabPayloadAsMarkdown(payload: BrowserGrabPayload, screens
   lines.push(userComment.trim() || "_(no comment provided)_");
   lines.push("");
 
-  lines.push(`Element: \`${target.selector}\``);
+  lines.push(`Element: \`${sanitizeUntrustedText(target.selector)}\``);
   if (target.reactComponentName) {
     const sourceFile = target.reactSourceFile ? ` (${sanitizeUntrustedText(target.reactSourceFile)})` : "";
     lines.push(`Component: ${sanitizeUntrustedText(target.reactComponentName)}${sourceFile}`);
   }
-  lines.push(`Page: ${pageContext.url}`);
+  lines.push(`Page: ${sanitizeUntrustedText(pageContext.url)}`);
   if (pageContext.title) lines.push(`Page title: ${sanitizeUntrustedText(pageContext.title)}`);
 
   if (target.accessibility.role || target.accessibility.accessibleName) {
-    const role = target.accessibility.role ?? "—";
-    const name = target.accessibility.accessibleName ?? "—";
+    const role = sanitizeUntrustedText(target.accessibility.role ?? "—");
+    const name = sanitizeUntrustedText(target.accessibility.accessibleName ?? "—");
     lines.push(`Accessible name/role: ${name} / ${role}`);
   }
 
