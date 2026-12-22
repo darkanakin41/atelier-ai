@@ -70,6 +70,14 @@ const ITEMS: AttentionQueueItem[] = [
 
 const noop = () => {};
 
+it("selects the row it shows when a filter hides the selected one", () => {
+  const onSelect = vi.fn();
+  render(<AttentionQueue items={ITEMS} selectedIndex={0} onSelect={onSelect} onOpen={noop} onClose={noop} />);
+  expect(onSelect).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: /^Edit/ }));
+  expect(onSelect).toHaveBeenCalledExactlyOnceWith(1);
+});
+
 function SelectionHarness({ items }: { items: AttentionQueueItem[] }) {
   const [index, setIndex] = useState(0);
   return <AttentionQueue items={items} selectedIndex={index} onSelect={setIndex} onOpen={noop} onClose={noop} />;

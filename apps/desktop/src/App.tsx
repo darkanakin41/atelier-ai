@@ -68,7 +68,7 @@ import { buildAttentionQueueItems } from "@/lib/attentionQueueData";
 import { buildAttentionHandoffPrompt } from "@/lib/attentionHandoff";
 import { attentionKey, isSnoozeActive, DEFAULT_ATTENTION_SNOOZE_MINUTES, useAttentionSnooze } from "@/store/attentionSnooze";
 import { jumpAndFocusSession } from "@/lib/jumpAndFocusSession";
-import type { AttentionQueueItem } from "@/lib/attentionQueue";
+import { selectedAttentionIndex, type AttentionQueueItem, type AttentionSelection } from "@/lib/attentionQueue";
 import { useWorkspaceGitSummary } from "@/store/workspaceGitSummary";
 import { answerPrompt, readTerminalTranscript } from "@/lib/terminalBufferRegistry";
 import type { AttentionAnswer } from "@/lib/attentionApproval";
@@ -228,7 +228,7 @@ function App() {
 
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [paletteInitialQuery, setPaletteInitialQuery] = useState<string | undefined>(undefined);
-  const [attentionIndex, setAttentionIndex] = useState(0);
+  const [attentionSelection, setAttentionSelection] = useState<AttentionSelection | null>(null);
   const [attentionClock, setAttentionClock] = useState(() => Date.now());
   const snoozedUntil = useAttentionSnooze((s) => s.snoozedUntil);
   const snoozedCapturedAt = useAttentionSnooze((s) => s.snoozedCapturedAt);
@@ -282,6 +282,20 @@ function App() {
     [allAttentionItems, snoozedAttentionKeys],
   );
   const snoozedAttentionCount = snoozedAttentionItems.length;
+  const attentionIndex = selectedAttentionIndex(attentionItems, attentionSelection);
+  const selectAttentionItem = useCallback(
+    (index: number) => {
+      const item = attentionItems[index];
+      setAttentionSelection((current) => {
+        if (!item) return null;
+        const { workspaceId, sessionId } = item;
+        const unchanged =
+          current?.workspaceId === workspaceId && current.sessionId === sessionId && current.index === index;
+        return unchanged ? current : { workspaceId, sessionId, index };
+      });
+    },
+    [attentionItems],
+  );
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [newWorkspaceOpen, setNewWorkspaceOpen] = useState(false);
   const [newWorkspaceContext, setNewWorkspaceContext] = useState<{ projectId?: string; host?: string }>({});
@@ -345,9 +359,8 @@ function App() {
   const [fullscreenSessionId, setFullscreenSessionId] = useState<string | undefined>(undefined);
   const mainView = layout.mainView;
   useEffect(() => {
-    if (mainView.kind !== "attention") return;
-    setAttentionIndex((index) => (index >= attentionItems.length ? Math.max(0, attentionItems.length - 1) : index));
-  }, [attentionItems.length, mainView.kind]);
+    if (mainView.kind === "attention") selectAttentionItem(attentionIndex);
+  }, [attentionIndex, selectAttentionItem, mainView.kind]);
 
   useEffect(() => {
     if (mainView.kind !== "attention") return;
@@ -431,16 +444,16 @@ function App() {
     setMainView({ kind: "usage" });
   }, [setMainView]);
   const openAttentionQueue = useCallback(() => {
-    setAttentionIndex(0);
+    selectAttentionItem(0);
     setMainView({ kind: "attention" });
-  }, [setMainView]);
+  }, [selectAttentionItem, setMainView]);
   const openAttentionQueueAt = useCallback(
     (workspaceId: string, sessionId: string) => {
       const index = attentionItems.findIndex((item) => item.workspaceId === workspaceId && item.sessionId === sessionId);
-      setAttentionIndex(Math.max(0, index));
+      selectAttentionItem(Math.max(0, index));
       setMainView({ kind: "attention" });
     },
-    [attentionItems, setMainView],
+    [attentionItems, selectAttentionItem, setMainView],
   );
   const [addingMachine, setAddingMachine] = useState(false);
   const openMachines = useCallback(() => {
@@ -486,6 +499,8 @@ function App() {
     toast("Handed off to a new pane", { description: `${item.sessionName} · the brief is preloaded.` });
   }, [addSession, handleOpenWorkspace]);
   const answerAttentionItem = useCallback(async (item: AttentionQueueItem, answer: AttentionAnswer) => {
+    const index = attentionItems.findIndex((i) => i.workspaceId === item.workspaceId && i.sessionId === item.sessionId);
+    const next = attentionItems[index + 1] ?? attentionItems[index - 1];
     const outcome = item.promptId
       ? await answerPrompt(item.sessionId, item.promptId, answer.keystroke)
       : "unavailable";
@@ -494,9 +509,14 @@ function App() {
       return false;
     }
     toast("Sent to the pane", { description: `${item.sessionName} · ${answer.label}` });
-    setAttentionIndex((index) => index + 1);
+    // Only if it is still selected: the queue may have moved on by itself already.
+    setAttentionSelection((current) =>
+      next && current?.workspaceId === item.workspaceId && current.sessionId === item.sessionId
+        ? { workspaceId: next.workspaceId, sessionId: next.sessionId, index }
+        : current,
+    );
     return true;
-  }, []);
+  }, [attentionItems]);
   const snoozeAttentionItem = useCallback(
     (item: AttentionQueueItem, minutes = DEFAULT_ATTENTION_SNOOZE_MINUTES) => {
       snoozeAttention(item.workspaceId, item.sessionId, minutes, {
@@ -1224,8 +1244,8 @@ function App() {
                   <div className={MAIN_VIEW_OVERLAY_CLASSNAME}>
                     <AttentionQueue
                       items={attentionItems}
-                      selectedIndex={Math.min(attentionIndex, Math.max(0, attentionItems.length - 1))}
-                      onSelect={setAttentionIndex}
+                      selectedIndex={attentionIndex}
+                      onSelect={selectAttentionItem}
                       onOpen={openAttentionItem}
                       onReview={reviewAttentionItem}
                       onAnswer={answerAttentionItem}

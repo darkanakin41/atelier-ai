@@ -54,6 +54,16 @@ export function nextIndex(current: number, length: number, delta: number): numbe
   return (((start + delta) % length) + length) % length;
 }
 
+export type AttentionSelection = Pick<AttentionQueueItem, "workspaceId" | "sessionId"> & { index: number };
+
+/** Follows the selected session as the queue changes. Once it leaves, the selection
+ * stays at its place in the list. */
+export function selectedAttentionIndex(items: readonly AttentionQueueItem[], selection: AttentionSelection | null): number {
+  if (!selection) return 0;
+  const index = items.findIndex((i) => i.workspaceId === selection.workspaceId && i.sessionId === selection.sessionId);
+  return index >= 0 ? index : Math.max(0, Math.min(selection.index, items.length - 1));
+}
+
 /** Longest-waiting first. Returns a new array; never mutates the caller's. */
 export function sortAttentionItems(items: readonly AttentionQueueItem[]): AttentionQueueItem[] {
   return [...items].sort((a, b) => b.waitingMs - a.waitingMs);

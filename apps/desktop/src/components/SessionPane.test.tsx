@@ -416,10 +416,20 @@ describe("SessionPane permission card", () => {
       const { rerender } = render(
         <SessionPane {...baseProps} isActive session={makeSession({ status: "blocked", attention })} />,
       );
+      expect(pressInTerminal()).toBe(true);
       rerender(<SessionPane {...baseProps} isActive session={makeSession({ status: "working" })} />);
       expect(pressInTerminal({ repeat: true })).toBe(true);
       expect(pressInTerminal({ repeat: true, code: "KeyB", key: "b" })).toBe(false);
       expect(pressInTerminal()).toBe(false);
+    });
+
+    it("leaves a held key to the program until a prompt shows", () => {
+      const { rerender } = render(<SessionPane {...baseProps} isActive session={makeSession({ status: "working" })} />);
+      expect(pressInTerminal()).toBe(false);
+      expect(pressInTerminal({ repeat: true })).toBe(false);
+      rerender(<SessionPane {...baseProps} isActive session={makeSession({ status: "blocked", attention })} />);
+      expect(pressInTerminal({ repeat: true })).toBe(true);
+      expect(answer).not.toHaveBeenCalled();
     });
 
     it("leaves the key to the program only when no prompt is showing", () => {

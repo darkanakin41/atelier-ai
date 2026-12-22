@@ -440,8 +440,8 @@ impl FolderWatch {
 }
 
 // Not async: Tauri runs both commands on the main thread in call order, so a
-// stop always finds the entry of the start before it, even while the thread
-// below is still setting that watcher up. The watcher dies with its last owner.
+// stop always finds the entry of the start before it, even while its
+// thread is still setting that watcher up. The watcher dies with its last owner.
 #[tauri::command]
 pub fn start_git_watch(folder: String, app: AppHandle) {
     let emitter = app.clone();

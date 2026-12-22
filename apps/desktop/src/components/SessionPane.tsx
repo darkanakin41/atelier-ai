@@ -311,12 +311,15 @@ export const SessionPane = memo(function SessionPane({
     [promptId, session.sessionId],
   );
 
-  // A key that does not answer is still claimed, and a held key's repeats even after
-  // the prompt: the program would get ESC and a digit, and ESC can cancel its prompt.
+  // A key that does not answer is still claimed, and so are the repeats of a claimed
+  // key once its prompt is gone: the program would get ESC and a digit, and ESC can
+  // cancel its next prompt.
+  const claimedKeyRef = useRef<string | null>(null);
   const answerAttentionFromKey = (event: KeyboardEvent): boolean => {
     const optionNumber = attentionOptionFromEvent(event);
     if (optionNumber === null) return false;
-    if (event.repeat) return true;
+    if (event.repeat) return !!attention || claimedKeyRef.current === event.code;
+    claimedKeyRef.current = attention ? event.code : null;
     if (!attention) return false;
     const readable = performance.now() - promptShownAtRef.current >= PROMPT_KEYS_DELAY_MS;
     if (readable && optionNumber <= attentionOptions.length) void answerOption(optionKeystroke(optionNumber - 1));

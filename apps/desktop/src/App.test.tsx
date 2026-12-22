@@ -2635,6 +2635,64 @@ describe("navbar — Settings and version buttons", () => {
     unregister();
   });
 
+  describe("Attention Queue selection", () => {
+    const setBlocked = (...ids: string[]) => {
+      mockStore.layouts = Object.fromEntries(
+        ids.map((id) => [
+          id,
+          {
+            activeSessionId: id,
+            root: {
+              id: `leaf-${id}`,
+              type: "leaf" as const,
+              session: {
+                sessionId: id,
+                kind: "agent" as const,
+                status: "blocked",
+                name: id,
+                attention: {
+                  id: `prompt-${id}`, complete: true, tool: "Bash", command: `run ${id}`, options: ["Yes", "No"],
+                  summary: `Run ${id}?`, capturedAt: { a: 1000, b: 2000, c: 3000 }[id],
+                },
+              },
+            },
+          },
+        ]),
+      );
+    };
+
+    it("follows its session when the list changes, and moves on by one after an answer", async () => {
+      mockStore.workspaces = ["a", "b", "c"].map((id) => ({ ...WORKBENCH, id, name: id }));
+      mockStore.activeId = "a";
+      mockStore.blockedSessionCount = 3;
+      setBlocked("a", "b", "c");
+      const answers = Object.fromEntries(
+        ["a", "b", "c"].map((id) => [id, vi.fn(async (): Promise<AnswerOutcome> => "sent")]),
+      );
+      const unregister = ["a", "b", "c"].map((id) => registerPromptAnswer(id, answers[id]));
+      const { rerender } = renderApp();
+      fireEvent.click(screen.getByRole("button", { name: "3 need you" }));
+      fireEvent.keyDown(document.body, { key: "j" });
+
+      setBlocked("b", "c");
+      rerender(<App />);
+      answers.b.mockImplementation(async () => {
+        setBlocked("c");
+        return "sent";
+      });
+      await act(async () => void fireEvent.keyDown(document.body, { key: "d" }));
+      expect(answers.b).toHaveBeenCalledWith("prompt-b", "2\r");
+      expect(answers.c).not.toHaveBeenCalled();
+
+      setBlocked("a", "c");
+      rerender(<App />);
+      await act(async () => void fireEvent.keyDown(document.body, { key: "d" }));
+      expect(answers.c).toHaveBeenCalledWith("prompt-c", "2\r");
+      expect(answers.a).not.toHaveBeenCalled();
+      unregister.forEach((stop) => stop());
+    });
+  });
+
   it("opens the Machines view from the command palette", () => {
     mockStore.workspaces = [WORKBENCH];
     mockStore.activeId = WORKBENCH.id;

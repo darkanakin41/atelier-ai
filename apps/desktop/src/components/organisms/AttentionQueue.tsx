@@ -103,6 +103,13 @@ export function AttentionQueue({
   const visibleSelectedIndex = visibleRows.findIndex((row) => row.index === selectedIndex);
   const activeVisibleIndex = visibleSelectedIndex >= 0 ? visibleSelectedIndex : 0;
   const active = visibleRows[activeVisibleIndex]?.item;
+  const fallbackIndex = visibleSelectedIndex < 0 ? visibleRows[0]?.index : undefined;
+
+  // A filter can hide the selected row. Select the one shown instead, so that it
+  // stays selected when the queue changes.
+  useEffect(() => {
+    if (fallbackIndex !== undefined) onSelect(fallbackIndex);
+  }, [fallbackIndex, onSelect]);
 
   const promptId = active?.promptId;
   const answers = active && promptId && onAnswer
