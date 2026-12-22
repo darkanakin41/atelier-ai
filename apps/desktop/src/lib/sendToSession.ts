@@ -1,6 +1,6 @@
 import { writePtyAwaited } from "@/lib/SessionManager";
 import { sendTerminalInput, writeUnlessPrompt } from "@/lib/terminalBufferRegistry";
-import { toPastedLine, toSingleLine } from "@/lib/terminalInput";
+import { toPastedLine } from "@/lib/terminalInput";
 import { ptyIdFor, type Session } from "@/lib/workspaceTypes";
 import { findSessionByPtyId } from "@/lib/paneTree";
 import { useWorkspaces } from "@/store/workspaces";
@@ -15,16 +15,17 @@ export function sendToSession(session: Pick<Session, "sessionId" | "epoch">, dat
 
 // Inserts text without submitting it, for text Atelier composes itself. It can
 // hold text from a web page or a repository, and the pane may have dropped back to
-// a shell, where a line break runs a command: so it is always one line. Marked as
-// a paste where the pane allows it, so that its letters do not act as single keys.
+// a shell, where a line break runs a command: so it is always one line. Always
+// marked as a paste too, since some agents take single letters as answers: xterm can
+// lose track of the pane's paste mode, and bash and zsh accept the marks without it.
 export async function pasteIntoSession(session: Pick<Session, "sessionId" | "epoch">, text: string): Promise<void> {
   const ptyId = ptyIdFor(session);
-  const write = async (pasteMode: boolean) => {
+  const write = async () => {
     const status = findSessionByPtyId(useWorkspaces.getState().layouts, ptyId)?.status;
     if (status === "blocked") throw new Error(WAITING_FOR_ANSWER);
-    await writePtyAwaited(ptyId, pasteMode ? toPastedLine(text) : toSingleLine(text));
+    await writePtyAwaited(ptyId, toPastedLine(text));
   };
   const outcome = await writeUnlessPrompt(session.sessionId, write);
   if (outcome === "prompt") throw new Error(WAITING_FOR_ANSWER);
-  if (outcome === "unavailable") await write(false);
+  if (outcome === "unavailable") await write();
 }

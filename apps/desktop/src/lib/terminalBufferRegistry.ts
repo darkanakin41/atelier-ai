@@ -50,8 +50,7 @@ export function answerPrompt(sessionId: string, promptId: string, keystroke: str
 }
 
 export type GuardedWriteOutcome = "sent" | "prompt" | "unavailable";
-/** `pasteMode`: whether the program in the pane has asked for bracketed pastes. */
-export type GuardedWrite = (pasteMode: boolean) => Promise<void>;
+export type GuardedWrite = () => Promise<void>;
 
 const promptGuards = createRegistry<(write: GuardedWrite) => Promise<GuardedWriteOutcome>>();
 

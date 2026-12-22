@@ -255,7 +255,7 @@ export function usePtySession(
       const guardPrompt = (write: GuardedWrite) =>
         withDrawnScreen<GuardedWriteOutcome>(async ({ text }) => {
           if (isClaudeAgentSession && classifyScreen(text) === "blocked") return "prompt";
-          await write(term.modes.bracketedPasteMode);
+          await write();
           return "sent";
         });
 

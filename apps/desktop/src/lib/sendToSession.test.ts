@@ -47,27 +47,18 @@ describe("pasteIntoSession", () => {
     layouts.current = { w1: { root: makeLeaf({ sessionId: "s1", kind: "agent", status }), activeSessionId: "s1" } };
   };
 
-  it("writes one line of plain text", async () => {
+  it("writes one line, marked as a paste", async () => {
     await pasteIntoSession({ sessionId: "s1", epoch: 2 }, "one\n\ntwo\n");
-    expect(writePtyAwaited.mock.calls).toEqual([["s1:2", "one two"]]);
+    expect(writePtyAwaited.mock.calls).toEqual([["s1:2", "\x1b[200~one two\x1b[201~"]]);
   });
 
   it("writes once through a mounted pane that shows no prompt", async () => {
     unregister = registerPromptGuard("s1", async (write) => {
-      await write(false);
+      await write();
       return "sent";
     });
     await pasteIntoSession({ sessionId: "s1" }, "x");
-    expect(writePtyAwaited.mock.calls).toEqual([["s1:0", "x"]]);
-  });
-
-  it("marks the line as a paste in a pane that asked for bracketed pastes", async () => {
-    unregister = registerPromptGuard("s1", async (write) => {
-      await write(true);
-      return "sent";
-    });
-    await pasteIntoSession({ sessionId: "s1" }, "one\ntwo");
-    expect(writePtyAwaited.mock.calls).toEqual([["s1:0", "\x1b[200~one two\x1b[201~"]]);
+    expect(writePtyAwaited.mock.calls).toEqual([["s1:0", "\x1b[200~x\x1b[201~"]]);
   });
 
   it("sends nothing when the mounted pane shows a prompt that the status does not know yet", async () => {
@@ -80,14 +71,14 @@ describe("pasteIntoSession", () => {
   it("writes straight to the PTY when the pane went away in the meantime", async () => {
     unregister = registerPromptGuard("s1", async () => "unavailable");
     await pasteIntoSession({ sessionId: "s1" }, "x");
-    expect(writePtyAwaited.mock.calls).toEqual([["s1:0", "x"]]);
+    expect(writePtyAwaited.mock.calls).toEqual([["s1:0", "\x1b[200~x\x1b[201~"]]);
   });
 
   it("sends nothing when the agent starts to wait before the pane writes", async () => {
     setStatus("working");
     unregister = registerPromptGuard("s1", async (write) => {
       setStatus("blocked");
-      await write(false);
+      await write();
       return "sent";
     });
     await expect(pasteIntoSession({ sessionId: "s1" }, "x")).rejects.toThrow("waiting for your answer");
