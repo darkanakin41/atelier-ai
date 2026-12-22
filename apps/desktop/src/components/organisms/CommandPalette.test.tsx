@@ -1591,7 +1591,7 @@ describe("CommandPalette", () => {
       // The remote command itself is a fixed, secret-free reader — the script
       // (including the folder) travels via stdin instead of argv.
       expect(scriptArg).toBe("bash --norc -s");
-      expect(spec.stdin).toBe(`cd '/home/user/project' && ${LOGIN_SHELL_HANDOFF} || exit $?\nnpm run build\n`);
+      expect(spec.stdin).toBe(`export COLORTERM='truecolor'; export TERM_PROGRAM='atelier'; cd '/home/user/project' && ${LOGIN_SHELL_HANDOFF} || exit $?\nnpm run build\n`);
     });
 
     it("forwards workspace/project env into a remote script run (#416)", async () => {
