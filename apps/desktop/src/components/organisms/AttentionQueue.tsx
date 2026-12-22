@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowLeft,
   ArrowRight,
@@ -34,7 +34,8 @@ import {
   type AttentionQueueItem,
   type AttentionQueueStats,
 } from "@/lib/attentionQueue";
-import { attentionApproval } from "@/lib/attentionApproval";
+import { attentionAnswers, type AttentionAnswer } from "@/lib/attentionApproval";
+import { scrollUnread } from "@/lib/scrollUnread";
 
 type Props = {
   items: AttentionQueueItem[];
@@ -44,8 +45,8 @@ type Props = {
   onClose: () => void;
   onFlag?: (item: AttentionQueueItem) => void;
   onMute?: (item: AttentionQueueItem) => void;
-  onApprove?: (item: AttentionQueueItem, keystroke: string) => void;
-  onDeny?: (item: AttentionQueueItem) => void;
+  /** Resolves to whether the answer was sent. */
+  onAnswer?: (item: AttentionQueueItem, answer: AttentionAnswer) => Promise<boolean>;
   onSnooze?: (item: AttentionQueueItem, minutes?: number) => void;
   onReturn?: (item: AttentionQueueItem) => void;
   onHandoff?: (item: AttentionQueueItem) => void;
@@ -62,7 +63,7 @@ const FILTERS: { id: AttentionQueueFilter; label: string }[] = [
   { id: "review", label: "Review" },
 ];
 
-const DEFAULT_OPTIONS = ["Approve once", "Always allow", "Deny"];
+const READ_FIRST = "There is more to read. Try again once you have read to the end.";
 
 export function AttentionQueue({
   items,
@@ -72,8 +73,7 @@ export function AttentionQueue({
   onClose,
   onFlag,
   onMute,
-  onApprove,
-  onDeny,
+  onAnswer,
   onSnooze,
   onReturn,
   onHandoff,
@@ -83,76 +83,71 @@ export function AttentionQueue({
   stats,
 }: Props) {
   const [filter, setFilter] = useState<AttentionQueueFilter>("all");
-  const [pendingApproval, setPendingApproval] = useState<{ sessionId: string; keystroke: string } | null>(null);
+  const [pendingApproval, setPendingApproval] = useState<{ promptId: string; keystroke: string } | null>(null);
+  const [readFirst, setReadFirst] = useState(false);
   const [decided, setDecided] = useState<Set<string>>(() => new Set());
   const [detailOpen, setDetailOpen] = useState(false);
+  const detailRef = useRef<HTMLElement>(null);
+  const commandRef = useRef<HTMLPreElement>(null);
   const narrow = useMediaQuery("(max-width: 1100px)");
 
   const visibleRows = useMemo(
     () =>
       items
         .map((item, index) => ({ item, index }))
-        .filter(({ item }) => !decided.has(item.sessionId))
+        .filter(({ item }) => !(item.promptId && decided.has(item.promptId)))
         .filter(({ item }) => matchesAttentionFilter(item, filter)),
     [items, filter, decided],
   );
-
-  const markDecided = useCallback((sessionId: string) => {
-    setDecided((previous) => {
-      const next = new Set(previous);
-      next.add(sessionId);
-      return next;
-    });
-  }, []);
 
   const visibleSelectedIndex = visibleRows.findIndex((row) => row.index === selectedIndex);
   const activeVisibleIndex = visibleSelectedIndex >= 0 ? visibleSelectedIndex : 0;
   const active = visibleRows[activeVisibleIndex]?.item;
 
-  const approval = active
-    ? attentionApproval({
-        tool: active.tool,
-        command: active.command,
-        options: active.options ?? [],
-        summary: active.summary,
-        detail: active.detail,
-        capturedAt: 0,
-      })
-    : null;
-  const approveKeystroke = approval?.kind === "approve" && onApprove ? approval.keystroke : null;
-  const denyKeystroke = approval?.kind === "deny" && onDeny ? approval.keystroke : null;
-  const safeKeystroke = approveKeystroke ?? denyKeystroke;
-  const awaitingConfirm =
-    approveKeystroke !== null &&
-    pendingApproval?.sessionId === active?.sessionId &&
-    pendingApproval.keystroke === approveKeystroke;
+  const promptId = active?.promptId;
+  const answers = active && promptId && onAnswer
+    ? attentionAnswers({ options: active.options ?? [], complete: !!active.complete })
+    : [];
+  const allow = answers.find((answer) => answer.kind === "allow");
+  const denial = answers.find((answer) => answer.kind === "deny");
+  const pendingAnswer =
+    (pendingApproval?.promptId === promptId &&
+      answers.find((answer) => answer.keystroke === pendingApproval?.keystroke)) ||
+    null;
+  const awaitingConfirm = pendingAnswer !== null;
+  const detailHidden = narrow && !detailOpen;
 
   useEffect(() => {
     setPendingApproval(null);
-  }, [active?.sessionId]);
+    setReadFirst(false);
+  }, [active?.sessionId, promptId]);
 
   useEffect(() => {
     if (!narrow) setDetailOpen(false);
   }, [narrow]);
 
-  const requestApproval = useCallback(() => {
-    if (!active || !approveKeystroke) return;
-    setPendingApproval({ sessionId: active.sessionId, keystroke: approveKeystroke });
-  }, [active, approveKeystroke]);
-
-  const confirmApproval = useCallback(() => {
-    if (!active || !approveKeystroke) return;
-    onApprove?.(active, approveKeystroke);
-    markDecided(active.sessionId);
+  const send = async (answer: AttentionAnswer) => {
+    if (!active || !promptId || !onAnswer) return;
     setPendingApproval(null);
-  }, [active, approveKeystroke, onApprove, markDecided]);
+    if (await onAnswer(active, answer)) setDecided((previous) => new Set(previous).add(promptId));
+  };
 
-  const deny = useCallback(() => {
-    if (!active || !onDeny) return;
-    setPendingApproval(null);
-    markDecided(active.sessionId);
-    onDeny(active);
-  }, [active, onDeny, markDecided]);
+  const showUnread = () => {
+    const unread =
+      !!commandRef.current && !!detailRef.current && scrollUnread(commandRef.current, detailRef.current);
+    setReadFirst(unread);
+    return unread;
+  };
+
+  const requestApproval = (answer: AttentionAnswer) => {
+    if (!promptId || showUnread()) return;
+    setPendingApproval({ promptId, keystroke: answer.keystroke });
+  };
+
+  const confirmApproval = () => {
+    if (!pendingAnswer || showUnread()) return;
+    void send(pendingAnswer);
+  };
 
   const selectRow = (index: number) => {
     onSelect(index);
@@ -183,9 +178,10 @@ export function AttentionQueue({
         hasModifier: event.metaKey || event.ctrlKey || event.altKey,
         onButton: !!target?.closest("button"),
         hasActive: !!active,
+        detailHidden,
         awaitingConfirm,
-        canApprove: !!approveKeystroke,
-        canDeny: !!denyKeystroke,
+        canApprove: !!allow,
+        canDeny: !!denial,
         canFlag: !!onFlag,
         canMute: !!onMute,
         canSnooze: !!onSnooze,
@@ -193,6 +189,11 @@ export function AttentionQueue({
         canReview: !!onReview,
       });
       if (action.type === "ignore") return;
+      // A held key must not run through "ask" and "confirm" in one press.
+      if (event.repeat && action.type !== "move") {
+        event.preventDefault();
+        return;
+      }
 
       const move = (delta: number) => {
         if (visibleRows.length === 0) return;
@@ -211,6 +212,10 @@ export function AttentionQueue({
             onOpen(active);
           }
           break;
+        case "showDetail":
+          event.preventDefault();
+          setDetailOpen(true);
+          break;
         case "close":
           event.preventDefault();
           onClose();
@@ -221,7 +226,7 @@ export function AttentionQueue({
           break;
         case "requestApprove":
           event.preventDefault();
-          requestApproval();
+          if (allow) requestApproval(allow);
           break;
         case "confirmApprove":
           event.preventDefault();
@@ -229,7 +234,7 @@ export function AttentionQueue({
           break;
         case "deny":
           event.preventDefault();
-          deny();
+          if (denial) void send(denial);
           break;
         case "flag":
           if (active && onFlag) {
@@ -268,27 +273,20 @@ export function AttentionQueue({
 
     window.addEventListener("keydown", handler);
     return () => window.removeEventListener("keydown", handler);
-  }, [active, activeVisibleIndex, visibleRows, onSelect, onOpen, onClose, onFlag, onMute, onDeny, onReview, onSnooze, onHandoff, approveKeystroke, denyKeystroke, awaitingConfirm, requestApproval, confirmApproval, deny]);
+  });
 
   const decideActions: AttentionActionDescriptor[] = active
     ? [
-        ...(approveKeystroke
-          ? [
-              {
-                key: "approve",
-                label: awaitingConfirm ? "Confirm approve" : "Approve once",
-                hint: "A",
-                meta: formatKeystroke(approveKeystroke),
-                icon: Check,
-                onClick: awaitingConfirm ? confirmApproval : requestApproval,
-                primary: true,
-              },
-            ]
-          : []),
-        ...(denyKeystroke && onDeny
-          ? [{ key: "deny", label: "Deny", hint: "D", meta: formatKeystroke(denyKeystroke), icon: Ban, onClick: deny }]
-          : []),
-        { key: "open", label: "Open pane", hint: "⏎", icon: ExternalLink, onClick: () => onOpen(active), primary: !approveKeystroke },
+        ...answers.map((answer) => ({
+          key: answer.keystroke,
+          label: answer.label,
+          hint: answer === allow ? "A" : answer === denial ? "D" : undefined,
+          meta: formatKeystroke(answer.keystroke),
+          icon: answer.kind === "allow" ? Check : Ban,
+          onClick: () => (answer.kind === "allow" ? requestApproval(answer) : void send(answer)),
+          primary: answer === allow,
+        })),
+        { key: "open", label: "Open pane", hint: "⏎", icon: ExternalLink, onClick: () => onOpen(active), primary: !allow },
         ...(onReview
           ? [{ key: "review", label: "Review changes", hint: "V", icon: FileDiff, onClick: () => onReview(active) }]
           : []),
@@ -307,9 +305,10 @@ export function AttentionQueue({
 
   const footerKeys = [
     "J/K move",
-    approveKeystroke ? "A approve" : null,
-    denyKeystroke ? "D deny" : null,
-    awaitingConfirm ? "⏎ confirm" : "⏎ open",
+    detailHidden ? "⏎ read" : null,
+    !detailHidden && allow ? "A approve" : null,
+    !detailHidden && denial ? "D deny" : null,
+    detailHidden ? null : awaitingConfirm ? "⏎ confirm" : "⏎ open",
     "R reply",
     onSnooze ? "S snooze" : null,
     onFlag ? "F flag" : null,
@@ -321,8 +320,6 @@ export function AttentionQueue({
 
   const transcript = active?.transcript?.slice(-40) ?? [];
   const files = active?.files ?? [];
-  const options = (active?.options?.length ? active.options : DEFAULT_OPTIONS).slice(0, 3);
-  const commandLine = active?.command ?? active?.files?.[0]?.path;
   const location = active
     ? [active.workspaceName, active.host ?? "local", active.agentLabel ?? "agent"].join(" · ")
     : "";
@@ -331,9 +328,8 @@ export function AttentionQueue({
     <AttentionDecideRail
       decide={decideActions}
       later={laterActions}
-      approveKeystroke={approveKeystroke}
-      sendsKeystroke={safeKeystroke}
-      awaitingConfirm={awaitingConfirm}
+      pendingAnswer={pendingAnswer}
+      notice={readFirst ? READ_FIRST : undefined}
       onConfirm={confirmApproval}
       onCancelConfirm={() => setPendingApproval(null)}
       onSnoozeMinutes={onSnooze ? (minutes) => onSnooze(active, minutes) : undefined}
@@ -446,7 +442,7 @@ export function AttentionQueue({
                         <TruncatedText value={item.sessionName} className="min-w-0 flex-1 font-mono text-xs font-medium" />
                         {item.tool && <Chip tone="warning">{item.tool}</Chip>}
                         <span className="shrink-0 font-mono text-micro tabular-nums text-subtle-foreground">
-                          {formatWaiting(item.waitingMs)}
+                          {item.promptId ? formatWaiting(item.waitingMs) : "—"}
                         </span>
                       </span>
                       <TruncatedText
@@ -469,6 +465,8 @@ export function AttentionQueue({
           </aside>
 
           <section
+            key={promptId ?? active?.sessionId}
+            ref={detailRef}
             aria-label="Selected session"
             className={cn(
               "min-h-0 flex-1 overflow-y-auto",
@@ -513,31 +511,48 @@ export function AttentionQueue({
                   <section className="rounded-lg border border-signal-amber/30 bg-signal-amber/10 p-4">
                     <div className="flex items-center gap-2">
                       <Zap className="size-3.5 shrink-0 text-signal-amber" aria-hidden="true" />
-                      <h3 className="text-sm font-semibold text-signal-amber">Claude is asking for permission</h3>
-                      <span className="ml-auto flex items-center gap-1.5">
-                        <Terminal className="size-3 text-signal-amber" aria-hidden="true" />
-                        <Chip tone="warning" variant="filled">
-                          {active.tool ?? "Tool"}
-                        </Chip>
-                      </span>
+                      <h3 className="text-sm font-semibold text-signal-amber">{promptId ? "Claude is asking for permission" : "This session is waiting for you"}</h3>
+                      {active.tool && (
+                        <span className="ml-auto flex items-center gap-1.5">
+                          <Terminal className="size-3 text-signal-amber" aria-hidden="true" />
+                          <Chip tone="warning" variant="filled">
+                            {active.tool}
+                          </Chip>
+                        </span>
+                      )}
                     </div>
 
-                    {commandLine && (
-                      <pre className="mt-3 overflow-x-auto rounded-md border border-border bg-background/70 px-3 py-2 font-mono text-xs text-foreground">
-                        {commandLine}
+                    {active.command && (
+                      <pre
+                        ref={commandRef}
+                        className="mt-3 rounded-md border border-border bg-background/70 px-3 py-2 font-mono text-xs break-all whitespace-pre-wrap text-foreground"
+                      >
+                        {active.command}
                       </pre>
                     )}
 
                     <p className="mt-3 text-sm text-foreground">{active.summary}</p>
                     {active.detail && <p className="mt-1 text-xs text-muted-foreground">{active.detail}</p>}
 
-                    <div className="mt-3 flex flex-wrap gap-1.5">
-                      {options.map((option) => (
-                        <Chip key={option} tone="warning">
-                          {option}
-                        </Chip>
-                      ))}
-                    </div>
+                    {!promptId ? (
+                      <p className="mt-1 text-xs text-muted-foreground">
+                        Atelier reads a prompt only while its pane is open. Open the pane to read and answer it.
+                      </p>
+                    ) : (
+                      !active.complete && (
+                        <p className="mt-2 text-xs text-signal-amber">
+                          Atelier did not read all of this prompt. Open the pane to read and answer it.
+                        </p>
+                      )
+                    )}
+
+                    {!!active.options?.length && (
+                      <ol aria-label="Options in the prompt" className="mt-3 list-inside list-decimal text-xs text-muted-foreground">
+                        {active.options.map((option, optionIndex) => (
+                          <li key={optionIndex}>{option}</li>
+                        ))}
+                      </ol>
+                    )}
                   </section>
 
                   <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">

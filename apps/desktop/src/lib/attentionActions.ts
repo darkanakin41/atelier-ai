@@ -4,7 +4,7 @@ import { cn } from "@/lib/utils";
 export type AttentionActionDescriptor = {
   key: string;
   label: string;
-  hint: string;
+  hint?: string;
   meta?: string;
   icon: LucideIcon;
   onClick?: () => void;

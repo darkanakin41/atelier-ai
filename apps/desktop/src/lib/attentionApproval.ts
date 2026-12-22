@@ -1,48 +1,33 @@
 import type { SessionAttention } from "./workspaceTypes";
 
-/** `SessionAttention` minus the timestamp: approval only depends on the prompt
- * shape, so callers that don't carry `capturedAt` (the queue item) still fit. */
-export type AttentionApprovalInput = Pick<
-  SessionAttention,
-  "tool" | "command" | "options" | "summary" | "detail"
-> & {
-  capturedAt?: number;
+export type AttentionAnswer = {
+  kind: "allow" | "deny";
+  label: string;
+  keystroke: string;
 };
 
-export type AttentionApproval =
-  | { kind: "approve"; keystroke: string }
-  | { kind: "deny"; keystroke: string };
-
-const ALLOW_OPTION = /^(yes|allow|approve)\b/i;
-const DENY_OPTION = /^(no|deny)\b/i;
+const ALLOW_OPTION = /^(?:yes|allow|always allow|approve)\b/i;
+const DENY_OPTION = /^(?:no|deny)\b/i;
 const MAX_OPTIONS = 3;
 
+/** What picks option `index` (from 0) in a numbered prompt. */
+export function optionKeystroke(index: number): string {
+  return `${index + 1}\r`;
+}
+
 /**
- * The one keystroke we would be willing to send for a captured prompt, if any.
+ * The agent's own options as answers we are willing to send, in its order.
  *
- * Only numbered allow/deny prompts are eligible: the watcher records option
- * text but not the raw screen, so we can't prove the options were numbered.
- * Short two-or-three option sets whose text is an unambiguous allow/deny pair
- * are the one shape where "1" is both safe and predictable. Everything else
- * (free-form asks, longer menus, unknown wording) returns `null` and the human
- * has to open the pane.
- *
- * Approve wins over deny when both are safe; the panel lists the allow option
- * first. A deny-first prompt is only handled when every other option is an
- * allow variant, so "1" still picks an unambiguous denial.
+ * Empty unless the whole prompt was read and every option is plainly an allow or
+ * a deny, with at least one of each. Everything else (free-form asks, longer
+ * menus, unknown wording) returns nothing and the human has to open the pane.
  */
-export function attentionApproval(attention: AttentionApprovalInput): AttentionApproval | null {
-  const options = attention.options.map((option) => option.trim());
-  if (options.length < 2 || options.length > MAX_OPTIONS) return null;
-
-  const [first, ...rest] = options;
-  if (ALLOW_OPTION.test(first) && rest.some((option) => DENY_OPTION.test(option))) {
-    return { kind: "approve", keystroke: "1\r" };
-  }
-
-  const denyIndex = options.findIndex((option) => DENY_OPTION.test(option));
-  if (denyIndex === -1) return null;
-  if (options.some((option, index) => index !== denyIndex && !ALLOW_OPTION.test(option))) return null;
-
-  return { kind: "deny", keystroke: `${denyIndex + 1}\r` };
+export function attentionAnswers({ options, complete }: Pick<SessionAttention, "options" | "complete">): AttentionAnswer[] {
+  if (!complete || options.length > MAX_OPTIONS) return [];
+  const answers = options.flatMap((label, index): AttentionAnswer[] => {
+    const kind = ALLOW_OPTION.test(label) ? "allow" : DENY_OPTION.test(label) ? "deny" : null;
+    return kind ? [{ kind, label, keystroke: optionKeystroke(index) }] : [];
+  });
+  const offersBoth = answers.some((a) => a.kind === "allow") && answers.some((a) => a.kind === "deny");
+  return offersBoth && answers.length === options.length ? answers : [];
 }

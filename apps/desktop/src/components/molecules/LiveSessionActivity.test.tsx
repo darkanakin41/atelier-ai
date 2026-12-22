@@ -10,14 +10,14 @@ function renderFor(overrides: Parameters<typeof makeLiveSession>[0]) {
 
 describe("LiveSessionActivity", () => {
   it("shows the tool, its subject and the wait of a blocked session", () => {
-    renderFor({ status: "blocked", attention: { tool: "Edit", command: "values.yaml", options: [], summary: "s", capturedAt: 0 }, waitingMs: 38_000 });
+    renderFor({ status: "blocked", attention: { id: "prompt-1", complete: true, tool: "Edit", command: "values.yaml", options: [], summary: "s", capturedAt: 0 }, waitingMs: 38_000 });
     expect(screen.getByText("Allow Edit", { exact: false })).toBeInTheDocument();
     expect(screen.getByText("values.yaml")).toBeInTheDocument();
     expect(screen.getByText("waiting 38s")).toBeInTheDocument();
   });
 
   it("falls back on the summary, then on a generic request, without a wait", () => {
-    const { unmount } = renderFor({ status: "blocked", attention: { options: [], summary: "Plan ready", capturedAt: 0 }, waitingMs: null });
+    const { unmount } = renderFor({ status: "blocked", attention: { id: "prompt-1", complete: true, options: [], summary: "Plan ready", capturedAt: 0 }, waitingMs: null });
     expect(screen.getByText("Plan ready")).toBeInTheDocument();
     expect(screen.queryByText(/waiting/)).not.toBeInTheDocument();
     unmount();

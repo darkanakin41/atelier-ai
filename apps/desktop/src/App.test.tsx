@@ -9,7 +9,7 @@ import { CHANGELOG_ENTRIES } from "@/lib/changelog";
 import { useSettings } from "@/store/settings";
 import { useAttentionSnooze } from "@/store/attentionSnooze";
 import { useWorkspaceGitSummary } from "@/store/workspaceGitSummary";
-import { registerTerminalBuffer, registerTerminalInput } from "@/lib/terminalBufferRegistry";
+import { registerPromptAnswer, registerTerminalBuffer, type AnswerOutcome } from "@/lib/terminalBufferRegistry";
 
 // --- Tauri stubs ---
 const winApi = vi.hoisted(() => ({
@@ -806,6 +806,8 @@ describe("header — needs-you chip", () => {
             status: "blocked",
             name: "Claude",
             attention: {
+              id: "prompt-1",
+              complete: true,
               tool: "Bash",
               command: "pnpm test:e2e",
               options: ["Yes", "No"],
@@ -840,6 +842,8 @@ describe("header — needs-you chip", () => {
             status: "blocked",
             name: "Claude",
             attention: {
+              id: "prompt-1",
+              complete: true,
               tool: "Bash",
               command: "pnpm test:e2e",
               options: ["Yes", "No"],
@@ -877,6 +881,8 @@ describe("header — needs-you chip", () => {
             status: "blocked",
             name: "Claude",
             attention: {
+              id: "prompt-1",
+              complete: true,
               tool: "Bash",
               command: "pnpm test:e2e",
               options: ["Yes", "No"],
@@ -2484,6 +2490,8 @@ describe("navbar — Settings and version buttons", () => {
             status: "blocked",
             name: "Claude",
             attention: {
+              id: "prompt-1",
+              complete: true,
               tool: "Bash",
               command: "pnpm test",
               options: ["Yes", "No"],
@@ -2495,14 +2503,14 @@ describe("navbar — Settings and version buttons", () => {
       },
     };
     mockStore.blockedSessionCount = 1;
-    const writer = vi.fn();
-    const unregister = registerTerminalInput("s1", writer);
+    const answer = vi.fn(async (): Promise<AnswerOutcome> => "sent");
+    const unregister = registerPromptAnswer("s1", answer);
     renderApp();
     fireEvent.click(screen.getByRole("button", { name: "1 needs you" }));
     const queue = screen.getByTestId("attention-queue");
-    fireEvent.click(within(queue).getByRole("button", { name: /^Approve once/ }));
+    fireEvent.click(within(queue).getByRole("button", { name: /^Yes/ }));
     fireEvent.click(within(queue).getByRole("button", { name: "Confirm" }));
-    await waitFor(() => expect(writer).toHaveBeenCalledWith("1\r"));
+    await waitFor(() => expect(answer).toHaveBeenCalledWith("prompt-1", "1\r"));
     expect(useSettings.getState().layout.mainView).toEqual({ kind: "attention" });
     unregister();
   });

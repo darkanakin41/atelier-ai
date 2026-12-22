@@ -1,6 +1,5 @@
 import type { Project } from "@/store/projects";
 import type { Workspace, WorkspaceLayout } from "@/store/workspaces";
-import type { Session } from "@/lib/workspaceTypes";
 import type { AttentionQueueItem } from "@/lib/attentionQueue";
 import { sortAttentionItems } from "@/lib/attentionQueue";
 import { collectLeaves } from "@/lib/paneTree";
@@ -10,16 +9,7 @@ import { sessionAgentId } from "@/lib/sessionAgent";
 import { summarizeSessionStats, statsSessionId, fmtSessionCost, type SessionStats } from "@/lib/sessionStats";
 import type { WorkspaceGitSummary } from "@/store/workspaceGitSummary";
 
-type AttentionLike = {
-  tool?: string;
-  command?: string;
-  options?: string[];
-  summary: string;
-  detail?: string;
-  capturedAt: number;
-};
-
-type SessionWithAttention = Session & { attention?: AttentionLike };
+export const PROMPT_NOT_CAPTURED = "Prompt not captured";
 
 type AttentionExtras = {
   statsById?: Record<string, SessionStats | null>;
@@ -42,9 +32,9 @@ export function buildAttentionQueueItems(
     if (!layout) continue;
     const leaves = collectLeaves(layout.root);
     leaves.forEach((leaf, index) => {
-      const session = leaf.session as SessionWithAttention;
+      const { session } = leaf;
       if (session.status !== "blocked") return;
-      const attention = session.attention;
+      const attention = session.attention?.stale ? undefined : session.attention;
       const agentId = sessionAgentId(session, ws.agentId);
       const statsId = statsSessionId(session, agentId);
       const stats = statsId ? extras.statsById?.[statsId] : null;
@@ -59,9 +49,11 @@ export function buildAttentionQueueItems(
         agentLabel: agentLabel(agentId),
         sessionName: sessionLabel(session, index),
         waitingMs: attention ? Math.max(0, now - attention.capturedAt) : 0,
+        promptId: attention?.id,
+        complete: attention?.complete,
         tool: attention?.tool,
         command: attention?.command,
-        summary: attention?.summary ?? "Claude needs your input.",
+        summary: attention?.summary ?? PROMPT_NOT_CAPTURED,
         detail: attention?.detail,
         options: attention?.options,
         flagged: session.flagged,

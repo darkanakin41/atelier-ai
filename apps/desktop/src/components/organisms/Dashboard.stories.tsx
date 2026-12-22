@@ -27,8 +27,8 @@ const PROJECTS: Project[] = [
 type Live = [workspace: string, project: string, host: string | undefined, name: string, status: Session["status"], extra?: Partial<Session>];
 
 const LIVE: Live[] = [
-  ["updater-flush", "atelier", "forge", "fix-updater", "blocked", { attention: { tool: "Bash", command: "pnpm check:rust", options: [], summary: "Allow Bash", capturedAt: NOW - 252_000 } }],
-  ["gitops-main", "gitops", undefined, "argocd-sync", "blocked", { attention: { tool: "Edit", command: "charts/vigil/values.yaml", options: [], summary: "Allow Edit", capturedAt: NOW - 38_000 } }],
+  ["updater-flush", "atelier", "forge", "fix-updater", "blocked", { attention: { id: "prompt-1", complete: true, tool: "Bash", command: "pnpm check:rust", options: [], summary: "Allow Bash", capturedAt: NOW - 252_000 } }],
+  ["gitops-main", "gitops", undefined, "argocd-sync", "blocked", { attention: { id: "prompt-1", complete: true, tool: "Edit", command: "charts/vigil/values.yaml", options: [], summary: "Allow Edit", capturedAt: NOW - 38_000 } }],
   ["home-v3", "atelier", undefined, "dashboard-rework", "working", { backgroundActivity: ["subagent"] }],
   ["ingest", "cistern", "forge", "ingest-retry", "working", { backgroundActivity: ["shell", "monitor"] }],
   ["release", "atelier", undefined, "changelog-sync", "done"],

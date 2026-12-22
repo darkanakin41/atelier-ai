@@ -6,8 +6,10 @@ import {
   AlertDialogFooter,
   AlertDialogTitle,
   AlertDialogDescription,
+  AlertDialogAction,
+  AlertDialogCancel,
 } from "@/components/ui/alert-dialog";
-import { Button } from "@/components/ui/button";
+import { buttonVariants } from "@/components/ui/button";
 
 export type ConfirmOptions = {
   title: string;
@@ -26,6 +28,7 @@ export function useConfirm(): UseConfirmReturn {
   const [open, setOpen] = useState(false);
   const [options, setOptions] = useState<ConfirmOptions>({ title: "" });
   const resolveRef = useRef<((v: boolean) => void) | null>(null);
+  const returnFocusRef = useRef<HTMLElement | null>(null);
 
   const confirm = useCallback((opts: ConfirmOptions): Promise<boolean> => {
     setOptions(opts);
@@ -45,9 +48,29 @@ export function useConfirm(): UseConfirmReturn {
     setOpen(false);
   }
 
+  // Radix returns focus only to an AlertDialogTrigger, which these dialogs do
+  // not have. Reading relatedTarget on every focus-in, not only the first, also
+  // covers a dialog opened from a menu: the closing menu gives focus back to its
+  // own trigger, and the focus trap then takes it from there.
+  function rememberFocusOrigin(e: React.FocusEvent<HTMLElement>) {
+    const from = e.relatedTarget;
+    if (from instanceof HTMLElement && !e.currentTarget.contains(from)) returnFocusRef.current = from;
+  }
+
+  function restoreFocus(e: Event) {
+    e.preventDefault();
+    // The confirmed action may have moved focus itself while the dialog closed.
+    if (document.activeElement === document.body) returnFocusRef.current?.focus();
+    returnFocusRef.current = null;
+  }
+
   const confirmDialogJsx = (
     <AlertDialog open={open} onOpenChange={(v) => { if (!v) handleCancel(); }}>
-      <AlertDialogContent onClick={(e) => e.stopPropagation()}>
+      <AlertDialogContent
+        onClick={(e) => e.stopPropagation()}
+        onFocus={rememberFocusOrigin}
+        onCloseAutoFocus={restoreFocus}
+      >
         <AlertDialogHeader>
           <AlertDialogTitle>{options.title}</AlertDialogTitle>
           {options.description && (
@@ -55,15 +78,13 @@ export function useConfirm(): UseConfirmReturn {
           )}
         </AlertDialogHeader>
         <AlertDialogFooter>
-          <Button variant="outline" onClick={handleCancel}>
-            {options.cancelLabel ?? "Cancel"}
-          </Button>
-          <Button
-            variant={options.destructive ? "destructive" : "default"}
+          <AlertDialogCancel>{options.cancelLabel ?? "Cancel"}</AlertDialogCancel>
+          <AlertDialogAction
+            className={options.destructive ? buttonVariants({ variant: "destructive" }) : undefined}
             onClick={handleConfirm}
           >
             {options.confirmLabel ?? "Confirm"}
-          </Button>
+          </AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>
     </AlertDialog>

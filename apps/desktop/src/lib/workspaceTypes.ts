@@ -4,12 +4,22 @@ import type { AgentId, LaunchOptions } from "@/lib/agents";
 // The live blocked prompt Claude Code is waiting on, parsed from the terminal
 // screen so the pane can surface it inline without re-reading the buffer.
 export type SessionAttention = {
+  // Names this one prompt. An answer carries it, and is refused when the pane
+  // shows another prompt by then (see lib/promptTracker.ts).
+  id: string;
   tool?: string;
+  // Every row between the prompt's heading and its question, as drawn. Claude
+  // prints its own description under the command, and nothing separates the two.
   command?: string;
   options: string[];
   summary: string;
   detail?: string;
+  // False when any part of the prompt was not read for certain. Such a prompt
+  // can only be answered in its own terminal.
+  complete: boolean;
   capturedAt: number;
+  // The pane is no longer mounted, so nobody knows if the prompt is still there.
+  stale?: boolean;
 };
 
 export type Session = {

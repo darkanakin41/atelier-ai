@@ -1,6 +1,8 @@
 import { StrictMode } from "react";
 import { renderHook, act } from "@testing-library/react";
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { answerPrompt } from "./terminalBufferRegistry";
+import type { SessionAttention } from "./workspaceTypes";
 // Real (unmocked) — usePtySession no longer processes the raw hook-driven
 // status-event stream itself; it subscribes to this module's already-
 // correlated result (see statusEventCorrelation.ts's note on single-owner
@@ -154,6 +156,7 @@ function makeFakeTerm() {
       else Promise.resolve().then(() => parse(cb));
     }),
     writeln: vi.fn(),
+    input: vi.fn((data: string) => onDataCbs.forEach((cb) => cb(data))),
     rows: 24,
     cols: 80,
     buffer: {
@@ -1182,6 +1185,120 @@ describe("usePtySession", () => {
     act(() => { vi.advanceTimersByTime(CLASSIFY_DEBOUNCE_MS + DONE_DEBOUNCE_MS); });
     expect(mockSetSessionAttention).toHaveBeenLastCalledWith("ws-1", "s1", undefined);
     vi.useRealTimers();
+  });
+
+  describe("answering a captured prompt", () => {
+    const bash = (command: string) =>
+      ["─".repeat(40), " Bash command", "", `   ${command}`, "", " Do you want to proceed?", " ❯ 1. Yes", "   2. No"].join("\n");
+    const paneOptions = {
+      agentId: "claude" as const, agentSession: true, command: "pwsh", args: [], workspaceId: "ws-1", sessionId: "s1",
+    };
+    const captured = () => mockSetSessionAttention.mock.lastCall?.[2] as SessionAttention | undefined;
+
+    beforeEach(() => { vi.useFakeTimers(); });
+    afterEach(() => { vi.useRealTimers(); });
+
+    async function show(term: ReturnType<typeof makeFakeTerm>, screen: string) {
+      act(() => { term._setScreen(screen); capturedDataHandler?.(BYTES); });
+      await act(async () => { vi.advanceTimersByTime(CLASSIFY_DEBOUNCE_MS); });
+    }
+
+    async function mount({ hooks = false } = {}) {
+      if (!hooks) mockInvoke.mockRejectedValue(new Error("no perms"));
+      const term = makeFakeTerm();
+      const view = renderHook(() => usePtySession("s1:0", { current: term } as any, paneOptions));
+      await act(async () => {});
+      return { term, ...view };
+    }
+
+    it("types the answer while the pane still shows that prompt", async () => {
+      const { term } = await mount();
+      await show(term, bash("ls"));
+      mockTransport.write.mockClear();
+
+      expect(captured()).toMatchObject({ command: "ls", complete: true });
+      expect(await answerPrompt("s1", captured()!.id, "1\r")).toBe("sent");
+      expect(mockTransport.write).toHaveBeenCalledWith("s1:0", "1\r");
+    });
+
+    it("types nothing once another prompt was drawn, even before it was captured", async () => {
+      const { term } = await mount();
+      await show(term, bash("ls"));
+      const shown = captured()!;
+      mockTransport.write.mockClear();
+      act(() => { term._setScreen(bash("rm -rf /")); capturedDataHandler?.(BYTES); });
+
+      expect(await answerPrompt("s1", shown.id, "1\r")).toBe("changed");
+      expect(mockTransport.write).not.toHaveBeenCalled();
+      expect(captured()).toMatchObject({ command: "rm -rf /" });
+    });
+
+    it("waits for output that is received but not drawn yet", async () => {
+      const { term } = await mount();
+      await show(term, bash("ls"));
+      const shown = captured()!;
+      mockTransport.write.mockClear();
+      term._holdWrites();
+      act(() => { capturedDataHandler?.(BYTES); });
+      const outcome = answerPrompt("s1", shown.id, "1\r");
+      term._setScreen(bash("rm -rf /"));
+      term._releaseWrites();
+
+      expect(await outcome).toBe("changed");
+      expect(mockTransport.write).not.toHaveBeenCalled();
+    });
+
+    it("does not answer the same prompt twice", async () => {
+      const { term } = await mount();
+      await show(term, bash("ls"));
+      const shown = captured()!;
+      expect(await answerPrompt("s1", shown.id, "1\r")).toBe("sent");
+      expect(await answerPrompt("s1", shown.id, "1\r")).toBe("changed");
+    });
+
+    it("captures the next prompt of a pane with hooks that never left 'blocked'", async () => {
+      const { term } = await mount({ hooks: true });
+      await show(term, bash("ls"));
+      await show(term, bash("rm -rf /"));
+      expect(captured()).toMatchObject({ command: "rm -rf /" });
+    });
+
+    it("captures a prompt that a hook announced first", async () => {
+      const { term } = await mount({ hooks: true });
+      act(() => { dispatchStatusEvent("s1:0", "blocked"); });
+      await show(term, bash("ls"));
+      expect(captured()).toMatchObject({ command: "ls" });
+    });
+
+    it("does not offer a prompt replayed from the scrollback of an earlier process", async () => {
+      mockInvoke.mockImplementation((cmd: string) =>
+        cmd === "scrollback_read" ? Promise.resolve(b64.toBase64(BYTES)) : Promise.reject(new Error("no perms")),
+      );
+      const term = makeFakeTerm();
+      term._setScreen(bash("ls"));
+      renderHook(() => usePtySession("s1:0", { current: term } as any, { ...paneOptions, scrollbackId: "sb-1" }));
+      await act(async () => {});
+      await act(async () => {});
+      await show(term, bash("ls"));
+      expect(captured()).toBeUndefined();
+
+      await show(term, IDLE_COMPOSER);
+      await show(term, bash("ls"));
+      expect(captured()).toMatchObject({ command: "ls", complete: true });
+    });
+
+    it("cannot answer, and marks the prompt stale, once the pane is in the background", async () => {
+      const { term, unmount } = await mount();
+      await show(term, bash("ls"));
+      const shown = captured()!;
+      mockWorkspacesState.layouts = {
+        "ws-1": { root: { type: "leaf", id: "l1", session: { sessionId: "s1", kind: "agent", status: "blocked", attention: shown } } },
+      };
+      unmount();
+
+      expect(captured()).toEqual({ ...shown, stale: true });
+      expect(await answerPrompt("s1", shown.id, "1\r")).toBe("unavailable");
+    });
   });
 
   it("emits 'done' when the rendered screen shows the idle composer", async () => {
