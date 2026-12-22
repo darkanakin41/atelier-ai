@@ -69,13 +69,14 @@ const DEFAULT_RENDERER_POOL = new RendererPool(16);
 
 const WINDOWS_PTY = detectWindowsPty();
 
-// Below this grid size, TUIs like the Claude Code CLI can't render reliably
-// (wrapped/garbled frames) — surface a watermark instead of a broken pane. See #235.
-const MIN_PANE_COLS = 60;
-const MIN_PANE_ROWS = 20;
+// Below the comfortable grid, TUIs like the Claude Code CLI wrap but stay
+// readable, so the pane only shows its size. Below the readable one they
+// garble, and a cover replaces the broken frame. See #235.
+const COMFORTABLE_GRID = { cols: 60, rows: 20 };
+const READABLE_GRID = { cols: 30, rows: 8 };
 // Only "agent" and "terminal" panes run a full-screen TUI that can render
 // unreadably below the thresholds above — a narrow/short "log" tail or
-// "script" pane is normal and shouldn't be watermarked.
+// "script" pane is normal and shouldn't be flagged.
 const SIZE_SENSITIVE_KINDS = new Set<Session["kind"]>(["agent", "terminal"]);
 
 export type TerminalHandle = {
@@ -154,6 +155,7 @@ export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
   // first PTY byte; show a placeholder until the first output or the process exits.
   const [connecting, setConnecting] = useState(!!remoteHost);
   const [paneTooSmall, setPaneTooSmall] = useState(false);
+  const [smallPaneSize, setSmallPaneSize] = useState<string | null>(null);
   // True once this pane has lost (or never got) its WebGL context — e.g. evicted
   // by RendererPool's cap (#495) or a GPU context loss — and is running on
   // xterm's slower DOM renderer instead.
@@ -232,9 +234,10 @@ export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
   const checkPaneSize = useCallback(() => {
     const term = xtermRef.current;
     if (!term) return;
-    setPaneTooSmall(
-      SIZE_SENSITIVE_KINDS.has(kind) && (term.cols < MIN_PANE_COLS || term.rows < MIN_PANE_ROWS),
-    );
+    const isBelow = (grid: { cols: number; rows: number }) =>
+      SIZE_SENSITIVE_KINDS.has(kind) && (term.cols < grid.cols || term.rows < grid.rows);
+    setPaneTooSmall(isBelow(READABLE_GRID));
+    setSmallPaneSize(isBelow(COMFORTABLE_GRID) ? `${term.cols}×${term.rows}` : null);
   }, [kind]);
 
   useEffect(() => {
@@ -822,6 +825,12 @@ export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
           <span className="font-mono text-xs tracking-wide text-subtle-foreground">
             Pane too small to render reliably — resize for more room
           </span>
+        </div>
+      )}
+
+      {smallPaneSize && !paneTooSmall && !connecting && !searchOpen && (
+        <div className="pointer-events-none absolute right-3 top-1 z-10 rounded-sm bg-card/80 px-1 font-mono text-micro text-subtle-foreground">
+          {smallPaneSize}
         </div>
       )}
 

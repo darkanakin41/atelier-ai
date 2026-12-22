@@ -287,7 +287,7 @@ describe("Terminal web font race", () => {
   });
 
   it("re-checks pane size once the web font finishes loading", async () => {
-    h.termCols = 40;
+    h.termCols = 20;
     const { queryByText } = render(<Terminal {...baseProps} />);
     expect(queryByText(/too small to render/i)).toBeInTheDocument();
 
@@ -396,63 +396,71 @@ describe("Terminal connecting placeholder + onExit contract", () => {
   });
 });
 
-describe("Terminal pane-too-small watermark", () => {
-  it("does not show the watermark at a normal pane size", () => {
-    const { queryByText } = render(<Terminal {...baseProps} />);
-    expect(queryByText(/too small to render/i)).not.toBeInTheDocument();
+describe("Terminal small pane label and cover", () => {
+  const cover = () => screen.queryByText(/too small to render/i);
+  const label = () => screen.queryByText(/^\d+×\d+$/);
+
+  it.each([
+    [60, 20, null, false],
+    [59, 20, "59×20", false],
+    [60, 19, "60×19", false],
+    [30, 8, "30×8", false],
+    [29, 20, null, true],
+    [80, 7, null, true],
+  ])("at %i×%i shows the label %s and the cover: %s", (cols, rows, text, covered) => {
+    h.termCols = cols;
+    h.termRows = rows;
+    render(<Terminal {...baseProps} />);
+    expect(label()?.textContent ?? null).toBe(text);
+    expect(cover() !== null).toBe(covered);
   });
 
-  it("shows the watermark when the grid is narrower than the column minimum", () => {
-    h.termCols = 40;
-    const { queryByText } = render(<Terminal {...baseProps} />);
-    expect(queryByText(/too small to render/i)).toBeInTheDocument();
-  });
-
-  it("shows the watermark when the grid is shorter than the row minimum", () => {
-    h.termRows = 10;
-    const { queryByText } = render(<Terminal {...baseProps} />);
-    expect(queryByText(/too small to render/i)).toBeInTheDocument();
-  });
-
-  it("re-checks on resize-driven fit and clears once the pane grows back", () => {
+  it("follows a resize and clears once the pane grows back", () => {
     vi.useFakeTimers();
     try {
-      h.termCols = 40;
-      const { queryByText } = render(<Terminal {...baseProps} />);
-      expect(queryByText(/too small to render/i)).toBeInTheDocument();
+      h.termCols = 20;
+      render(<Terminal {...baseProps} />);
+      expect(cover()).toBeInTheDocument();
 
-      h.xtermInstance!.cols = 80;
-      act(() => { h.resizeCallback!(); });
-      act(() => { vi.advanceTimersByTime(32); });
-      expect(queryByText(/too small to render/i)).not.toBeInTheDocument();
+      const resizeTo = (cols: number) => {
+        h.xtermInstance!.cols = cols;
+        act(() => { h.resizeCallback!(); });
+        act(() => { vi.advanceTimersByTime(32); });
+      };
+      resizeTo(40);
+      expect(cover()).not.toBeInTheDocument();
+      expect(label()).toHaveTextContent("40×24");
+      resizeTo(80);
+      expect(label()).not.toBeInTheDocument();
     } finally {
       vi.useRealTimers();
     }
   });
 
-  it("does not show the watermark exactly at the minimum thresholds (strict less-than)", () => {
-    h.termCols = 60;
-    h.termRows = 20;
-    const { queryByText } = render(<Terminal {...baseProps} />);
-    expect(queryByText(/too small to render/i)).not.toBeInTheDocument();
-  });
-
-  it("does not show the watermark for log/script panes even at a tiny grid size", () => {
+  it("shows neither for log/script panes even at a tiny grid size", () => {
     h.termCols = 20;
     h.termRows = 5;
-    const log = render(<Terminal {...baseProps} kind="log" />);
-    expect(log.queryByText(/too small to render/i)).not.toBeInTheDocument();
-    log.unmount();
-
-    const script = render(<Terminal {...baseProps} kind="script" />);
-    expect(script.queryByText(/too small to render/i)).not.toBeInTheDocument();
+    for (const kind of ["log", "script"] as const) {
+      const { unmount } = render(<Terminal {...baseProps} kind={kind} />);
+      expect(cover()).not.toBeInTheDocument();
+      expect(label()).not.toBeInTheDocument();
+      unmount();
+    }
   });
 
-  it("suppresses the watermark while the remote connecting placeholder is showing", () => {
+  it.each([20, 40])("shows neither at %i columns while the remote connecting placeholder is up", (cols) => {
+    h.termCols = cols;
+    render(<Terminal {...baseProps} remoteHost="myhost" />);
+    expect(screen.getByText(/Connecting to myhost/i)).toBeInTheDocument();
+    expect(cover()).not.toBeInTheDocument();
+    expect(label()).not.toBeInTheDocument();
+  });
+
+  it("gives way to the find bar, which uses the same corner", () => {
     h.termCols = 40;
-    const { queryByText } = render(<Terminal {...baseProps} remoteHost="myhost" />);
-    expect(queryByText(/Connecting to myhost/i)).toBeInTheDocument();
-    expect(queryByText(/too small to render/i)).not.toBeInTheDocument();
+    render(<Terminal {...baseProps} />);
+    pressKey({ ctrlKey: true, shiftKey: true, key: "F" });
+    expect(label()).not.toBeInTheDocument();
   });
 });
 
@@ -1023,7 +1031,7 @@ describe("Terminal live font size", () => {
     const { rerender, queryByText } = render(<Terminal {...baseProps} fontSize={14} />);
     expect(queryByText(/too small to render/i)).not.toBeInTheDocument();
 
-    h.xtermInstance!.cols = 40;
+    h.xtermInstance!.cols = 20;
     rerender(<Terminal {...baseProps} fontSize={18} />);
 
     expect(queryByText(/too small to render/i)).toBeInTheDocument();
