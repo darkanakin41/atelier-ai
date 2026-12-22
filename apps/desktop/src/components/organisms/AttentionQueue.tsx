@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowLeft,
   ArrowRight,
@@ -34,7 +34,7 @@ import {
   type AttentionQueueItem,
   type AttentionQueueStats,
 } from "@/lib/attentionQueue";
-import { attentionAnswers, type AttentionAnswer } from "@/lib/attentionApproval";
+import { attentionAnswers, type AttentionAnswer, PROMPT_KEYS_DELAY_MS } from "@/lib/attentionApproval";
 import { scrollUnread } from "@/lib/scrollUnread";
 
 type Props = {
@@ -128,6 +128,15 @@ export function AttentionQueue({
     setPendingApproval(null);
     setReadFirst(false);
   }, [active?.sessionId, promptId]);
+
+  // Only a prompt that replaced another one: the first was there when the queue opened.
+  const promptShownAtRef = useRef(-Infinity);
+  const shownPromptRef = useRef(promptId);
+  useLayoutEffect(() => {
+    if (shownPromptRef.current === promptId) return;
+    shownPromptRef.current = promptId;
+    promptShownAtRef.current = performance.now();
+  }, [promptId]);
 
   useEffect(() => {
     if (!narrow) setDetailOpen(false);
@@ -241,7 +250,7 @@ export function AttentionQueue({
           break;
         case "deny":
           event.preventDefault();
-          if (denial) void send(denial);
+          if (denial && performance.now() - promptShownAtRef.current >= PROMPT_KEYS_DELAY_MS) void send(denial);
           break;
         case "flag":
           if (active && onFlag) {

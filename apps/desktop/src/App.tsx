@@ -68,7 +68,7 @@ import { buildAttentionQueueItems } from "@/lib/attentionQueueData";
 import { buildAttentionHandoffPrompt } from "@/lib/attentionHandoff";
 import { attentionKey, isSnoozeActive, DEFAULT_ATTENTION_SNOOZE_MINUTES, useAttentionSnooze } from "@/store/attentionSnooze";
 import { jumpAndFocusSession } from "@/lib/jumpAndFocusSession";
-import { selectedAttentionIndex, type AttentionQueueItem, type AttentionSelection } from "@/lib/attentionQueue";
+import { selectAttentionAt, selectedAttentionIndex, type AttentionQueueItem, type AttentionSelection } from "@/lib/attentionQueue";
 import { useWorkspaceGitSummary } from "@/store/workspaceGitSummary";
 import { answerPrompt, readTerminalTranscript } from "@/lib/terminalBufferRegistry";
 import type { AttentionAnswer } from "@/lib/attentionApproval";
@@ -284,16 +284,7 @@ function App() {
   const snoozedAttentionCount = snoozedAttentionItems.length;
   const attentionIndex = selectedAttentionIndex(attentionItems, attentionSelection);
   const selectAttentionItem = useCallback(
-    (index: number) => {
-      const item = attentionItems[index];
-      setAttentionSelection((current) => {
-        if (!item) return null;
-        const { workspaceId, sessionId } = item;
-        const unchanged =
-          current?.workspaceId === workspaceId && current.sessionId === sessionId && current.index === index;
-        return unchanged ? current : { workspaceId, sessionId, index };
-      });
-    },
+    (index: number) => setAttentionSelection((current) => selectAttentionAt(attentionItems, index, current)),
     [attentionItems],
   );
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
@@ -359,8 +350,12 @@ function App() {
   const [fullscreenSessionId, setFullscreenSessionId] = useState<string | undefined>(undefined);
   const mainView = layout.mainView;
   useEffect(() => {
-    if (mainView.kind === "attention") selectAttentionItem(attentionIndex);
-  }, [attentionIndex, selectAttentionItem, mainView.kind]);
+    if (mainView.kind !== "attention") return;
+    // From `current`, not this render's index: the queue may have just selected another row.
+    setAttentionSelection((current) =>
+      selectAttentionAt(attentionItems, selectedAttentionIndex(attentionItems, current), current),
+    );
+  }, [attentionItems, mainView.kind]);
 
   useEffect(() => {
     if (mainView.kind !== "attention") return;

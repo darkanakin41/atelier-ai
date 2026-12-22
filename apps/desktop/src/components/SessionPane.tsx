@@ -8,7 +8,7 @@ import { cn } from "@/lib/utils";
 import { ATTENTION_BUTTON_CLASSES } from "@/lib/attentionButtonClasses";
 import { copyText } from "@/lib/terminalClipboard";
 import { answerPrompt } from "@/lib/terminalBufferRegistry";
-import { attentionAnswers, optionKeystroke } from "@/lib/attentionApproval";
+import { attentionAnswers, optionKeystroke, PROMPT_KEYS_DELAY_MS } from "@/lib/attentionApproval";
 import { scrollUnread } from "@/lib/scrollUnread";
 import { toastAnswerRefused } from "@/lib/toastAnswerRefused";
 import { attentionOptionFromEvent, withShortcut } from "@/lib/shortcuts";
@@ -43,8 +43,6 @@ import { defaultSessionLabel } from "@/lib/sessionLabel";
 import type { AgentId } from "@/lib/agents";
 import { useWorkspaces } from "@/store/workspaces";
 import { resolveWikilinkPath } from "@/lib/wikilinks";
-
-const PROMPT_KEYS_DELAY_MS = 500;
 
 type Props = {
   session: Session;
@@ -318,8 +316,9 @@ export const SessionPane = memo(function SessionPane({
   const answerAttentionFromKey = (event: KeyboardEvent): boolean => {
     const optionNumber = attentionOptionFromEvent(event);
     if (optionNumber === null) return false;
-    if (event.repeat) return !!attention || claimedKeyRef.current === event.code;
-    claimedKeyRef.current = attention ? event.code : null;
+    if (attention) claimedKeyRef.current = event.code;
+    else if (!event.repeat) claimedKeyRef.current = null;
+    if (event.repeat) return claimedKeyRef.current === event.code;
     if (!attention) return false;
     const readable = performance.now() - promptShownAtRef.current >= PROMPT_KEYS_DELAY_MS;
     if (readable && optionNumber <= attentionOptions.length) void answerOption(optionKeystroke(optionNumber - 1));

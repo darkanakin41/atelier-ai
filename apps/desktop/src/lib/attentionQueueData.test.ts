@@ -36,6 +36,18 @@ function layout(s: Session): WorkspaceLayout {
 const projects = [{ id: "p1", name: "atelier-ai" } as Project];
 
 describe("buildAttentionQueueItems", () => {
+  it("orders prompts that are newer than the clock it is given", () => {
+    const at = (sessionId: string, capturedAt: number) =>
+      layout(session({ sessionId, attention: { id: sessionId, summary: "", options: [], complete: true, capturedAt } }));
+    const items = buildAttentionQueueItems(
+      [workspace({ id: "w1" }), workspace({ id: "w2" })],
+      { w1: at("new", NOW + 9_000), w2: at("old", NOW + 2_000) },
+      projects,
+      NOW,
+    );
+    expect(items.map((i) => [i.sessionId, i.waitingMs])).toEqual([["old", 7_000], ["new", 0]]);
+  });
+
   it("builds an item for each blocked session with attention context", () => {
     const item = buildAttentionQueueItems(
       [workspace({ remoteHost: "buildbox" })],

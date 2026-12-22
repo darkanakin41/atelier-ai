@@ -2651,8 +2651,8 @@ describe("navbar — Settings and version buttons", () => {
                 status: "blocked",
                 name: id,
                 attention: {
-                  id: `prompt-${id}`, complete: true, tool: "Bash", command: `run ${id}`, options: ["Yes", "No"],
-                  summary: `Run ${id}?`, capturedAt: { a: 1000, b: 2000, c: 3000 }[id],
+                  id: `prompt-${id}`, complete: true, tool: id.startsWith("e") ? "Edit" : "Bash", command: `run ${id}`, options: ["Yes", "No"],
+                  summary: `Run ${id}?`, capturedAt: { a: 1000, b: 2000, e: 2500, c: 3000 }[id],
                 },
               },
             },
@@ -2661,21 +2661,55 @@ describe("navbar — Settings and version buttons", () => {
       );
     };
 
+    const watchAnswers = (...ids: string[]) => {
+      const answers = Object.fromEntries(ids.map((id) => [id, vi.fn(async (): Promise<AnswerOutcome> => "sent")]));
+      const stops = ids.map((id) => registerPromptAnswer(id, answers[id]));
+      return { answers, stop: () => stops.forEach((run) => run()) };
+    };
+
+    beforeEach(() => void vi.useFakeTimers({ toFake: ["performance"] }));
+    afterEach(() => void vi.useRealTimers());
+
+    it("stays on the agent shown when a filter is on and an older request arrives", async () => {
+      mockStore.workspaces = ["a", "b", "e", "c"].map((id) => ({ ...WORKBENCH, id, name: id }));
+      mockStore.activeId = "b";
+      mockStore.blockedSessionCount = 3;
+      setBlocked("b", "e", "c");
+      const { answers, stop } = watchAnswers("a", "b", "e", "c");
+      const { rerender } = renderApp();
+      fireEvent.click(screen.getByRole("button", { name: "3 need you" }));
+      fireEvent.click(within(screen.getByTestId("attention-queue")).getByRole("button", { name: /^Bash/ }));
+      answers.b.mockImplementation(async () => {
+        setBlocked("e", "c");
+        return "sent";
+      });
+      await act(async () => void fireEvent.keyDown(document.body, { key: "d" }));
+      expect(answers.b).toHaveBeenCalledOnce();
+      rerender(<App />);
+
+      setBlocked("a", "e", "c");
+      rerender(<App />);
+      vi.advanceTimersByTime(500);
+      await act(async () => void fireEvent.keyDown(document.body, { key: "d" }));
+      expect(answers.c).toHaveBeenCalledOnce();
+      expect(answers.a).not.toHaveBeenCalled();
+      expect(answers.e).not.toHaveBeenCalled();
+      stop();
+    });
+
     it("follows its session when the list changes, and moves on by one after an answer", async () => {
       mockStore.workspaces = ["a", "b", "c"].map((id) => ({ ...WORKBENCH, id, name: id }));
       mockStore.activeId = "a";
       mockStore.blockedSessionCount = 3;
       setBlocked("a", "b", "c");
-      const answers = Object.fromEntries(
-        ["a", "b", "c"].map((id) => [id, vi.fn(async (): Promise<AnswerOutcome> => "sent")]),
-      );
-      const unregister = ["a", "b", "c"].map((id) => registerPromptAnswer(id, answers[id]));
+      const { answers, stop } = watchAnswers("a", "b", "c");
       const { rerender } = renderApp();
       fireEvent.click(screen.getByRole("button", { name: "3 need you" }));
       fireEvent.keyDown(document.body, { key: "j" });
 
       setBlocked("b", "c");
       rerender(<App />);
+      vi.advanceTimersByTime(500);
       answers.b.mockImplementation(async () => {
         setBlocked("c");
         return "sent";
@@ -2687,9 +2721,12 @@ describe("navbar — Settings and version buttons", () => {
       setBlocked("a", "c");
       rerender(<App />);
       await act(async () => void fireEvent.keyDown(document.body, { key: "d" }));
+      expect(answers.c).not.toHaveBeenCalled();
+      vi.advanceTimersByTime(500);
+      await act(async () => void fireEvent.keyDown(document.body, { key: "d" }));
       expect(answers.c).toHaveBeenCalledWith("prompt-c", "2\r");
       expect(answers.a).not.toHaveBeenCalled();
-      unregister.forEach((stop) => stop());
+      stop();
     });
   });
 

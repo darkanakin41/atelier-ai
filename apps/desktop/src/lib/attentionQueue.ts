@@ -64,6 +64,19 @@ export function selectedAttentionIndex(items: readonly AttentionQueueItem[], sel
   return index >= 0 ? index : Math.max(0, Math.min(selection.index, items.length - 1));
 }
 
+/** Selects the item at `index`. Returns `current` itself when nothing changes. */
+export function selectAttentionAt(
+  items: readonly AttentionQueueItem[],
+  index: number,
+  current: AttentionSelection | null,
+): AttentionSelection | null {
+  const item = items[index];
+  if (!item) return null;
+  const { workspaceId, sessionId } = item;
+  const unchanged = current?.workspaceId === workspaceId && current.sessionId === sessionId && current.index === index;
+  return unchanged ? current : { workspaceId, sessionId, index };
+}
+
 /** Longest-waiting first. Returns a new array; never mutates the caller's. */
 export function sortAttentionItems(items: readonly AttentionQueueItem[]): AttentionQueueItem[] {
   return [...items].sort((a, b) => b.waitingMs - a.waitingMs);

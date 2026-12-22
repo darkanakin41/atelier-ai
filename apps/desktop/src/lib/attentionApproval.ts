@@ -10,6 +10,10 @@ const ALLOW_OPTION = /^(?:yes|allow|always allow|approve)\b/i;
 const DENY_OPTION = /^(?:no|deny)\b/i;
 const MAX_OPTIONS = 3;
 
+/** How long a prompt shows before a single key can answer it, so that a press
+ * meant for the prompt before it does not. */
+export const PROMPT_KEYS_DELAY_MS = 500;
+
 /** What picks option `index` (from 0) in a numbered prompt. */
 export function optionKeystroke(index: number): string {
   return `${index + 1}\r`;

@@ -430,6 +430,8 @@ describe("SessionPane permission card", () => {
       rerender(<SessionPane {...baseProps} isActive session={makeSession({ status: "blocked", attention })} />);
       expect(pressInTerminal({ repeat: true })).toBe(true);
       expect(answer).not.toHaveBeenCalled();
+      rerender(<SessionPane {...baseProps} isActive session={makeSession({ status: "working" })} />);
+      expect(pressInTerminal({ repeat: true })).toBe(true);
     });
 
     it("leaves the key to the program only when no prompt is showing", () => {

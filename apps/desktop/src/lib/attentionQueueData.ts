@@ -9,7 +9,7 @@ import { sessionAgentId } from "@/lib/sessionAgent";
 import { summarizeSessionStats, statsSessionId, fmtSessionCost, type SessionStats } from "@/lib/sessionStats";
 import type { WorkspaceGitSummary } from "@/store/workspaceGitSummary";
 
-export const PROMPT_NOT_CAPTURED = "Prompt not captured";
+const PROMPT_NOT_CAPTURED = "Prompt not captured";
 
 type AttentionExtras = {
   statsById?: Record<string, SessionStats | null>;
@@ -26,6 +26,12 @@ export function buildAttentionQueueItems(
 ): AttentionQueueItem[] {
   const projectNames = new Map(projects.map((p) => [p.id, p.name]));
   const items: AttentionQueueItem[] = [];
+  // `now` can be older than the newest prompts. Counted from it, their waits would
+  // all be 0 and their order lost.
+  const newest = Object.values(layouts)
+    .flatMap((layout) => collectLeaves(layout.root))
+    .map(({ session }) => (session.status === "blocked" ? session.attention?.capturedAt ?? 0 : 0));
+  const waitUntil = Math.max(now, ...newest);
 
   for (const ws of workspaces) {
     const layout = layouts[ws.id];
@@ -48,7 +54,7 @@ export function buildAttentionQueueItems(
         host: ws.remoteHost,
         agentLabel: agentLabel(agentId),
         sessionName: sessionLabel(session, index),
-        waitingMs: session.attention ? Math.max(0, now - session.attention.capturedAt) : 0,
+        waitingMs: session.attention ? waitUntil - session.attention.capturedAt : 0,
         promptId: attention?.id,
         complete: attention?.complete,
         tool: attention?.tool,

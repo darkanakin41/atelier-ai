@@ -4,6 +4,7 @@ import {
   formatWaiting,
   matchesAttentionFilter,
   nextIndex,
+  selectAttentionAt,
   selectedAttentionIndex,
   sortAttentionItems,
   type AttentionQueueItem,
@@ -39,6 +40,22 @@ describe("selectedAttentionIndex", () => {
 
   it("starts at the top", () => {
     expect(selectedAttentionIndex([a, b], null)).toBe(0);
+  });
+});
+
+describe("selectAttentionAt", () => {
+  const items = ["a", "b"].map((sessionId) => item({ sessionId }));
+
+  it("names the session at the index", () => {
+    expect(selectAttentionAt(items, 1, null)).toEqual({ workspaceId: "ws", sessionId: "b", index: 1 });
+    expect(selectAttentionAt([], 0, null)).toBeNull();
+  });
+
+  it("returns the same object only when nothing changes", () => {
+    const b = selectAttentionAt(items, 1, null);
+    expect(selectAttentionAt(items, 1, b)).toBe(b);
+    expect(selectAttentionAt([items[1]], 0, b)).toEqual({ ...b, index: 0 });
+    expect(selectAttentionAt([items[0], item({ workspaceId: "other", sessionId: "b" })], 1, b)).not.toBe(b);
   });
 });
 
