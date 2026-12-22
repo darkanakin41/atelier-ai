@@ -201,6 +201,43 @@ fn pty_command_args(
     host_option_args(&options.unwrap_or_default()).into_iter().chain(args.iter().cloned()).collect()
 }
 
+/// What other terminals set to identify themselves. Atelier inherits these when
+/// it is started from one, and programs in a pane would take them for its own.
+const OTHER_TERMINAL_ENV: &[&str] = &[
+    "ALACRITTY_WINDOW_ID",
+    "GHOSTTY_RESOURCES_DIR",
+    "ITERM_SESSION_ID",
+    "KITTY_PID",
+    "KITTY_WINDOW_ID",
+    "KONSOLE_VERSION",
+    "LC_TERMINAL",
+    "LC_TERMINAL_VERSION",
+    "STY",
+    "TERMINAL_EMULATOR",
+    "TERM_SESSION_ID",
+    "TMUX",
+    "TMUX_PANE",
+    "VTE_VERSION",
+    "WEZTERM_PANE",
+    "WT_SESSION",
+    "ZELLIJ",
+];
+
+/// ssh sends its own TERM to the host with the pty request, but nothing else:
+/// `remoteBashScript` (lib/agents.ts) exports the other variables there.
+fn set_session_env(cmd: &mut CommandBuilder, version: &str, user_env: &HashMap<String, String>) {
+    for name in OTHER_TERMINAL_ENV {
+        cmd.env_remove(name);
+    }
+    cmd.env("TERM", "xterm-256color");
+    cmd.env("COLORTERM", "truecolor");
+    cmd.env("TERM_PROGRAM", "atelier");
+    cmd.env("TERM_PROGRAM_VERSION", version);
+    for (name, value) in user_env {
+        cmd.env(name, value);
+    }
+}
+
 /// The offset `pty_start` seeds the sink's published mark with, before the
 /// session has emitted anything: the scrollback file's current size, or 0 when
 /// there is none — and 0 as well when there is no scrollback id at all, since a
@@ -253,9 +290,7 @@ pub fn pty_start(
     if let Some(cwd) = args.cwd.as_ref() {
         cmd.cwd(cwd);
     }
-    for (k, v) in &args.env {
-        cmd.env(k, v);
-    }
+    set_session_env(&mut cmd, &app.package_info().version.to_string(), &args.env);
 
     let mut child = pair.slave.spawn_command(cmd).map_err(|e| e.to_string())?;
     drop(pair.slave);
@@ -715,5 +750,31 @@ mod tests {
         let args = strings(&["-NoLogo", "--", "prod"]);
         let argv = pty_command_args(false, &args, |_| panic!("must not look up host options"));
         assert_eq!(argv, args);
+    }
+
+    #[test]
+    fn a_session_reports_atelier_as_its_terminal_unless_the_user_says_otherwise() {
+        let mut cmd = CommandBuilder::new("sh");
+        cmd.env("TERM", "dumb");
+        cmd.env("TERM_PROGRAM", "vscode");
+        cmd.env("TERM_PROGRAM_VERSION", "9.9");
+        cmd.env("TMUX", "/tmp/tmux");
+        cmd.env("KITTY_WINDOW_ID", "1");
+        cmd.env("PATH", "/bin");
+        let user_env = HashMap::from([
+            ("COLORTERM".to_string(), "24bit".to_string()),
+            ("KITTY_WINDOW_ID".to_string(), "7".to_string()),
+        ]);
+
+        set_session_env(&mut cmd, "2.46.7", &user_env);
+
+        let get = |name: &str| cmd.get_env(name).and_then(|v| v.to_str());
+        assert_eq!(get("TERM"), Some("xterm-256color"));
+        assert_eq!(get("TERM_PROGRAM"), Some("atelier"));
+        assert_eq!(get("TERM_PROGRAM_VERSION"), Some("2.46.7"));
+        assert_eq!(get("TMUX"), None);
+        assert_eq!(get("PATH"), Some("/bin"));
+        assert_eq!(get("COLORTERM"), Some("24bit"));
+        assert_eq!(get("KITTY_WINDOW_ID"), Some("7"));
     }
 }
