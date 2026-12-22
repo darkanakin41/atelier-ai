@@ -64,12 +64,12 @@ describe("paneTree traversal", () => {
     const layout = (...leaves: LeafNode[]) => ({ root: split("horizontal", leaves), activeSessionId: "" });
 
     it("prefers the last-focused pane when it is an agent", () => {
-      expect(findAgentTarget(layout(pane("a"), pane("b")), "b:0")).toEqual({ sessionId: "b", epoch: undefined, status: "working", label: "#02" });
+      expect(findAgentTarget(layout(pane("a"), pane("b")), "b:0")).toEqual({ sessionId: "b", epoch: undefined, label: "#02" });
     });
 
     it("falls back to a live agent when a shell or an exited agent was focused last", () => {
       const l = layout(pane("t", { kind: "terminal" }), pane("x", { status: "exited" }), pane("a", { name: "api", epoch: 1 }));
-      const target = { sessionId: "a", epoch: 1, status: "working", label: "api" };
+      const target = { sessionId: "a", epoch: 1, label: "api" };
       expect(findAgentTarget(l, "t:0")).toEqual(target);
       expect(findAgentTarget(l, "x:0")).toEqual(target);
       expect(findAgentTarget(l, undefined)).toEqual(target);

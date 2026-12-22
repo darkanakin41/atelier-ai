@@ -70,7 +70,7 @@ function grabSelectedPayload(overrides: Partial<GrabSelectedPayload> & Pick<Grab
   };
 }
 
-const AGENT: AgentTarget = { sessionId: "agent-1", epoch: undefined, status: "working", label: "#02" };
+const AGENT: AgentTarget = { sessionId: "agent-1", epoch: undefined, label: "#02" };
 
 const {
   mockInvoke,
@@ -101,7 +101,10 @@ vi.mock("@/lib/tauriEventSubscription", () => ({
 }));
 vi.mock("@/store/workspaces", () => ({
   useAgentTarget: mockUseAgentTarget,
-  useWorkspaces: (sel: (s: { setAttachHoverTarget: () => void }) => unknown) => sel({ setAttachHoverTarget: () => {} }),
+  useWorkspaces: Object.assign(
+    (sel: (s: { setAttachHoverTarget: () => void }) => unknown) => sel({ setAttachHoverTarget: () => {} }),
+    { getState: () => ({ layouts: {} }) },
+  ),
 }));
 vi.mock("@/store/settings", () => ({
   useSettings: (sel: (s: { previewBrowserPath?: string }) => unknown) => sel(mockSettingsState),

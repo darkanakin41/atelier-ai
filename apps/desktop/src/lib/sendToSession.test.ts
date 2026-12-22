@@ -6,9 +6,14 @@ const writePtyAwaited = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/terminalBufferRegistry", () => ({ sendTerminalInput, acceptsBracketedPaste }));
 vi.mock("@/lib/SessionManager", () => ({ writePtyAwaited }));
 
+const layouts = vi.hoisted(() => ({ current: {} as Record<string, unknown> }));
+vi.mock("@/store/workspaces", () => ({ useWorkspaces: { getState: () => ({ layouts: layouts.current }) } }));
+
 import { pasteIntoSession, sendToSession } from "./sendToSession";
+import { makeLeaf } from "./paneTree";
 
 beforeEach(() => {
+  layouts.current = {};
   sendTerminalInput.mockReset();
   acceptsBracketedPaste.mockReset();
   writePtyAwaited.mockReset();
@@ -40,7 +45,7 @@ describe("pasteIntoSession", () => {
   it("writes one bracketed paste when the pane accepts it", async () => {
     acceptsBracketedPaste.mockReturnValue(true);
     writePtyAwaited.mockResolvedValue(undefined);
-    await pasteIntoSession({ sessionId: "s1", epoch: 2, status: "working" }, "one\ntwo");
+    await pasteIntoSession({ sessionId: "s1", epoch: 2 }, "one\ntwo");
     expect(acceptsBracketedPaste).toHaveBeenCalledWith("s1");
     expect(writePtyAwaited.mock.calls).toEqual([["s1:2", "\x1b[200~one\rtwo\x1b[201~"]]);
   });
@@ -48,17 +53,18 @@ describe("pasteIntoSession", () => {
   it("writes a single line when the pane may be a shell without bracketed paste", async () => {
     acceptsBracketedPaste.mockReturnValue(false);
     writePtyAwaited.mockResolvedValue(undefined);
-    await pasteIntoSession({ sessionId: "s1", status: "working" }, "one\ntwo\n");
+    await pasteIntoSession({ sessionId: "s1" }, "one\ntwo\n");
     expect(writePtyAwaited.mock.calls).toEqual([["s1:0", "one two"]]);
   });
 
   it("rejects when the write fails", async () => {
     writePtyAwaited.mockRejectedValue(new Error("gone"));
-    await expect(pasteIntoSession({ sessionId: "s1", status: "working" }, "x")).rejects.toThrow("gone");
+    await expect(pasteIntoSession({ sessionId: "s1" }, "x")).rejects.toThrow("gone");
   });
 
   it("sends nothing to an agent that is waiting for an answer", async () => {
-    await expect(pasteIntoSession({ sessionId: "s1", status: "blocked" }, "1")).rejects.toThrow("waiting for your answer");
+    layouts.current = { w1: { root: makeLeaf({ sessionId: "s1", kind: "agent", status: "blocked" }), activeSessionId: "s1" } };
+    await expect(pasteIntoSession({ sessionId: "s1" }, "1")).rejects.toThrow("waiting for your answer");
     expect(writePtyAwaited).not.toHaveBeenCalled();
   });
 });

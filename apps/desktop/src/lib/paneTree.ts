@@ -48,7 +48,7 @@ export function findLeafByPtyId(
   return undefined;
 }
 
-export type AgentTarget = Pick<Session, "sessionId" | "epoch" | "status"> & { label: string };
+export type AgentTarget = Pick<Session, "sessionId" | "epoch"> & { label: string };
 
 // Where text Atelier composes for an agent goes: the last-focused pane when it
 // is a running agent, else the first one in the layout. Never a shell pane.
@@ -60,8 +60,8 @@ export function findAgentTarget(
   const agents = leaves.filter((l) => l.session.kind === "agent" && l.session.status !== "exited");
   const leaf = agents.find((l) => ptyIdFor(l.session) === lastFocusedPtyId) ?? agents[0];
   if (!leaf) return undefined;
-  const { sessionId, epoch, status } = leaf.session;
-  return { sessionId, epoch, status, label: sessionLabel(leaf.session, leaves.indexOf(leaf)) };
+  const { sessionId, epoch } = leaf.session;
+  return { sessionId, epoch, label: sessionLabel(leaf.session, leaves.indexOf(leaf)) };
 }
 
 export function replaceSession(
