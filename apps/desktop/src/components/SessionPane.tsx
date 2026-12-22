@@ -1,13 +1,16 @@
 import { useDraggable, useDroppable, useDndContext } from "@dnd-kit/core";
 import { CSS } from "@dnd-kit/utilities";
 import { GripVertical, Download, X, RotateCcw, Maximize2, Minimize2, SplitSquareHorizontal, SplitSquareVertical, Bookmark, BookmarkCheck, Bell, BellOff, Pencil, StickyNote, MoreHorizontal } from "lucide-react";
-import { useEffect, useMemo, useRef, memo } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, memo } from "react";
 import { save } from "@tauri-apps/plugin-dialog";
+import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { ATTENTION_BUTTON_CLASSES } from "@/lib/attentionButtonClasses";
 import { copyText } from "@/lib/terminalClipboard";
-import { sendTerminalInput } from "@/lib/terminalBufferRegistry";
-import { attentionApproval } from "@/lib/attentionApproval";
+import { answerPrompt } from "@/lib/terminalBufferRegistry";
+import { attentionAnswers, optionKeystroke } from "@/lib/attentionApproval";
+import { scrollUnread } from "@/lib/scrollUnread";
+import { toastAnswerRefused } from "@/lib/toastAnswerRefused";
 import { withShortcut } from "@/lib/shortcuts";
 import { FLAGGED_COLOR } from "@/lib/flagColors";
 import { writeTextFile } from "@/lib/localFile";
@@ -176,7 +179,7 @@ export const SessionPane = memo(function SessionPane({
   const [noteOpen, setNoteOpen] = useState(false);
   const [noteDraft, setNoteDraft] = useState("");
   const [noteDismissed, setNoteDismissed] = useState(false);
-  const [dismissedAttentionAt, setDismissedAttentionAt] = useState<number | null>(null);
+  const [dismissedPromptId, setDismissedPromptId] = useState<string | null>(null);
   const noteRequestedRef = useRef(false);
   const noteInteractedOutsideRef = useRef(false);
   const menuInteractedOutsideRef = useRef(false);
@@ -259,20 +262,42 @@ export const SessionPane = memo(function SessionPane({
       ? { color: "var(--sky)", glow: "var(--sky-glow)" }
       : null;
 
-  const attention = session.status === "blocked" ? session.attention : undefined;
+  const attention = session.status === "blocked" && !session.attention?.stale ? session.attention : undefined;
   const attentionCommand = attention?.command;
-  const attentionOptions = attention?.options.slice(0, 3) ?? [];
-  const approval = attention
-    ? attentionApproval({
-        tool: attention.tool,
-        command: attention.command,
-        options: attention.options,
-        summary: attention.summary,
-        detail: attention.detail,
-        capturedAt: attention.capturedAt,
-      })
-    : null;
-  const certifiedOption = approval ? Number(approval.keystroke.split("\r")[0]) - 1 : -1;
+  // Only a prompt that was read to the end can be answered from here.
+  const answerableOptions = attention?.complete ? attention.options : [];
+  const attentionOptions = answerableOptions.slice(0, 3);
+  const answers = attention ? attentionAnswers(attention) : [];
+  const commandBoxRef = useRef<HTMLDivElement>(null);
+  const commandTextRef = useRef<HTMLElement>(null);
+  const promptId = attention?.id;
+
+  // The card takes rows from the terminal, which can push the top of the prompt
+  // off screen and make its reading incomplete. If the card then shrank, the rows
+  // would come back, the reading would complete, and the two would alternate for
+  // ever. So the card never shrinks while the pane stays blocked.
+  const cardRef = useRef<HTMLDivElement>(null);
+  const tallestCardRef = useRef(0);
+  useLayoutEffect(() => {
+    if (!attention) tallestCardRef.current = 0;
+    if (!cardRef.current) return;
+    tallestCardRef.current = Math.max(tallestCardRef.current, cardRef.current.offsetHeight);
+    cardRef.current.style.minHeight = `${tallestCardRef.current}px`;
+  }, [attention]);
+
+  const answerOption = useCallback(
+    async (keystroke: string) => {
+      if (!promptId) return;
+      if (commandTextRef.current && commandBoxRef.current && scrollUnread(commandTextRef.current, commandBoxRef.current)) {
+        toast("There is more to read", { description: "Read the command to its end, then answer." });
+        return;
+      }
+      const outcome = await answerPrompt(session.sessionId, promptId, keystroke);
+      if (outcome !== "sent") toastAnswerRefused(outcome);
+      termRef.current?.focus();
+    },
+    [promptId, session.sessionId],
+  );
 
   // Alt+1…3 picks a numbered option in the active pane. The terminal owns the
   // keyboard, so this listens at the window; only the focused pane answers so
@@ -286,11 +311,11 @@ export const SessionPane = memo(function SessionPane({
       const optionNumber = Number(event.key);
       if (!Number.isInteger(optionNumber) || optionNumber < 1 || optionNumber > attentionOptions.length) return;
       event.preventDefault();
-      if (!sendTerminalInput(session.sessionId, `${optionNumber}\r`)) termRef.current?.focus();
+      void answerOption(optionKeystroke(optionNumber - 1));
     };
     window.addEventListener("keydown", handler);
     return () => window.removeEventListener("keydown", handler);
-  }, [isActive, session.sessionId, attentionOptions.length]);
+  }, [isActive, session.sessionId, attentionOptions.length, answerOption]);
 
   return (
     // Click-anywhere-to-focus-this-pane convenience wrapper, not itself the
@@ -636,8 +661,9 @@ export const SessionPane = memo(function SessionPane({
       )}
 
       <div className="flex min-h-0 flex-1 flex-col bg-background">
-        {attention && dismissedAttentionAt !== attention.capturedAt && (
+        {attention && dismissedPromptId !== attention.id && (
           <div
+            ref={cardRef}
             role="region"
             aria-label="Permission required"
             className="mx-1 mt-1 flex shrink-0 flex-col gap-1.5 rounded-md border border-signal-amber/40 bg-signal-amber/10 px-2 py-1.5"
@@ -659,7 +685,7 @@ export const SessionPane = memo(function SessionPane({
                 aria-label="Dismiss permission details"
                 onClick={(e) => {
                   e.stopPropagation();
-                  setDismissedAttentionAt(attention.capturedAt);
+                  setDismissedPromptId(attention.id);
                 }}
                 className="shrink-0 text-subtle-foreground transition-colors hover:text-foreground"
               >
@@ -667,39 +693,51 @@ export const SessionPane = memo(function SessionPane({
               </button>
             </div>
             {attentionCommand && (
-              <code
-                className="min-w-0 select-text truncate rounded-sm bg-background/60 px-1.5 py-0.5 font-mono text-xs text-foreground"
-                title={attentionCommand}
+              <div
+                key={attention.id}
+                ref={commandBoxRef}
+                className="max-h-24 shrink-0 overflow-y-auto rounded-sm bg-background/60 px-1.5 py-0.5"
               >
-                {attentionCommand}
-              </code>
+                <code
+                  ref={commandTextRef}
+                  className="block select-text font-mono text-xs break-all whitespace-pre-wrap text-foreground"
+                >
+                  {attentionCommand}
+                </code>
+              </div>
             )}
-            {attentionOptions.length > 0 && (
+            {!attention.complete && (
+              <p className="text-xs text-signal-amber">
+                Atelier did not read all of this prompt. Read and answer it in the terminal.
+              </p>
+            )}
+            {answerableOptions.length > 0 && (
               <div className="flex flex-wrap gap-1" role="group" aria-label="Permission choices">
-                {attentionOptions.map((option, i) => {
-                  const certified = i === certifiedOption;
+                {answerableOptions.map((option, i) => {
+                  const shortcut = i < attentionOptions.length ? `Alt+${i + 1}` : undefined;
                   return (
                     <button
                       key={i}
                       type="button"
-                      aria-keyshortcuts={`Alt+${i + 1}`}
-                      aria-label={`${i + 1}. ${option} (Alt+${i + 1})`}
+                      aria-keyshortcuts={shortcut}
+                      aria-label={`${i + 1}. ${option}${shortcut ? ` (${shortcut})` : ""}`}
                       title={option}
                       onClick={(e) => {
                         e.stopPropagation();
-                        if (!sendTerminalInput(session.sessionId, `${i + 1}\r`)) termRef.current?.focus();
+                        void answerOption(optionKeystroke(i));
                       }}
                       className={cn(
                         "flex min-h-7 min-w-0 items-center gap-1.5 rounded-md border px-1.5 py-px text-left font-mono text-xs transition-colors",
-                        certified
-                          ? approval?.kind === "deny"
-                            ? "border-destructive/50 bg-destructive/10 text-destructive hover:bg-destructive/20"
-                            : "border-signal-amber/50 bg-signal-amber/15 text-signal-amber hover:bg-signal-amber/25"
-                          : "border-border text-muted-foreground hover:bg-surface-1 hover:text-foreground",
+                        answers[i]?.kind === "deny" &&
+                          "border-destructive/50 bg-destructive/10 text-destructive hover:bg-destructive/20",
+                        answers[i]?.kind === "allow" &&
+                          "border-signal-amber/50 bg-signal-amber/15 text-signal-amber hover:bg-signal-amber/25",
+                        !answers[i] &&
+                          "border-border text-muted-foreground hover:bg-surface-1 hover:text-foreground",
                       )}
                     >
-                      <span className="shrink-0 text-micro opacity-70">Alt+{i + 1}</span>
-                      <span className="min-w-0 truncate">{option}</span>
+                      <span className="shrink-0 text-micro opacity-70">{shortcut ?? i + 1}</span>
+                      <span className="min-w-0 break-words">{option}</span>
                     </button>
                   );
                 })}
@@ -725,7 +763,7 @@ export const SessionPane = memo(function SessionPane({
                   }}
                   className="shrink-0 rounded-md border border-signal-amber/40 px-1.5 py-px font-mono text-xs font-medium text-signal-amber transition-colors hover:bg-signal-amber-glow"
                 >
-                  Copy command
+                  Copy prompt text
                 </button>
               )}
             </div>

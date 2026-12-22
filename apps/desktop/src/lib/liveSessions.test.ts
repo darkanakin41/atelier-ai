@@ -123,14 +123,14 @@ describe("hasLiveAgentSession", () => {
 });
 
 describe("liveSessionSignatures", () => {
-  const base = makeSession({ name: "fix", attention: { options: [], summary: "x", capturedAt: 1 } });
+  const base = makeSession({ name: "fix", attention: { id: "prompt-1", complete: true, options: [], summary: "x", capturedAt: 1 } });
   const sig = (session: Session) => liveSessionSignatures({ ws1: { root: leaf(session), activeSessionId: "s1" } }).ws1;
 
   it("changes when a field the Live table reads changes", () => {
     const before = sig(base);
     expect(sig({ ...base, status: "blocked" })).not.toBe(before);
     expect(sig({ ...base, name: "other" })).not.toBe(before);
-    expect(sig({ ...base, attention: { options: [], summary: "x", capturedAt: 2 } })).not.toBe(before);
+    expect(sig({ ...base, attention: { id: "prompt-1", complete: true, options: [], summary: "x", capturedAt: 2 } })).not.toBe(before);
     expect(sig({ ...base, backgroundActivity: ["shell"] })).not.toBe(before);
     expect(sig({ ...base, scheduled: true })).not.toBe(before);
     expect(sig({ ...base, launchOptions: { accountId: "work" } })).not.toBe(before);
@@ -228,7 +228,7 @@ describe("describeLiveSession", () => {
   });
 
   it("reports a blocked session's request and wait", () => {
-    const attention = { tool: "Bash", command: "pnpm test", options: [], summary: "Allow Bash", capturedAt: NOW - 90_000 };
+    const attention = { id: "prompt-1", complete: true, tool: "Bash", command: "pnpm test", options: [], summary: "Allow Bash", capturedAt: NOW - 90_000 };
     const row = describeLiveSession(
       { workspace: makeWorkspace(), session: makeSession({ status: "blocked", attention }) as never, index: 1 },
       context(),

@@ -9,7 +9,7 @@ import { Terminal } from "@/components/Terminal";
 import { CodeViewer } from "@/components/organisms/CodeViewer";
 import { SessionStatsChip } from "@/components/molecules/SessionStatsChip";
 import { quotePathForShell } from "@/lib/terminalInput";
-import { registerTerminalInput } from "@/lib/terminalBufferRegistry";
+import { registerPromptAnswer, type AnswerOutcome } from "@/lib/terminalBufferRegistry";
 import type { Session } from "@/store/workspaces";
 import type { SessionAttention } from "@/lib/workspaceTypes";
 import { useSessionStats } from "@/store/sessionStats";
@@ -57,6 +57,8 @@ vi.mock("@/components/Terminal", () => ({
     return null;
   }),
 }));
+const mockToast = vi.hoisted(() => Object.assign(vi.fn(), { warning: vi.fn(), error: vi.fn() }));
+vi.mock("sonner", () => ({ toast: mockToast }));
 const mockWriteText = vi.hoisted(() => vi.fn(() => Promise.resolve()));
 vi.mock("@tauri-apps/plugin-clipboard-manager", () => ({ writeText: mockWriteText }));
 vi.mock("@/components/organisms/CodeViewer", () => ({ CodeViewer: vi.fn(() => null) }));
@@ -138,6 +140,8 @@ describe("SessionPane status ring", () => {
 
 describe("SessionPane permission card", () => {
   const attention: SessionAttention = {
+    id: "prompt-1",
+    complete: true,
     tool: "Bash",
     command: "ls -la",
     options: ["Yes", "No"],
@@ -158,7 +162,7 @@ describe("SessionPane permission card", () => {
     expect(card).toHaveTextContent("Claude wants to run a Bash command");
     expect(card).toHaveTextContent("ls -la");
     expect(screen.getByRole("button", { name: "Focus terminal" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Copy command" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Copy prompt text" })).toBeInTheDocument();
   });
 
   it("does not render the card when the session is not blocked", () => {
@@ -173,7 +177,7 @@ describe("SessionPane permission card", () => {
 
   it("copies the command to the clipboard", async () => {
     render(<SessionPane {...baseProps} session={makeSession({ status: "blocked", attention })} />);
-    fireEvent.click(screen.getByRole("button", { name: "Copy command" }));
+    fireEvent.click(screen.getByRole("button", { name: "Copy prompt text" }));
     await waitFor(() => expect(mockWriteText).toHaveBeenCalledWith("ls -la"));
   });
 
@@ -183,7 +187,7 @@ describe("SessionPane permission card", () => {
     expect(mockFocus).toHaveBeenCalledOnce();
   });
 
-  it("hides the card for this session until the attention timestamp changes", () => {
+  it("hides the card for this session until another prompt appears", () => {
     const { rerender } = render(
       <SessionPane {...baseProps} session={makeSession({ status: "blocked", attention })} />,
     );
@@ -193,13 +197,13 @@ describe("SessionPane permission card", () => {
     rerender(
       <SessionPane
         {...baseProps}
-        session={makeSession({ status: "blocked", attention: { ...attention, capturedAt: 5678 } })}
+        session={makeSession({ status: "blocked", attention: { ...attention, id: "prompt-2" } })}
       />,
     );
     expect(screen.getByRole("region", { name: "Permission required" })).toBeInTheDocument();
   });
 
-  it("hides Copy command when there is no command to copy", () => {
+  it("hides Copy prompt text when there is no command to copy", () => {
     render(
       <SessionPane
         {...baseProps}
@@ -209,7 +213,7 @@ describe("SessionPane permission card", () => {
         })}
       />,
     );
-    expect(screen.queryByRole("button", { name: "Copy command" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Copy prompt text" })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Focus terminal" })).toBeInTheDocument();
   });
 
@@ -224,33 +228,89 @@ describe("SessionPane permission card", () => {
   });
 
   it("sends the clicked option number to the pane", () => {
-    const writer = vi.fn();
-    const unregister = registerTerminalInput("s1", writer);
+    const answer = vi.fn(async (): Promise<AnswerOutcome> => "sent");
+    const unregister = registerPromptAnswer("s1", answer);
     try {
       render(<SessionPane {...baseProps} session={makeSession({ status: "blocked", attention })} />);
       fireEvent.click(screen.getByRole("button", { name: /2\. No/ }));
-      expect(writer).toHaveBeenCalledWith("2\r");
+      expect(answer).toHaveBeenCalledWith("prompt-1", "2\r");
     } finally {
       unregister();
     }
   });
 
+  it("says so when the prompt changed before the answer arrived", async () => {
+    const unregister = registerPromptAnswer("s1", async () => "changed");
+    try {
+      render(<SessionPane {...baseProps} session={makeSession({ status: "blocked", attention })} />);
+      fireEvent.click(screen.getByRole("button", { name: /1\. Yes/ }));
+      await waitFor(() => expect(mockToast.warning).toHaveBeenCalledWith("The prompt changed", expect.anything()));
+    } finally {
+      unregister();
+    }
+  });
+
+  it("offers no answer, by button or shortcut, for a prompt that was not fully read", async () => {
+    const answer = vi.fn(async (): Promise<AnswerOutcome> => "sent");
+    const unregister = registerPromptAnswer("s1", answer);
+    try {
+      render(
+        <SessionPane
+          {...baseProps}
+          isActive
+          session={makeSession({ status: "blocked", attention: { ...attention, complete: false } })}
+        />,
+      );
+      expect(screen.getByText(/did not read all of this prompt/)).toBeInTheDocument();
+      expect(screen.queryByRole("group", { name: "Permission choices" })).not.toBeInTheDocument();
+      screen.getByRole("button", { name: "Focus terminal" }).focus();
+      await userEvent.keyboard("{Alt>}1{/Alt}");
+      expect(answer).not.toHaveBeenCalled();
+    } finally {
+      unregister();
+    }
+  });
+
+  it("scrolls to the unread end of a long command instead of answering", async () => {
+    const answer = vi.fn(async (): Promise<AnswerOutcome> => "sent");
+    const unregister = registerPromptAnswer("s1", answer);
+    try {
+      render(<SessionPane {...baseProps} session={makeSession({ status: "blocked", attention })} />);
+      const text = screen.getByText("ls -la");
+      const box = text.parentElement!;
+      text.getBoundingClientRect = () => ({ top: 0, bottom: 300 }) as DOMRect;
+      box.getBoundingClientRect = () => ({ top: 0, bottom: 96, height: 96 }) as DOMRect;
+      box.scrollBy = vi.fn() as typeof box.scrollBy;
+
+      fireEvent.click(screen.getByRole("button", { name: /1\. Yes/ }));
+      expect(box.scrollBy).toHaveBeenCalled();
+      expect(answer).not.toHaveBeenCalled();
+    } finally {
+      unregister();
+    }
+  });
+
+  it("hides the prompt of a pane that has not read its screen again", () => {
+    render(<SessionPane {...baseProps} session={makeSession({ status: "blocked", attention: { ...attention, stale: true } })} />);
+    expect(screen.queryByRole("region", { name: "Permission required" })).not.toBeInTheDocument();
+  });
+
   it("picks an option with Alt+1…3 in the active pane only", async () => {
-    const writer = vi.fn();
-    const unregister = registerTerminalInput("s1", writer);
+    const answer = vi.fn(async (): Promise<AnswerOutcome> => "sent");
+    const unregister = registerPromptAnswer("s1", answer);
     try {
       const { rerender } = render(
         <SessionPane {...baseProps} session={makeSession({ status: "blocked", attention })} />,
       );
       await userEvent.keyboard("{Alt>}1{/Alt}");
-      expect(writer).not.toHaveBeenCalled();
+      expect(answer).not.toHaveBeenCalled();
 
       rerender(
         <SessionPane {...baseProps} isActive session={makeSession({ status: "blocked", attention })} />,
       );
       screen.getByRole("button", { name: "Focus terminal" }).focus();
       await userEvent.keyboard("{Alt>}2{/Alt}");
-      expect(writer).toHaveBeenCalledWith("2\r");
+      expect(answer).toHaveBeenCalledWith("prompt-1", "2\r");
     } finally {
       unregister();
     }

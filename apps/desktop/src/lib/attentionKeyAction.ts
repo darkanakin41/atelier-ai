@@ -5,10 +5,14 @@
  * Enter only opens the pane when nothing is pending: once an approval is
  * awaiting confirmation it confirms instead, so a second A or Enter finishes
  * the decision rather than navigating away from the queue.
+ *
+ * While the detail is hidden (the list of a narrow window), the keys that answer
+ * or open only show it: nobody can answer a prompt that is not on screen.
  */
 export type AttentionQueueKeyAction =
   | { type: "move"; delta: 1 | -1 }
   | { type: "open" }
+  | { type: "showDetail" }
   | { type: "close" }
   | { type: "cancelConfirm" }
   | { type: "requestApprove" }
@@ -27,6 +31,7 @@ export type AttentionQueueKeyInput = {
   // A focused button already handles its own Enter/Space activation.
   onButton: boolean;
   hasActive: boolean;
+  detailHidden: boolean;
   awaitingConfirm: boolean;
   canApprove: boolean;
   canDeny: boolean;
@@ -41,6 +46,10 @@ const IGNORE: AttentionQueueKeyAction = { type: "ignore" };
 
 export function attentionQueueKeyAction(input: AttentionQueueKeyInput): AttentionQueueKeyAction {
   if (input.hasModifier) return IGNORE;
+  if (input.detailHidden && input.hasActive) {
+    if (input.key === "a" || input.key === "d") return { type: "showDetail" };
+    if (input.key === "Enter" && !input.onButton) return { type: "showDetail" };
+  }
 
   switch (input.key) {
     case "j":

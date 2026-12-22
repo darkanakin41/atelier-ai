@@ -1,15 +1,15 @@
 import { Eyebrow } from "@/components/atoms/Eyebrow";
 import { AttentionActionList } from "@/components/molecules/AttentionActionList";
 import { formatKeystroke, type AttentionActionDescriptor } from "@/lib/attentionActions";
+import type { AttentionAnswer } from "@/lib/attentionApproval";
 import { ATTENTION_SNOOZE_MINUTES } from "@/store/attentionSnooze";
 import { cn } from "@/lib/utils";
 
 type Props = {
   decide: AttentionActionDescriptor[];
   later: AttentionActionDescriptor[];
-  approveKeystroke: string | null;
-  sendsKeystroke?: string | null;
-  awaitingConfirm: boolean;
+  pendingAnswer: AttentionAnswer | null;
+  notice?: string;
   onConfirm: () => void;
   onCancelConfirm: () => void;
   onSnoozeMinutes?: (minutes: number) => void;
@@ -19,9 +19,8 @@ type Props = {
 export function AttentionDecideRail({
   decide,
   later,
-  approveKeystroke,
-  sendsKeystroke,
-  awaitingConfirm,
+  pendingAnswer,
+  notice,
   onConfirm,
   onCancelConfirm,
   onSnoozeMinutes,
@@ -31,23 +30,22 @@ export function AttentionDecideRail({
     <div className={cn("flex flex-col gap-4", variant === "sheet" && "px-4 pb-3")}>
       <section>
         <Eyebrow tone="section">Decide</Eyebrow>
-        {sendsKeystroke && (
-          <p className="mt-2 font-mono text-micro text-subtle-foreground">
-            Sends {formatKeystroke(sendsKeystroke)} to the pane
-          </p>
-        )}
         <div className="mt-2">
           <AttentionActionList actions={decide} />
         </div>
 
-        {awaitingConfirm && approveKeystroke && (
+        <p role="status" className="mt-2 text-xs text-signal-amber empty:hidden">
+          {notice}
+        </p>
+
+        {pendingAnswer && (
           <div
             role="group"
             aria-label="Confirm approval"
             className="mt-2 rounded-md border border-signal-amber/40 bg-signal-amber/10 p-2.5"
           >
             <p className="font-mono text-micro text-signal-amber">
-              Send {formatKeystroke(approveKeystroke)} to the pane?
+              Send {formatKeystroke(pendingAnswer.keystroke)} ({pendingAnswer.label}) to the pane?
             </p>
             <div className="mt-2 flex gap-1.5">
               <button

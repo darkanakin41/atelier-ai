@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { readTerminalTranscript, registerTerminalBuffer, registerTerminalInput, sendTerminalInput } from "./terminalBufferRegistry";
+import { answerPrompt, readTerminalTranscript, registerPromptAnswer, registerTerminalBuffer, registerTerminalInput, sendTerminalInput } from "./terminalBufferRegistry";
 
 describe("terminalBufferRegistry", () => {
   it("reads from a registered buffer and caches it", () => {
@@ -47,5 +47,16 @@ describe("terminal input registry", () => {
     expect(sendTerminalInput("s1", "x")).toBe(true);
     expect(second).toHaveBeenCalledWith("x");
     disposeSecond();
+  });
+});
+
+describe("prompt answer registry", () => {
+  it("passes the prompt and the keystroke to the pane that shows it", async () => {
+    const answerer = vi.fn(async () => "changed" as const);
+    const dispose = registerPromptAnswer("s1", answerer);
+    expect(await answerPrompt("s1", "prompt-1", "1\r")).toBe("changed");
+    expect(answerer).toHaveBeenCalledWith("prompt-1", "1\r");
+    dispose();
+    expect(await answerPrompt("s1", "prompt-1", "1\r")).toBe("unavailable");
   });
 });

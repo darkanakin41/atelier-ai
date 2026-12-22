@@ -7,6 +7,7 @@ export type TauriMockSeed = {
 
 /** The most recently started PTY: what the app wrote to it, and a way to print on its screen. */
 export type MockPty = {
+  started: boolean;
   writes: string[];
   emit: (text: string) => void;
 };
@@ -69,6 +70,7 @@ export async function installTauriMock(page: Page, seed: TauriMockSeed = {}): Pr
     }
 
     const pty: MockPty = {
+      started: false,
       writes: [],
       emit: () => {
         throw new Error("no pty has started");
@@ -128,6 +130,7 @@ export async function installTauriMock(page: Page, seed: TauriMockSeed = {}): Pr
             const message = Array.from(new TextEncoder().encode(text));
             callbacks[channel.id]({ index: index++, message });
           };
+          pty.started = true;
           return null;
         }
         case "pty_write":

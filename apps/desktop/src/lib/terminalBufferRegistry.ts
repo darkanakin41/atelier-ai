@@ -37,3 +37,20 @@ export function sendTerminalInput(sessionId: string, text: string): boolean {
   writer(text);
   return true;
 }
+
+export type AnswerOutcome = "sent" | "changed" | "unavailable";
+type PromptAnswerer = (promptId: string, keystroke: string) => Promise<AnswerOutcome>;
+
+const answerers = new Map<string, PromptAnswerer>();
+
+export function registerPromptAnswer(sessionId: string, answerer: PromptAnswerer): () => void {
+  answerers.set(sessionId, answerer);
+  return () => {
+    if (answerers.get(sessionId) === answerer) answerers.delete(sessionId);
+  };
+}
+
+/** Types `keystroke` only if the pane still shows the prompt `promptId`. */
+export function answerPrompt(sessionId: string, promptId: string, keystroke: string): Promise<AnswerOutcome> {
+  return answerers.get(sessionId)?.(promptId, keystroke) ?? Promise.resolve("unavailable");
+}

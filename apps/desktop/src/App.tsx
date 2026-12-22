@@ -70,9 +70,9 @@ import { attentionKey, isSnoozeActive, DEFAULT_ATTENTION_SNOOZE_MINUTES, useAtte
 import { jumpAndFocusSession } from "@/lib/jumpAndFocusSession";
 import type { AttentionQueueItem } from "@/lib/attentionQueue";
 import { useWorkspaceGitSummary } from "@/store/workspaceGitSummary";
-import { readTerminalTranscript } from "@/lib/terminalBufferRegistry";
-import { sendToSession } from "@/lib/sendToSession";
-import { attentionApproval } from "@/lib/attentionApproval";
+import { answerPrompt, readTerminalTranscript } from "@/lib/terminalBufferRegistry";
+import type { AttentionAnswer } from "@/lib/attentionApproval";
+import { toastAnswerRefused } from "@/lib/toastAnswerRefused";
 import { withShortcut } from "@/lib/shortcuts";
 import { useTrayLifecycle } from "@/lib/useTrayLifecycle";
 import { useTraySync } from "@/lib/useTraySync";
@@ -477,28 +477,17 @@ function App() {
     addSession(item.workspaceId, undefined, buildAttentionHandoffPrompt(item));
     toast("Handed off to a new pane", { description: `${item.sessionName} · the brief is preloaded.` });
   }, [addSession, handleOpenWorkspace]);
-  const sendAttentionKeystroke = useCallback((item: AttentionQueueItem, keystroke: string) => {
-    let attempts = 0;
-    const trySend = () => {
-      const layout = useWorkspaces.getState().layouts[item.workspaceId];
-      const session = layout?.root
-        ? collectLeaves(layout.root).find((leaf) => leaf.session.sessionId === item.sessionId)?.session
-        : undefined;
-      if (!session || session.status !== "blocked") {
-        toast("Prompt already resolved", { description: "Nothing was sent to the pane." });
-        return;
-      }
-      sendToSession(session, keystroke)
-        .then(() => {
-          toast("Sent to the pane", { description: `${item.sessionName} · ${keystroke.trim() || "Enter"}` });
-          setAttentionIndex((index) => index + 1);
-        })
-        .catch(() => {
-          if (++attempts < 20) window.setTimeout(trySend, 100);
-          else toast.error("Couldn't reach the pane", { description: "Open the workspace and approve there." });
-        });
-    };
-    window.setTimeout(trySend, 100);
+  const answerAttentionItem = useCallback(async (item: AttentionQueueItem, answer: AttentionAnswer) => {
+    const outcome = item.promptId
+      ? await answerPrompt(item.sessionId, item.promptId, answer.keystroke)
+      : "unavailable";
+    if (outcome !== "sent") {
+      toastAnswerRefused(outcome);
+      return false;
+    }
+    toast("Sent to the pane", { description: `${item.sessionName} · ${answer.label}` });
+    setAttentionIndex((index) => index + 1);
+    return true;
   }, []);
   const snoozeAttentionItem = useCallback(
     (item: AttentionQueueItem, minutes = DEFAULT_ATTENTION_SNOOZE_MINUTES) => {
@@ -1225,17 +1214,7 @@ function App() {
                       onSelect={setAttentionIndex}
                       onOpen={openAttentionItem}
                       onReview={reviewAttentionItem}
-                      onApprove={sendAttentionKeystroke}
-                      onDeny={(item) => {
-                        const verdict = attentionApproval({
-                          tool: item.tool,
-                          command: item.command,
-                          options: item.options ?? [],
-                          summary: item.summary,
-                          detail: item.detail,
-                        });
-                        if (verdict?.kind === "deny") sendAttentionKeystroke(item, verdict.keystroke);
-                      }}
+                      onAnswer={answerAttentionItem}
                       onHandoff={handoffAttentionItem}
                       onSnooze={snoozeAttentionItem}
                       onReturn={returnAttentionItem}

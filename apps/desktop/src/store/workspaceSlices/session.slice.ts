@@ -547,6 +547,9 @@ export function createSessionSlice(
             prev === attention ||
             (!!prev &&
               !!attention &&
+              prev.id === attention.id &&
+              prev.complete === attention.complete &&
+              prev.stale === attention.stale &&
               prev.summary === attention.summary &&
               prev.tool === attention.tool &&
               prev.command === attention.command &&

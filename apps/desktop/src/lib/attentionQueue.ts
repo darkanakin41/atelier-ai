@@ -7,6 +7,10 @@ export type AttentionQueueItem = {
   agentLabel?: string;
   sessionName: string;
   waitingMs: number;
+  /** The prompt on screen now. Absent when nobody has read it (see docs/architecture.md). */
+  promptId?: string;
+  /** Whether every part of that prompt was read. */
+  complete?: boolean;
   tool?: string;
   command?: string;
   summary: string;

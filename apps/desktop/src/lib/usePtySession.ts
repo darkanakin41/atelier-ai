@@ -20,8 +20,11 @@ import {
   stopTracking as stopRemoteTracking,
 } from "./remoteBackgroundShellDetector";
 import { isHoverMouseReport } from "./mouseReports";
+import { createPromptTracker } from "./promptTracker";
+import { registerPromptAnswer, type AnswerOutcome } from "./terminalBufferRegistry";
 import { useWorkspaces } from "@/store/workspaces";
-import { findLeafByPtyId } from "./paneTree";
+import { findLeaf, findLeafByPtyId } from "./paneTree";
+import type { Session } from "./workspaceTypes";
 
 // Reclassify shortly after output settles. The screen itself reports whether
 // the agent is still working (interrupt chrome / spinner / "still running"), so
@@ -95,25 +98,32 @@ type Options = {
   onShellReady?: () => void;
 };
 
-// True when `ptyId` still belongs to a leaf in some workspace's layout — i.e.
-// this pane is unmounting only because its workspace became inactive (App.tsx
+// The session that still owns `ptyId` in some workspace's layout. When cleanup
+// finds one, this pane is unmounting only because its workspace became inactive (App.tsx
 // no longer mounts inactive workspaces' pane trees), not because the session
 // was actually closed/reset/removed. Closing, resetting (bumps epoch), and
 // removing a workspace all drop the leaf from `layouts` immediately, so this
 // check distinguishes "just backgrounded" (keep the Rust PTY alive) from
 // "really gone" (kill it) without any extra prop plumbing.
-function isPtySessionStillMounted(ptyId: string): boolean {
-  return !!findLeafByPtyId(useWorkspaces.getState().layouts, ptyId);
+function findSessionByPtyId(ptyId: string): Session | undefined {
+  const { layouts } = useWorkspaces.getState();
+  const found = findLeafByPtyId(layouts, ptyId);
+  return found && findLeaf(layouts[found.workspaceId].root, found.sessionId)?.session;
 }
 
-function readScreen(term: XTerm): string {
+type Screen = { text: string; wrapped: boolean[] };
+
+function readScreen(term: XTerm): Screen {
   const buf = term.buffer.active;
   const start = buf.baseY;
   const lines: string[] = [];
+  const wrapped: boolean[] = [];
   for (let i = start; i < start + term.rows; i++) {
-    lines.push(buf.getLine(i)?.translateToString(true) ?? "");
+    const line = buf.getLine(i);
+    lines.push(line?.translateToString(true) ?? "");
+    wrapped.push(line?.isWrapped ?? false);
   }
-  return lines.join("\n");
+  return { text: lines.join("\n"), wrapped };
 }
 
 export function usePtySession(
@@ -149,6 +159,7 @@ export function usePtySession(
     let localStatusFile: string | undefined;
     let unStatus: (() => void) | undefined;
     let unTitle: (() => void) | undefined;
+    let unregisterAnswer: (() => void) | undefined;
 
     (async () => {
       // Yield one microtask so React StrictMode's synchronous effect cleanup
@@ -220,19 +231,34 @@ export function usePtySession(
         }
       };
 
+      const promptTracker = createPromptTracker(findSessionByPtyId(ptySessionId)?.attention);
+
       // The blocked prompt's own details live only in the rendered buffer, so
       // capture them at the same moment the screen classifies as blocked and
       // clear them as soon as it no longer does.
-      const syncAttention = (status: ScreenStatus, screen: string) => {
+      const syncAttention = (status: ScreenStatus, { text, wrapped }: Screen) => {
         const workspaceId = options.workspaceId;
         const sessionId = options.sessionId;
         if (!workspaceId || !sessionId) return;
-        useWorkspaces.getState().setSessionAttention(
-          workspaceId,
-          sessionId,
-          status === "blocked" ? (extractAttention(screen) ?? undefined) : undefined,
-        );
+        const capture = status === "blocked" ? extractAttention(text, wrapped) : null;
+        useWorkspaces
+          .getState()
+          .setSessionAttention(workspaceId, sessionId, promptTracker.observe({ capture, cols: term.cols }));
       };
+
+      // The check and the write share one tick, after everything already
+      // received has been drawn, so no other prompt can slip in between them.
+      const answerPrompt = (promptId: string, keystroke: string) =>
+        new Promise<AnswerOutcome>((resolve) => {
+          term.write("", () => {
+            if (disposed || !ptyReady) return resolve("unavailable");
+            const screen = readScreen(term);
+            syncAttention(classifyScreen(screen.text), screen);
+            if (!promptTracker.canAnswer(promptId)) return resolve("changed");
+            term.input(keystroke);
+            resolve("sent");
+          });
+        });
 
       // Shared by both classify functions: the mount-time seed tick (armed
       // right after scrollback replay, before any real PTY output or even
@@ -248,7 +274,7 @@ export function usePtySession(
 
       const reclassify = () => {
         const screen = readScreen(term);
-        const status = classifyScreen(screen);
+        const status = classifyScreen(screen.text);
         if (isUntrustedWorkingReading(status)) return;
         // Capture on every trusted reading, not only on a status change: the
         // prompt's text/options can change while the pane stays blocked.
@@ -284,7 +310,10 @@ export function usePtySession(
 
       const reclassifyBackstop = () => {
         const screen = readScreen(term);
-        const status = classifyScreen(screen);
+        const status = classifyScreen(screen.text);
+        // Before the status comparison: a blocked pane can move on to another
+        // prompt without ever leaving "blocked".
+        if (!isUntrustedWorkingReading(status)) syncAttention(status, screen);
         if (status === lastEmitted) return;
         // See isUntrustedWorkingReading above. Unlike "blocked" (self-
         // correcting: a later real screen read can still exit it), a false
@@ -294,9 +323,6 @@ export function usePtySession(
         // tick reading the exact same screen must still be free to
         // corroborate it.
         if (isUntrustedWorkingReading(status)) return;
-        // See reclassify: a blocked pane's prompt can change without leaving
-        // "blocked", so capture on every trusted reading.
-        syncAttention(status, screen);
         const wasBlocked = lastEmitted === "blocked";
         lastEmitted = status;
         if (status === "blocked") {
@@ -379,6 +405,7 @@ export function usePtySession(
           options.onFirstOutput?.();
         }
         term.write(bytes);
+        promptTracker.noteOutput();
         if (shouldScheduleClassify()) scheduleClassify();
         trackDevServer?.(textDecoder.decode(bytes));
       };
@@ -439,6 +466,10 @@ export function usePtySession(
           // best-effort
         }
         if (disposed) return;
+        if (!attached) {
+          const screen = readScreen(term);
+          promptTracker.ignoreReplayed(extractAttention(screen.text, screen.wrapped));
+        }
       }
 
       // Forward everything xterm emits back to the PTY — attached BEFORE pty_start.
@@ -457,6 +488,7 @@ export function usePtySession(
         // hover moves (no button held) at the source; clicks/drags/wheel pass
         // through untouched.
         if (isHoverMouseReport(data)) return;
+        promptTracker.noteInput(data);
         if (ptyReady) tauriTransport.write(ptySessionId, data);
         else pendingInput.push(data);
         if (data === "\r" || data === "\r\n") {
@@ -475,6 +507,8 @@ export function usePtySession(
           if (shouldScheduleClassify()) scheduleClassify();
         }
       });
+
+      if (options.sessionId) unregisterAnswer = registerPromptAnswer(options.sessionId, answerPrompt);
 
       // Everything the channel delivered while the replay parsed is live, and
       // belongs after that prefix: delivered through the normal onData path (so
@@ -679,6 +713,7 @@ export function usePtySession(
       unlistenReady?.();
       unStatus?.();
       unTitle?.();
+      unregisterAnswer?.();
       sessionTitleTransport.stop(ptySessionId);
       // Only stop the status watcher (and kill the Rust PTY, below) when this
       // session is really gone (closed, reset, or its workspace removed) — a
@@ -686,7 +721,13 @@ export function usePtySession(
       // must leave the child process AND its status watcher running, so
       // globalStatusListener keeps receiving status transitions for it. See
       // shouldStopStatusWatcher's tests for the exact regression this guards.
-      const stillMounted = isPtySessionStillMounted(ptySessionId);
+      const session = findSessionByPtyId(ptySessionId);
+      const stillMounted = !!session;
+      if (options.workspaceId && session?.attention) {
+        useWorkspaces
+          .getState()
+          .setSessionAttention(options.workspaceId, session.sessionId, { ...session.attention, stale: true });
+      }
       if (shouldStopStatusWatcher(deterministic, stillMounted)) {
         if (options.remoteHost) statusTransport.stopRemote(ptySessionId);
         else statusTransport.stopLocal(ptySessionId);
