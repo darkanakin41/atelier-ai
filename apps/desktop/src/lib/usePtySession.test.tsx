@@ -162,6 +162,7 @@ function makeFakeTerm() {
     input: vi.fn((data: string) => onDataCbs.forEach((cb) => cb(data))),
     rows: 24,
     cols: 80,
+    modes: { bracketedPasteMode: false },
     buffer: {
       active: {
         baseY: 0,
@@ -1368,6 +1369,15 @@ describe("usePtySession", () => {
       const { term } = await mount("codex");
       term._setScreen(PROMPT);
       expect(await writeUnlessPrompt("s1", async () => {})).toBe("sent");
+    });
+
+    it("tells the write whether the pane asks for bracketed pastes now", async () => {
+      const { term } = await mount("codex");
+      const write = vi.fn(async () => {});
+      await writeUnlessPrompt("s1", write);
+      term.modes.bracketedPasteMode = true;
+      await writeUnlessPrompt("s1", write);
+      expect(write.mock.calls).toEqual([[false], [true]]);
     });
 
     it("passes on a failed write", async () => {

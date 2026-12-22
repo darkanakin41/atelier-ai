@@ -54,11 +54,20 @@ describe("pasteIntoSession", () => {
 
   it("writes once through a mounted pane that shows no prompt", async () => {
     unregister = registerPromptGuard("s1", async (write) => {
-      await write();
+      await write(false);
       return "sent";
     });
     await pasteIntoSession({ sessionId: "s1" }, "x");
     expect(writePtyAwaited.mock.calls).toEqual([["s1:0", "x"]]);
+  });
+
+  it("marks the line as a paste in a pane that asked for bracketed pastes", async () => {
+    unregister = registerPromptGuard("s1", async (write) => {
+      await write(true);
+      return "sent";
+    });
+    await pasteIntoSession({ sessionId: "s1" }, "one\ntwo");
+    expect(writePtyAwaited.mock.calls).toEqual([["s1:0", "\x1b[200~one two\x1b[201~"]]);
   });
 
   it("sends nothing when the mounted pane shows a prompt that the status does not know yet", async () => {
@@ -78,7 +87,7 @@ describe("pasteIntoSession", () => {
     setStatus("working");
     unregister = registerPromptGuard("s1", async (write) => {
       setStatus("blocked");
-      await write();
+      await write(false);
       return "sent";
     });
     await expect(pasteIntoSession({ sessionId: "s1" }, "x")).rejects.toThrow("waiting for your answer");

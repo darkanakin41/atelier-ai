@@ -14,6 +14,7 @@ import {
   quotePathForShell,
   extractDroppedFilePath,
   stripControlChars,
+  toPastedLine,
   toSingleLine,
 } from "./terminalInput";
 
@@ -193,6 +194,12 @@ describe("stripControlChars", () => {
 
   it("strips C1 controls", () => {
     expect(stripControlChars("a\x85\x9bb\u00a0c")).toBe("ab\u00a0c");
+  });
+});
+
+describe("toPastedLine", () => {
+  it("wraps one line in paste markers, and leaves none inside", () => {
+    expect(toPastedLine("one\ntwo\x1b[201~three")).toBe("\x1b[200~one twothree\x1b[201~");
   });
 });
 

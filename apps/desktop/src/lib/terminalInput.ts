@@ -45,6 +45,10 @@ export function toSingleLine(text: string): string {
     .join(" ");
 }
 
+export function toPastedLine(text: string): string {
+  return `\x1b[200~${toSingleLine(text)}\x1b[201~`;
+}
+
 // Dropped file paths are inserted live into a PTY (SessionPane) and can be
 // attacker-controlled filenames. Single-quote wrapping (with POSIX '\'' escaping)
 // makes $(...), backticks, \, spaces and globs inert; control chars are stripped

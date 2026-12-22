@@ -23,7 +23,7 @@ import {
 } from "./remoteBackgroundShellDetector";
 import { isHoverMouseReport } from "./mouseReports";
 import { createPromptTracker } from "./promptTracker";
-import { registerPromptAnswer, registerPromptGuard, type AnswerOutcome, type GuardedWriteOutcome } from "./terminalBufferRegistry";
+import { registerPromptAnswer, registerPromptGuard, type AnswerOutcome, type GuardedWrite, type GuardedWriteOutcome } from "./terminalBufferRegistry";
 import { useWorkspaces } from "@/store/workspaces";
 import { findSessionByPtyId } from "./paneTree";
 
@@ -252,10 +252,10 @@ export function usePtySession(
           return "sent";
         });
 
-      const guardPrompt = (write: () => Promise<void>) =>
+      const guardPrompt = (write: GuardedWrite) =>
         withDrawnScreen<GuardedWriteOutcome>(async ({ text }) => {
           if (isClaudeAgentSession && classifyScreen(text) === "blocked") return "prompt";
-          await write();
+          await write(term.modes.bracketedPasteMode);
           return "sent";
         });
 
