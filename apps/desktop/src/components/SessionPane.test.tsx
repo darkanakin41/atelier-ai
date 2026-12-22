@@ -336,20 +336,20 @@ describe("SessionPane permission card", () => {
       expect(answer.mock.calls).toEqual([["prompt-1", "2\r"]]);
     });
 
-    it("leaves the key to the program when no prompt is showing or the option does not exist", () => {
+    it("leaves the key to the program only when no prompt is showing", () => {
       const { rerender } = render(
         <SessionPane {...baseProps} isActive session={makeSession({ status: "working", attention })} />,
       );
       expect(pressInTerminal()).toBe(false);
       rerender(<SessionPane {...baseProps} isActive session={makeSession({ status: "blocked", attention })} />);
-      expect(pressInTerminal({ code: "Digit3", key: "3" })).toBe(false);
+      expect(pressInTerminal({ code: "Digit3", key: "3" })).toBe(true);
       expect(answer).not.toHaveBeenCalled();
     });
 
     it("never answers a prompt that was not fully read", () => {
       const partial = { ...attention, complete: false };
       render(<SessionPane {...baseProps} isActive session={makeSession({ status: "blocked", attention: partial })} />);
-      expect(pressInTerminal()).toBe(false);
+      expect(pressInTerminal()).toBe(true);
       expect(answer).not.toHaveBeenCalled();
     });
 

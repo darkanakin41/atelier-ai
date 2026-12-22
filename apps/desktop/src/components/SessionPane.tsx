@@ -300,10 +300,12 @@ export const SessionPane = memo(function SessionPane({
   );
 
   // A held key's repeats are claimed but not sent: they would answer the next prompt.
+  // So is a key that picks no answer: the program would get ESC and a digit, and
+  // ESC can cancel its prompt.
   const answerAttentionFromKey = (event: KeyboardEvent): boolean => {
     const optionNumber = attentionOptionFromEvent(event);
-    if (optionNumber === null || optionNumber > attentionOptions.length) return false;
-    if (!event.repeat) void answerOption(optionKeystroke(optionNumber - 1));
+    if (!attention || optionNumber === null) return false;
+    if (!event.repeat && optionNumber <= attentionOptions.length) void answerOption(optionKeystroke(optionNumber - 1));
     return true;
   };
 
