@@ -2697,6 +2697,61 @@ describe("navbar — Settings and version buttons", () => {
       stop();
     });
 
+    const openQueue = (...ids: string[]) => {
+      mockStore.workspaces = ["a", "b", "c"].map((id) => ({ ...WORKBENCH, id, name: id }));
+      mockStore.activeId = "a";
+      mockStore.blockedSessionCount = ids.length;
+      setBlocked(...ids);
+      const { rerender } = renderApp();
+      fireEvent.click(screen.getByRole("button", { name: `${ids.length} need you` }));
+      return (...next: string[]) => {
+        setBlocked(...next);
+        rerender(<App />);
+        vi.advanceTimersByTime(500);
+      };
+    };
+    const press = (key: string) => act(async () => void fireEvent.keyDown(document.body, { key }));
+
+    it("stays on the row it moved to when the selected session leaves by itself", async () => {
+      const { answers, stop } = watchAnswers("a", "c");
+      const show = openQueue("b", "c");
+      show("c");
+      show("a", "c");
+      await press("d");
+      expect(answers.c).toHaveBeenCalledOnce();
+      expect(answers.a).not.toHaveBeenCalled();
+      stop();
+    });
+
+    it("goes back to the row above after the last one is answered", async () => {
+      const { answers, stop } = watchAnswers("a", "b", "c");
+      const show = openQueue("a", "b", "c");
+      await press("k");
+      vi.advanceTimersByTime(500);
+      await press("d");
+      expect(answers.c).toHaveBeenCalledOnce();
+      show("a", "b");
+      await press("d");
+      expect(answers.b).toHaveBeenCalledOnce();
+      expect(answers.a).not.toHaveBeenCalled();
+      stop();
+    });
+
+    it("keeps a row picked while an answer is on its way", async () => {
+      const { answers, stop } = watchAnswers("a", "b", "c");
+      let settle = (_: AnswerOutcome) => {};
+      answers.a.mockImplementation(() => new Promise((resolve) => { settle = resolve; }));
+      const show = openQueue("a", "b", "c");
+      await press("d");
+      await press("k");
+      await act(async () => settle("sent"));
+      show("b", "c");
+      await press("d");
+      expect(answers.c).toHaveBeenCalledOnce();
+      expect(answers.b).not.toHaveBeenCalled();
+      stop();
+    });
+
     it("follows its session when the list changes, and moves on by one after an answer", async () => {
       mockStore.workspaces = ["a", "b", "c"].map((id) => ({ ...WORKBENCH, id, name: id }));
       mockStore.activeId = "a";

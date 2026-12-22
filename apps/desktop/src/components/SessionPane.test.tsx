@@ -421,6 +421,7 @@ describe("SessionPane permission card", () => {
       expect(pressInTerminal({ repeat: true })).toBe(true);
       expect(pressInTerminal({ repeat: true, code: "KeyB", key: "b" })).toBe(false);
       expect(pressInTerminal()).toBe(false);
+      expect(pressInTerminal({ repeat: true })).toBe(false);
     });
 
     it("leaves a held key to the program until a prompt shows", () => {
