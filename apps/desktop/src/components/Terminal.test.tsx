@@ -1032,6 +1032,13 @@ describe("Terminal embedded (OSC 8) links", () => {
   });
 });
 
+describe("Terminal contrast floor", () => {
+  it("asks xterm for at least 4.5:1", () => {
+    render(<Terminal {...baseProps} />);
+    expect(h.xtermInstance!.options.minimumContrastRatio).toBe(4.5);
+  });
+});
+
 describe("Terminal live font size", () => {
   it("applies a changed fontSize to the open terminal and refits", () => {
     const { rerender } = render(<Terminal {...baseProps} fontSize={14} />);

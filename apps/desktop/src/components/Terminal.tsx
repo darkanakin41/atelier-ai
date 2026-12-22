@@ -263,6 +263,7 @@ export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
       fontFamily: TERMINAL_FONT_STACK,
       fontSize: fontSize ?? DEFAULT_TERMINAL_FONT_SIZE,
       theme: terminalTheme,
+      minimumContrastRatio: 4.5,
       disableStdin: kind === "log",
       scrollback: terminalScrollback,
       // xterm.js defaults ED 2 (`\033[2J`, a plain "clear screen") to resetting
