@@ -149,6 +149,13 @@ export function embeddedLinkTarget(uri: string): string {
   return url.href;
 }
 
+/** The address a link goes to, cut after its host so that a view can shorten only the rest. */
+export function splitLinkTarget(uri: string): { host: string; rest: string } {
+  const target = embeddedLinkTarget(uri);
+  const host = new URL(target).origin;
+  return { host, rest: target.slice(host.length) };
+}
+
 export function computeTerminalLinks(
   anchorIndex: number,
   cols: number,

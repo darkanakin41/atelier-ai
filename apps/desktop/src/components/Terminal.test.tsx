@@ -995,6 +995,44 @@ describe("Terminal link provider wiring", () => {
     expect(screen.getByRole("tooltip").style.right).toBe("50px");
     expect(screen.getByRole("tooltip").style.left).toBe("");
   });
+
+  it("opens the tooltip away from the nearest horizontal edge, so the pane does not clip it", () => {
+    render(<Terminal {...baseProps} />);
+    vi.spyOn(screen.getByRole("application"), "getBoundingClientRect").mockReturnValue({
+      left: 0, top: 0, width: 400, height: 200,
+    } as DOMRect);
+    const link = provideSingleLink();
+
+    act(() => link.hover({ clientX: 100, clientY: 20 } as MouseEvent));
+    expect(screen.getByRole("tooltip").style.top).toBe("36px");
+    expect(screen.getByRole("tooltip").style.bottom).toBe("");
+
+    act(() => link.hover({ clientX: 100, clientY: 190 } as MouseEvent));
+    expect(screen.getByRole("tooltip").style.bottom).toBe("26px");
+    expect(screen.getByRole("tooltip").style.top).toBe("");
+  });
+
+  it("shortens only the part of a long address that follows its host", () => {
+    render(<Terminal {...baseProps} />);
+    const host = `https://${"sub.".repeat(50)}example.com`;
+    const path = `/${"a".repeat(500)}`;
+    const linkHandler = h.xtermInstance!.options.linkHandler as { hover: (e: MouseEvent, uri: string) => void };
+
+    act(() => linkHandler.hover({ clientX: 10, clientY: 20 } as MouseEvent, host + path));
+    expect(screen.getByText(host).className).not.toMatch(/line-clamp|truncate/);
+    expect(screen.getByText(path)).toHaveClass("line-clamp-4");
+  });
+
+  it("shows a file reference as it is written", () => {
+    h.getLine.mockImplementation((i: number) =>
+      i === 0 ? { translateToString: () => "see src/a.ts:42 now", isWrapped: false } : null,
+    );
+    render(<Terminal {...baseProps} workspaceId="w1" cwd="/repo" />);
+    const callback = vi.fn();
+    h.provideLinks!(1, callback);
+    act(() => (callback.mock.calls[0][0] as Link[])[0].hover({ clientX: 10, clientY: 20 } as MouseEvent));
+    expect(screen.getByText("src/a.ts:42")).toBeInTheDocument();
+  });
 });
 
 describe("Terminal embedded (OSC 8) links", () => {

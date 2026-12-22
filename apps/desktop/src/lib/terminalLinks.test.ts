@@ -7,6 +7,7 @@ import {
   computeTerminalFileLinks,
   FILE_LINE_REGEX,
   embeddedLinkTarget,
+  splitLinkTarget,
   type LineInfo,
   type LineReader,
 } from "./terminalLinks";
@@ -334,5 +335,18 @@ describe("embeddedLinkTarget", () => {
 
   it("escapes direction-override characters", () => {
     expect(embeddedLinkTarget("https://example.com/\u202egpj.exe")).toBe("https://example.com/%E2%80%AEgpj.exe");
+  });
+});
+
+describe("splitLinkTarget", () => {
+  it("separates the host from what follows it", () => {
+    expect(splitLinkTarget("https://example.com:8080/a?b=c#d")).toEqual({
+      host: "https://example.com:8080",
+      rest: "/a?b=c#d",
+    });
+  });
+
+  it("leaves credentials out of the host", () => {
+    expect(splitLinkTarget("https://user:secret@example.com/a")).toEqual({ host: "https://example.com", rest: "/a" });
   });
 });

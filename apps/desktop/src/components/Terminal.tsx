@@ -24,7 +24,7 @@ import { RendererPool } from "@/lib/rendererPool";
 import { TERMINAL_FONT_STACK, DEFAULT_TERMINAL_FONT_SIZE } from "@/lib/terminalThemes";
 import { useResolvedTheme } from "@/lib/useResolvedTheme";
 import { decodeOsc52, formatOsc52ToastMessage } from "@/lib/osc52";
-import { computeTerminalLinks, computeTerminalFileLinks, embeddedLinkTarget, type LineReader } from "@/lib/terminalLinks";
+import { computeTerminalLinks, computeTerminalFileLinks, embeddedLinkTarget, splitLinkTarget, type LineReader } from "@/lib/terminalLinks";
 import {
   enterCopyMode,
   reduceCopyMode,
@@ -195,7 +195,14 @@ export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
   const [searchToggles, setSearchToggles] = useState<SearchToggles>(DEFAULT_SEARCH_TOGGLES);
   const [searchResults, setSearchResults] = useState<SearchResults | null>(null);
   const [hasSelection, setHasSelection] = useState(false);
-  const [hoveredLink, setHoveredLink] = useState<{ url: string; x: number; y: number; width: number } | null>(null);
+  const [hoveredLink, setHoveredLink] = useState<{
+    host?: string;
+    rest: string;
+    x: number;
+    y: number;
+    width: number;
+    height: number;
+  } | null>(null);
   const [searchFocusRequest, setSearchFocusRequest] = useState(0);
   const keepSearchFocusRef = useRef(false);
   const searchOpenRef = useRef(false);
@@ -246,13 +253,14 @@ export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
     const openLink = (event: MouseEvent, url: string) => {
       if (isLinkActivation(event, IS_MAC)) void openUrl(url);
     };
-    const showLinkTooltip = (event: MouseEvent, url: string) => {
+    const showLinkTooltip = (event: MouseEvent, target: { host?: string; rest: string }) => {
       const rect = containerRef.current?.getBoundingClientRect();
       setHoveredLink({
-        url,
+        ...target,
         x: event.clientX - (rect?.left ?? 0),
         y: event.clientY - (rect?.top ?? 0),
         width: rect?.width ?? 0,
+        height: rect?.height ?? 0,
       });
     };
     const hideLinkTooltip = () => setHoveredLink(null);
@@ -279,7 +287,7 @@ export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
       // calling these, the same schemes URL_REGEX accepts for plain text.
       linkHandler: {
         activate: (event, uri) => openLink(event, embeddedLinkTarget(uri)),
-        hover: (event, uri) => showLinkTooltip(event, embeddedLinkTarget(uri)),
+        hover: (event, uri) => showLinkTooltip(event, splitLinkTarget(uri)),
         leave: hideLinkTooltip,
       },
     });
@@ -310,7 +318,7 @@ export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
           range,
           text,
           activate: (event: MouseEvent) => openLink(event, text),
-          hover: (event: MouseEvent) => showLinkTooltip(event, text),
+          hover: (event: MouseEvent) => showLinkTooltip(event, splitLinkTarget(text)),
           leave: hideLinkTooltip,
         }));
         const fileLinks =
@@ -330,7 +338,7 @@ export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
                     if (!isLinkActivation(event, IS_MAC)) return;
                     useWorkspaces.getState().openFile(workspaceId, { name: basename(resolved), path: resolved });
                   },
-                  hover: (event: MouseEvent) => showLinkTooltip(event, text),
+                  hover: (event: MouseEvent) => showLinkTooltip(event, { rest: text }),
                   leave: hideLinkTooltip,
                 }];
               })
@@ -342,7 +350,7 @@ export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
     const unregisterTerminalInput = registerTerminalInput(sessionId, (text) => {
       term.focus();
       term.input(text);
-    }, () => term.modes.bracketedPasteMode);
+    });
 
     const unregisterTerminalBuffer = registerTerminalBuffer(sessionId, (maxLines) => {
       const buffer = term.buffer.active;
@@ -809,13 +817,16 @@ export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
           role="tooltip"
           className="pointer-events-none absolute z-30 flex max-w-[80%] flex-col rounded-md bg-popover px-2 py-1 font-mono text-xs text-popover-foreground shadow-[var(--elevation-2)]"
           style={{
-            top: hoveredLink.y + 16,
+            ...(hoveredLink.y > hoveredLink.height / 2
+              ? { bottom: hoveredLink.height - hoveredLink.y + 16 }
+              : { top: hoveredLink.y + 16 }),
             ...(hoveredLink.x > hoveredLink.width / 2
               ? { right: hoveredLink.width - hoveredLink.x }
               : { left: hoveredLink.x }),
           }}
         >
-          <span className="line-clamp-4 break-all">{hoveredLink.url}</span>
+          {hoveredLink.host && <span className="break-all">{hoveredLink.host}</span>}
+          <span className="line-clamp-4 break-all">{hoveredLink.rest}</span>
           <span className="text-subtle-foreground">{linkOpenHint(IS_MAC)}</span>
         </div>
       )}
