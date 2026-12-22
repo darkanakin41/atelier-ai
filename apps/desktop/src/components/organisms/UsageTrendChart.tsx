@@ -11,16 +11,9 @@ const VIEWBOX_UNITS = 100;
 const BAR_GAP_FRACTION = 0.3;
 const TICK_COUNT = 4;
 
-// The Usage view's own series colours. --chart-1…5 are the intended tokens
-// (owned by the token stream); the fallbacks keep this readable until they
-// land, without editing index.css from here.
-const SERIES_COLORS = [
-  "var(--chart-1, var(--violet))",
-  "var(--chart-2, var(--sky))",
-  "var(--chart-3, var(--pulse))",
-  "var(--chart-4, var(--flame))",
-  "var(--chart-5, var(--signal-amber))",
-];
+const SERIES_COLORS = ["var(--chart-1)", "var(--chart-2)", "var(--chart-3)", "var(--chart-4)", "var(--chart-5)"];
+
+const COMPACT_NUMBER = new Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 2 });
 
 function seriesColor(model: string, index: number): string {
   const tier = tierFor(model);
@@ -42,7 +35,7 @@ function weekdayLabel(date: string): string {
 }
 
 function tickLabel(value: number, metric: TrendMetric): string {
-  return metric === "cost" ? fmtCost(value) : fmtTokens(Math.round(value));
+  return `${metric === "cost" ? "$" : ""}${COMPACT_NUMBER.format(value)}`;
 }
 
 export function UsageTrendChart({ days, metric, onMetricChange }: {
@@ -79,11 +72,11 @@ export function UsageTrendChart({ days, metric, onMetricChange }: {
         />
       </div>
       <div className="flex gap-2" style={{ height: CHART_HEIGHT }}>
-        <div className="relative w-10 shrink-0" data-testid="trend-y-axis">
+        <div className="relative w-12 shrink-0" data-testid="trend-y-axis">
           {scale.ticks.map((tick) => (
             <span
               key={tick}
-              className="absolute right-0 -translate-y-1/2 font-mono text-xs tabular-nums text-subtle-foreground"
+              className="absolute right-0 translate-y-1/2 font-mono text-xs tabular-nums text-subtle-foreground"
               style={{ bottom: `${(tick / scale.max) * 100}%` }}
             >
               {tickLabel(tick, metric)}
@@ -207,12 +200,12 @@ export function UsageTrendChart({ days, metric, onMetricChange }: {
           ))}
         </tbody>
       </table>
-      <div className="relative ml-12 h-4">
+      <div className="relative ml-14 h-4">
         {days.map((day, i) =>
           i % 7 === 0 ? (
             <span
               key={day.date}
-              className="absolute -translate-x-1/2 font-mono text-xs text-subtle-foreground"
+              className="absolute -translate-x-1/2 whitespace-nowrap font-mono text-xs text-subtle-foreground"
               style={{ left: `${((i + 0.5) / Math.max(1, days.length)) * 100}%` }}
             >
               {weekdayLabel(day.date)}

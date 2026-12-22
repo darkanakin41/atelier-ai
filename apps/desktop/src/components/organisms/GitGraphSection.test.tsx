@@ -46,6 +46,20 @@ describe("GitGraphSection", () => {
     expect(screen.getByText("initial commit")).toBeInTheDocument();
   });
 
+  it("keeps each commit on one line, with the author and exact date in the row's title", async () => {
+    mockInvokeByCommand({ read_git_commit_graph: COMMITS });
+    renderWithTooltip(<GitGraphSection folder="/repo" />);
+
+    const row = (await screen.findByText("merge feature")).closest("[title]")!;
+    expect(row).not.toHaveClass("flex-col");
+    expect(row).toHaveTextContent(/aaaaaaa.*main.*merge feature.*ago/);
+    expect(row).toHaveAttribute("title", `merge feature\nmain\nJane Doe, ${new Date(COMMITS[0].date).toLocaleString()}`);
+    expect(screen.getByText("initial commit").closest("[title]")).toHaveAttribute(
+      "title",
+      `initial commit\nJohn Roe, ${new Date(COMMITS[1].date).toLocaleString()}`,
+    );
+  });
+
   it("renders a placeholder when there is no history", async () => {
     mockInvokeByCommand({ read_git_commit_graph: [] });
     renderWithTooltip(<GitGraphSection folder="/repo" />);

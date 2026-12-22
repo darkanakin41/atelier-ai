@@ -20,6 +20,11 @@ function laneColor(lane: number): string {
   return LANE_COLORS[lane % LANE_COLORS.length];
 }
 
+// A row has room for one line, so what it truncates or leaves out goes here.
+function commitTitle({ message, refs, author, date }: GraphCommit): string {
+  return [message, refs.join(", "), `${author}, ${new Date(date).toLocaleString()}`].filter(Boolean).join("\n");
+}
+
 export function GitGraphSection({ folder, remoteHost }: Props) {
   const [commits, setCommits] = useState<GraphCommit[] | null>(null);
 
@@ -98,22 +103,19 @@ export function GitGraphSection({ folder, remoteHost }: Props) {
         {nodes.map((node) => (
           <div
             key={node.commit.hash}
-            className="flex flex-col justify-center gap-0.5 px-1"
+            title={commitTitle(node.commit)}
+            className="flex items-center gap-1.5 px-1 font-mono text-xs"
             style={{ height: ROW_HEIGHT }}
           >
-            <div className="flex items-center gap-1.5 font-mono text-xs">
-              <span className="text-subtle-foreground">{node.commit.hash.slice(0, 7)}</span>
-              {node.commit.refs.map((ref) => (
-                <Chip key={ref} tone="info" variant="outline" className="font-mono">
-                  {ref}
-                </Chip>
-              ))}
-              <span className="truncate text-foreground">{node.commit.message}</span>
-            </div>
-            <div className="flex items-center gap-1.5 font-mono text-xs text-subtle-foreground">
-              <span>{node.commit.author}</span>
-              <span title={node.commit.date}>{formatRelativeTime(Date.parse(node.commit.date))}</span>
-            </div>
+            <span className="shrink-0 text-subtle-foreground">{node.commit.hash.slice(0, 7)}</span>
+            {node.commit.refs.map((ref) => (
+              <Chip key={ref} tone="info" variant="outline" className="min-w-0 shrink font-mono">
+                <span className="truncate">{ref}</span>
+              </Chip>
+            ))}
+            <span className="min-w-0 flex-1 truncate text-foreground">{node.commit.message}</span>
+            <span className="sr-only">{node.commit.author}</span>
+            <span className="shrink-0 text-subtle-foreground">{formatRelativeTime(Date.parse(node.commit.date))}</span>
           </div>
         ))}
       </div>

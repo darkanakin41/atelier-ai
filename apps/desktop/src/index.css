@@ -206,12 +206,14 @@
     --flame:        oklch(0.68  0.20  40);
 
     /* Chart series (see the `--color-chart-*` aliases above). Fixed, like the
-       status palette, so a series never picks up the current brand accent. */
-    --chart-1:      oklch(0.72  0.19  148);
-    --chart-2:      oklch(0.68  0.14  235);
-    --chart-3:      oklch(0.62  0.19  300);
-    --chart-4:      oklch(0.75  0.16  70);
-    --chart-5:      oklch(0.68  0.20  40);
+       status palette, so a series never picks up the current brand accent.
+       No hue is near --pulse (148) or --signal-amber (70), and the order keeps
+       neighbouring series apart for colour-blind readers. */
+    --chart-1:      oklch(0.60  0.19  300);
+    --chart-2:      oklch(0.68  0.115 203);
+    --chart-3:      oklch(0.66  0.20  25);
+    --chart-4:      oklch(0.62  0.15  245);
+    --chart-5:      oklch(0.66  0.20  350);
 
     /* Syntax + prose, hoisted out of ~25 literals scattered through the rules
        below. These are the default (unthemed) values; `:root.themed` below
@@ -424,11 +426,11 @@
     --input:             color-mix(in srgb, var(--theme-fg) 24%, transparent);
 
     /* Chart series on a light ground, every one ≥3:1 against --card. */
-    --chart-1:           oklch(0.48  0.14  150);
-    --chart-2:           oklch(0.50  0.14  235);
-    --chart-3:           oklch(0.50  0.17  300);
-    --chart-4:           oklch(0.52  0.14  70);
-    --chart-5:           oklch(0.52  0.17  30);
+    --chart-1:           oklch(0.46  0.19  300);
+    --chart-2:           oklch(0.60  0.108 214);
+    --chart-3:           oklch(0.57  0.19  25);
+    --chart-4:           oklch(0.55  0.14  245);
+    --chart-5:           oklch(0.50  0.20  350);
 
     --elevation-2: 0 4px 12px oklch(0 0 0 / 10%), 0 0 0 1px var(--border);
     --elevation-3: 0 16px 48px oklch(0 0 0 / 16%), 0 0 0 1px var(--border);

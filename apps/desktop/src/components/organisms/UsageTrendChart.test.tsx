@@ -82,7 +82,16 @@ describe("UsageTrendChart", () => {
     render(<UsageTrendChart days={makeDays(5)} metric="cost" onMetricChange={vi.fn()} />);
     const axis = screen.getByTestId("trend-y-axis");
     expect(axis.children).toHaveLength(4);
-    expect(axis).toHaveTextContent("$0.00");
+    expect([...axis.children].map((tick) => tick.textContent)).toEqual(["$0", "$1", "$2", "$3"]);
+  });
+
+  it("shortens large amounts on the y-axis", () => {
+    const days = makeDays(5).map((d) => ({ ...d, totalCost: 7000, totalTokens: 700_000_000 }));
+    const labels = () => [...screen.getByTestId("trend-y-axis").children].map((tick) => tick.textContent);
+    const { rerender } = render(<UsageTrendChart days={days} metric="cost" onMetricChange={vi.fn()} />);
+    expect(labels()).toEqual(["$0", "$2.5K", "$5K", "$7.5K"]);
+    rerender(<UsageTrendChart days={days} metric="tokens" onMetricChange={vi.fn()} />);
+    expect(labels()).toEqual(["0", "250M", "500M", "750M"]);
   });
 
   it("renders a persistent legend naming each series", () => {

@@ -7,6 +7,7 @@ import { useProjects } from "@/store/projects";
 import { useSettings } from "@/store/settings";
 import { focusActivePane } from "@/lib/paneFocusRegistry";
 import { matchesShortcut, paneIndexFromEvent, workspaceIndexFromEvent, type ShortcutId } from "@/lib/shortcuts";
+import { PROJECTS_LANDMARK_LABEL } from "@/lib/projectsLandmark";
 import { mruWorkspaceOrder, sidebarWorkspaceOrder } from "@/lib/workspaceOrder";
 import type { SessionStatus } from "@/lib/sessionStatus";
 
@@ -139,7 +140,10 @@ export function useGlobalShortcuts({
         return true;
       }
       if (is("focus-cycle")) {
-        const inSidebar = document.activeElement?.closest('nav[aria-label="Workspaces"]');
+        // Terminal handles F6 itself and moves focus to the sidebar; the same
+        // event then bubbles here and would send focus straight back.
+        if (e.defaultPrevented) return false;
+        const inSidebar = document.activeElement?.closest(`nav[aria-label="${PROJECTS_LANDMARK_LABEL}"]`);
         if (inSidebar && canLaunchHere && sid) {
           focusActivePane(sid);
           return true;
@@ -225,6 +229,12 @@ export function useGlobalShortcuts({
     [activeId, sidebarRail, addSession, addTerminalSession, goToDashboard, openAttentionQueue, openSettings, openWorkspace, splitPane, focusAdjacentPane, isWorkbenchSpace, canLaunchHere, closeSession, requestClosePane, focusNextBlockedSession, focusPreviousBlockedSession, setShortcutsOpen, setPaletteOpen, setPaletteInitialQuery, setResizeMode, setFullscreenSessionId, togglePanel, openPanelTab],
   );
 
+  // SessionPane's memo ignores onShortcut, so a pane keeps the first handler it
+  // got. Hand out one stable function that always runs the current one.
+  const latestHandlerRef = useRef(handleShortcut);
+  useEffect(() => { latestHandlerRef.current = handleShortcut; }, [handleShortcut]);
+  const stableHandleShortcut = useCallback((e: KeyboardEvent) => latestHandlerRef.current(e), []);
+
   // Ctrl+Tab cycles like Alt+Tab: the MRU order is snapshotted on the first
   // press and walked while Ctrl stays held, so switching (which itself bumps
   // lastOpenedAt) doesn't reshuffle the list mid-cycle.
@@ -256,7 +266,7 @@ export function useGlobalShortcuts({
     return () => window.removeEventListener("keydown", handler);
   }, [handleShortcut]);
 
-  return handleShortcut;
+  return stableHandleShortcut;
 }
 
 type MruCycle = { order: string[]; index: number };
