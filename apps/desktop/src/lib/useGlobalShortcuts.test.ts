@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { renderHook, act } from "@testing-library/react";
 import { useGlobalShortcuts } from "@/lib/useGlobalShortcuts";
+import { PROJECTS_LANDMARK_LABEL } from "@/lib/projectsLandmark";
 
 type MockWorkspace = { id: string; name: string; projectId: string; folder: string; pinned?: boolean; lastOpenedAt?: number };
 
@@ -108,7 +109,7 @@ describe("useGlobalShortcuts", () => {
   it("returns focus to the active terminal with F6 from the workspace list", () => {
     mockStore.layouts = { ws1: { activeSessionId: "s1", root: undefined } };
     const nav = document.createElement("nav");
-    nav.setAttribute("aria-label", "Workspaces");
+    nav.setAttribute("aria-label", PROJECTS_LANDMARK_LABEL);
     const button = document.createElement("button");
     nav.appendChild(button);
     document.body.appendChild(nav);
@@ -117,6 +118,13 @@ describe("useGlobalShortcuts", () => {
       const { result } = render();
       expect(result.current(keydown({ key: "F6" }))).toBe(true);
       expect(paneFocusApi.focusActivePane).toHaveBeenCalledWith("s1");
+
+      // The terminal's own F6 already moved focus here before the event got to us.
+      paneFocusApi.focusActivePane.mockClear();
+      const handledByTerminal = new KeyboardEvent("keydown", { key: "F6", cancelable: true });
+      handledByTerminal.preventDefault();
+      expect(result.current(handledByTerminal)).toBe(false);
+      expect(paneFocusApi.focusActivePane).not.toHaveBeenCalled();
     } finally {
       nav.remove();
     }

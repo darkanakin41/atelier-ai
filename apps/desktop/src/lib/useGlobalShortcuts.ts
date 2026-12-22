@@ -7,6 +7,7 @@ import { useProjects } from "@/store/projects";
 import { useSettings } from "@/store/settings";
 import { focusActivePane } from "@/lib/paneFocusRegistry";
 import { matchesShortcut, paneIndexFromEvent, workspaceIndexFromEvent, type ShortcutId } from "@/lib/shortcuts";
+import { PROJECTS_LANDMARK_LABEL } from "@/lib/projectsLandmark";
 import { mruWorkspaceOrder, sidebarWorkspaceOrder } from "@/lib/workspaceOrder";
 import type { SessionStatus } from "@/lib/sessionStatus";
 
@@ -139,7 +140,10 @@ export function useGlobalShortcuts({
         return true;
       }
       if (is("focus-cycle")) {
-        const inSidebar = document.activeElement?.closest('nav[aria-label="Workspaces"]');
+        // Terminal handles F6 itself and moves focus to the sidebar; the same
+        // event then bubbles here and would send focus straight back.
+        if (e.defaultPrevented) return false;
+        const inSidebar = document.activeElement?.closest(`nav[aria-label="${PROJECTS_LANDMARK_LABEL}"]`);
         if (inSidebar && canLaunchHere && sid) {
           focusActivePane(sid);
           return true;

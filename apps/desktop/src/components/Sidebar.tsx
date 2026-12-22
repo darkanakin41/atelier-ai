@@ -28,6 +28,7 @@ import { useReducedMotion } from "@/lib/useReducedMotion";
 import { staggerDelayStyle } from "@/lib/staggerDelayStyle";
 import { findTypeAheadIndex } from "@/lib/sidebarTypeAhead";
 import { onFormEscape } from "@/lib/onFormEscape";
+import { PROJECTS_LANDMARK_LABEL } from "@/lib/projectsLandmark";
 import { NEW_WORKSPACE_ACTION, NEW_WORKSPACE_LABEL } from "@/lib/openFolderWorkspace";
 
 // Shared by the group toggle's rendered id and handleListKeyDown's lookup of
@@ -360,7 +361,7 @@ export function Sidebar({
     return (
       <nav
         ref={asideRef}
-        aria-label="Projects"
+        aria-label={PROJECTS_LANDMARK_LABEL}
         className="flex h-full shrink-0 flex-col items-center gap-1 overflow-y-auto bg-card py-2"
         style={{ width }}
       >
@@ -397,7 +398,7 @@ export function Sidebar({
   }
 
   return (
-    <nav ref={asideRef} aria-label="Projects" className="flex h-full shrink-0 flex-col bg-card" style={{ width }}>
+    <nav ref={asideRef} aria-label={PROJECTS_LANDMARK_LABEL} className="flex h-full shrink-0 flex-col bg-card" style={{ width }}>
       <div className="flex items-center justify-between px-4 pt-4 pb-1">
         <span className="text-xs font-medium tracking-[0.2em] text-subtle-foreground uppercase">
           Projects
