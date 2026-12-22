@@ -1,4 +1,4 @@
-use crate::commands::agent_sync::{parse_settings, read_remote_settings, read_settings};
+use crate::commands::agent_sync::{edit_remote_settings, parse_settings, read_remote_file, read_settings};
 use crate::commands::claude_config_dir::profile_dir;
 use crate::commands::remote_file::{resolve_local, resolve_remote, write_local_file, write_remote_file};
 use crate::commands::ssh::shell_quote;
@@ -201,6 +201,39 @@ fn edited_settings(name: &str, text: &str, edit: impl FnOnce(&mut Value)) -> Res
     serde_json::to_string_pretty(&settings).map_err(AppError::parse)
 }
 
+fn install_remote(
+    cfg: &JsonHookConfig,
+    host: &str,
+    path: &str,
+    read: impl FnOnce(&str, &str) -> Result<Vec<u8>, AppError>,
+    write: impl FnOnce(&str, &str, &str) -> Result<(), AppError>,
+) -> Result<(), AppError> {
+    let edit = |text: &str| {
+        edited_settings(&format!("{path} on {host}"), text, |settings| {
+            merge_status_hooks(settings, "unix", cfg, true)
+        })
+        .map(Some)
+    };
+    edit_remote_settings(host, path, read, edit, write).map(|_| ())
+}
+
+fn uninstall_remote(
+    cfg: &JsonHookConfig,
+    host: &str,
+    path: &str,
+    read: impl FnOnce(&str, &str) -> Result<Vec<u8>, AppError>,
+    write: impl FnOnce(&str, &str, &str) -> Result<(), AppError>,
+) -> Result<(), AppError> {
+    let edit = |text: &str| {
+        if text.trim().is_empty() { return Ok(None); }
+        edited_settings(&format!("{path} on {host}"), text, |settings| {
+            unmerge_status_hooks(settings, cfg)
+        })
+        .map(Some)
+    };
+    edit_remote_settings(host, path, read, edit, write).map(|_| ())
+}
+
 pub async fn install(cfg: &'static JsonHookConfig, host: Option<String>, config_dir: Option<String>) -> Result<(), AppError> {
     tauri::async_runtime::spawn_blocking(move || match host {
         None => {
@@ -213,11 +246,7 @@ pub async fn install(cfg: &'static JsonHookConfig, host: Option<String>, config_
         }
         Some(host) => {
             let remote_path = remote_settings_path(cfg, config_dir.as_deref());
-            let text = read_remote_settings(&host, &remote_path)?;
-            let body = edited_settings(&format!("{remote_path} on {host}"), &text, |settings| {
-                merge_status_hooks(settings, "unix", cfg, true)
-            })?;
-            write_remote_file(&host, &remote_path, &body)
+            install_remote(cfg, &host, &remote_path, read_remote_file, write_remote_file)
         }
     })
     .await
@@ -237,12 +266,7 @@ pub async fn uninstall(cfg: &'static JsonHookConfig, host: Option<String>, confi
         }
         Some(host) => {
             let remote_path = remote_settings_path(cfg, config_dir.as_deref());
-            let text = read_remote_settings(&host, &remote_path)?;
-            if text.trim().is_empty() { return Ok(()); }
-            let body = edited_settings(&format!("{remote_path} on {host}"), &text, |settings| {
-                unmerge_status_hooks(settings, cfg)
-            })?;
-            write_remote_file(&host, &remote_path, &body)
+            uninstall_remote(cfg, &host, &remote_path, read_remote_file, write_remote_file)
         }
     })
     .await
@@ -581,5 +605,66 @@ mod tests {
         assert!(!file.exists());
         install_in(&dir).unwrap();
         assert!(std::fs::read_to_string(&file).unwrap().contains(SENTINEL));
+    }
+
+    const REMOTE_PATH: &str = "~/.claude/settings.json";
+
+    fn install_over(read: Result<&[u8], AppError>) -> (Result<(), AppError>, Option<String>) {
+        let mut written = None;
+        let result = install_remote(&CLAUDE, "box", REMOTE_PATH, |_, _| read.map(<[u8]>::to_vec), |host, path, body| {
+            assert_eq!((host, path), ("box", REMOTE_PATH));
+            written = Some(body.to_string());
+            Ok(())
+        });
+        (result, written)
+    }
+
+    fn uninstall_over(read: Result<&[u8], AppError>) -> (Result<(), AppError>, Option<String>) {
+        let mut written = None;
+        let result = uninstall_remote(&CLAUDE, "box", REMOTE_PATH, |_, _| read.map(<[u8]>::to_vec), |host, path, body| {
+            assert_eq!((host, path), ("box", REMOTE_PATH));
+            written = Some(body.to_string());
+            Ok(())
+        });
+        (result, written)
+    }
+
+    #[test]
+    fn a_remote_settings_file_that_cannot_be_read_back_is_never_written() {
+        for run in [install_over, uninstall_over] {
+            for (read, code) in [
+                (Ok(&b"{\"model\":\"\xff\"}"[..]), "parse_error"),
+                (Ok(&b"{\"model\":"[..]), "parse_error"),
+                (Err(AppError::ssh("connection lost")), "ssh_error"),
+            ] {
+                let (result, written) = run(read);
+                assert_eq!(result.unwrap_err().code, code);
+                assert_eq!(written, None);
+            }
+        }
+    }
+
+    #[test]
+    fn a_remote_install_then_uninstall_keeps_the_users_settings() {
+        let (result, installed) = install_over(Ok(b"{\"permissions\":{\"deny\":[\"Bash\"]}}"));
+        result.unwrap();
+        let installed = installed.unwrap();
+        assert!(installed.contains(SENTINEL) && installed.contains("deny"));
+
+        let (result, removed) = uninstall_over(Ok(installed.as_bytes()));
+        result.unwrap();
+        let removed = removed.unwrap();
+        assert!(!removed.contains(SENTINEL) && removed.contains("deny"));
+    }
+
+    #[test]
+    fn a_remote_install_creates_a_missing_file_and_uninstall_does_not() {
+        let (result, written) = install_over(Ok(b""));
+        result.unwrap();
+        assert!(written.unwrap().contains(SENTINEL));
+
+        let (result, written) = uninstall_over(Ok(b""));
+        result.unwrap();
+        assert_eq!(written, None);
     }
 }

@@ -5,6 +5,7 @@ use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, Weak};
+use std::thread::JoinHandle;
 use std::time::Duration;
 use tauri::{AppHandle, Emitter, Manager};
 
@@ -34,6 +35,39 @@ pub struct WatcherMap(pub Mutex<HashMap<String, WatchHandle>>);
 impl Default for WatcherMap {
     fn default() -> Self {
         Self(Mutex::new(HashMap::new()))
+    }
+}
+
+impl WatcherMap {
+    fn start(
+        &self,
+        folder: String,
+        on_change: impl Fn() + Send + Sync + 'static,
+        add_watches: impl FnOnce(&FolderWatch, &mut RecommendedWatcher) -> notify::Result<()> + Send + 'static,
+    ) -> JoinHandle<()> {
+        let alive = Arc::new(AtomicBool::new(true));
+        let watcher = Arc::new(WatcherSlot::default());
+        let root = PathBuf::from(&folder);
+        // Replacing an existing entry leaves its `alive` flag untouched: the folder
+        // is still watched under the same key, so a batch the outgoing watcher
+        // already collected is still worth reporting once its timer fires.
+        self.0.lock().unwrap_or_else(|e| e.into_inner()).insert(
+            folder,
+            WatchHandle { watcher: Arc::clone(&watcher), alive: Arc::clone(&alive) },
+        );
+        std::thread::spawn(move || {
+            let watch = FolderWatch::new(root.clone(), alive, on_change);
+            if let Err(e) = watch.open(&watcher, add_watches) {
+                eprintln!("[watcher] {}: {e}", root.display());
+            }
+        })
+    }
+
+    fn stop(&self, folder: &str) {
+        let mut map = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(handle) = map.remove(folder) {
+            handle.alive.store(false, Ordering::Relaxed);
+        }
     }
 }
 
@@ -221,7 +255,7 @@ fn watchable_dirs(folder: &Path, within: Vec<PathBuf>) -> impl Iterator<Item = P
 
 // A directory can vanish or be unreadable, which must not end the whole watch;
 // running out of inotify watches must.
-fn watch_dir(watcher: &mut RecommendedWatcher, dir: &Path, mode: RecursiveMode) -> notify::Result<()> {
+fn watch_dir(watcher: &mut impl Watcher, dir: &Path, mode: RecursiveMode) -> notify::Result<()> {
     match watcher.watch(dir, mode) {
         Err(e) if !matches!(e.kind, ErrorKind::MaxFilesWatch) => Ok(()),
         result => result,
@@ -254,7 +288,11 @@ impl FolderWatch {
         })
     }
 
-    fn open(self: &Arc<Self>, slot: &Arc<WatcherSlot>) -> notify::Result<()> {
+    fn open(
+        self: &Arc<Self>,
+        slot: &Arc<WatcherSlot>,
+        add_watches: impl FnOnce(&Self, &mut RecommendedWatcher) -> notify::Result<()>,
+    ) -> notify::Result<()> {
         let mut current = slot.lock().unwrap_or_else(|e| e.into_inner());
         let watch = Arc::clone(self);
         // Weak: the slot owns the watcher that owns this closure.
@@ -264,17 +302,21 @@ impl FolderWatch {
                 watch.collect(event, &weak_slot);
             }
         })?;
-        if NATIVE_RECURSIVE {
-            watcher.watch(&self.folder, RecursiveMode::Recursive)?;
-        } else {
-            self.watch_subtrees(&mut watcher, vec![self.folder.clone()])?;
-        }
-        self.watch_git_dirs(&mut watcher)?;
+        add_watches(self, &mut watcher)?;
         *current = Some(watcher);
         Ok(())
     }
 
-    fn watch_subtrees(&self, watcher: &mut RecommendedWatcher, within: Vec<PathBuf>) -> notify::Result<()> {
+    fn watch_all(&self, watcher: &mut RecommendedWatcher) -> notify::Result<()> {
+        if NATIVE_RECURSIVE {
+            watcher.watch(&self.folder, RecursiveMode::Recursive)?;
+        } else {
+            self.watch_subtrees(watcher, vec![self.folder.clone()])?;
+        }
+        self.watch_git_dirs(watcher)
+    }
+
+    fn watch_subtrees(&self, watcher: &mut impl Watcher, within: Vec<PathBuf>) -> notify::Result<()> {
         for dir in watchable_dirs(&self.folder, within) {
             watch_dir(watcher, &dir, RecursiveMode::NonRecursive)?;
             let nested_git = dir.join(".git");
@@ -402,33 +444,17 @@ impl FolderWatch {
 // below is still setting that watcher up. The watcher dies with its last owner.
 #[tauri::command]
 pub fn start_git_watch(folder: String, app: AppHandle) {
-    let alive = Arc::new(AtomicBool::new(true));
-    let watcher = Arc::new(WatcherSlot::default());
-    // Replacing an existing entry leaves its `alive` flag untouched: the folder
-    // is still watched under the same key, so a batch the outgoing watcher
-    // already collected is still worth reporting once its timer fires.
-    app.state::<WatcherMap>().0.lock().unwrap_or_else(|e| e.into_inner()).insert(
-        folder.clone(),
-        WatchHandle { watcher: Arc::clone(&watcher), alive: Arc::clone(&alive) },
-    );
-    std::thread::spawn(move || {
-        let root = PathBuf::from(&folder);
-        let watch = FolderWatch::new(root.clone(), alive, move || {
-            let _ = app.emit("git-changed", &folder);
-        });
-        if let Err(e) = watch.open(&watcher) {
-            eprintln!("[watcher] {}: {e}", root.display());
-        }
-    });
+    let emitter = app.clone();
+    let key = folder.clone();
+    let on_change = move || {
+        let _ = emitter.emit("git-changed", &folder);
+    };
+    app.state::<WatcherMap>().start(key, on_change, FolderWatch::watch_all);
 }
 
 #[tauri::command]
 pub fn stop_git_watch(folder: String, app: AppHandle) -> Result<(), String> {
-    let state = app.state::<WatcherMap>();
-    let mut map = state.0.lock().unwrap_or_else(|e| e.into_inner());
-    if let Some(handle) = map.remove(&folder) {
-        handle.alive.store(false, Ordering::Relaxed);
-    }
+    app.state::<WatcherMap>().stop(&folder);
     Ok(())
 }
 
@@ -697,19 +723,64 @@ mod tests {
         path
     }
 
+    // Accepts every directory except the refused one.
+    struct RefusingWatcher {
+        refused: PathBuf,
+        error: fn() -> notify::Error,
+        accepted: Vec<PathBuf>,
+    }
+
+    impl Watcher for RefusingWatcher {
+        fn new<F: notify::EventHandler>(_: F, _: notify::Config) -> notify::Result<Self> {
+            unimplemented!()
+        }
+
+        fn watch(&mut self, dir: &Path, _: RecursiveMode) -> notify::Result<()> {
+            if dir == self.refused {
+                return Err((self.error)());
+            }
+            self.accepted.push(dir.to_path_buf());
+            Ok(())
+        }
+
+        fn unwatch(&mut self, _: &Path) -> notify::Result<()> {
+            Ok(())
+        }
+
+        fn kind() -> notify::WatcherKind {
+            notify::WatcherKind::NullWatcher
+        }
+    }
+
+    #[test]
+    fn a_vanished_or_unreadable_dir_is_skipped() {
+        let dir = temp_dir();
+        make_dirs(&dir, &["a", "b", "c"]);
+        let watch = FolderWatch::new(dir.clone(), Arc::new(AtomicBool::new(true)), || {});
+        let vanished = || notify::Error::path_not_found();
+        let unreadable = || notify::Error::io(std::io::ErrorKind::PermissionDenied.into());
+        for error in [vanished as fn() -> notify::Error, unreadable] {
+            let mut watcher = RefusingWatcher { refused: dir.join("b"), error, accepted: Vec::new() };
+            watch.watch_subtrees(&mut watcher, vec![dir.clone()]).unwrap();
+            watcher.accepted.sort();
+            assert_eq!(watcher.accepted, [dir.clone(), dir.join("a"), dir.join("c")]);
+        }
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     // Real watches, on Linux only: that is where Atelier picks the directories.
     #[cfg(target_os = "linux")]
     mod watching {
         use super::*;
-        use std::sync::mpsc::{channel, Receiver};
+        use std::sync::mpsc::{channel, Receiver, RecvTimeoutError};
         use std::sync::MutexGuard;
 
         // One at a time: a busy machine has few inotify instances left.
         static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
 
         struct Watching {
-            slot: Arc<WatcherSlot>,
-            alive: Arc<AtomicBool>,
+            _slot: Arc<WatcherSlot>,
             changes: Receiver<()>,
             _turn: MutexGuard<'static, ()>,
         }
@@ -719,11 +790,11 @@ mod tests {
             let (tx, changes) = channel();
             let slot = Arc::new(WatcherSlot::default());
             let alive = Arc::new(AtomicBool::new(true));
-            let watch = FolderWatch::new(folder.to_path_buf(), Arc::clone(&alive), move || {
+            let watch = FolderWatch::new(folder.to_path_buf(), alive, move || {
                 let _ = tx.send(());
             });
-            watch.open(&slot).unwrap();
-            Watching { slot, alive, changes, _turn: turn }
+            watch.open(&slot, FolderWatch::watch_all).unwrap();
+            Watching { _slot: slot, changes, _turn: turn }
         }
 
         impl Watching {
@@ -808,16 +879,104 @@ mod tests {
             let _ = std::fs::remove_dir_all(&dir);
         }
 
+        // The watch's thread owns the sender, so a disconnect without a change
+        // before it proves that the thread is gone and reported nothing.
+        fn ended_quietly(changes: &Receiver<()>) -> bool {
+            changes.recv_timeout(Duration::from_secs(10)) == Err(RecvTimeoutError::Disconnected)
+        }
+
         #[test]
-        fn a_stop_before_the_setup_ends_leaves_no_watcher_behind() {
+        fn a_stop_during_the_setup_leaves_no_watcher_behind() {
+            let _turn = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
             let dir = temp_dir();
-            let watching = watch(&dir);
-            let weak = Arc::downgrade(&watching.slot);
-            watching.alive.store(false, Ordering::Relaxed);
+            let folder = dir.display().to_string();
+            let map = WatcherMap::default();
+            let (tx, changes) = channel();
+            let (watching_tx, watching) = channel();
+            let (resume, resumed) = channel::<()>();
+            let setup = map.start(
+                folder.clone(),
+                move || {
+                    let _ = tx.send(());
+                },
+                move |watch, watcher| {
+                    watch.watch_all(watcher)?;
+                    watching_tx.send(()).unwrap();
+                    let _ = resumed.recv();
+                    Ok(())
+                },
+            );
+            watching.recv().unwrap();
+
+            map.stop(&folder);
             std::fs::write(dir.join("f.txt"), "x").unwrap();
-            assert!(watching.stays_quiet());
-            drop(watching);
-            assert!(weak.upgrade().is_none(), "nothing but the map and the setup may own the watcher");
+            assert_eq!(changes.recv_timeout(COALESCE_WINDOW * 4), Err(RecvTimeoutError::Timeout));
+            assert!(!setup.is_finished());
+
+            resume.send(()).unwrap();
+            setup.join().unwrap();
+            assert!(ended_quietly(&changes));
+
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+
+        #[test]
+        fn a_restart_replaces_the_running_watch_and_a_stop_ends_it() {
+            let _turn = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+            let dir = temp_dir();
+            let folder = dir.display().to_string();
+            let map = WatcherMap::default();
+            let start = || {
+                let (tx, changes) = channel();
+                let on_change = move || {
+                    let _ = tx.send(());
+                };
+                map.start(folder.clone(), on_change, FolderWatch::watch_all).join().unwrap();
+                changes
+            };
+
+            let first = start();
+            let first_alive = Arc::clone(&map.0.lock().unwrap()[&folder].alive);
+            let second = start();
+            assert!(ended_quietly(&first));
+            assert!(first_alive.load(Ordering::Relaxed), "a change the first watch collected is still reported");
+            std::fs::write(dir.join("f.txt"), "x").unwrap();
+            assert_eq!(second.recv_timeout(Duration::from_secs(10)), Ok(()));
+
+            map.stop(&folder);
+            assert!(map.0.lock().unwrap().is_empty());
+            while second.recv_timeout(Duration::from_secs(10)).is_ok() {}
+            assert!(ended_quietly(&second));
+
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+
+        #[test]
+        fn running_out_of_inotify_watches_ends_the_watch() {
+            let _turn = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+            let dir = temp_dir();
+            make_dirs(&dir, &["a/b"]);
+            let refused = dir.join("a");
+            let map = WatcherMap::default();
+            let (tx, changes) = channel();
+            let (accepted_tx, accepted) = channel();
+            let setup = map.start(
+                dir.display().to_string(),
+                move || {
+                    let _ = tx.send(());
+                },
+                move |watch, _| {
+                    let error = || notify::Error::new(ErrorKind::MaxFilesWatch);
+                    let mut watcher = RefusingWatcher { refused, error, accepted: Vec::new() };
+                    let result = watch.watch_subtrees(&mut watcher, vec![watch.folder.clone()]);
+                    accepted_tx.send(watcher.accepted).unwrap();
+                    result
+                },
+            );
+            setup.join().unwrap();
+
+            assert_eq!(accepted.recv().unwrap(), std::slice::from_ref(&dir));
+            assert!(ended_quietly(&changes));
 
             let _ = std::fs::remove_dir_all(&dir);
         }
