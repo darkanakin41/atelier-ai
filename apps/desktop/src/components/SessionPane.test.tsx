@@ -266,27 +266,46 @@ describe("SessionPane permission card", () => {
     expect(screen.getByRole("button", { name: /1\. Yes/ })).toHaveClass("bg-signal-amber/15");
   });
 
-  it("sends the clicked option number to the pane", () => {
-    const answer = vi.fn(async (): Promise<AnswerOutcome> => "sent");
-    const unregister = registerPromptAnswer("s1", answer);
-    try {
-      render(<SessionPane {...baseProps} session={makeSession({ status: "blocked", attention })} />);
-      fireEvent.click(screen.getByRole("button", { name: /2\. No/ }));
-      expect(answer).toHaveBeenCalledWith("prompt-1", "2\r");
-    } finally {
-      unregister();
-    }
-  });
+  describe("answer buttons", () => {
+    beforeEach(() => void vi.useFakeTimers({ toFake: ["performance"] }));
+    afterEach(() => void vi.useRealTimers());
+    const pane = (id = "prompt-1") => (
+      <SessionPane {...baseProps} session={makeSession({ status: "blocked", attention: { ...attention, id } })} />
+    );
+    const yes = () => screen.getByRole("button", { name: /1\. Yes/ });
 
-  it("says so when the prompt changed before the answer arrived", async () => {
-    const unregister = registerPromptAnswer("s1", async () => "changed");
-    try {
-      render(<SessionPane {...baseProps} session={makeSession({ status: "blocked", attention })} />);
-      fireEvent.click(screen.getByRole("button", { name: /1\. Yes/ }));
-      await waitFor(() => expect(mockToast.warning).toHaveBeenCalledWith("The prompt changed", expect.anything()));
-    } finally {
-      unregister();
-    }
+    it("answer only the prompt that has been up for 500 ms, and lose focus to the next", () => {
+      const answer = vi.fn(async (): Promise<AnswerOutcome> => "sent");
+      const unregister = registerPromptAnswer("s1", answer);
+      try {
+        const { rerender } = render(pane());
+        vi.advanceTimersByTime(500);
+        yes().focus();
+        fireEvent.click(yes());
+        rerender(pane("prompt-2"));
+        expect(yes()).not.toHaveFocus();
+        vi.advanceTimersByTime(499);
+        fireEvent.click(yes());
+        expect(answer.mock.calls).toEqual([["prompt-1", "1\r"]]);
+        vi.advanceTimersByTime(1);
+        fireEvent.click(screen.getByRole("button", { name: /2\. No/ }));
+        expect(answer).toHaveBeenLastCalledWith("prompt-2", "2\r");
+      } finally {
+        unregister();
+      }
+    });
+
+    it("say so when the prompt changed before the answer arrived", async () => {
+      const unregister = registerPromptAnswer("s1", async () => "changed");
+      try {
+        render(pane());
+        vi.advanceTimersByTime(500);
+        fireEvent.click(yes());
+        await waitFor(() => expect(mockToast.warning).toHaveBeenCalledWith("The prompt changed", expect.anything()));
+      } finally {
+        unregister();
+      }
+    });
   });
 
   it("offers no answer, by button or shortcut, for a prompt that was not fully read", async () => {
@@ -314,6 +333,7 @@ describe("SessionPane permission card", () => {
   });
 
   it("scrolls to the unread end of a long command instead of answering", async () => {
+    vi.useFakeTimers({ toFake: ["performance"] });
     const answer = vi.fn(async (): Promise<AnswerOutcome> => "sent");
     const unregister = registerPromptAnswer("s1", answer);
     try {
@@ -324,11 +344,13 @@ describe("SessionPane permission card", () => {
       box.getBoundingClientRect = () => ({ top: 0, bottom: 96, height: 96 }) as DOMRect;
       box.scrollBy = vi.fn() as typeof box.scrollBy;
 
+      vi.advanceTimersByTime(500);
       fireEvent.click(screen.getByRole("button", { name: /1\. Yes/ }));
       expect(box.scrollBy).toHaveBeenCalled();
       expect(answer).not.toHaveBeenCalled();
     } finally {
       unregister();
+      vi.useRealTimers();
     }
   });
 

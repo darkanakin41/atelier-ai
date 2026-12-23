@@ -471,10 +471,7 @@ export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
       term.select(col, row, length);
     };
 
-    let claimedCode: string | null = null;
-    term.attachCustomKeyEventHandler((e) => {
-      if (e.type !== "keydown") return true;
-
+    const passesToProgram = (e: KeyboardEvent): boolean => {
       // F6 is the documented way out of the terminal (WCAG 2.1.2): hand focus
       // to the workspace list. Pressing F6 again there returns to the pane
       // (useGlobalShortcuts' focus-cycle).
@@ -553,18 +550,27 @@ export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
         }
         return true;
       }
-      if (consumeAppShortcut(e, onShortcutRef.current)) {
-        claimedCode = e.code;
+      return !consumeAppShortcut(e, onShortcutRef.current);
+    };
+
+    // The program gets the repeats of a held key only when it got the first press.
+    // Otherwise a key that ran a shortcut, or that moved focus here, would go on
+    // typing: a held Enter would accept each prompt that shows.
+    const container = containerRef.current;
+    let typedCode: string | null = null;
+    const forgetTypedKey = () => { typedCode = null; };
+    container.addEventListener("focusout", forgetTypedKey);
+    term.attachCustomKeyEventHandler((e) => {
+      if (e.type !== "keydown") return true;
+      if (!passesToProgram(e)) {
+        typedCode = null;
         return false;
       }
-      // Its repeats stay claimed when the shortcut no longer applies or its modifier
-      // is released first: the program would get a stray digit, or ESC and a digit.
-      if (e.repeat && e.code === claimedCode) {
-        e.preventDefault();
-        return false;
-      }
-      claimedCode = null;
-      return true;
+      if (["Shift", "Control", "Alt", "AltGraph", "Meta"].includes(e.key)) return true;
+      if (!e.repeat) typedCode = e.code;
+      if (typedCode === e.code) return true;
+      e.preventDefault();
+      return false;
     });
 
     // Coalesce fit() to at most once per animation frame: a continuous drag
@@ -616,6 +622,7 @@ export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
       unregisterTerminalBuffer();
       unregisterTerminalInput();
       window.removeEventListener(`insert-text:${sessionId}`, insertTextHandler);
+      container.removeEventListener("focusout", forgetTypedKey);
       rendererPool.unregister(ptyId);
       osc52Handler.dispose();
       linkProvider.dispose();

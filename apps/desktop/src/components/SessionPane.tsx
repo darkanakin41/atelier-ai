@@ -297,7 +297,7 @@ export const SessionPane = memo(function SessionPane({
 
   const answerOption = useCallback(
     async (keystroke: string) => {
-      if (!promptId) return;
+      if (!promptId || !hasTimeToRead(promptShownAtRef.current)) return;
       if (commandTextRef.current && commandBoxRef.current && scrollUnread(commandTextRef.current, commandBoxRef.current)) {
         toast("There is more to read", { description: "Read the command to its end, then answer." });
         return;
@@ -310,13 +310,12 @@ export const SessionPane = memo(function SessionPane({
   );
 
   // A key that does not answer is still claimed: the program would get ESC and a
-  // digit, and ESC can cancel its prompt. Terminal claims the repeats that follow.
+  // digit, and ESC can cancel its prompt.
   const answerAttentionFromKey = (event: KeyboardEvent): boolean => {
     const optionNumber = attentionOptionFromEvent(event);
     if (optionNumber === null || !attention) return false;
     if (event.repeat) return true;
-    const readable = hasTimeToRead(promptShownAtRef.current);
-    if (readable && optionNumber <= attentionOptions.length) void answerOption(optionKeystroke(optionNumber - 1));
+    if (optionNumber <= attentionOptions.length) void answerOption(optionKeystroke(optionNumber - 1));
     return true;
   };
 
@@ -735,7 +734,8 @@ export const SessionPane = memo(function SessionPane({
                   const shortcut = i < attentionOptions.length ? `Alt+${i + 1}` : undefined;
                   return (
                     <button
-                      key={i}
+                      // A new button for each prompt, as in AttentionQueue.
+                      key={`${promptId}:${i}`}
                       type="button"
                       aria-keyshortcuts={shortcut}
                       aria-label={`${i + 1}. ${option}${shortcut ? ` (${shortcut})` : ""}`}

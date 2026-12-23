@@ -1417,28 +1417,46 @@ describe("Terminal copy mode and digit-row shortcuts", () => {
   });
 });
 
-describe("Terminal keys claimed by a shortcut", () => {
+describe("Terminal held keys", () => {
   const ALT_1 = { altKey: true, key: "1", code: "Digit1" };
+  const ENTER = { key: "Enter", code: "Enter" };
 
   it.each([
     ["the shortcut no longer applies", ALT_1],
     ["its modifier is released first", { ...ALT_1, altKey: false }],
-  ])("keeps the repeats from the program when %s", (_, held) => {
+  ])("keeps a shortcut's repeats from the program when %s", (_, held) => {
     const onShortcut = vi.fn(() => false).mockReturnValueOnce(true);
     render(<Terminal {...baseProps} onShortcut={onShortcut} />);
+    expect(pressKey({ ...ALT_1, altKey: false }).handled).toBe(true);
     expect(pressKey(ALT_1).handled).toBe(false);
+    expect(pressKey({ altKey: true, key: "Alt", code: "AltLeft" }).handled).toBe(true);
     const { handled, preventDefault } = pressKey({ ...held, repeat: true });
     expect(handled).toBe(false);
     expect(preventDefault).toHaveBeenCalled();
-    expect(pressKey({ key: "b", code: "KeyB", repeat: true }).handled).toBe(true);
   });
 
-  it("gives the key back once it is pressed again", () => {
-    const onShortcut = vi.fn(() => false).mockReturnValueOnce(true);
-    render(<Terminal {...baseProps} onShortcut={onShortcut} />);
-    pressKey(ALT_1);
-    expect(pressKey(ALT_1).handled).toBe(true);
-    expect(pressKey({ ...ALT_1, repeat: true }).handled).toBe(true);
+  it("passes on a key it was given first, a modifier pressed meanwhile included", () => {
+    render(<Terminal {...baseProps} />);
+    expect(pressKey(ENTER).handled).toBe(true);
+    pressKey({ shiftKey: true, key: "Shift", code: "ShiftLeft" });
+    expect(pressKey({ ...ENTER, repeat: true }).handled).toBe(true);
+  });
+
+  it("drops the repeats of a key first pressed outside, until it is pressed again", () => {
+    const { container } = render(<Terminal {...baseProps} />);
+    expect(pressKey({ ...ENTER, repeat: true }).handled).toBe(false);
+    expect(pressKey(ENTER).handled).toBe(true);
+    container.querySelectorAll("div").forEach((element) => fireEvent.focusOut(element));
+    expect(pressKey({ ...ENTER, repeat: true }).handled).toBe(false);
+    expect(pressKey(ENTER).handled).toBe(true);
+    expect(pressKey({ ...ENTER, repeat: true }).handled).toBe(true);
+  });
+
+  it("drops the repeats of the Escape that closed the find bar", () => {
+    render(<Terminal {...baseProps} />);
+    pressKey({ ctrlKey: true, shiftKey: true, key: "F", code: "KeyF" });
+    expect(pressKey({ key: "Escape", code: "Escape" }).handled).toBe(false);
+    expect(pressKey({ key: "Escape", code: "Escape", repeat: true }).handled).toBe(false);
   });
 });
 

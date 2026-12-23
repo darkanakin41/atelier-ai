@@ -138,6 +138,11 @@ export function AttentionQueue({
     promptShownAtRef.current = performance.now();
   }, [promptId]);
 
+  const answeredAtRef = useRef(-Infinity);
+  useLayoutEffect(() => {
+    if (decided.size > 0) answeredAtRef.current = performance.now();
+  }, [decided]);
+
   useEffect(() => {
     if (!narrow) setDetailOpen(false);
   }, [narrow]);
@@ -229,6 +234,8 @@ export function AttentionQueue({
         case "open":
           if (active) {
             event.preventDefault();
+            // A second Enter meant for the answer must not open the next agent's pane.
+            if (event.key === "Enter" && !hasTimeToRead(answeredAtRef.current)) break;
             onOpen(active);
           }
           break;

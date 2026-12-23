@@ -530,6 +530,7 @@ describe("AttentionQueue", () => {
 
   describe("the deny button", () => {
     const answered: string[] = [];
+    const onOpen = vi.fn();
     function Queue() {
       const [items, setItems] = useState(["p1", "p2", "p3"].map((id) => item({ sessionId: id, options: ["Yes", "No"] })));
       const answer = async (target: AttentionQueueItem) => {
@@ -537,13 +538,14 @@ describe("AttentionQueue", () => {
         setItems((current) => current.filter((other) => other !== target));
         return true;
       };
-      return <AttentionQueue items={items} selectedIndex={0} onSelect={noop} onOpen={noop} onClose={noop} onAnswer={answer} />;
+      return <AttentionQueue items={items} selectedIndex={0} onSelect={noop} onOpen={onOpen} onClose={noop} onAnswer={answer} />;
     }
     const denyButton = () => screen.getByRole("button", { name: /^No/ });
 
     afterEach(() => {
       vi.restoreAllMocks();
       answered.length = 0;
+      onOpen.mockClear();
     });
 
     it("denies one prompt per double click", async () => {
@@ -558,13 +560,18 @@ describe("AttentionQueue", () => {
       expect(answered).toEqual(["p1", "p2"]);
     });
 
-    it("does not keep focus on the next prompt", async () => {
+    it("does not keep focus on the next prompt, nor open it with a second Enter", async () => {
       const clock = vi.spyOn(performance, "now").mockReturnValue(10_000);
       render(<Queue />);
-      await userEvent.click(denyButton());
-      expect(denyButton()).not.toHaveFocus();
-      clock.mockReturnValue(20_000);
+      denyButton().focus();
       await userEvent.keyboard("{Enter}");
+      expect(denyButton()).not.toHaveFocus();
+      clock.mockReturnValue(10_499);
+      await userEvent.keyboard("{Enter}");
+      expect(onOpen).not.toHaveBeenCalled();
+      clock.mockReturnValue(10_500);
+      await userEvent.keyboard("{Enter}");
+      expect(onOpen).toHaveBeenCalledOnce();
       expect(answered).toEqual(["p1"]);
     });
   });
