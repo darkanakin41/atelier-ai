@@ -176,6 +176,7 @@ export function usePtySession(
       // order (see the release below term.onData) so the visible stream stays
       // `prefix ++ tail` with no hole and no duplicate.
       let heldChunks: Parameters<OutputHandler>[] | undefined = [];
+      let heldExit: (() => void) | undefined;
       let deliverLive: OutputHandler | undefined;
       const receive: OutputHandler = (...chunk) => {
         if (heldChunks) heldChunks.push(chunk);
@@ -410,8 +411,7 @@ export function usePtySession(
         if (shouldScheduleClassify()) scheduleClassify();
         trackDevServer?.(textDecoder.decode(bytes));
       };
-      unlistenExit = tauriTransport.onExit((id, exitCode) => {
-        if (id !== ptySessionId || disposed) return;
+      const handleExit = (exitCode: number | null) => {
         if (classifyTimer) clearTimeout(classifyTimer);
         cancelPendingDoneEverywhere(); // the process is gone — nothing pending can still be right
         pendingBlockedExitDone = false;
@@ -421,6 +421,11 @@ export function usePtySession(
         // the child exited (before emitting this event) — calling kill here
         // would be a no-op that only leaks a pending-kill marker for an id
         // that will never start again.
+      };
+      unlistenExit = tauriTransport.onExit((id, exitCode) => {
+        if (id !== ptySessionId || disposed) return;
+        if (heldChunks) heldExit = () => handleExit(exitCode);
+        else handleExit(exitCode);
       });
       unlistenCwd = tauriTransport.onCwd((id, cwd) => {
         if (id !== ptySessionId || disposed) return;
@@ -534,6 +539,7 @@ export function usePtySession(
       // `lastEmitted`, otherwise reclassifyBackstop can never detect the
       // transition *out* of "blocked" on this fresh mount.
       if (isClaudeAgentSession) scheduleClassify();
+      heldExit?.();
 
       if (options.agentSession) {
         const integrationKey = `${options.agentId}:${options.remoteHost ?? "local"}:${options.claudeConfigDir ?? ""}`;

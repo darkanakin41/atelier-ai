@@ -2466,6 +2466,44 @@ describe("usePtySession", () => {
       expect(liveParsed).toHaveBeenCalledTimes(1);
     });
 
+    it("handles an exit that arrives during the replay after the held output", async () => {
+      attachResolves(3);
+      readReturns(REPLAY_B64);
+      const term = makeFakeTerm();
+      term._holdWrites();
+      const onExit = vi.fn();
+      renderHook(() =>
+        usePtySession("s1", { current: term } as any, { agentId: "claude", agentSession: true, command: "pwsh", args: [], scrollbackId: "sb-1", onExit }),
+      );
+      await act(async () => {});
+      act(() => { capturedDataHandler?.(BYTES); capturedExitHandler?.("s1", 0); });
+      expect(term.writeln).not.toHaveBeenCalled();
+      expect(onExit).not.toHaveBeenCalled();
+
+      await act(async () => { term._releaseWrites(); });
+      expect(term.write).toHaveBeenLastCalledWith(BYTES, undefined);
+      expect(term.writeln.mock.calls).toEqual([["\r\n[process exited with code 0]"]]);
+      expect(term.writeln.mock.invocationCallOrder[0]).toBeGreaterThan(term.write.mock.invocationCallOrder[1]);
+      expect(onExit).toHaveBeenCalledExactlyOnceWith(0);
+    });
+
+    it("drops an exit held during the replay when the pane goes away", async () => {
+      attachResolves(3);
+      readReturns(REPLAY_B64);
+      const term = makeFakeTerm();
+      term._holdWrites();
+      const onExit = vi.fn();
+      const { unmount } = renderHook(() =>
+        usePtySession("s1", { current: term } as any, { agentId: "claude", agentSession: true, command: "pwsh", args: [], scrollbackId: "sb-1", onExit }),
+      );
+      await act(async () => {});
+      act(() => { capturedExitHandler?.("s1", 0); });
+      unmount();
+      await act(async () => { term._releaseWrites(); });
+      expect(term.writeln).not.toHaveBeenCalled();
+      expect(onExit).not.toHaveBeenCalled();
+    });
+
     it("does not forward replies the replay parse emits on a reattach", async () => {
       attachResolves(3);
       readReturns(b64.toBase64(new TextEncoder().encode("\x1b[6n")));

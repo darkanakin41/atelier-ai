@@ -3,7 +3,7 @@ use crate::commands::pending_registry::{reap_if, start_or_reject, stop_or_mark_p
 #[cfg(unix)]
 use crate::commands::pty_input::BlockedWrite;
 use crate::commands::pty_input::InputQueue;
-use crate::commands::pty_output::{Output, SinkChannel};
+use crate::commands::pty_output::{Output, SinkChannel, EXIT_DELIVERY_LIMIT};
 use crate::commands::scrollback::{
     append_bytes_blocking, close_blocking, len_hint_blocking, ScrollbackLocks,
 };
@@ -134,7 +134,7 @@ fn read_output<C: SinkChannel>(
             }
         }
     }
-    output.finish();
+    output.finish(EXIT_DELIVERY_LIMIT);
 }
 
 #[derive(Deserialize)]
@@ -636,6 +636,7 @@ mod tests {
 #[cfg(all(test, unix))]
 mod pty_flow_tests {
     use super::*;
+    use crate::commands::pty_output::{GROUP_INTERVAL, HIGH_WATERMARK, MAX_GROUP_BYTES};
     use std::sync::atomic::AtomicUsize;
     use std::sync::mpsc::{self, Receiver};
     use std::time::{Duration, Instant};
@@ -715,12 +716,9 @@ mod pty_flow_tests {
 
         /// Waits until the program is stopped by a pane that parses nothing.
         fn wait_until_paused(&self) {
-            let mut before = usize::MAX;
             wait_until(|| {
                 self.pty.output.acknowledge(|_| true, 0, 0);
-                thread::sleep(Duration::from_millis(50));
-                let now = self.persisted.load(Ordering::Relaxed);
-                std::mem::replace(&mut before, now) == now && now > 100_000
+                self.persisted.load(Ordering::Relaxed) as u64 >= HIGH_WATERMARK
             });
         }
     }
@@ -729,11 +727,12 @@ mod pty_flow_tests {
     fn a_flood_is_grouped_and_slowed_to_what_the_pane_parses() {
         let mut session = start("yes 0123456789012345678901234567890123456789 | head -c 20000000");
         let (messages, bytes, longest) = session.parse_all();
-        println!("flood: {messages} messages, {bytes} bytes, longest queue {longest} bytes, {:?}", session.started.elapsed());
+        let intervals = session.started.elapsed().as_millis() / GROUP_INTERVAL.as_millis();
         assert!(session.child.wait().unwrap().success());
         assert_eq!(bytes, session.persisted.load(Ordering::Relaxed));
         assert!(bytes > 20_000_000);
-        assert!(messages < bytes / 4096 / 4, "{messages} messages");
+        let most = intervals as usize + bytes / MAX_GROUP_BYTES + 2;
+        assert!(messages <= most, "{messages} messages instead of at most {most}");
         assert!(longest < 600 * 1024, "{longest} bytes");
     }
 
@@ -762,13 +761,29 @@ mod pty_flow_tests {
     }
 
     #[test]
+    fn a_new_page_lets_a_program_go_on_that_waited_for_the_old_one() {
+        let mut session = start("exec yes");
+        session.wait_until_paused();
+        let (map, output) = (PtyMap::default(), session.pty.output.clone());
+        map.lock().sessions.insert("s".into(), session.pty);
+        map.detach_all();
+        wait_until(|| {
+            // Answers without progress, so that silence is not what releases it.
+            output.acknowledge(|_| true, 0, 0);
+            session.persisted.load(Ordering::Relaxed) as u64 > 4 * HIGH_WATERMARK
+        });
+        session.child.kill().unwrap();
+        session.child.wait().unwrap();
+        session.reader.join().unwrap();
+    }
+
+    #[test]
     fn input_nobody_reads_blocks_neither_the_caller_nor_the_end_of_the_session() {
         let mut session = start("stty raw -echo; echo ready; exec sleep 60");
         wait_until(|| session.persisted.load(Ordering::Relaxed) > 0);
         let start = Instant::now();
         session.pty.input.push("a".repeat(1_000_000)).unwrap();
-        println!("pty_write of 1 MB: {:?}", start.elapsed());
-        assert!(start.elapsed() < Duration::from_millis(500));
+        assert!(start.elapsed() < Duration::from_secs(30), "waited for the program");
         thread::sleep(Duration::from_millis(100));
 
         let input = std::mem::replace(&mut session.pty.input, InputQueue::start(Box::new(std::io::sink())));

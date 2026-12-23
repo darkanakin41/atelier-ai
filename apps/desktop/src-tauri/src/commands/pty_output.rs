@@ -4,14 +4,14 @@ use tauri::ipc::{Channel, InvokeResponseBody};
 
 /// Output that comes this soon after a message waits for the next one, so a
 /// flood is grouped while the echo of a key goes out at once.
-const GROUP_INTERVAL: Duration = Duration::from_millis(8);
+pub const GROUP_INTERVAL: Duration = Duration::from_millis(8);
 
 /// xterm parses a message without a break, so a larger one would delay a frame.
-const MAX_GROUP_BYTES: usize = 64 * 1024;
+pub const MAX_GROUP_BYTES: usize = 64 * 1024;
 
 /// Bytes the pane has not acknowledged: reading stops at the high mark and goes
 /// on at the low one, which must stay above `ACK_EVERY_BYTES` in lib/outputAck.ts.
-const HIGH_WATERMARK: u64 = 512 * 1024;
+pub const HIGH_WATERMARK: u64 = 512 * 1024;
 const LOW_WATERMARK: u64 = 128 * 1024;
 
 /// How often a paused session asks its pane for the current totals, in case an
@@ -20,10 +20,10 @@ const PROBE_INTERVAL: Duration = Duration::from_millis(if cfg!(test) { 20 } else
 
 /// A window that answers nothing for this long is suspended or gone. The program
 /// must not stop for it, so it gets another `HIGH_WATERMARK` each time.
-const SILENCE_LIMIT: Duration = Duration::from_millis(if cfg!(test) { 1000 } else { 5000 });
+const SILENCE_LIMIT: Duration = Duration::from_millis(if cfg!(test) { 3000 } else { 5000 });
 
 /// How long an exit waits for the pane to receive the last output.
-const EXIT_DELIVERY_LIMIT: Duration = Duration::from_secs(1);
+pub const EXIT_DELIVERY_LIMIT: Duration = Duration::from_secs(1);
 
 /// The one thing the reader needs from a sink's channel: converting bytes into a
 /// delivery. Narrowed to a trait so the publish/split contract is unit-testable
@@ -218,15 +218,15 @@ impl<C: SinkChannel> Output<C> {
         }
     }
 
-    /// Send what is left and wait until the pane has it: a large message travels
-    /// by another route than an event, so `pty-exit` could overtake it.
-    pub fn finish(&self) {
+    /// Send what is left and wait at most `limit` until the pane has it: a large
+    /// message travels by another route than an event, so `pty-exit` could overtake it.
+    pub fn finish(&self, limit: Duration) {
         let mut sink = self.lock();
         sink.flush();
         sink.ended = true;
         self.changed.notify_all();
         sink.probe();
-        let _ = self.changed.wait_timeout_while(sink, EXIT_DELIVERY_LIMIT, |sink| {
+        let _ = self.changed.wait_timeout_while(sink, limit, |sink| {
             sink.channel.is_some() && sink.received < sink.sent
         });
     }
@@ -262,6 +262,9 @@ mod tests {
         sent(output).concat()
     }
 
+    // Longer than any test waits.
+    const NO_LIMIT: Duration = Duration::from_secs(600);
+
     fn own(_: &Vec<Vec<u8>>) -> bool {
         true
     }
@@ -272,16 +275,18 @@ mod tests {
         let sender = thread::spawn(move || groups.send_groups());
         body();
         output.detach(own);
-        output.finish();
+        output.finish(NO_LIMIT);
         wait_until(|| sender.is_finished());
     }
 
     fn pause_reader(output: &Arc<TestOutput>) -> thread::JoinHandle<()> {
+        let probes = || sent(output).iter().filter(|message| message.is_empty()).count();
+        let before = probes();
         fill_to_high_watermark(output);
         let reader = output.clone();
         let paused = thread::spawn(move || reader.wait_for_pane());
         // An empty message asks the pane for its totals, so the reader is paused.
-        wait_until(|| sent(output).contains(&Vec::new()));
+        wait_until(|| probes() > before);
         paused
     }
 
@@ -516,23 +521,33 @@ mod tests {
         output.lock().last_sent = Some(Instant::now() + Duration::from_secs(60));
         output.publish(None, b"last");
         let reader = output.clone();
-        let finished = thread::spawn(move || reader.finish());
+        let finished = thread::spawn(move || reader.finish(NO_LIMIT));
         wait_until(|| output.lock().ended);
         assert_eq!(sent(&output), vec![b"first".to_vec(), b"last".to_vec(), Vec::new()]);
         output.acknowledge(own, 5, 5);
         thread::sleep(Duration::from_millis(50));
         assert!(!finished.is_finished());
         output.acknowledge(own, 9, 5);
-        finished.join().unwrap();
+        wait_until(|| finished.is_finished());
+    }
+
+    #[test]
+    fn the_end_gives_up_on_a_pane_that_does_not_answer() {
+        let output = Arc::new(test_output());
+        output.publish(None, b"last");
+        let reader = output.clone();
+        let finished = thread::spawn(move || reader.finish(Duration::from_millis(50)));
+        wait_until(|| finished.is_finished());
+        assert_eq!(output.lock().received, 0);
     }
 
     #[test]
     fn the_end_does_not_wait_without_a_pane() {
-        let output = test_output();
+        let output = Arc::new(test_output());
         output.publish(None, b"last");
         output.detach(own);
-        let start = Instant::now();
-        output.finish();
-        assert!(start.elapsed() < EXIT_DELIVERY_LIMIT);
+        let reader = output.clone();
+        let finished = thread::spawn(move || reader.finish(NO_LIMIT));
+        wait_until(|| finished.is_finished());
     }
 }
