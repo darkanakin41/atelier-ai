@@ -67,6 +67,19 @@ describe("CommitBox", () => {
     expect(summaryInput.value).toBe("Fix bug");
   });
 
+  it("warns about files to commit that also have unstaged changes, without blocking the commit", () => {
+    const { rerender } = render(<CommitBox disabled={false} onCommit={vi.fn()} />);
+    expect(screen.getByRole("status")).toBeEmptyDOMElement();
+
+    rerender(<CommitBox disabled={false} partlyStaged={["src/a.rs"]} onCommit={vi.fn()} />);
+    expect(screen.getByRole("status")).toHaveTextContent("src/a.rs also has unstaged changes, which this commit leaves out.");
+
+    rerender(<CommitBox disabled={false} partlyStaged={["src/a.rs", "src/b.rs"]} onCommit={vi.fn()} />);
+    expect(screen.getByRole("status")).toHaveTextContent("2 files to commit also have unstaged changes, which this commit leaves out.");
+    fireEvent.change(screen.getByPlaceholderText(/^summary$/i), { target: { value: "Fix bug" } });
+    expect(screen.getByRole("button", { name: "Commit" })).toBeEnabled();
+  });
+
   it("does not call onCommit when submitted with a blank summary", () => {
     const onCommit = vi.fn();
     render(<CommitBox disabled={false} onCommit={onCommit} />);

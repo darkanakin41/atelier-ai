@@ -104,7 +104,7 @@ describe("fingerprintDiff", () => {
   const file = fileOf(hunkOf(CODE));
 
   it("ignores the stage state, the status and line numbers", () => {
-    expect(fingerprintDiff({ ...fileOf(hunkOf(CODE, 30)), staged: true, status: "A" })).toBe(fingerprintDiff(file));
+    expect(fingerprintDiff({ ...fileOf(hunkOf(CODE, 30)), staged: true, partlyStaged: true, status: "A" })).toBe(fingerprintDiff(file));
   });
 
   it("changes with the code, the line origin and the hunk split", () => {
