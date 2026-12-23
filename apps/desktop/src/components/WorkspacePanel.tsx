@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { toast } from "sonner";
 import { FolderTree, GitBranch, GitCompare, Globe } from "lucide-react";
@@ -88,7 +88,7 @@ type Props = {
   width: number;
 };
 
-export function WorkspacePanel({
+export const WorkspacePanel = memo(function WorkspacePanel({
   workspaceId,
   folder,
   folders,
@@ -678,4 +678,4 @@ export function WorkspacePanel({
       </div>
     </aside>
   );
-}
+});

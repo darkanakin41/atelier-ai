@@ -1,0 +1,185 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { act, render, screen, within } from "@testing-library/react";
+import type { Session, WorkspaceLayout } from "@/lib/workspaceTypes";
+import type { SessionStatus } from "@/lib/sessionStatus";
+import { PROJECTS_LANDMARK_LABEL } from "@/lib/projectsLandmark";
+import type { MainView } from "@/lib/breadcrumbSegments";
+
+const tauri = vi.hoisted(() => ({
+  listeners: new Map<string, Set<(event: { payload: unknown }) => void>>(),
+  invoke: vi.fn(),
+  setTitle: vi.fn(() => Promise.resolve()),
+}));
+vi.mock("@tauri-apps/api/core", () => ({ invoke: tauri.invoke, Channel: class {} }));
+vi.mock("@tauri-apps/api/event", () => ({
+  listen: (name: string, cb: (event: { payload: unknown }) => void) => {
+    const callbacks = tauri.listeners.get(name) ?? new Set();
+    tauri.listeners.set(name, callbacks.add(cb));
+    return Promise.resolve(() => callbacks.delete(cb));
+  },
+}));
+vi.mock("@tauri-apps/api/window", () => ({
+  getCurrentWindow: () => ({
+    onFocusChanged: () => Promise.resolve(() => {}),
+    onResized: () => Promise.resolve(() => {}),
+    isMaximized: () => Promise.resolve(false),
+    setTitle: tauri.setTitle,
+  }),
+}));
+vi.mock("@tauri-apps/plugin-store", () => ({
+  LazyStore: class {
+    get = vi.fn(() => Promise.resolve(undefined));
+    set = vi.fn(() => Promise.resolve());
+    save = vi.fn(() => Promise.resolve());
+  },
+}));
+vi.mock("@tanstack/react-virtual", async () => {
+  const { mockUseVirtualizer } = await import("@/test/mockReactVirtual");
+  return { useVirtualizer: mockUseVirtualizer };
+});
+vi.mock("@/components/SessionPane", () => ({ SessionPane: () => null }));
+
+const renders = vi.hoisted(() => ({ WorkspacePanel: 0, DiffPanel: 0 }));
+vi.mock("@/components/WorkspacePanel", async (importOriginal) => {
+  const { countRenders } = await import("@/test/countRenders");
+  const { WorkspacePanel } = await importOriginal<typeof import("@/components/WorkspacePanel")>();
+  return { WorkspacePanel: countRenders(WorkspacePanel, () => renders.WorkspacePanel++) };
+});
+vi.mock("@/components/organisms/DiffPanel", async (importOriginal) => {
+  const { countRenders } = await import("@/test/countRenders");
+  const actual = await importOriginal<typeof import("@/components/organisms/DiffPanel")>();
+  return { ...actual, DiffPanel: countRenders(actual.DiffPanel, () => renders.DiffPanel++) };
+});
+
+import App from "./App";
+import { findLeaf } from "@/lib/paneTree";
+import { useProjects } from "@/store/projects";
+import { useWorkspaces, type Workspace } from "@/store/workspaces";
+import { useSettings } from "@/store/settings";
+import { useWorkspaceGitSummary } from "@/store/workspaceGitSummary";
+
+const DIFF = [
+  {
+    path: "src/a.ts",
+    status: "modified",
+    staged: false,
+    hunks: [{ header: "@@ -1 +1 @@", lines: [{ origin: "+", content: "const a = 1;", oldLineno: null, newLineno: 1 }] }],
+  },
+];
+
+function workspace(id: string, name: string): Workspace {
+  return { id, type: "workbench", name, folder: `/repo/${id}`, folders: [`/repo/${id}`], agentId: "claude", createdAt: 1, sessionCount: 1, projectId: "p1" };
+}
+
+function pane(sessionId: string, name: string, status: SessionStatus = "working") {
+  return { type: "leaf" as const, session: { sessionId, kind: "agent", status, name } as Session };
+}
+
+const LAYOUTS: Record<string, WorkspaceLayout> = {
+  front: {
+    activeSessionId: "focused",
+    root: { type: "split", id: "split", direction: "horizontal", sizes: [0.5, 0.5], children: [pane("focused", "Focused"), pane("sibling", "Sibling")] },
+  } as WorkspaceLayout,
+  back: { activeSessionId: "hidden", root: pane("hidden", "Hidden pane") } as WorkspaceLayout,
+};
+
+async function renderApp(mainView: MainView = { kind: "workspace" }) {
+  useSettings.setState((s) => ({ layout: { ...s.layout, mainView } }));
+  render(<App />);
+  // Past the panel's deferred git status read.
+  await act(() => new Promise<void>((resolve) => setTimeout(resolve, 350)));
+}
+
+function sendStatus(sessionId: string, event: string) {
+  renders.WorkspacePanel = renders.DiffPanel = 0;
+  act(() => {
+    for (const cb of tauri.listeners.get("status-event") ?? []) cb({ payload: { id: `${sessionId}:0`, event } });
+  });
+}
+
+beforeEach(() => {
+  tauri.listeners.clear();
+  tauri.setTitle.mockClear();
+  tauri.invoke.mockReset().mockImplementation((command: string) => {
+    if (command === "read_git_diff") return Promise.resolve({ files: DIFF });
+    if (command === "read_git_repo_info") return Promise.resolve({ repoPrefix: "" });
+    if (command === "update_tray_attention_state") return Promise.resolve();
+    return Promise.reject(new Error(`${command} is not stubbed`));
+  });
+  const noop = () => Promise.resolve();
+  useWorkspaces.setState({
+    load: noop,
+    loaded: true,
+    workspaces: [workspace("front", "Front"), workspace("back", "Back")],
+    activeId: "front",
+    layouts: LAYOUTS,
+  });
+  useSettings.setState((s) => ({
+    load: noop,
+    loaded: true,
+    layout: { ...s.layout, panelCollapsedByWorkspace: { front: false }, panelActiveTabByWorkspace: { front: "diff" } },
+  }));
+  useProjects.setState({
+    load: noop,
+    projects: [{ id: "p1", name: "Project", folders: ["/repo/front", "/repo/back"], defaultAgentId: "claude", createdAt: 1 }],
+  });
+  useWorkspaceGitSummary.setState({ byWorkspace: {} });
+});
+
+afterEach(() => localStorage.clear());
+
+describe("App redraws on a status event", () => {
+  it.each([
+    ["another workspace", "back", "hidden"],
+    ["the same workspace", "front", "sibling"],
+  ])("leaves the panel and the diff alone for a background pane of %s", async (_where, workspaceId, sessionId) => {
+    await renderApp();
+    expect(screen.getAllByText("src/a.ts", { exact: false }).length).toBeGreaterThan(0);
+
+    sendStatus(sessionId, "blocked");
+
+    expect(findLeaf(useWorkspaces.getState().layouts[workspaceId].root, sessionId)?.session.status).toBe("blocked");
+    expect(renders).toEqual({ WorkspacePanel: 0, DiffPanel: 0 });
+  });
+
+  it("updates the sidebar, the blocked count and the tray for a background pane", async () => {
+    await renderApp();
+    const sidebar = within(screen.getByRole("navigation", { name: PROJECTS_LANDMARK_LABEL }));
+    expect(sidebar.queryByRole("img", { name: "1 session need you" })).toBeNull();
+
+    sendStatus("hidden", "blocked");
+
+    expect(within(screen.getByRole("banner")).getByRole("button", { name: "1 needs you" })).toBeInTheDocument();
+    expect(sidebar.getByRole("img", { name: "1 session need you" })).toBeInTheDocument();
+    expect(tauri.invoke).toHaveBeenLastCalledWith("update_tray_attention_state", {
+      sessions: [{ workspaceId: "back", sessionId: "hidden", label: "Back — Hidden pane" }],
+    });
+  });
+
+  it("updates the window title for the focused pane", async () => {
+    await renderApp();
+
+    sendStatus("focused", "blocked");
+
+    expect(tauri.setTitle).toHaveBeenLastCalledWith("Focused [!] · Front");
+  });
+
+  it("updates Home", async () => {
+    await renderApp({ kind: "dashboard" });
+    expect(screen.getByRole("row", { name: /^Hidden pane, Working/ })).toBeInTheDocument();
+
+    sendStatus("hidden", "blocked");
+
+    expect(screen.getByRole("row", { name: /^Hidden pane, Needs you/ })).toBeInTheDocument();
+  });
+
+  it("updates the Attention Queue", async () => {
+    await renderApp({ kind: "attention" });
+    expect(screen.getByText(/All clear/)).toBeInTheDocument();
+
+    sendStatus("hidden", "blocked");
+
+    expect(screen.queryByText(/All clear/)).toBeNull();
+    expect(screen.getAllByText("Hidden pane").length).toBeGreaterThan(0);
+  });
+});
