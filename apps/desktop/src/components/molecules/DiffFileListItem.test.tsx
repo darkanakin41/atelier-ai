@@ -126,12 +126,18 @@ describe("DiffFileListItem", () => {
     expect(onToggleStage).toHaveBeenCalledTimes(1);
   });
 
-  it("names a partly staged file's state and offers to stage the rest", () => {
+  it.each([
+    ["staged", "unstage", "Unstage src/a.rs", "Staged", "lucide-square-check"],
+    ["partly-staged", "stage-rest", "Stage the rest of src/a.rs", "Partly staged", "lucide-square-minus"],
+    ["partly-staged", "unstage", "Unstage src/a.rs", "Partly staged", "lucide-square-minus"],
+    ["unstaged", "stage", "Stage src/a.rs", "Not staged", "lucide-square"],
+  ] as const)("shows a %s file's state on its %s toggle", (stageState, stageAction, name, description, icon) => {
     render(
-      <DiffFileListItem path="src/a.rs" status="M" selected={false} stageState="partly-staged" stageAction="stage-rest" onSelect={() => {}} onToggleStage={() => {}} />,
+      <DiffFileListItem path="src/a.rs" status="M" selected={false} stageState={stageState} stageAction={stageAction} onSelect={() => {}} onToggleStage={() => {}} />,
     );
-    expect(screen.getByRole("img", { name: "Partly staged" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Stage the rest of src/a.rs" })).toBeInTheDocument();
+    const toggle = screen.getByRole("button", { name });
+    expect(toggle).toHaveAccessibleDescription(description);
+    expect(toggle.querySelector("svg")).toHaveClass(icon);
   });
 
   it("renders no discard button when onDiscard is not provided", () => {

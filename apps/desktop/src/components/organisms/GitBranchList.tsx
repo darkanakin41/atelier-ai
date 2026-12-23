@@ -76,7 +76,7 @@ export function GitBranchList({ workspaceId, onChanged, ...checkout }: Props) {
   }
 
   if (status === "error") {
-    return <AsyncStatusIndicator status="error" error={error} onRetry={reload} />;
+    return <AsyncStatusIndicator status="error" error={error} onRetry={reload} subject="branches" />;
   }
 
   if (branches.length === 0) {

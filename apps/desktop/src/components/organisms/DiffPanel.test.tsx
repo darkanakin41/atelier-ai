@@ -609,7 +609,7 @@ describe("DiffPanel", () => {
       renderScope(scope);
       expect(names()).toEqual(expect.arrayContaining([...offered]));
       for (const name of hidden) expect(names()).not.toContain(name);
-      expect(screen.getByRole("img", { name: "Partly staged" })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: /^(Stage the rest of|Unstage) src\// })).toHaveAccessibleDescription("Partly staged");
       expect(screen.getByText(`${files[0].path} also has unstaged changes, which this commit leaves out.`)).toBeInTheDocument();
     });
   });
