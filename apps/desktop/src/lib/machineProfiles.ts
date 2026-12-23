@@ -1,6 +1,7 @@
 import { AGENTS, agentLabel, type AgentId } from "@/lib/agents";
 import { isValidVersion, versionRulesFor, type AgentVersionRule } from "@/lib/agentInstall";
 import type { ConnectorDefinition, ProfileConnector } from "@/lib/connectors";
+import { isRecord } from "@/lib/isRecord";
 
 type ProfileAgent = { agentId: AgentId; rule: AgentVersionRule };
 
@@ -18,10 +19,6 @@ export type MachineProfile = {
 const AGENT_IDS = Object.keys(AGENTS) as AgentId[];
 
 const RULE_LABELS = { latest: "Latest", stable: "Stable", pinned: "Pinned" } as const;
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
 
 function normalizeRule(agentId: AgentId, raw: unknown): AgentVersionRule | null {
   if (!isRecord(raw)) return null;
