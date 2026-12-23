@@ -13,7 +13,7 @@ use crate::commands::connector_secrets::{
     delete_secret, load_secrets, secret_status, store_secret, Keychain, SecretStatus, SecretStore,
 };
 use crate::commands::ssh::{
-    ensure_registered_host, shell_quote, ssh_error_message, ssh_exec_opts, HostCheck, SERVER_ALIVE_OPTS,
+    ensure_registered_host, shell_quote, ssh_error_message, ssh_exec_shared, HostCheck, SERVER_ALIVE_OPTS,
 };
 use crate::commands::ssh_connection_test::run_with_timeout;
 use crate::commands::usage::{cat_forcing_newline, split_marked, ssh_capture, FILE_MARKER};
@@ -833,7 +833,7 @@ fn read_claude_json(host: Option<&str>, config_dir: &str) -> Result<String, Stri
         Some(host) => {
             let read = remote_read_command(&remote_claude_json(Some(config_dir)));
             let opts = [&["-o", "BatchMode=yes"], SERVER_ALIVE_OPTS.as_slice()].concat();
-            bounded_read(ssh_exec_opts(host, &read, &opts), REMOTE_READ_TIMEOUT)
+            bounded_read(ssh_exec_shared(host, &read, &opts), REMOTE_READ_TIMEOUT)
         }
     }
 }

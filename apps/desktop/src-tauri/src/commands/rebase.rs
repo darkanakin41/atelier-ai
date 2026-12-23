@@ -20,7 +20,9 @@
 // `commands::conflict_resolution`'s shared pick-a-side UI (it reads/writes
 // the same git2 index conflicts regardless of which operation produced
 // them), then calls `continue_git_rebase` once resolved.
-use crate::commands::ssh::{check_ssh_output, remote_path_arg, shell_quote, ssh_exec, GIT_LOG_FIELD_SEP};
+use crate::commands::ssh::{
+    check_ssh_output, remote_path_arg, shell_quote, ssh_exec, without_connection_sharing_notes, GIT_LOG_FIELD_SEP,
+};
 use crate::commands::git_commit_ops::git_error_message;
 use crate::commands::git_commits::{format_commit_time, parse_commit_log_records, CommitLogEntry};
 use crate::commands::git_backend::discover_repo;
@@ -474,7 +476,7 @@ fn write_remote_file(host: &str, path: &str, content: &str) -> Result<(), AppErr
     let write_result = child.stdin.take().unwrap().write_all(content.as_bytes());
     let out = child.wait_with_output().map_err(AppError::io)?;
     if let Err(write_err) = write_result {
-        let stderr = String::from_utf8_lossy(&out.stderr);
+        let stderr = without_connection_sharing_notes(&String::from_utf8_lossy(&out.stderr));
         if !stderr.trim().is_empty() {
             return Err(AppError::ssh(stderr.trim().to_string()));
         }
