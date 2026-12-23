@@ -3,7 +3,7 @@ use crate::commands::git_status::{folder_scope, git_statuses, record_path_status
 use crate::commands::ssh::{remote_path_arg, shell_quote};
 use crate::AppError;
 use serde::Serialize;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 // Maps a per-file diff delta's own change kind (as opposed to `status_char`,
 // which reads working-tree/index status) to the same porcelain-style letters
@@ -48,12 +48,15 @@ pub async fn read_git_commit_diff(folder: String, hash: String) -> Result<Vec<Fi
         .map_err(AppError::io)?
 }
 
+// The prefixes `parse_git_diff_text` expects, whatever the host's git config says.
+const DIFF_TEXT_ARGS: &str = "--no-color --src-prefix=a/ --dst-prefix=b/ -U3";
+
 // `-m --first-parent` matches the local git2 path's `commit.parent(0)`: without
 // it, plain `git show` prints no diff at all for a merge commit, so a merge
 // commit would show content locally but "No changes" remotely.
 fn build_remote_commit_diff_command(folder: &str, hash: &str) -> String {
     format!(
-        "git -C {} show --no-color -U3 --format= -m --first-parent --end-of-options {}",
+        "git -C {} show {DIFF_TEXT_ARGS} --format= -m --first-parent --end-of-options {}",
         remote_path_arg(folder),
         shell_quote(hash),
     )
@@ -137,6 +140,40 @@ fn parse_index_line_content_id(ids: &str) -> Option<String> {
     (new_id.len() >= 40).then(|| new_id.to_string())
 }
 
+// Git quotes a path that holds a quote, a backslash, a control character or, by
+// default, a non-ASCII one, with C escapes and octal bytes.
+fn unquote_git_path(text: &str) -> String {
+    let Some(quoted) = text.strip_prefix('"') else { return text.to_string() };
+    let mut path = Vec::new();
+    let mut bytes = quoted.bytes();
+    while let Some(byte) = bytes.next() {
+        path.push(match byte {
+            b'"' => break,
+            b'\\' => match bytes.next().unwrap_or(b'\\') {
+                b'a' => 7,
+                b'b' => 8,
+                b't' => b'\t',
+                b'n' => b'\n',
+                b'v' => 11,
+                b'f' => 12,
+                b'r' => b'\r',
+                digit @ b'0'..=b'7' => bytes.by_ref().take(2).fold(digit - b'0', |byte, d| (byte << 3) | (d & 7)),
+                escaped => escaped,
+            },
+            byte => byte,
+        });
+    }
+    String::from_utf8_lossy(&path).into_owned()
+}
+
+// The path of `a/<path> b/<path>`. Both halves are the same but for a rename or
+// a copy, whose path is on a line of its own.
+fn parse_diff_header_path(names: &str) -> String {
+    let old = if names.starts_with('"') { names } else { names.get(..names.len() / 2).unwrap_or(names) };
+    let path = unquote_git_path(old);
+    path.strip_prefix("a/").map(str::to_string).unwrap_or(path)
+}
+
 pub fn parse_git_diff_text(text: &str) -> Vec<FileDiff> {
     let mut files: Vec<FileDiff> = Vec::new();
     let mut current: Option<FileDiff> = None;
@@ -145,11 +182,12 @@ pub fn parse_git_diff_text(text: &str) -> Vec<FileDiff> {
     let mut is_submodule = false;
 
     for line in text.lines() {
-        if let Some(rest) = line.strip_prefix("diff --git a/") {
-            if let Some(f) = current.take() {
-                files.push(f);
-            }
-            let path = rest.split(" b/").last().unwrap_or(rest).to_string();
+        // `diff --cc`, a conflicted file, has another format and is left out.
+        if line.starts_with("diff --") {
+            files.extend(current.take());
+        }
+        if let Some(names) = line.strip_prefix("diff --git ") {
+            let path = parse_diff_header_path(names);
             current = Some(FileDiff { path, status: "M".to_string(), hunks: vec![], staged: false, partly_staged: false, content_id: None });
             is_submodule = false;
         } else if let Some(f) = current.as_mut() {
@@ -164,7 +202,10 @@ pub fn parse_git_diff_text(text: &str) -> Vec<FileDiff> {
                 f.content_id = parse_index_line_content_id(ids).filter(|_| !is_submodule);
             } else if let Some(rest) = line.strip_prefix("rename to ") {
                 f.status = "R".to_string();
-                f.path = rest.to_string();
+                f.path = unquote_git_path(rest);
+            } else if let Some(rest) = line.strip_prefix("copy to ") {
+                f.status = "C".to_string();
+                f.path = unquote_git_path(rest);
             } else if let Some(header) = line.strip_prefix("@@ ") {
                 let full_header = format!("@@ {}", header);
                 let (os, ns) = parse_hunk_header_start(&full_header);
@@ -328,8 +369,22 @@ fn read_diff_files(folder: &str, scope: &str, untracked_content: bool) -> Result
         let status = statuses.get(&path).map(|s| s.code.clone()).unwrap_or_else(|| delta_status_char(delta.status()).to_string());
         Some((path, status))
     })?;
+    if let Some(root) = repo.workdir().filter(|_| scope != "staged") {
+        forget_deleted_id_of_files_on_disk(&mut files, |path| root.join(path).symlink_metadata().is_ok());
+    }
     mark_stage_state(&mut files, statuses.iter().filter(|(path, _)| path.starts_with(&prefix)), scope);
     Ok(files)
+}
+
+// A path that is gone from the index can still be on disk, where the diff did not
+// read it: its deleted id would then claim that it has no content.
+fn forget_deleted_id_of_files_on_disk(files: &mut [FileDiff], on_disk: impl Fn(&str) -> bool) {
+    for file in files {
+        let deleted = file.content_id.as_ref().is_some_and(|id| id.bytes().all(|b| b == b'0'));
+        if deleted && on_disk(&file.path) {
+            file.content_id = None;
+        }
+    }
 }
 
 // `statuses` must be limited to the workspace folder.
@@ -377,22 +432,21 @@ const EMPTY_TREE_SHA: &str = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
 fn build_remote_diff_command(folder: &str, scope: &str) -> String {
     let safe = remote_path_arg(folder);
     match scope {
-        "staged" => format!("git -C {safe} diff --cached --no-color -U3 -- ."),
-        "unstaged" => format!("git -C {safe} diff --no-color -U3 -- ."),
+        "staged" => format!("git -C {safe} diff --cached {DIFF_TEXT_ARGS} -- ."),
+        "unstaged" => format!("git -C {safe} diff {DIFF_TEXT_ARGS} -- ."),
         _ => format!(
             "ref=$(git -C {safe} rev-parse -q --verify HEAD || echo {EMPTY_TREE_SHA}); \
-             git -C {safe} diff \"$ref\" --no-color --full-index -U3 -- ."
+             git -C {safe} diff \"$ref\" {DIFF_TEXT_ARGS} --full-index -- ."
         ),
     }
 }
 
 // Untracked files never show up in `git diff` — list them separately and
 // base64-encode each one's content, matching the local git2 path (which folds
-// untracked files into the same diff via include_untracked). Base64's
-// alphabet excludes `_`, so the encoded body can never collide with the
-// `===ATELIER_FILE===`/`===ATELIER_END===` markers even if the source file
-// contains that exact text. Each file is capped at 256 KiB to keep a stray
-// build artifact from blocking the panel.
+// untracked files into the same diff via include_untracked). A path and base64
+// text never hold a NUL, so that is what ends each of them. Each file is capped
+// at 256 KiB to keep a stray build artifact from blocking the panel.
+const ATELIER_UNTRACKED_MARKER: &str = "===ATELIER_UNTRACKED===";
 const UNTRACKED_FILE_CAP_BYTES: u32 = 256 * 1024;
 
 // Builds the untracked-files listing script, run under an explicit `bash -c`
@@ -403,18 +457,24 @@ const UNTRACKED_FILE_CAP_BYTES: u32 = 256 * 1024;
 // GNU coreutils' `-w0`, which BSD/macOS `base64` doesn't support.
 // `--full-name` keeps the paths repo-root-relative like `git diff`'s even
 // when `folder` is a subdirectory, so per-file actions get one path base.
-// An unreadable file is still listed, and fails the script once all are.
+// An unreadable file is still listed, and fails the script once all are. A
+// symlink reads as its target path, like in git, and is never followed: it may
+// lead to a pipe that never ends, or to the list the loop itself reads.
 fn build_remote_untracked_command(folder: &str) -> String {
     let safe = remote_path_arg(folder);
     let script = format!(
         "set -o pipefail; \
          top=$(git -C {safe} rev-parse --show-toplevel) || exit 1; \
+         printf '{ATELIER_UNTRACKED_MARKER}\\n'; \
          git -C {safe} ls-files -z --others --exclude-standard --full-name | {{ \
          while IFS= read -r -d '' f; do \
-             printf '===ATELIER_FILE===\\n%s\\n' \"$f\"; \
-             head -c {cap} -- \"$top\"/\"$f\" 2>/dev/null | base64 | tr -d '\\n'; \
-             printf '\\n===ATELIER_END===\\n'; \
-             if [ -f \"$top\"/\"$f\" ] && [ ! -r \"$top\"/\"$f\" ]; then echo \"could not read '$f'\" >&2; failed=1; fi; \
+             p=\"$top/$f\"; \
+             printf '%s\\0' \"$f\"; \
+             if [ -L \"$p\" ]; then readlink -n \"$p\"; \
+             elif [ -f \"$p\" ]; then head -c {cap} -- \"$p\"; \
+             fi 2>/dev/null | base64 | tr -d '\\n'; \
+             printf '\\0'; \
+             if [ ! -L \"$p\" ] && [ -f \"$p\" ] && [ ! -r \"$p\" ]; then echo \"could not read '$f'\" >&2; failed=1; fi; \
          done; exit ${{failed:-0}}; }}",
         cap = UNTRACKED_FILE_CAP_BYTES,
     );
@@ -432,20 +492,20 @@ fn untracked_files_from(output: Result<std::process::Output, AppError>) -> (Vec<
     }
 }
 
-// Parses the `===ATELIER_FILE===\n<path>\n<base64 content>\n===ATELIER_END===`
-// blocks produced by `build_remote_untracked_command`, turning each into an
-// all-additions FileDiff — matching how the local git2 path represents
-// untracked content.
+// Parses the `<path>\0<base64 content>\0` pairs produced by
+// `build_remote_untracked_command`, turning each into an all-additions
+// FileDiff — matching how the local git2 path represents untracked content.
 fn parse_untracked_blocks(text: &str) -> Vec<FileDiff> {
     use base64::{engine::general_purpose::STANDARD, Engine};
 
     let mut files = Vec::new();
-    let mut parts = text.split("===ATELIER_FILE===\n");
-    parts.next();
-    for part in parts {
-        let Some((body, _)) = part.split_once("\n===ATELIER_END===") else { continue };
-        let Some((path, encoded)) = body.split_once('\n') else { continue };
-        let decoded = STANDARD.decode(encoded.trim()).unwrap_or_default();
+    let Some((_, list)) = text.split_once(&format!("{ATELIER_UNTRACKED_MARKER}\n")) else { return files };
+    // What follows the last NUL is empty, or a file that was cut short.
+    let mut fields: Vec<&str> = list.split('\0').collect();
+    fields.pop();
+    for pair in fields.chunks_exact(2) {
+        let (path, encoded) = (pair[0], pair[1]);
+        let decoded = STANDARD.decode(encoded).unwrap_or_default();
         let content = String::from_utf8_lossy(&decoded);
         let content = content.strip_suffix('\n').unwrap_or(&content);
         let lines: Vec<DiffLine> = content
@@ -502,26 +562,43 @@ const ATELIER_STATUS_MARKER: &str = "===ATELIER_STATUS===";
 // single `git diff` tells a partly staged file apart) — bundled into one remote
 // shell round trip rather than two, since `WorkspacePanel` polls this on a
 // timer for a remote workspace.
+// The "all" scope adds, after an empty record, the paths staged as deleted that are
+// still on disk: the status does not tell when such a file is ignored.
 fn build_remote_diff_and_status_command(folder: &str, scope: &str) -> String {
     let safe = remote_path_arg(folder);
     let diff_cmd = build_remote_diff_command(folder, scope);
+    let on_disk_cmd = if scope == "all" {
+        format!(
+            " && printf '\\0' && top=$(git -C {safe} rev-parse --show-toplevel) \
+             && git -C {safe} diff --cached --no-renames --name-only --diff-filter=D -z -- . | \
+             while IFS= read -r -d '' f; do \
+                 if [ -e \"$top/$f\" ] || [ -L \"$top/$f\" ]; then printf '%s\\0' \"$f\"; fi; \
+             done"
+        )
+    } else {
+        String::new()
+    };
     let script = format!(
-        "{diff_cmd} && printf '\\n{ATELIER_STATUS_MARKER}\\n' && git -C {safe} status --porcelain -z --untracked-files=all -- ."
+        "set -o pipefail; {diff_cmd} && printf '\\n{ATELIER_STATUS_MARKER}\\n' \
+         && git -C {safe} status --porcelain -z --untracked-files=all -- .{on_disk_cmd}"
     );
     format!("bash -c {}", shell_quote(&script))
 }
 
-fn parse_remote_diff_and_status(text: &str) -> (&str, HashMap<String, PathStatus>) {
-    let (diff_text, status_text) = text.split_once(&format!("\n{ATELIER_STATUS_MARKER}\n")).unwrap_or((text, ""));
-    (diff_text, parse_porcelain_z(status_text))
+// The diff text, the status, and the paths that are staged as deleted but on disk.
+fn parse_remote_diff_and_status(text: &str) -> (&str, HashMap<String, PathStatus>, HashSet<&str>) {
+    let (diff_text, rest) = text.split_once(&format!("\n{ATELIER_STATUS_MARKER}\n")).unwrap_or((text, ""));
+    let (status_text, on_disk) = rest.split_once("\0\0").unwrap_or((rest, ""));
+    (diff_text, parse_porcelain_z(status_text), on_disk.split_terminator('\0').collect())
 }
 
 fn build_remote_file_diffs(text: &str, untracked: Vec<FileDiff>, scope: &str) -> Vec<FileDiff> {
-    let (diff_text, statuses) = parse_remote_diff_and_status(text);
+    let (diff_text, statuses, on_disk) = parse_remote_diff_and_status(text);
     let mut files = parse_git_diff_text(diff_text);
     // A file staged as deleted then recreated is untracked too, but one row as locally.
     let new_files: Vec<FileDiff> = untracked.into_iter().filter(|u| !files.iter().any(|f| f.path == u.path)).collect();
     files.extend(new_files);
+    forget_deleted_id_of_files_on_disk(&mut files, |path| on_disk.contains(path));
     mark_stage_state(&mut files, statuses.iter(), scope);
     files
 }
@@ -557,7 +634,7 @@ mod tests {
         remove_object, run_remote_command, slash_path, unique_test_dir,
     };
     #[cfg(unix)]
-    use crate::commands::git_test_support::{output_as_remote, read_as_remote};
+    use crate::commands::git_test_support::{output_as_remote, read_as_remote, run_git};
     use std::path::Path;
 
     #[test]
@@ -1206,13 +1283,13 @@ rename to new_name.txt
     }
 
     fn untracked_block(path: &str, content: &str) -> String {
-        format!("===ATELIER_FILE===\n{path}\n{}\n===ATELIER_END===\n", b64(content))
+        format!("{path}\0{}\0", b64(content))
     }
 
     #[test]
     fn parse_untracked_blocks_builds_all_additions_hunk_per_file() {
         let text = format!(
-            "{}{}",
+            "{ATELIER_UNTRACKED_MARKER}\n{}{}",
             untracked_block("new_a.txt", "first\nsecond\n"),
             untracked_block("sub/new_b.txt", "only line\n"),
         );
@@ -1232,6 +1309,7 @@ rename to new_name.txt
         let cap = UNTRACKED_FILE_CAP_BYTES as usize;
         let whole = "a".repeat(cap - 1);
         let text = [
+            format!("{ATELIER_UNTRACKED_MARKER}\n"),
             untracked_block("whole.txt", &whole),
             untracked_block("cut.txt", &"a".repeat(cap)),
             untracked_block("empty-or-unreadable.txt", ""),
@@ -1245,7 +1323,7 @@ rename to new_name.txt
 
     #[test]
     fn parse_untracked_blocks_skips_files_with_no_content() {
-        let text = untracked_block("empty.txt", "");
+        let text = format!("{ATELIER_UNTRACKED_MARKER}\n{}", untracked_block("empty.txt", ""));
         let files = parse_untracked_blocks(&text);
         assert_eq!(files.len(), 1);
         assert_eq!(files[0].path, "empty.txt");
@@ -1258,13 +1336,10 @@ rename to new_name.txt
     }
 
     #[test]
-    fn parse_untracked_blocks_content_containing_the_markers_round_trips_safely() {
-        // The whole point of base64 framing: a file whose *content* happens to
-        // contain the literal marker text must not corrupt parsing, because
-        // base64's alphabet excludes `_` and `=` never appears mid-stream.
-        let hostile = "===ATELIER_FILE===\nsome text\n===ATELIER_END===\nmore\n";
+    fn parse_untracked_blocks_content_containing_the_marker_or_a_nul_round_trips_safely() {
+        let hostile = "===ATELIER_UNTRACKED===\nsome\0text\0\nmore\n";
         let text = format!(
-            "{}{}",
+            "{ATELIER_UNTRACKED_MARKER}\n{}{}",
             untracked_block("hostile.txt", hostile),
             untracked_block("after.txt", "still parsed\n"),
         );
@@ -1278,8 +1353,8 @@ rename to new_name.txt
 
     #[test]
     fn parse_untracked_blocks_invalid_base64_yields_empty_hunks_not_a_panic() {
-        let text = "===ATELIER_FILE===\nbad.txt\nnot-valid-base64!!\n===ATELIER_END===\n";
-        let files = parse_untracked_blocks(text);
+        let text = format!("{ATELIER_UNTRACKED_MARKER}\nbad.txt\0not-valid-base64!!\0cut short.txt\0Zmly");
+        let files = parse_untracked_blocks(&text);
         assert_eq!(files.len(), 1);
         assert_eq!(files[0].path, "bad.txt");
     }
@@ -1287,14 +1362,14 @@ rename to new_name.txt
     #[test]
     fn build_remote_diff_command_staged_uses_cached() {
         let cmd = build_remote_diff_command("/repo", "staged");
-        assert!(cmd.contains("diff --cached --no-color -U3"));
+        assert!(cmd.contains(&format!("diff --cached {DIFF_TEXT_ARGS}")));
         assert!(!cmd.contains("HEAD"));
     }
 
     #[test]
     fn build_remote_diff_command_unstaged_has_no_ref_argument() {
         let cmd = build_remote_diff_command("/repo", "unstaged");
-        assert!(cmd.contains("git -C '/repo' diff --no-color -U3 -- ."));
+        assert!(cmd.contains(&format!("git -C '/repo' diff {DIFF_TEXT_ARGS} -- .")));
         assert!(!cmd.contains("--cached"));
         assert!(!cmd.contains("HEAD"));
     }
@@ -1315,7 +1390,7 @@ rename to new_name.txt
     #[test]
     fn build_remote_diff_command_expands_a_tilde_folder() {
         let cmd = build_remote_diff_command("~/projects/api", "unstaged");
-        assert!(cmd.contains("git -C \"$HOME\"/'projects/api' diff --no-color -U3 -- ."));
+        assert!(cmd.contains(&format!("git -C \"$HOME\"/'projects/api' diff {DIFF_TEXT_ARGS} -- .")));
     }
 
     #[test]
@@ -1354,7 +1429,7 @@ rename to new_name.txt
         let script = quoted.replace("'\\''", "'");
         assert!(script.contains("top=$(git -C \"$HOME\"/'projects' rev-parse --show-toplevel) || exit 1;"));
         assert!(script.contains("git -C \"$HOME\"/'projects' ls-files -z --others --exclude-standard --full-name"));
-        assert!(script.contains(&format!("head -c {UNTRACKED_FILE_CAP_BYTES} -- \"$top\"/\"$f\"")));
+        assert!(script.contains(&format!("head -c {UNTRACKED_FILE_CAP_BYTES} -- \"$p\"")));
     }
 
     #[test]
@@ -1576,6 +1651,172 @@ rename to new_name.txt
         git2::Repository::init(&dir).unwrap();
         let text = read_as_remote(&dir, &build_remote_diff_and_status_command(dir.to_str().unwrap(), "all")).unwrap();
         assert!(!text.contains("diff --git"));
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn unquote_git_path_decodes_every_escape() {
+        assert_eq!(unquote_git_path(r#""\a\b\t\n\v\f\r\"\\\303\251 é""#), "\u{7}\u{8}\t\n\u{b}\u{c}\r\"\\é é");
+        assert_eq!(unquote_git_path(r"plain\t name"), r"plain\t name");
+        assert_eq!(unquote_git_path(r#""cut\"#), "cut\\");
+    }
+
+    #[test]
+    fn a_conflicted_file_does_not_change_the_file_before_it() {
+        let files = parse_git_diff_text(&format!(
+            "diff --git a/a.txt b/a.txt\nindex {0}..{0} 100644\n@@ -1 +1 @@\n-one\n+two\n\
+             diff --cc both.txt\nindex {1},{1}..{1}\n@@@ -1,1 -1,1 +1,2 @@@\n +ours\n+ theirs\n",
+            "a".repeat(40),
+            "b".repeat(40),
+        ));
+        assert_eq!(files.len(), 1);
+        assert_eq!(files[0].content_id, Some("a".repeat(40)));
+        assert_eq!(files[0].hunks[0].lines.len(), 2);
+    }
+
+    // Everything two rows of the same file must agree on, sorted by path.
+    #[cfg(unix)]
+    fn comparable_rows(files: Vec<FileDiff>) -> Vec<(String, String, bool, bool, Option<String>, Vec<String>)> {
+        let mut rows: Vec<_> = files
+            .into_iter()
+            .map(|f| {
+                let lines = f.hunks.iter().flat_map(|h| &h.lines).map(|l| format!("{}{}", l.origin, l.content)).collect();
+                (f.path, f.status, f.staged, f.partly_staged, f.content_id, lines)
+            })
+            .collect();
+        rows.sort();
+        rows
+    }
+
+    #[cfg(unix)]
+    fn assert_remote_diff_matches_local(dir: &Path) -> Vec<FileDiff> {
+        let local = read_git_diff_blocking(dir.to_str().unwrap(), "all").unwrap();
+        assert_eq!(local.untracked_error, None);
+        let remote = remote_diff_in_shell(Path::new("bash"), dir, "all");
+        let (remote, expected) = (comparable_rows(remote), comparable_rows(local.files.clone()));
+        for (remote, expected) in remote.iter().zip(&expected) {
+            assert_eq!(remote, expected);
+        }
+        assert_eq!(remote.len(), expected.len());
+        local.files
+    }
+
+    #[cfg(unix)]
+    const UNUSUAL_NAMES: [&str; 8] =
+        ["accent é.txt", "quote \".txt", "tab\t.txt", "line\nbreak.txt", "back\\slash.txt", "z b/file.txt", " space ", "a b/a b/a"];
+
+    #[cfg(unix)]
+    #[test]
+    fn remote_diff_reads_unusual_names_like_the_local_one() {
+        let dir = diff_test_repo("unusual-names");
+        let folder = dir.to_str().unwrap();
+        let long = |name: &str| (1..=20).map(|n| format!("{name} line {n}\n")).collect::<String>();
+        let kinds = ["edited", "gone", "partly", "moved"];
+        let committed: Vec<(String, String)> =
+            kinds.iter().flat_map(|kind| UNUSUAL_NAMES.map(|name| (format!("{kind}/{name}"), long(&format!("{kind} {name}"))))).collect();
+        commit_test_files(&dir, &committed.iter().map(|(p, c)| (p.as_str(), c.as_str())).collect::<Vec<_>>());
+        for name in UNUSUAL_NAMES {
+            std::fs::write(dir.join("edited").join(name), format!("edited {name}\n")).unwrap();
+            std::fs::remove_file(dir.join("gone").join(name)).unwrap();
+            let partly = format!("partly/{name}");
+            std::fs::write(dir.join(&partly), "staged\n").unwrap();
+            stage_git_file_blocking(folder, &partly).unwrap();
+            std::fs::write(dir.join(&partly), format!("later {name}\n")).unwrap();
+            let (from, to) = (format!("moved/{name}"), format!("moved to/{name}"));
+            std::fs::create_dir_all(dir.join(&to).parent().unwrap()).unwrap();
+            std::fs::rename(dir.join(&from), dir.join(&to)).unwrap();
+            stage_git_file_blocking(folder, &from).unwrap();
+            stage_git_file_blocking(folder, &to).unwrap();
+            // git prints no id for a move without an edit.
+            std::fs::write(dir.join(&to), format!("{}edited\n", long(&format!("moved {name}")))).unwrap();
+        }
+
+        for config in ["core.quotePath=true", "core.quotePath=false", "diff.mnemonicPrefix=true", "diff.noprefix=true"] {
+            let (key, value) = config.split_once('=').unwrap();
+            run_git(&dir, &["config", key, value]);
+            let files = assert_remote_diff_matches_local(&dir);
+            assert_eq!(files.len(), 4 * UNUSUAL_NAMES.len(), "{config}");
+        }
+
+        run_git(&dir, &["-c", "user.name=T", "-c", "user.email=t@example.com", "commit", "-qam", "all"]);
+        let local = read_git_commit_diff_blocking(folder, &git2::Repository::open(&dir).unwrap().head().unwrap().target().unwrap().to_string()).unwrap();
+        let remote = parse_git_diff_text(&read_as_remote(&dir, &build_remote_commit_diff_command(folder, "HEAD")).unwrap());
+        let paths = |files: &[FileDiff]| files.iter().map(|f| f.path.clone()).collect::<HashSet<_>>();
+        // The local commit diff lists a rename as two rows.
+        assert_eq!(paths(&remote), paths(&local).into_iter().filter(|p| !p.starts_with("moved/")).collect());
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_file_staged_as_deleted_has_the_deleted_id_only_once_off_the_disk() {
+        let dir = diff_test_repo("deleted-on-disk");
+        let folder = dir.to_str().unwrap();
+        let names = ["back é.txt", "gone.txt", "ignored.txt", "link.txt"];
+        commit_test_files(&dir, &names.map(|name| (name, "one\n")));
+        for name in names {
+            std::fs::remove_file(dir.join(name)).unwrap();
+            stage_git_file_blocking(folder, name).unwrap();
+        }
+        std::fs::write(dir.join("back é.txt"), "two\n").unwrap();
+        std::fs::write(dir.join("ignored.txt"), "two\n").unwrap();
+        std::os::unix::fs::symlink("nowhere", dir.join("link.txt")).unwrap();
+        std::fs::write(dir.join(".git/info/exclude"), "ignored.txt\n").unwrap();
+
+        let files = assert_remote_diff_matches_local(&dir);
+        assert_eq!(content_id_of(&files, "gone.txt"), Some("0".repeat(40)));
+        for name in ["back é.txt", "ignored.txt", "link.txt"] {
+            assert_eq!(content_id_of(&files, name), None, "{name}");
+        }
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn remote_untracked_files_read_unusual_names_and_links_like_the_local_ones() {
+        use std::os::unix::fs::symlink;
+        let dir = diff_test_repo("untracked-names");
+        for name in UNUSUAL_NAMES {
+            std::fs::create_dir_all(dir.join(name).parent().unwrap()).unwrap();
+            std::fs::write(dir.join(name), format!("new {name}\n")).unwrap();
+        }
+        std::fs::write(dir.join("two\n===ATELIER_UNTRACKED===\nlines"), "new\n").unwrap();
+        assert!(std::process::Command::new("mkfifo").arg(dir.join(".git/pipe")).status().unwrap().success());
+        for (name, target) in
+            [("0 stdin", "/dev/stdin"), ("0 pipe", ".git/pipe"), ("0 folder", ".git"), ("0 broken", "not here"), ("0 file", "tracked.txt")]
+        {
+            symlink(target, dir.join(name)).unwrap();
+        }
+
+        let files = assert_remote_diff_matches_local(&dir);
+        assert_eq!(files.len(), UNUSUAL_NAMES.len() + 6);
+        assert_eq!(content_id_of(&files, "0 file"), blob_id(b"tracked.txt"));
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_submodule_or_a_move_out_of_the_folder_is_not_given_another_id() {
+        let dir = diff_test_repo("submodule-id");
+        let sub = dir.join("sub");
+        std::fs::create_dir(&sub).unwrap();
+        run_git(&sub, &["init", "-q"]);
+        let commit = |dir: &Path| run_git(dir, &["-c", "user.name=T", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", "c"]);
+        commit(&sub);
+        run_git(&dir, &["add", "sub"]);
+        commit(&dir);
+        commit(&sub);
+        let files = read_git_diff_blocking(dir.to_str().unwrap(), "all").unwrap().files;
+        assert_eq!(content_id_of(&files, "sub"), None);
+
+        commit_test_files(&dir, &[("app/moved.txt", "one\ntwo\nthree\n")]);
+        std::fs::rename(dir.join("app/moved.txt"), dir.join("moved.txt")).unwrap();
+        run_git(&dir, &["add", "-A", "app", "moved.txt"]);
+        std::fs::create_dir_all(dir.join("app")).unwrap();
+        let moved_id = || content_id_of(&read_git_diff_blocking(dir.join("app").to_str().unwrap(), "all").unwrap().files, "app/moved.txt");
+        assert_eq!(moved_id(), Some("0".repeat(40)));
+        std::fs::write(dir.join("app/moved.txt"), "again\n").unwrap();
+        assert_eq!(moved_id(), None);
         std::fs::remove_dir_all(&dir).ok();
     }
 }

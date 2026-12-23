@@ -784,6 +784,11 @@ mod tests {
     }
 
     #[test]
+    fn remote_git_status_inner_returns_err_for_unreachable_host() {
+        assert!(read_remote_git_status_inner("nonexistent-host-for-test", "/tmp").is_err());
+    }
+
+    #[test]
     fn remote_workspace_files_inner_returns_err_for_unreachable_host() {
         // Only covers the error path: an unreachable SSH host yields Err.
         // SSH command construction is not asserted here.

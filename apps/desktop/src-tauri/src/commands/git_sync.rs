@@ -338,7 +338,12 @@ fn git_sync_status_blocking(folder: &str) -> Result<GitSyncStatus, AppError> {
     let Some(repo) = discover_repo(folder)? else { return no_upstream };
     let Some(head) = if_exists(repo.head())?.filter(|head| head.is_branch()) else { return no_upstream };
     let local = head.peel_to_commit()?.id();
-    let Some(upstream) = if_exists(git2::Branch::wrap(head).upstream())? else { return no_upstream };
+    let upstream = match git2::Branch::wrap(head).upstream() {
+        // The branch tracks a URL rather than a named remote, so it has no tracking ref.
+        Err(e) if e.code() == git2::ErrorCode::InvalidSpec => None,
+        upstream => if_exists(upstream)?,
+    };
+    let Some(upstream) = upstream else { return no_upstream };
     let (ahead, behind) = repo.graph_ahead_behind(local, upstream.get().peel_to_commit()?.id())?;
     Ok(GitSyncStatus { has_upstream: true, ahead, behind })
 }
@@ -920,6 +925,8 @@ mod tests {
         run_git(&clone, &["branch", "-q", "-u", &format!("origin/{branch}")]);
         run_git(&clone, &["update-ref", "-d", &format!("refs/remotes/origin/{branch}")]);
         check("upstream gone", GitSyncStatus::default());
+        run_git(&clone, &["config", &format!("branch.{branch}.remote"), "git@example.com:fork/repo.git"]);
+        check("upstream on a URL", GitSyncStatus::default());
         run_git(&clone, &["checkout", "-q", "--orphan", "fresh"]);
         check("no commits", GitSyncStatus::default());
 
