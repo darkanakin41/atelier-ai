@@ -72,6 +72,17 @@ describe("CommandPalette on the real workspaces store", () => {
     expect(screen.getByRole("option")).toHaveTextContent("Rework checkout");
   });
 
+  it("finds an unnamed terminal by its label and by its kind", () => {
+    useWorkspaces.setState({
+      layouts: { front: layout({ sessionId: "s1", name: "Write docs" }), back: layout({ sessionId: "s2", kind: "terminal" }) },
+    });
+    render(<Shell />);
+    for (const query of ["shell", "terminal"]) {
+      search(query);
+      expect(screen.getAllByRole("option")[0]).toHaveTextContent("SHELL");
+    }
+  });
+
   it("focuses a pane that only the jump mounts", async () => {
     render(<Shell />);
     expect(screen.queryByTestId("s2")).not.toBeInTheDocument();

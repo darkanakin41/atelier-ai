@@ -365,6 +365,7 @@ export function CommandPaletteBody({
           (e) => fuzzyMatch(e.name, effectiveQuery),
           (e) => fuzzyMatch(e.workspaceName, effectiveQuery),
           (e) => (e.status && statusPrefixMatch(e.status, effectiveQuery) ? { score: STATUS_MATCH_SCORE, indices: [] } : null),
+          (e) => (e.searchAlias ? fuzzyMatch(e.searchAlias, effectiveQuery) : null),
         ],
       )
     : [];
@@ -378,7 +379,7 @@ export function CommandPaletteBody({
   // workspace-name matcher), the row that wins the cross-group comparison is
   // guaranteed to be the row actually rendered at index 0.
   const mruRanked = mruScored
-    .map((s) => ({ ...s, rank: Math.max(s.matchScores[0] ?? -Infinity, s.matchScores[2] ?? -Infinity) }))
+    .map((s) => ({ ...s, rank: Math.max(...[0, 2, 3].map((i) => s.matchScores[i] ?? -Infinity)) }))
     .sort((a, b) => b.rank - a.rank || b.score - a.score || (b.item.timestamp ?? 0) - (a.item.timestamp ?? 0));
   const mruTopScore = mruRanked.length > 0 ? mruRanked[0].rank : -Infinity;
   const mruItems: Item[] = mruRanked
