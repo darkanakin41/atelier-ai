@@ -859,17 +859,25 @@ value reaches a remote shell single-quoted, so `~` would never expand.
   written back in memory only and marked unsaved, so the ledger's next save
   writes them even when its own rows didn't change), and a read lists the
   folder's sizes/mtimes and parses only new or changed files
-  (`with_fresh_files`). The parent's last parse is kept per (host, session)
-  in `SessionStatsCache`, so a read where only subagents changed doesn't
-  re-read or re-transfer it; the entry is dropped when the transcript goes
-  missing or the pane closes (`forget_session_stats`, called from the store's
-  `forget`). Remote: one SSH command prints the subagents' `find -maxdepth 1
+  (`with_fresh_files`). The parent's parse so far is kept per (host, session)
+  in `SessionStatsCache` (`ParentRead`: stats, `DayBuckets`, the offset after
+  the last complete line and the 4 KB before it), so a read only parses and
+  transfers the lines added since. A last line without a newline is shown when
+  it is complete JSON, but read again next time. The transcript is read again
+  from the start when it is now shorter than the offset, has another inode
+  (not checked on Windows), or no longer has the same 4 KB before the offset.
+  A read takes the entry out of the cache while it runs, so a concurrent one
+  starts from scratch instead of counting lines twice. The entry is dropped when
+  the transcript goes missing or the pane closes (`forget_session_stats`, called
+  from the store's `forget`). Remote: one SSH command prints the subagents' `find -maxdepth 1
   -type f` listing (rows outside the session's `subagents/` folder are
-  dropped), then the parent's `stat` version and either its
-  content or an unchanged marker (compared against the cached parse); a
-  second round trip `cat`s only stale subagent files, when there are any.
+  dropped), then an unchanged marker, or the parent's `stat`
+  version and either the bytes from 4 KB before the cached offset or its whole
+  content. A second round trip `cat`s only stale subagent files, when there are
+  any; a parent rewritten in place without getting shorter than the offset also
+  costs one, since only the received bytes reveal it.
   Returns `missing` / `unchanged` / `fresh { version, stats }`: the version
-  stamps the parent's size+mtime plus a hash of the subagent files' stamps,
+  stamps the parent's size+mtime+inode plus a hash of the subagent files' stamps,
   and passing it back returns `unchanged` when neither changed. A remote
   `stat` without `-c` (non-GNU) yields no version (`null`), so every read of
   that parent is a full one. A missing parent is `missing` even when
