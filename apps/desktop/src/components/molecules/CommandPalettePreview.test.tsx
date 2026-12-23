@@ -11,6 +11,11 @@ describe("CommandPalettePreview", () => {
     expect(screen.getByText("Needs you")).toBeInTheDocument();
   });
 
+  it("says that every session of a workspace has exited", () => {
+    render(<CommandPalettePreview item={{ kind: "workspace", name: "atelier-ai", folder: "/repo", status: "exited" }} />);
+    expect(screen.getByText("Exited")).toBeInTheDocument();
+  });
+
   it("previews a session", () => {
     render(<CommandPalettePreview item={{ kind: "mru", workspaceName: "api", sessionName: "Claude", sessionKind: "agent", sessionId: "s1", workspaceId: "w1" }} />);
     expect(screen.getByRole("heading", { name: "Claude" })).toBeInTheDocument();
