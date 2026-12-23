@@ -48,15 +48,18 @@ pub async fn read_git_commit_diff(folder: String, hash: String) -> Result<Vec<Fi
         .map_err(AppError::io)?
 }
 
-// The prefixes `parse_git_diff_text` expects, whatever the host's git config says.
-const DIFF_TEXT_ARGS: &str = "--no-color --src-prefix=a/ --dst-prefix=b/ -U3";
+// What `parse_git_diff_text` expects, whatever the host's git config says.
+const DIFF_TEXT_ARGS: &str =
+    "--no-color --no-ext-diff --no-textconv --submodule=short --src-prefix=a/ --dst-prefix=b/ -U3";
+// Settings with no option, or only one that git before 2.28 rejects.
+const DIFF_CONFIG: &str = "-c diff.relative=false -c diff.suppressBlankEmpty=false";
 
 // `-m --first-parent` matches the local git2 path's `commit.parent(0)`: without
 // it, plain `git show` prints no diff at all for a merge commit, so a merge
 // commit would show content locally but "No changes" remotely.
 fn build_remote_commit_diff_command(folder: &str, hash: &str) -> String {
     format!(
-        "git -C {} show {DIFF_TEXT_ARGS} --format= -m --first-parent --end-of-options {}",
+        "git -C {} {DIFF_CONFIG} show {DIFF_TEXT_ARGS} --format= -m --first-parent --end-of-options {}",
         remote_path_arg(folder),
         shell_quote(hash),
     )
@@ -370,7 +373,7 @@ fn read_diff_files(folder: &str, scope: &str, untracked_content: bool) -> Result
         Some((path, status))
     })?;
     if let Some(root) = repo.workdir().filter(|_| scope != "staged") {
-        forget_deleted_id_of_files_on_disk(&mut files, |path| root.join(path).symlink_metadata().is_ok());
+        forget_deleted_id_of_files_on_disk(&mut files, |path| root.join(path).symlink_metadata().is_ok_and(|file| !file.is_dir()));
     }
     mark_stage_state(&mut files, statuses.iter().filter(|(path, _)| path.starts_with(&prefix)), scope);
     Ok(files)
@@ -432,11 +435,11 @@ const EMPTY_TREE_SHA: &str = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
 fn build_remote_diff_command(folder: &str, scope: &str) -> String {
     let safe = remote_path_arg(folder);
     match scope {
-        "staged" => format!("git -C {safe} diff --cached {DIFF_TEXT_ARGS} -- ."),
-        "unstaged" => format!("git -C {safe} diff {DIFF_TEXT_ARGS} -- ."),
+        "staged" => format!("git -C {safe} {DIFF_CONFIG} diff --cached {DIFF_TEXT_ARGS} -- ."),
+        "unstaged" => format!("git -C {safe} {DIFF_CONFIG} diff {DIFF_TEXT_ARGS} -- ."),
         _ => format!(
             "ref=$(git -C {safe} rev-parse -q --verify HEAD || echo {EMPTY_TREE_SHA}); \
-             git -C {safe} diff \"$ref\" {DIFF_TEXT_ARGS} --full-index -- ."
+             git -C {safe} {DIFF_CONFIG} diff \"$ref\" {DIFF_TEXT_ARGS} --full-index -- ."
         ),
     }
 }
@@ -570,9 +573,9 @@ fn build_remote_diff_and_status_command(folder: &str, scope: &str) -> String {
     let on_disk_cmd = if scope == "all" {
         format!(
             " && printf '\\0' && top=$(git -C {safe} rev-parse --show-toplevel) \
-             && git -C {safe} diff --cached --no-renames --name-only --diff-filter=D -z -- . | \
+             && git -C {safe} {DIFF_CONFIG} diff --cached --no-renames --name-only --diff-filter=D -z -- . | \
              while IFS= read -r -d '' f; do \
-                 if [ -e \"$top/$f\" ] || [ -L \"$top/$f\" ]; then printf '%s\\0' \"$f\"; fi; \
+                 if [ -L \"$top/$f\" ] || {{ [ -e \"$top/$f\" ] && [ ! -d \"$top/$f\" ]; }}; then printf '%s\\0' \"$f\"; fi; \
              done"
         )
     } else {
@@ -1369,7 +1372,7 @@ rename to new_name.txt
     #[test]
     fn build_remote_diff_command_unstaged_has_no_ref_argument() {
         let cmd = build_remote_diff_command("/repo", "unstaged");
-        assert!(cmd.contains(&format!("git -C '/repo' diff {DIFF_TEXT_ARGS} -- .")));
+        assert!(cmd.contains(&format!("git -C '/repo' {DIFF_CONFIG} diff {DIFF_TEXT_ARGS} -- .")));
         assert!(!cmd.contains("--cached"));
         assert!(!cmd.contains("HEAD"));
     }
@@ -1390,7 +1393,7 @@ rename to new_name.txt
     #[test]
     fn build_remote_diff_command_expands_a_tilde_folder() {
         let cmd = build_remote_diff_command("~/projects/api", "unstaged");
-        assert!(cmd.contains(&format!("git -C \"$HOME\"/'projects/api' diff {DIFF_TEXT_ARGS} -- .")));
+        assert!(cmd.contains(&format!("git -C \"$HOME\"/'projects/api' {DIFF_CONFIG} diff {DIFF_TEXT_ARGS} -- .")));
     }
 
     #[test]
@@ -1749,10 +1752,54 @@ rename to new_name.txt
 
     #[cfg(unix)]
     #[test]
+    fn remote_diff_reads_the_same_whatever_the_git_config_of_the_host() {
+        let dir = diff_test_repo("host-config");
+        let sub = dir.join("app/sub");
+        std::fs::create_dir_all(&sub).unwrap();
+        run_git(&sub, &["init", "-q"]);
+        let commit = ["-c", "user.name=T", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", "c"];
+        run_git(&sub, &commit);
+        run_git(&dir, &["-c", "advice.addEmbeddedRepo=false", "add", "app/sub"]);
+        commit_test_files(&dir, &[("app/f.txt", "one\n\nthree\n"), ("app/doc.bin", "a\n"), ("app/gone.txt", "g\n"), (".gitattributes", "*.bin diff=conv\n")]);
+        run_git(&sub, &commit);
+        std::fs::write(dir.join("app/f.txt"), "one\n\n3\n").unwrap();
+        std::fs::write(dir.join("app/doc.bin"), "b\n").unwrap();
+        run_git(&dir, &["rm", "-q", "--cached", "app/gone.txt"]);
+        std::fs::write(dir.join(".git/info/exclude"), "gone.txt\n").unwrap();
+
+        let app = dir.join("app");
+        let read = || {
+            let status = read_as_remote(&app, &build_remote_diff_and_status_command(app.to_str().unwrap(), "all")).unwrap();
+            let commit = read_as_remote(&app, &build_remote_commit_diff_command(app.to_str().unwrap(), "HEAD")).unwrap();
+            (build_remote_file_diffs(&status, vec![], "all"), parse_git_diff_text(&commit))
+        };
+        let expected = read();
+        let paths: Vec<_> = expected.0.iter().map(|f| f.path.as_str()).collect();
+        assert_eq!(paths, ["app/doc.bin", "app/f.txt", "app/gone.txt", "app/sub"]);
+        assert_eq!(content_id_of(&expected.0, "app/gone.txt"), None);
+        let configs = [
+            ("diff.external", "true"),
+            ("diff.conv.command", "true"),
+            ("diff.conv.textconv", "wc -c"),
+            ("diff.submodule", "log"),
+            ("diff.submodule", "diff"),
+            ("diff.relative", "true"),
+            ("diff.suppressBlankEmpty", "true"),
+        ];
+        for (key, value) in configs {
+            run_git(&dir, &["config", key, value]);
+            assert_eq!(read(), expected, "{key}={value}");
+            run_git(&dir, &["config", "--unset", key]);
+        }
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[cfg(unix)]
+    #[test]
     fn a_file_staged_as_deleted_has_the_deleted_id_only_once_off_the_disk() {
         let dir = diff_test_repo("deleted-on-disk");
         let folder = dir.to_str().unwrap();
-        let names = ["back é.txt", "gone.txt", "ignored.txt", "link.txt"];
+        let names = ["back é.txt", "folder", "gone.txt", "ignored.txt", "link.txt"];
         commit_test_files(&dir, &names.map(|name| (name, "one\n")));
         for name in names {
             std::fs::remove_file(dir.join(name)).unwrap();
@@ -1760,11 +1807,14 @@ rename to new_name.txt
         }
         std::fs::write(dir.join("back é.txt"), "two\n").unwrap();
         std::fs::write(dir.join("ignored.txt"), "two\n").unwrap();
+        std::fs::create_dir(dir.join("folder")).unwrap();
         std::os::unix::fs::symlink("nowhere", dir.join("link.txt")).unwrap();
         std::fs::write(dir.join(".git/info/exclude"), "ignored.txt\n").unwrap();
 
         let files = assert_remote_diff_matches_local(&dir);
-        assert_eq!(content_id_of(&files, "gone.txt"), Some("0".repeat(40)));
+        for name in ["folder", "gone.txt"] {
+            assert_eq!(content_id_of(&files, name), Some("0".repeat(40)), "{name}");
+        }
         for name in ["back é.txt", "ignored.txt", "link.txt"] {
             assert_eq!(content_id_of(&files, name), None, "{name}");
         }
