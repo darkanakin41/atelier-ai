@@ -10,6 +10,8 @@ export type MockPty = {
   started: boolean;
   writes: string[];
   emit: (text: string) => void;
+  /** The size each session was last given. */
+  sizes: Record<string, { rows: number; cols: number }>;
 };
 
 declare global {
@@ -75,6 +77,7 @@ export async function installTauriMock(page: Page, seed: TauriMockSeed = {}): Pr
       emit: () => {
         throw new Error("no pty has started");
       },
+      sizes: {},
     };
     window.__mockPty = pty;
 
@@ -133,6 +136,10 @@ export async function installTauriMock(page: Page, seed: TauriMockSeed = {}): Pr
           pty.started = true;
           return null;
         }
+        case "pty_resize":
+          pty.sizes[payload.id as string] = { rows: payload.rows as number, cols: payload.cols as number };
+          return null;
+
         case "pty_write":
           pty.writes.push(payload.data as string);
           return null;

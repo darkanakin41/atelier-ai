@@ -248,6 +248,14 @@ export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
     setSmallPaneSize(isBelow(COMFORTABLE_GRID) ? `${term.cols}×${term.rows}` : null);
   }, [kind]);
 
+  const fitToPane = useCallback(() => {
+    // Without a layout box (a sibling of the fullscreen pane) FitAddon reads the
+    // container's "100%" as 100 pixels, and the program redraws at 10 columns.
+    if (containerRef.current?.checkVisibility?.() === false) return;
+    fitRef.current?.fit();
+    checkPaneSize();
+  }, [checkPaneSize]);
+
   useEffect(() => {
     if (!containerRef.current) return;
 
@@ -408,8 +416,7 @@ export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
 
     term.open(containerRef.current);
     xtermRef.current = term;
-    fitAddon.fit();
-    checkPaneSize();
+    fitToPane();
 
     void WINDOWS_PTY
       .then((windowsPty) => {
@@ -431,8 +438,7 @@ export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
         const family = term.options.fontFamily;
         term.options.fontFamily = "";
         term.options.fontFamily = family;
-        fitAddon.fit();
-        checkPaneSize();
+        fitToPane();
         // This refit can change rows/cols after the PTY was already opened at
         // the pre-font-load size (see usePtySession's `rows: term.rows, cols:
         // term.cols` at spawn time). Unlike a user-driven resize, nothing else
@@ -596,8 +602,7 @@ export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
         if (fitTimer !== null) clearTimeout(fitTimer);
         fitFrame = null;
         fitTimer = null;
-        fitAddon.fit();
-        checkPaneSize();
+        fitToPane();
       };
       fitFrame = requestAnimationFrame(runFit);
       fitTimer = setTimeout(runFit, 32);
@@ -735,9 +740,8 @@ export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
     const next = fontSize ?? DEFAULT_TERMINAL_FONT_SIZE;
     if (term.options.fontSize === next) return;
     term.options.fontSize = next;
-    fitRef.current?.fit();
-    checkPaneSize();
-  }, [fontSize, checkPaneSize]);
+    fitToPane();
+  }, [fontSize, fitToPane]);
 
   useEffect(() => {
     const term = xtermRef.current;

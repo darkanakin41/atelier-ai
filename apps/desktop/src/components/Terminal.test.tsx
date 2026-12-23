@@ -636,6 +636,24 @@ describe("Terminal resize-driven fit() throttling", () => {
     expect(h.fit).toHaveBeenCalledTimes(1);
   });
 
+  it("does not fit while the pane has no layout box", () => {
+    const checkVisibility = vi.fn(() => false);
+    Object.defineProperty(HTMLElement.prototype, "checkVisibility", { configurable: true, value: checkVisibility });
+    try {
+      render(<Terminal {...baseProps} />);
+      h.resizeCallback!();
+      runPendingFrame();
+      expect(h.fit).not.toHaveBeenCalled();
+
+      checkVisibility.mockReturnValue(true);
+      h.resizeCallback!();
+      runPendingFrame();
+      expect(h.fit).toHaveBeenCalledTimes(1);
+    } finally {
+      Reflect.deleteProperty(HTMLElement.prototype, "checkVisibility");
+    }
+  });
+
   it("schedules a new frame for the next batch of resize events after one runs", () => {
     render(<Terminal {...baseProps} />);
     h.fit.mockClear();
