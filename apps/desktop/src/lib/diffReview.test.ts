@@ -100,6 +100,13 @@ describe("placeComment", () => {
   });
 });
 
+describe("placeComment in a file shown in part", () => {
+  it("says that the code may be past the part shown", () => {
+    const cut = { ...fileOf(hunkOf(CODE.slice(0, 2))), truncatedFrom: CODE.length };
+    expect(placeComment(commentOn(CODE, 4), [cut], "all").drift).toBe("code changed or past the part shown");
+  });
+});
+
 describe("fingerprintDiff", () => {
   const file = fileOf(hunkOf(CODE));
 
@@ -120,6 +127,10 @@ describe("fingerprintDiff", () => {
 
   it("is null without text hunks, where a change would not show", () => {
     expect(fingerprintDiff(fileOf())).toBeNull();
+  });
+
+  it("is null for a file shown in part, where a change past the end would not show", () => {
+    expect(fingerprintDiff({ ...file, truncatedFrom: 9000 })).toBeNull();
   });
 });
 

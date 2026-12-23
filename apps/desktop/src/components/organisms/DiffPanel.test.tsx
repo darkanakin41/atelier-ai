@@ -676,6 +676,16 @@ describe("DiffPanel", () => {
       expect(screen.getByRole("button", { name: "Mark src/b.rs reviewed" })).toBeInTheDocument();
     });
 
+    it("says that a file is shown in part, and offers no reviewed mark for it", () => {
+      const cut: FileDiff = { ...files[1], path: "big.txt", status: "?", truncatedFrom: 9000 };
+      renderPanel({ files: [cut, files[0]] });
+      expect(screen.getByText(/^Only the first 256 KB of this new file is shown\./)).toBeInTheDocument();
+      expect(screen.getByTestId("diff-reviewed-count")).toHaveTextContent("0 of 1 reviewed");
+      expect(screen.queryByRole("button", { name: /Mark big.txt/ })).not.toBeInTheDocument();
+      fireEvent.click(screen.getByText("src/a.rs"));
+      expect(screen.queryByText(/^Only the first/)).not.toBeInTheDocument();
+    });
+
     it("offers no reviewed mark for a file without text hunks, and ignores a saved one", () => {
       const image: FileDiff = { path: "logo.png", status: "M", staged: false, hunks: [] };
       useDiffReviews.setState({
@@ -1055,6 +1065,15 @@ describe("DiffPanel", () => {
       );
       expect(mockToastSuccess).toHaveBeenCalledWith("Selected hunks copied");
       expect(mockToastError).not.toHaveBeenCalled();
+    });
+
+    it("says in the patch that a file is not whole", () => {
+      renderPanel({ files: [{ ...multiHunkFiles[0], truncatedFrom: 9000 }] });
+      fireEvent.click(screen.getByRole("button", { name: "Include hunk 1 in review" }));
+      fireEvent.click(screen.getByRole("button", { name: "Copy selected hunks" }));
+      expect(mockCopyText).toHaveBeenCalledWith(
+        expect.stringMatching(/^src\/multi\.rs: Only the first 256 KB of this new file is shown\.\n--- a\/src/),
+      );
     });
 
     it("hides the copy selected hunks control until a hunk is selected", () => {

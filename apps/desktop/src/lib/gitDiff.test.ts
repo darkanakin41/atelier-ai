@@ -214,3 +214,11 @@ describe("stage state and action", () => {
     expect(stageActionOf(file(false, true), "unstaged")).toBe("stage-rest");
   });
 });
+
+describe("computeDiffStat of a file shown in part", () => {
+  it("counts every line of the file", () => {
+    const line = { origin: "+" as const, content: "a", oldLineno: null, newLineno: 1 };
+    const file: FileDiff = { path: "big.txt", status: "?", staged: false, truncatedFrom: 9000, hunks: [{ header: "@@ -0,0 +1,1 @@", lines: [line] }] };
+    expect(computeDiffStat(file)).toEqual({ added: 9000, removed: 0 });
+  });
+});

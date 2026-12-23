@@ -17,6 +17,8 @@ type Props = {
   /** Names the code and makes it a tab stop, for a view with nothing else to focus in it. */
   label?: string;
   path?: string;
+  /** Shown above the lines, e.g. when they are not the whole file. */
+  note?: string;
   comments?: { line: number }[];
   onCommentRequest?: (line: number) => void;
   selectedHunks?: Set<number>;
@@ -48,7 +50,7 @@ const EMPTY_HTML = { __html: "" };
 const LINE_ROW_HEIGHT = 14;
 const HUNK_HEADER_ROW_HEIGHT = 24;
 
-export function DiffHunkList({ hunks, layout, label, path, comments, onCommentRequest, selectedHunks, onToggleHunk }: Props) {
+export function DiffHunkList({ hunks, layout, label, path, note, comments, onCommentRequest, selectedHunks, onToggleHunk }: Props) {
   const [hljs, setHljs] = useState<Hljs | null>(null);
   const language = useMemo(() => (path ? detectLanguage(path) : undefined), [path]);
   const parentRef = useRef<HTMLDivElement>(null);
@@ -191,23 +193,26 @@ export function DiffHunkList({ hunks, layout, label, path, comments, onCommentRe
   }
 
   return (
-    <div
-      ref={parentRef}
-      {...(label && { role: "region", "aria-label": label, tabIndex: 0 })}
-      className={cn("flex-1 overflow-y-auto", label && "focus-ring")}
-    >
-      <div style={{ height: virtualizer.getTotalSize(), position: "relative" }}>
-        {virtualizer.getVirtualItems().map((vItem) => (
-          <div
-            key={vItem.key}
-            ref={virtualizer.measureElement}
-            data-index={vItem.index}
-            style={{ position: "absolute", top: 0, left: 0, right: 0, transform: `translateY(${vItem.start}px)` }}
-          >
-            {renderRow(rows[vItem.index], rowHunkIndexes[vItem.index])}
-          </div>
-        ))}
+    <>
+      {note && <p className="shrink-0 border-b border-border px-3 py-1.5 font-mono text-xs text-signal-amber">{note}</p>}
+      <div
+        ref={parentRef}
+        {...(label && { role: "region", "aria-label": label, tabIndex: 0 })}
+        className={cn("flex-1 overflow-y-auto", label && "focus-ring")}
+      >
+        <div style={{ height: virtualizer.getTotalSize(), position: "relative" }}>
+          {virtualizer.getVirtualItems().map((vItem) => (
+            <div
+              key={vItem.key}
+              ref={virtualizer.measureElement}
+              data-index={vItem.index}
+              style={{ position: "absolute", top: 0, left: 0, right: 0, transform: `translateY(${vItem.start}px)` }}
+            >
+              {renderRow(rows[vItem.index], rowHunkIndexes[vItem.index])}
+            </div>
+          ))}
+        </div>
       </div>
-    </div>
+    </>
   );
 }

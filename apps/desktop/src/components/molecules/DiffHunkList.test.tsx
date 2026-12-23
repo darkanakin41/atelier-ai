@@ -289,6 +289,11 @@ describe("DiffHunkList", () => {
     spy.mockRestore();
   });
 
+  it("shows its note above the lines", () => {
+    render(<DiffHunkList hunks={[hunk]} layout="unified" note="Only a part." />);
+    expect(screen.getByText("Only a part.")).toBeInTheDocument();
+  });
+
   it("stays unhighlighted without throwing when getHljs rejects", async () => {
     mockGetHljs.mockReset().mockRejectedValue(new Error("failed to load"));
     render(<DiffHunkList hunks={[hunk]} layout="unified" path="main.rs" />);

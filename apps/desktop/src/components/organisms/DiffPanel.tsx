@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { CheckCheck, ClipboardCheck, ClipboardCopy, GitCompare, ListMinus, ListPlus, ListX, Maximize2, MessageSquare, Minimize2, RefreshCw, Send, Trash2, X } from "lucide-react";
 import { toast } from "sonner";
-import { computeDiffStat, STAGE_ACTION_LABEL, STAGE_STATE_LABEL, stageActionOf, stageStateOf, type DiffScope, type FileDiff, type GitDiff } from "@/lib/gitDiff";
+import { computeDiffStat, STAGE_ACTION_LABEL, STAGE_STATE_LABEL, stageActionOf, stageStateOf, TRUNCATED_NOTE, type DiffScope, type FileDiff, type GitDiff } from "@/lib/gitDiff";
 import {
   anchorAt,
   EMPTY_REVIEW,
   fingerprintDiff,
+  isReviewable,
   placeComment,
   type CodeAnchor,
   type PlacedComment,
@@ -94,6 +95,7 @@ function buildSelectedHunksPatch(files: FileDiff[], selected: Set<string>): stri
     if (hunks.length === 0) continue;
     blocks.push(
       [
+        ...(file.truncatedFrom != null ? [`${file.path}: ${TRUNCATED_NOTE}`] : []),
         `--- a/${file.path}`,
         `+++ b/${file.path}`,
         ...hunks.flatMap((hunk) => [hunk.header, ...hunk.lines.map((line) => `${line.origin}${line.content}`)]),
@@ -268,7 +270,7 @@ export function DiffPanel({ workspaceId, rootKey, files, status, error, scope, o
   }, [selected, selectedHunks]);
   const stats = useMemo(() => list.map((file) => ({ file, stat: computeDiffStat(file) })), [list]);
   const reviewRows = useMemo(
-    () => stats.map(({ file, stat }) => ({ path: file.path, status: file.status, added: stat.added, removed: stat.removed, reviewable: file.hunks.length > 0 })),
+    () => stats.map(({ file, stat }) => ({ path: file.path, status: file.status, added: stat.added, removed: stat.removed, reviewable: isReviewable(file) })),
     [stats],
   );
   const reviewedText = reviewedLabel(reviewRows, reviewed);
@@ -657,7 +659,7 @@ export function DiffPanel({ workspaceId, rootKey, files, status, error, scope, o
                         // path would delete it while leaving the old one deleted too.
                         onDiscard={onDiscard && file.status !== "R" ? () => void handleDiscard(file) : undefined}
                         reviewed={reviewed.has(file.path)}
-                        onToggleReviewed={file.hunks.length > 0 ? () => toggleReviewed(file) : undefined}
+                        onToggleReviewed={isReviewable(file) ? () => toggleReviewed(file) : undefined}
                       />
                     ))}
                   </div>
@@ -695,6 +697,7 @@ export function DiffPanel({ workspaceId, rootKey, files, status, error, scope, o
                   hunks={selected.hunks}
                   layout={effectiveLayout}
                   path={selected.path}
+                  note={selected.truncatedFrom != null ? `${TRUNCATED_NOTE} It can't be marked as reviewed. Staging takes the whole file.` : undefined}
                   comments={placedComments.filter(({ comment, drift }) => !drift && comment.path === selected.path)}
                   onCommentRequest={requestComment}
                   selectedHunks={selectedHunkIndexes}
@@ -716,7 +719,7 @@ export function DiffPanel({ workspaceId, rootKey, files, status, error, scope, o
                   {STAGE_ACTION_LABEL[stageActionOf(selected, scope)]}
                 </button>
               )}
-              {selected.hunks.length > 0 && (
+              {isReviewable(selected) && (
                 <button
                   type="button"
                   onClick={() => toggleReviewed(selected)}

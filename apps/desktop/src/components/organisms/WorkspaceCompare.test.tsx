@@ -257,6 +257,15 @@ describe("WorkspaceCompare", () => {
     expect(within(dialog).getAllByTestId("diff-line-unified")).toHaveLength(2);
   });
 
+  it("says on which side a file is shown in part", async () => {
+    mockSides([{ ...file("big.txt", "?", 2, 0), truncatedFrom: 9000 }], [file("big.txt", "?", 2, 0)]);
+    render(<WorkspaceCompare {...PROPS} />);
+
+    const { dialog } = await openRow("Left", "big.txt");
+    expect(within(dialog).getAllByText("Only the first 256 KB of this new file is shown.")).toHaveLength(1);
+    expect(within(dialog).getByText("+9000")).toBeInTheDocument();
+  });
+
   it("says so when a file has no text changes to show", async () => {
     mockSides([file("logo.png", "M", 0, 0)], [file("logo.png", "M", 0, 0)]);
     render(<WorkspaceCompare {...PROPS} />);
