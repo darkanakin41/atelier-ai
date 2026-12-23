@@ -70,8 +70,8 @@ describe("ShortcutsModal", () => {
   it("lists the workspace panel shortcuts (#287)", () => {
     render(<ShortcutsModal open onClose={() => {}} />);
     expect(screen.getByText("Toggle workspace panel")).toBeInTheDocument();
-    expect(screen.getByText("Open panel on the Diff tab")).toBeInTheDocument();
-    expect(screen.getByText("Open panel on the Files tab")).toBeInTheDocument();
+    expect(screen.getByText("Show or hide the panel on the Diff tab")).toBeInTheDocument();
+    expect(screen.getByText("Show or hide the panel on the Files tab")).toBeInTheDocument();
   });
 
   it("lists the fuzzy file-open shortcut (#291)", () => {

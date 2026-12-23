@@ -6,6 +6,7 @@ const BASE: AttentionQueueKeyInput = {
   hasModifier: false,
   onButton: false,
   hasActive: true,
+  detailHidden: false,
   awaitingConfirm: false,
   canApprove: true,
   canDeny: true,
@@ -91,5 +92,19 @@ describe("attentionQueueKeyAction", () => {
 
   it("ignores unknown keys", () => {
     expect(action({ key: "q" })).toEqual({ type: "ignore" });
+  });
+
+  describe("while the detail is hidden", () => {
+    it.each(["a", "d", "Enter"])("only shows the detail on %s", (key) => {
+      expect(action({ key, detailHidden: true })).toEqual({ type: "showDetail" });
+      expect(action({ key, detailHidden: true, awaitingConfirm: true })).toEqual({ type: "showDetail" });
+      expect(action({ key, detailHidden: true, canApprove: false, canDeny: false })).toEqual({ type: "showDetail" });
+    });
+
+    it("never answers from a focused row", () => {
+      expect(action({ key: "a", detailHidden: true, onButton: true })).toEqual({ type: "showDetail" });
+      expect(action({ key: "d", detailHidden: true, onButton: true })).toEqual({ type: "showDetail" });
+      expect(action({ key: "Enter", detailHidden: true, onButton: true })).toEqual({ type: "ignore" });
+    });
   });
 });

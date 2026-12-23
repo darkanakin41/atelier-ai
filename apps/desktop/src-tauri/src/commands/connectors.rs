@@ -2105,12 +2105,15 @@ mod tests {
         let refused = Err("forge is not a registered SSH host".to_string());
         let dirs = vec!["".to_string(), "/w".to_string()];
         let sync = step(github(), None, &[("/w", false)]);
+        let local = std::env::temp_dir().display().to_string();
+        let local_sync = step(github(), None, &[(&local, false)]);
+        let local_dirs = vec!["".to_string(), local];
         assert_eq!(check_machine_accounts(ensure_registered_host, Some("forge"), &dirs), refused);
         assert_eq!(check_sync_step_inputs(ensure_registered_host, "run-1", Some("forge"), &sync), refused);
         assert_eq!(check_removal_inputs(ensure_registered_host, Some("forge"), "github", &dirs), refused);
-        assert!(check_machine_accounts(ensure_registered_host, None, &dirs).is_ok());
-        assert!(check_sync_step_inputs(ensure_registered_host, "run-1", None, &sync).is_ok());
-        assert!(check_removal_inputs(ensure_registered_host, None, "github", &dirs).is_ok());
+        assert!(check_machine_accounts(ensure_registered_host, None, &local_dirs).is_ok());
+        assert!(check_sync_step_inputs(ensure_registered_host, "run-1", None, &local_sync).is_ok());
+        assert!(check_removal_inputs(ensure_registered_host, None, "github", &local_dirs).is_ok());
         assert!(check_machine_accounts(|_| Ok(()), Some("forge"), &dirs).is_ok());
         assert!(check_sync_step_inputs(|_| Ok(()), "run-1", Some("forge"), &sync).is_ok());
         assert!(check_removal_inputs(|_| Ok(()), Some("forge"), "github", &dirs).is_ok());

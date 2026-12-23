@@ -24,7 +24,7 @@ import { RendererPool } from "@/lib/rendererPool";
 import { TERMINAL_FONT_STACK, DEFAULT_TERMINAL_FONT_SIZE } from "@/lib/terminalThemes";
 import { useResolvedTheme } from "@/lib/useResolvedTheme";
 import { decodeOsc52, formatOsc52ToastMessage } from "@/lib/osc52";
-import { computeTerminalLinks, computeTerminalFileLinks, type LineReader } from "@/lib/terminalLinks";
+import { computeTerminalLinks, computeTerminalFileLinks, embeddedLinkTarget, splitLinkTarget, type LineReader } from "@/lib/terminalLinks";
 import {
   enterCopyMode,
   reduceCopyMode,
@@ -69,13 +69,14 @@ const DEFAULT_RENDERER_POOL = new RendererPool(16);
 
 const WINDOWS_PTY = detectWindowsPty();
 
-// Below this grid size, TUIs like the Claude Code CLI can't render reliably
-// (wrapped/garbled frames) — surface a watermark instead of a broken pane. See #235.
-const MIN_PANE_COLS = 60;
-const MIN_PANE_ROWS = 20;
+// Below the comfortable grid, TUIs like the Claude Code CLI wrap but stay
+// readable, so the pane only shows its size. Below the readable one they
+// garble, and a cover replaces the broken frame. See #235.
+const COMFORTABLE_GRID = { cols: 60, rows: 20 };
+const READABLE_GRID = { cols: 30, rows: 8 };
 // Only "agent" and "terminal" panes run a full-screen TUI that can render
 // unreadably below the thresholds above — a narrow/short "log" tail or
-// "script" pane is normal and shouldn't be watermarked.
+// "script" pane is normal and shouldn't be flagged.
 const SIZE_SENSITIVE_KINDS = new Set<Session["kind"]>(["agent", "terminal"]);
 
 export type TerminalHandle = {
@@ -154,6 +155,7 @@ export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
   // first PTY byte; show a placeholder until the first output or the process exits.
   const [connecting, setConnecting] = useState(!!remoteHost);
   const [paneTooSmall, setPaneTooSmall] = useState(false);
+  const [smallPaneSize, setSmallPaneSize] = useState<string | null>(null);
   // True once this pane has lost (or never got) its WebGL context — e.g. evicted
   // by RendererPool's cap (#495) or a GPU context loss — and is running on
   // xterm's slower DOM renderer instead.
@@ -193,7 +195,14 @@ export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
   const [searchToggles, setSearchToggles] = useState<SearchToggles>(DEFAULT_SEARCH_TOGGLES);
   const [searchResults, setSearchResults] = useState<SearchResults | null>(null);
   const [hasSelection, setHasSelection] = useState(false);
-  const [hoveredLink, setHoveredLink] = useState<{ url: string; x: number; y: number; width: number } | null>(null);
+  const [hoveredLink, setHoveredLink] = useState<{
+    host?: string;
+    rest: string;
+    x: number;
+    y: number;
+    width: number;
+    height: number;
+  } | null>(null);
   const [searchFocusRequest, setSearchFocusRequest] = useState(0);
   const keepSearchFocusRef = useRef(false);
   const searchOpenRef = useRef(false);
@@ -232,13 +241,29 @@ export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
   const checkPaneSize = useCallback(() => {
     const term = xtermRef.current;
     if (!term) return;
-    setPaneTooSmall(
-      SIZE_SENSITIVE_KINDS.has(kind) && (term.cols < MIN_PANE_COLS || term.rows < MIN_PANE_ROWS),
-    );
+    const isBelow = (grid: { cols: number; rows: number }) =>
+      SIZE_SENSITIVE_KINDS.has(kind) && (term.cols < grid.cols || term.rows < grid.rows);
+    setPaneTooSmall(isBelow(READABLE_GRID));
+    setSmallPaneSize(isBelow(COMFORTABLE_GRID) ? `${term.cols}×${term.rows}` : null);
   }, [kind]);
 
   useEffect(() => {
     if (!containerRef.current) return;
+
+    const openLink = (event: MouseEvent, url: string) => {
+      if (isLinkActivation(event, IS_MAC)) void openUrl(url);
+    };
+    const showLinkTooltip = (event: MouseEvent, target: { host?: string; rest: string }) => {
+      const rect = containerRef.current?.getBoundingClientRect();
+      setHoveredLink({
+        ...target,
+        x: event.clientX - (rect?.left ?? 0),
+        y: event.clientY - (rect?.top ?? 0),
+        width: rect?.width ?? 0,
+        height: rect?.height ?? 0,
+      });
+    };
+    const hideLinkTooltip = () => setHoveredLink(null);
 
     const term = new XTerm({
       allowProposedApi: true,
@@ -246,6 +271,7 @@ export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
       fontFamily: TERMINAL_FONT_STACK,
       fontSize: fontSize ?? DEFAULT_TERMINAL_FONT_SIZE,
       theme: terminalTheme,
+      minimumContrastRatio: 4.5,
       disableStdin: kind === "log",
       scrollback: terminalScrollback,
       // xterm.js defaults ED 2 (`\033[2J`, a plain "clear screen") to resetting
@@ -257,6 +283,13 @@ export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
       // ssh's own warnings printed just before it stay recoverable.
       scrollOnEraseInDisplay: true,
       screenReaderMode,
+      // OSC 8 links. xterm drops any that aren't valid http(s) URLs before
+      // calling these, the same schemes URL_REGEX accepts for plain text.
+      linkHandler: {
+        activate: (event, uri) => openLink(event, embeddedLinkTarget(uri)),
+        hover: (event, uri) => showLinkTooltip(event, splitLinkTarget(uri)),
+        leave: hideLinkTooltip,
+      },
     });
 
     const fitAddon = new FitAddon();
@@ -284,19 +317,9 @@ export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
         const links = computeTerminalLinks(y - 1, term.cols, getLine).map(({ range, text }) => ({
           range,
           text,
-          activate: (event: MouseEvent) => {
-            if (isLinkActivation(event, IS_MAC)) void openUrl(text);
-          },
-          hover: (event: MouseEvent) => {
-            const rect = containerRef.current?.getBoundingClientRect();
-            setHoveredLink({
-              url: text,
-              x: event.clientX - (rect?.left ?? 0),
-              y: event.clientY - (rect?.top ?? 0),
-              width: rect?.width ?? 0,
-            });
-          },
-          leave: () => setHoveredLink(null),
+          activate: (event: MouseEvent) => openLink(event, text),
+          hover: (event: MouseEvent) => showLinkTooltip(event, splitLinkTarget(text)),
+          leave: hideLinkTooltip,
         }));
         const fileLinks =
           workspaceId && !remoteHost
@@ -315,16 +338,8 @@ export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
                     if (!isLinkActivation(event, IS_MAC)) return;
                     useWorkspaces.getState().openFile(workspaceId, { name: basename(resolved), path: resolved });
                   },
-                  hover: (event: MouseEvent) => {
-                    const rect = containerRef.current?.getBoundingClientRect();
-                    setHoveredLink({
-                      url: text,
-                      x: event.clientX - (rect?.left ?? 0),
-                      y: event.clientY - (rect?.top ?? 0),
-                      width: rect?.width ?? 0,
-                    });
-                  },
-                  leave: () => setHoveredLink(null),
+                  hover: (event: MouseEvent) => showLinkTooltip(event, { rest: text }),
+                  leave: hideLinkTooltip,
                 }];
               })
             : [];
@@ -456,9 +471,7 @@ export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
       term.select(col, row, length);
     };
 
-    term.attachCustomKeyEventHandler((e) => {
-      if (e.type !== "keydown") return true;
-
+    const passesToProgram = (e: KeyboardEvent): boolean => {
       // F6 is the documented way out of the terminal (WCAG 2.1.2): hand focus
       // to the workspace list. Pressing F6 again there returns to the pane
       // (useGlobalShortcuts' focus-cycle).
@@ -537,8 +550,27 @@ export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
         }
         return true;
       }
-      if (consumeAppShortcut(e, onShortcutRef.current)) return false;
-      return true;
+      return !consumeAppShortcut(e, onShortcutRef.current);
+    };
+
+    // The program gets the repeats of a held key only when it got the first press.
+    // Otherwise a key that ran a shortcut, or that moved focus here, would go on
+    // typing: a held Enter would accept each prompt that shows.
+    const container = containerRef.current;
+    let typedCode: string | null = null;
+    const forgetTypedKey = () => { typedCode = null; };
+    container.addEventListener("focusout", forgetTypedKey);
+    term.attachCustomKeyEventHandler((e) => {
+      if (e.type !== "keydown") return true;
+      if (!passesToProgram(e)) {
+        typedCode = null;
+        return false;
+      }
+      if (["Shift", "Control", "Alt", "AltGraph", "Meta"].includes(e.key)) return true;
+      if (!e.repeat) typedCode = e.code;
+      if (typedCode === e.code) return true;
+      e.preventDefault();
+      return false;
     });
 
     // Coalesce fit() to at most once per animation frame: a continuous drag
@@ -590,6 +622,7 @@ export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
       unregisterTerminalBuffer();
       unregisterTerminalInput();
       window.removeEventListener(`insert-text:${sessionId}`, insertTextHandler);
+      container.removeEventListener("focusout", forgetTypedKey);
       rendererPool.unregister(ptyId);
       osc52Handler.dispose();
       linkProvider.dispose();
@@ -802,13 +835,16 @@ export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
           role="tooltip"
           className="pointer-events-none absolute z-30 flex max-w-[80%] flex-col rounded-md bg-popover px-2 py-1 font-mono text-xs text-popover-foreground shadow-[var(--elevation-2)]"
           style={{
-            top: hoveredLink.y + 16,
+            ...(hoveredLink.y > hoveredLink.height / 2
+              ? { bottom: hoveredLink.height - hoveredLink.y + 16 }
+              : { top: hoveredLink.y + 16 }),
             ...(hoveredLink.x > hoveredLink.width / 2
               ? { right: hoveredLink.width - hoveredLink.x }
               : { left: hoveredLink.x }),
           }}
         >
-          <span className="truncate">{hoveredLink.url}</span>
+          {hoveredLink.host && <span className="break-all">{hoveredLink.host}</span>}
+          <span className="line-clamp-4 break-all">{hoveredLink.rest}</span>
           <span className="text-subtle-foreground">{linkOpenHint(IS_MAC)}</span>
         </div>
       )}
@@ -822,6 +858,12 @@ export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
           <span className="font-mono text-xs tracking-wide text-subtle-foreground">
             Pane too small to render reliably — resize for more room
           </span>
+        </div>
+      )}
+
+      {smallPaneSize && !paneTooSmall && !connecting && !searchOpen && (
+        <div className="pointer-events-none absolute right-3 top-1 z-10 rounded-sm bg-card/80 px-1 font-mono text-micro text-subtle-foreground">
+          {smallPaneSize}
         </div>
       )}
 

@@ -18,12 +18,12 @@ import { formatGrabPayloadAsMarkdown } from "@/lib/formatGrabPayloadAsMarkdown";
 import { defaultScreenshotFilename } from "@/lib/screenshotFilename";
 import { dataUrlToBase64 } from "@/lib/dataUrlBase64";
 import { writeAtelierBinaryFile } from "@/lib/localFile";
-import { writePtyAwaited } from "@/lib/SessionManager";
+import { pasteIntoSession } from "@/lib/sendToSession";
+import { ptyIdFor } from "@/lib/workspaceTypes";
 import { parseError } from "@/lib/error";
 import { ICON_HIT } from "@/lib/iconHit";
 import { cn } from "@/lib/utils";
-import { SOFT_NEWLINE } from "@/lib/terminalInput";
-import { useLastFocusedTerminalPane, useLastFocusedTerminalPaneLabel } from "@/store/workspaces";
+import { useAgentTarget } from "@/store/workspaces";
 import { useSettings } from "@/store/settings";
 
 type Props = {
@@ -62,8 +62,7 @@ export function PreviewPaneBody({ paneId, workspaceId, folder, url, detectedUrl,
     () => ({ url: currentUrl ?? url ?? "", title: grabSelection?.pageTitle ?? "" }),
     [currentUrl, url, grabSelection],
   );
-  const lastFocusedTerminalPane = useLastFocusedTerminalPane(workspaceId);
-  const lastFocusedTerminalPaneLabel = useLastFocusedTerminalPaneLabel(workspaceId);
+  const agentTarget = useAgentTarget(workspaceId);
 
   // Open/re-navigate whenever the resolved (SSH-forward-aware) url changes —
   // mirrors the old bounds-driven effect's open-on-mount behavior, minus bounds.
@@ -90,8 +89,8 @@ export function PreviewPaneBody({ paneId, workspaceId, folder, url, detectedUrl,
   }
 
   async function handleAttach(payload: BrowserGrabPayload) {
-    if (!lastFocusedTerminalPane) {
-      setError("No active AI pane to attach to — focus a terminal pane first.");
+    if (!agentTarget) {
+      setError("No active AI pane to attach to — open an agent pane first.");
       return;
     }
     // The agent can only look at the screenshot if it exists as a file it can open, so it
@@ -112,16 +111,11 @@ export function PreviewPaneBody({ paneId, workspaceId, folder, url, detectedUrl,
         return;
       }
     }
-    // Plain "\n" between the formatted markdown's lines would each read as a raw CR to
-    // the shell/agent reading the PTY and submit prematurely, one line at a time — SOFT_NEWLINE
-    // (Claude Code's own "insert a line break without submitting" sequence) keeps the
-    // whole block as one reviewable, unsubmitted piece of input, same as Shift+Enter.
-    const markdown = formatGrabPayloadAsMarkdown(payload, screenshotPath).replace(/\n/g, SOFT_NEWLINE);
-    // Awaited directly (bypassing SessionManager's fire-and-forget write) so a stale/dead
-    // pane id — e.g. its session exited without going through closeSession — surfaces as a
-    // visible error instead of the sheet silently closing as if the attach had worked.
+    // Awaited so a dead pane — e.g. its session exited without going through closeSession —
+    // surfaces as a visible error instead of the sheet silently closing as if the attach
+    // had worked.
     try {
-      await writePtyAwaited(lastFocusedTerminalPane, markdown);
+      await pasteIntoSession(agentTarget, formatGrabPayloadAsMarkdown(payload, screenshotPath));
       setGrabSheetOpen(false);
     } catch (e) {
       setError(parseError(e));
@@ -285,8 +279,8 @@ export function PreviewPaneBody({ paneId, workspaceId, folder, url, detectedUrl,
           pageContext={grabPageContext}
           onCopy={handleCopy}
           onAttach={handleAttach}
-          attachTargetPtyId={lastFocusedTerminalPane ?? null}
-          attachTargetLabel={lastFocusedTerminalPaneLabel ?? null}
+          attachTargetPtyId={agentTarget ? ptyIdFor(agentTarget) : null}
+          attachTargetLabel={agentTarget?.label ?? null}
           onError={setError}
           error={error}
           onDismissError={() => setError(null)}

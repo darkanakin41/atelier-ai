@@ -6,6 +6,8 @@ import {
   computeTerminalLinks,
   computeTerminalFileLinks,
   FILE_LINE_REGEX,
+  embeddedLinkTarget,
+  splitLinkTarget,
   type LineInfo,
   type LineReader,
 } from "./terminalLinks";
@@ -315,5 +317,36 @@ describe("computeTerminalFileLinks", () => {
 describe("FILE_LINE_REGEX", () => {
   it("accepts a plain path and line", () => {
     expect(FILE_LINE_REGEX.test("src/a.ts:7")).toBe(true);
+  });
+});
+
+describe("embeddedLinkTarget", () => {
+  it("keeps an ordinary address as it is", () => {
+    expect(embeddedLinkTarget("https://example.com:8080/a?b=c#d")).toBe("https://example.com:8080/a?b=c#d");
+  });
+
+  it("exposes a lookalike host as punycode", () => {
+    expect(embeddedLinkTarget("https://\u0430pple.com/")).toBe("https://xn--pple-43d.com/");
+  });
+
+  it("drops credentials that pose as the host", () => {
+    expect(embeddedLinkTarget("https://github.com:x@evil.com/")).toBe("https://evil.com/");
+  });
+
+  it("escapes direction-override characters", () => {
+    expect(embeddedLinkTarget("https://example.com/\u202egpj.exe")).toBe("https://example.com/%E2%80%AEgpj.exe");
+  });
+});
+
+describe("splitLinkTarget", () => {
+  it("separates the host from what follows it", () => {
+    expect(splitLinkTarget("https://example.com:8080/a?b=c#d")).toEqual({
+      host: "https://example.com:8080",
+      rest: "/a?b=c#d",
+    });
+  });
+
+  it("leaves credentials out of the host", () => {
+    expect(splitLinkTarget("https://user:secret@example.com/a")).toEqual({ host: "https://example.com", rest: "/a" });
   });
 });

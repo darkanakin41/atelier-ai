@@ -19,7 +19,7 @@ export function AttentionActionList({ actions }: { actions: AttentionActionDescr
             {action.meta && (
               <span className="shrink-0 font-mono text-micro text-subtle-foreground">{action.meta}</span>
             )}
-            <Kbd>{action.hint}</Kbd>
+            {action.hint && <Kbd>{action.hint}</Kbd>}
           </button>
         );
       })}

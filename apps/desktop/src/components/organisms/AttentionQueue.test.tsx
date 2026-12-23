@@ -1,9 +1,11 @@
 import { useState } from "react";
-import { describe, expect, it, vi } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { AttentionQueue } from "./AttentionQueue";
 import type { AttentionQueueItem } from "@/lib/attentionQueue";
+import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 
 function item(overrides: Partial<AttentionQueueItem> = {}): AttentionQueueItem {
   return {
@@ -13,6 +15,8 @@ function item(overrides: Partial<AttentionQueueItem> = {}): AttentionQueueItem {
     sessionName: "api-server",
     waitingMs: 6 * 60_000,
     summary: "Allow the command?",
+    promptId: `prompt-${overrides.sessionId}`,
+    complete: true,
     ...overrides,
   };
 }
@@ -68,6 +72,14 @@ const ITEMS: AttentionQueueItem[] = [
 
 const noop = () => {};
 
+it("selects the row it shows when a filter hides the selected one", () => {
+  const onSelect = vi.fn();
+  render(<AttentionQueue items={ITEMS} selectedIndex={0} onSelect={onSelect} onOpen={noop} onClose={noop} />);
+  expect(onSelect).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: /^Edit/ }));
+  expect(onSelect).toHaveBeenCalledExactlyOnceWith(1);
+});
+
 function SelectionHarness({ items }: { items: AttentionQueueItem[] }) {
   const [index, setIndex] = useState(0);
   return <AttentionQueue items={items} selectedIndex={index} onSelect={setIndex} onOpen={noop} onClose={noop} />;
@@ -76,6 +88,21 @@ function SelectionHarness({ items }: { items: AttentionQueueItem[] }) {
 function queueRow(name: RegExp) {
   return screen.getByRole("button", { name });
 }
+
+function narrowWindow() {
+  vi.spyOn(window, "matchMedia").mockReturnValue({
+    matches: true,
+    media: "(max-width: 1100px)",
+    onchange: null,
+    addEventListener: vi.fn(),
+    removeEventListener: vi.fn(),
+    addListener: vi.fn(),
+    removeListener: vi.fn(),
+    dispatchEvent: vi.fn(),
+  });
+}
+
+afterEach(() => { vi.restoreAllMocks(); });
 
 describe("AttentionQueue", () => {
   it("renders the header, counts, and the selected row", () => {
@@ -178,7 +205,7 @@ describe("AttentionQueue", () => {
   });
 
   it("confirms a safe approval before sending the keystroke", async () => {
-    const onApprove = vi.fn();
+    const onAnswer = vi.fn(async () => true);
     render(
       <AttentionQueue
         items={ITEMS}
@@ -186,26 +213,25 @@ describe("AttentionQueue", () => {
         onSelect={vi.fn()}
         onOpen={vi.fn()}
         onClose={vi.fn()}
-        onApprove={onApprove}
+        onAnswer={onAnswer}
       />,
     );
 
-    expect(screen.getByText("Sends 1↵ to the pane")).toBeInTheDocument();
     const approve = screen.getByRole("button", { name: /Approve once/ });
     expect(approve).toHaveTextContent("1↵");
 
     await userEvent.click(approve);
-    expect(onApprove).not.toHaveBeenCalled();
+    expect(onAnswer).not.toHaveBeenCalled();
     expect(screen.getByRole("group", { name: "Confirm approval" })).toBeInTheDocument();
 
     await userEvent.click(screen.getByRole("button", { name: "Confirm" }));
 
-    expect(onApprove).toHaveBeenCalledWith(ITEMS[0], "1\r");
+    expect(onAnswer).toHaveBeenCalledWith(ITEMS[0], expect.objectContaining({ keystroke: "1\r" }));
     expect(screen.queryByRole("group", { name: "Confirm approval" })).not.toBeInTheDocument();
   });
 
   it("confirms on the second A and clears the confirmation", async () => {
-    const onApprove = vi.fn();
+    const onAnswer = vi.fn(async () => true);
     render(
       <AttentionQueue
         items={ITEMS}
@@ -213,21 +239,21 @@ describe("AttentionQueue", () => {
         onSelect={vi.fn()}
         onOpen={vi.fn()}
         onClose={vi.fn()}
-        onApprove={onApprove}
+        onAnswer={onAnswer}
       />,
     );
 
     await userEvent.keyboard("a");
-    expect(onApprove).not.toHaveBeenCalled();
+    expect(onAnswer).not.toHaveBeenCalled();
     expect(screen.getByRole("group", { name: "Confirm approval" })).toBeInTheDocument();
 
     await userEvent.keyboard("a");
-    expect(onApprove).toHaveBeenCalledWith(ITEMS[0], "1\r");
+    expect(onAnswer).toHaveBeenCalledWith(ITEMS[0], expect.objectContaining({ keystroke: "1\r" }));
     expect(screen.queryByRole("group", { name: "Confirm approval" })).not.toBeInTheDocument();
   });
 
   it("confirms a pending approval with Enter instead of opening the pane", async () => {
-    const onApprove = vi.fn();
+    const onAnswer = vi.fn(async () => true);
     const onOpen = vi.fn();
     render(
       <AttentionQueue
@@ -236,20 +262,20 @@ describe("AttentionQueue", () => {
         onSelect={vi.fn()}
         onOpen={onOpen}
         onClose={vi.fn()}
-        onApprove={onApprove}
+        onAnswer={onAnswer}
       />,
     );
 
     await userEvent.keyboard("a");
     await userEvent.keyboard("{Enter}");
 
-    expect(onApprove).toHaveBeenCalledWith(ITEMS[0], "1\r");
+    expect(onAnswer).toHaveBeenCalledWith(ITEMS[0], expect.objectContaining({ keystroke: "1\r" }));
     expect(onOpen).not.toHaveBeenCalled();
   });
 
   it("cancels the confirmation with Cancel and Escape without closing the queue", async () => {
     const onClose = vi.fn();
-    const onApprove = vi.fn();
+    const onAnswer = vi.fn(async () => true);
     render(
       <AttentionQueue
         items={ITEMS}
@@ -257,7 +283,7 @@ describe("AttentionQueue", () => {
         onSelect={vi.fn()}
         onOpen={vi.fn()}
         onClose={onClose}
-        onApprove={onApprove}
+        onAnswer={onAnswer}
       />,
     );
 
@@ -283,71 +309,177 @@ describe("AttentionQueue", () => {
         onSelect={vi.fn()}
         onOpen={vi.fn()}
         onClose={vi.fn()}
-        onApprove={vi.fn()}
+        onAnswer={vi.fn()}
       />,
     );
 
     expect(screen.queryByRole("button", { name: /Approve once/ })).not.toBeInTheDocument();
-    expect(screen.queryByText(/Sends .* to the pane/)).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Open pane/ })).toHaveClass("bg-signal-amber/15");
   });
 
-  it("does not offer an approval action without an onApprove handler", () => {
+  it("does not offer an approval action without an onAnswer handler", () => {
     render(<AttentionQueue items={ITEMS} selectedIndex={0} onSelect={vi.fn()} onOpen={vi.fn()} onClose={vi.fn()} />);
 
     expect(screen.queryByRole("button", { name: /Approve once/ })).not.toBeInTheDocument();
-    expect(screen.queryByText(/Sends .* to the pane/)).not.toBeInTheDocument();
   });
 
-  it("shows Deny only for an unambiguous deny-first prompt", async () => {
-    const denyFirst = item({
-      workspaceId: "w4",
-      sessionId: "s4",
-      workspaceName: "api",
-      sessionName: "api-deny",
-      tool: "Bash",
-      command: "rm -rf dist",
-      summary: "Allow the command?",
-      options: ["Deny", "Allow once"],
+  it("offers every option of the agent and denies with the matching number", async () => {
+    const onAnswer = vi.fn(async () => true);
+    render(
+      <AttentionQueue items={ITEMS} selectedIndex={0} onSelect={vi.fn()} onOpen={vi.fn()} onClose={vi.fn()} onAnswer={onAnswer} />,
+    );
+
+    expect(screen.getByRole("button", { name: /^Approve once/ })).toHaveTextContent("1↵");
+    expect(screen.getByRole("button", { name: /^Always allow/ })).toHaveTextContent("2↵");
+    expect(screen.getByRole("button", { name: /^Deny/ })).toHaveTextContent("3↵");
+
+    await userEvent.keyboard("d");
+    expect(onAnswer).toHaveBeenCalledWith(ITEMS[0], { kind: "deny", label: "Deny", keystroke: "3\r" });
+  });
+
+  it("asks before it sends a wider approval, and names it", async () => {
+    const onAnswer = vi.fn(async () => true);
+    render(
+      <AttentionQueue items={ITEMS} selectedIndex={0} onSelect={vi.fn()} onOpen={vi.fn()} onClose={vi.fn()} onAnswer={onAnswer} />,
+    );
+
+    await userEvent.click(screen.getByRole("button", { name: /^Always allow/ }));
+    expect(onAnswer).not.toHaveBeenCalled();
+    expect(screen.getByRole("group", { name: "Confirm approval" })).toHaveTextContent("Always allow");
+    await userEvent.click(screen.getByRole("button", { name: "Confirm" }));
+    expect(onAnswer).toHaveBeenCalledWith(ITEMS[0], { kind: "allow", label: "Always allow", keystroke: "2\r" });
+  });
+
+  it("does not approve with one long press", () => {
+    const onAnswer = vi.fn(async () => true);
+    render(
+      <AttentionQueue items={ITEMS} selectedIndex={0} onSelect={vi.fn()} onOpen={vi.fn()} onClose={vi.fn()} onAnswer={onAnswer} />,
+    );
+    fireEvent.keyDown(document.body, { key: "a" });
+    fireEvent.keyDown(document.body, { key: "a", repeat: true });
+    fireEvent.keyDown(document.body, { key: "Enter", repeat: true });
+    expect(screen.getByRole("group", { name: "Confirm approval" })).toBeInTheDocument();
+    expect(onAnswer).not.toHaveBeenCalled();
+  });
+
+  it("shows every line of the command and offers no answer when it was not fully read", async () => {
+    const onAnswer = vi.fn(async () => true);
+    const partial = item({ sessionId: "s5", command: "cd /srv &&\nrm -rf data", options: ["Yes", "No"], complete: false });
+    render(
+      <AttentionQueue items={[partial]} selectedIndex={0} onSelect={vi.fn()} onOpen={vi.fn()} onClose={vi.fn()} onAnswer={onAnswer} />,
+    );
+
+    expect(document.querySelector("pre")).toHaveTextContent("cd /srv && rm -rf data");
+    expect(screen.getByText(/did not read all of this prompt/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^(Yes|No)/ })).not.toBeInTheDocument();
+    await userEvent.keyboard("aad");
+    expect(onAnswer).not.toHaveBeenCalled();
+  });
+
+  it("says that a prompt was not captured, invents nothing and offers Open pane", async () => {
+    const onOpen = vi.fn();
+    const unread = item({
+      sessionId: "s6",
+      promptId: undefined,
+      complete: undefined,
+      summary: "Prompt not captured",
+      files: [{ status: "M", path: "src/server.ts", added: 1, removed: 0 }],
     });
-    const onDeny = vi.fn();
-    const onApprove = vi.fn();
-    render(
-      <AttentionQueue
-        items={[denyFirst]}
-        selectedIndex={0}
-        onSelect={vi.fn()}
-        onOpen={vi.fn()}
-        onClose={vi.fn()}
-        onApprove={onApprove}
-        onDeny={onDeny}
-      />,
-    );
+    render(<AttentionQueue items={[unread]} selectedIndex={0} onSelect={vi.fn()} onOpen={onOpen} onClose={vi.fn()} onAnswer={vi.fn()} />);
 
-    expect(screen.queryByRole("button", { name: /Approve once/ })).not.toBeInTheDocument();
-    expect(screen.getByText("Sends 1↵ to the pane")).toBeInTheDocument();
-
-    await userEvent.keyboard("d");
-    expect(onDeny).toHaveBeenCalledWith(denyFirst);
-    expect(onApprove).not.toHaveBeenCalled();
+    expect(screen.getAllByText("Prompt not captured").length).toBeGreaterThan(0);
+    expect(screen.queryByText("Claude is asking for permission")).not.toBeInTheDocument();
+    expect(screen.queryByRole("list", { name: "Options in the prompt" })).not.toBeInTheDocument();
+    expect(screen.queryByText(/Approve once|Always allow|Deny|<1m/)).not.toBeInTheDocument();
+    expect(document.querySelector("pre")).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: /Open pane/ }));
+    expect(onOpen).toHaveBeenCalledWith(unread);
   });
 
-  it("hides Deny when the safe action is approval", async () => {
-    const onDeny = vi.fn();
+  it("shows how long an uncaptured prompt has waited, or a dash when that is unknown", () => {
+    const unread = { promptId: undefined, complete: undefined };
     render(
       <AttentionQueue
-        items={ITEMS}
+        items={[
+          item({ sessionId: "s7", sessionName: "elsewhere", waitingMs: 12 * 60_000, ...unread }),
+          item({ sessionId: "s8", sessionName: "never-read", waitingMs: 0, ...unread }),
+        ]}
         selectedIndex={0}
         onSelect={vi.fn()}
         onOpen={vi.fn()}
         onClose={vi.fn()}
-        onDeny={onDeny}
       />,
     );
+    expect(queueRow(/elsewhere/)).toHaveTextContent("12m");
+    expect(queueRow(/never-read/)).toHaveTextContent("—");
+  });
 
-    expect(screen.queryByRole("button", { name: "Deny" })).not.toBeInTheDocument();
+  it("asks again when the prompt changes between the two presses", async () => {
+    const onAnswer = vi.fn(async () => true);
+    const props = { selectedIndex: 0, onSelect: vi.fn(), onOpen: vi.fn(), onClose: vi.fn(), onAnswer };
+    const { rerender } = render(<AttentionQueue items={ITEMS} {...props} />);
+    await userEvent.keyboard("a");
+    rerender(<AttentionQueue items={[{ ...ITEMS[0], promptId: "prompt-next", command: "rm -rf /" }]} {...props} />);
+    await userEvent.keyboard("a");
+    expect(onAnswer).not.toHaveBeenCalled();
+  });
+
+  it("hides an answered prompt but not the next one of the same session", async () => {
+    const props = { selectedIndex: 0, onSelect: vi.fn(), onOpen: vi.fn(), onClose: vi.fn() };
+    const { rerender } = render(<AttentionQueue items={[ITEMS[0]]} {...props} onAnswer={async () => true} />);
     await userEvent.keyboard("d");
-    expect(onDeny).not.toHaveBeenCalled();
+    await waitFor(() => expect(screen.queryByRole("button", { name: /api-server/ })).not.toBeInTheDocument());
+    rerender(<AttentionQueue items={[{ ...ITEMS[0], promptId: "prompt-next" }]} {...props} onAnswer={async () => true} />);
+    expect(queueRow(/api-server/)).toBeInTheDocument();
+  });
+
+  it("keeps a prompt whose answer was refused", async () => {
+    render(
+      <AttentionQueue items={[ITEMS[0]]} selectedIndex={0} onSelect={vi.fn()} onOpen={vi.fn()} onClose={vi.fn()} onAnswer={async () => false} />,
+    );
+    await userEvent.keyboard("d");
+    expect(queueRow(/api-server/)).toBeInTheDocument();
+  });
+
+  it("shows the rest of a long command before it asks to approve", async () => {
+    render(
+      <AttentionQueue items={ITEMS} selectedIndex={0} onSelect={vi.fn()} onOpen={vi.fn()} onClose={vi.fn()} onAnswer={vi.fn()} />,
+    );
+    const command = document.querySelector("pre")!;
+    const detail = screen.getByRole("region", { name: "Selected session" });
+    const rect = (bottom: number) => () => ({ top: 0, bottom, height: bottom }) as DOMRect;
+    detail.getBoundingClientRect = rect(400);
+    detail.scrollBy = vi.fn() as typeof detail.scrollBy;
+    command.getBoundingClientRect = rect(900);
+
+    await userEvent.keyboard("a");
+    expect(detail.scrollBy).toHaveBeenCalled();
+    expect(screen.queryByRole("group", { name: "Confirm approval" })).not.toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent("There is more to read");
+
+    command.getBoundingClientRect = rect(400);
+    await userEvent.keyboard("a");
+    expect(screen.getByRole("group", { name: "Confirm approval" })).toBeInTheDocument();
+  });
+
+  it("checks again on Confirm that the whole command has been shown", async () => {
+    const onAnswer = vi.fn(async () => true);
+    render(
+      <AttentionQueue items={ITEMS} selectedIndex={0} onSelect={vi.fn()} onOpen={vi.fn()} onClose={vi.fn()} onAnswer={onAnswer} />,
+    );
+    const command = document.querySelector("pre")!;
+    const detail = screen.getByRole("region", { name: "Selected session" });
+    const rect = (bottom: number) => () => ({ top: 0, bottom, height: bottom }) as DOMRect;
+    detail.getBoundingClientRect = rect(400);
+    detail.scrollBy = vi.fn() as typeof detail.scrollBy;
+    command.getBoundingClientRect = rect(400);
+
+    await userEvent.keyboard("a");
+    command.getBoundingClientRect = rect(900);
+    await userEvent.click(screen.getByRole("button", { name: "Confirm" }));
+    expect(onAnswer).not.toHaveBeenCalled();
+    expect(detail.scrollBy).toHaveBeenCalled();
+    expect(screen.getByRole("status")).toHaveTextContent("There is more to read");
   });
 
   it("closes on Escape and on the close button", async () => {
@@ -359,6 +491,89 @@ describe("AttentionQueue", () => {
 
     await userEvent.click(screen.getByRole("button", { name: "Close attention queue" }));
     expect(onClose).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([
+    [
+      "menu",
+      <DropdownMenu key="menu" defaultOpen>
+        <DropdownMenuTrigger>Workspace</DropdownMenuTrigger>
+        <DropdownMenuContent>
+          <DropdownMenuItem>Add terminal</DropdownMenuItem>
+          <DropdownMenuItem>Delete</DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>,
+    ],
+    [
+      "dialog",
+      <Dialog key="dialog" open>
+        <DialogContent aria-describedby={undefined}>
+          <DialogTitle>Quit?</DialogTitle>
+        </DialogContent>
+      </Dialog>,
+    ],
+  ])("leaves the keys to an open %s", async (role, overlay) => {
+    const onAnswer = vi.fn(async () => true);
+    const onClose = vi.fn();
+    render(
+      <>
+        <AttentionQueue items={ITEMS} selectedIndex={0} onSelect={noop} onOpen={noop} onClose={onClose} onAnswer={onAnswer} />
+        {overlay}
+      </>,
+    );
+    await waitFor(() => expect(screen.getByRole(role)).toContainElement(document.activeElement as HTMLElement));
+    await userEvent.keyboard("d");
+    await userEvent.keyboard("a{Enter}");
+    expect(onAnswer).not.toHaveBeenCalled();
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  describe("the deny button", () => {
+    const answered: string[] = [];
+    const onOpen = vi.fn();
+    function Queue() {
+      const [items, setItems] = useState(["p1", "p2", "p3"].map((id) => item({ sessionId: id, options: ["Yes", "No"] })));
+      const answer = async (target: AttentionQueueItem) => {
+        answered.push(target.sessionId);
+        setItems((current) => current.filter((other) => other !== target));
+        return true;
+      };
+      return <AttentionQueue items={items} selectedIndex={0} onSelect={noop} onOpen={onOpen} onClose={noop} onAnswer={answer} />;
+    }
+    const denyButton = () => screen.getByRole("button", { name: /^No/ });
+
+    afterEach(() => {
+      vi.restoreAllMocks();
+      answered.length = 0;
+      onOpen.mockClear();
+    });
+
+    it("denies one prompt per double click", async () => {
+      const clock = vi.spyOn(performance, "now").mockReturnValue(10_000);
+      render(<Queue />);
+      await userEvent.click(denyButton());
+      clock.mockReturnValue(10_499);
+      await userEvent.click(denyButton());
+      expect(answered).toEqual(["p1"]);
+      clock.mockReturnValue(10_500);
+      await userEvent.click(denyButton());
+      expect(answered).toEqual(["p1", "p2"]);
+    });
+
+    it("does not keep focus on the next prompt, nor open it with a second Enter", async () => {
+      const clock = vi.spyOn(performance, "now").mockReturnValue(10_000);
+      render(<Queue />);
+      denyButton().focus();
+      await userEvent.keyboard("{Enter}");
+      expect(denyButton()).not.toHaveFocus();
+      clock.mockReturnValue(10_499);
+      await userEvent.keyboard("{Enter}");
+      expect(onOpen).not.toHaveBeenCalled();
+      clock.mockReturnValue(10_500);
+      await userEvent.keyboard("{Enter}");
+      expect(onOpen).toHaveBeenCalledOnce();
+      expect(answered).toEqual(["p1"]);
+    });
   });
 
   it("ignores shortcuts while typing in an input", async () => {
@@ -478,31 +693,36 @@ describe("AttentionQueue", () => {
   });
 
   it("switches to list-or-detail with a back button below 1,100px", async () => {
-    const original = window.matchMedia;
-    window.matchMedia = vi.fn().mockReturnValue({
-      matches: true,
-      media: "(max-width: 1100px)",
-      onchange: null,
-      addEventListener: vi.fn(),
-      removeEventListener: vi.fn(),
-      addListener: vi.fn(),
-      removeListener: vi.fn(),
-      dispatchEvent: vi.fn(),
-    }) as unknown as typeof window.matchMedia;
-    try {
-      render(<AttentionQueue items={ITEMS} selectedIndex={0} onSelect={vi.fn()} onOpen={vi.fn()} onClose={vi.fn()} />);
+    narrowWindow();
+    render(<AttentionQueue items={ITEMS} selectedIndex={0} onSelect={vi.fn()} onOpen={vi.fn()} onClose={vi.fn()} />);
 
-      expect(screen.queryByRole("button", { name: "Back to queue" })).not.toBeInTheDocument();
-      await userEvent.click(queueRow(/web-client/));
+    expect(screen.queryByRole("button", { name: "Back to queue" })).not.toBeInTheDocument();
+    await userEvent.click(queueRow(/web-client/));
 
-      expect(screen.getByRole("button", { name: "Back to queue" })).toBeInTheDocument();
-      expect(screen.getByText("Claude is asking for permission")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Back to queue" })).toBeInTheDocument();
+    expect(screen.getByText("Claude is asking for permission")).toBeInTheDocument();
 
-      await userEvent.click(screen.getByRole("button", { name: "Back to queue" }));
-      expect(screen.queryByRole("button", { name: "Back to queue" })).not.toBeInTheDocument();
-      expect(queueRow(/web-client/)).toBeInTheDocument();
-    } finally {
-      window.matchMedia = original;
-    }
+    await userEvent.click(screen.getByRole("button", { name: "Back to queue" }));
+    expect(screen.queryByRole("button", { name: "Back to queue" })).not.toBeInTheDocument();
+    expect(queueRow(/web-client/)).toBeInTheDocument();
+  });
+
+  it.each(["a", "d", "{Enter}"])("opens the detail with %s in a narrow window, and answers only from there", async (key) => {
+    narrowWindow();
+    const onAnswer = vi.fn(async () => true);
+    const onOpen = vi.fn();
+    render(
+      <AttentionQueue items={ITEMS} selectedIndex={0} onSelect={vi.fn()} onOpen={onOpen} onClose={vi.fn()} onAnswer={onAnswer} />,
+    );
+
+    await userEvent.keyboard(key);
+    expect(screen.getByRole("button", { name: "Back to queue" })).toBeInTheDocument();
+    expect(screen.queryByRole("group", { name: "Confirm approval" })).not.toBeInTheDocument();
+    expect(onAnswer).not.toHaveBeenCalled();
+    expect(onOpen).not.toHaveBeenCalled();
+
+    await userEvent.keyboard("a");
+    expect(screen.getByRole("group", { name: "Confirm approval" })).toBeInTheDocument();
+    expect(onAnswer).not.toHaveBeenCalled();
   });
 });

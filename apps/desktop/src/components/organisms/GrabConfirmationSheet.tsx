@@ -69,7 +69,7 @@ type Props = {
   onCopy: (payload: BrowserGrabPayload) => void;
   onAttach: (payload: BrowserGrabPayload) => void;
   // The pty id and display label of the pane Attach would deliver to — null
-  // when there's no such pane (nothing focused yet), which disables Attach
+  // when no agent session is running, which disables Attach
   // instead of letting it fail on click (#328).
   attachTargetPtyId?: string | null;
   attachTargetLabel?: string | null;
@@ -440,7 +440,7 @@ export function GrabConfirmationSheet({
 
         <SheetFooter className="gap-2">
           <p className="font-mono text-xs text-muted-foreground">
-            Attach inserts this into the focused pane — it is not sent until you submit it there.
+            Attach inserts this into the agent pane — it is not sent until you submit it there.
           </p>
           <div className="flex flex-wrap justify-end gap-2">
             <Button variant="outline" onClick={() => onOpenChange(false)}>
@@ -468,7 +468,7 @@ export function GrabConfirmationSheet({
             </Button>
             {!attachTargetPtyId && (
               <p className="text-center font-mono text-xs text-muted-foreground">
-                Focus a terminal pane first
+                Open an agent pane first
               </p>
             )}
           </div>

@@ -1,5 +1,6 @@
+use crate::commands::agent_sync::{edit_remote_settings, parse_settings, read_remote_file, read_settings};
 use crate::commands::claude_config_dir::profile_dir;
-use crate::commands::remote_file::{resolve_local, resolve_remote, write_remote_file};
+use crate::commands::remote_file::{resolve_local, resolve_remote, write_local_file, write_remote_file};
 use crate::commands::ssh::shell_quote;
 use crate::AppError;
 use serde_json::{json, Map, Value};
@@ -194,35 +195,58 @@ fn host_os() -> &'static str {
     if cfg!(target_os = "windows") { "windows" } else { "unix" }
 }
 
-fn load_json(text: &str) -> Value {
-    serde_json::from_str(text).unwrap_or_else(|_| Value::Object(Map::new()))
+fn edited_settings(name: &str, text: &str, edit: impl FnOnce(&mut Value)) -> Result<String, AppError> {
+    let mut settings = parse_settings(name, text)?;
+    edit(&mut settings);
+    serde_json::to_string_pretty(&settings).map_err(AppError::parse)
+}
+
+fn install_remote(
+    cfg: &JsonHookConfig,
+    host: &str,
+    path: &str,
+    read: impl FnOnce(&str, &str) -> Result<Vec<u8>, AppError>,
+    write: impl FnOnce(&str, &str, &str) -> Result<(), AppError>,
+) -> Result<(), AppError> {
+    let edit = |text: &str| {
+        edited_settings(&format!("{path} on {host}"), text, |settings| {
+            merge_status_hooks(settings, "unix", cfg, true)
+        })
+        .map(Some)
+    };
+    edit_remote_settings(host, path, read, edit, write).map(|_| ())
+}
+
+fn uninstall_remote(
+    cfg: &JsonHookConfig,
+    host: &str,
+    path: &str,
+    read: impl FnOnce(&str, &str) -> Result<Vec<u8>, AppError>,
+    write: impl FnOnce(&str, &str, &str) -> Result<(), AppError>,
+) -> Result<(), AppError> {
+    let edit = |text: &str| {
+        if text.trim().is_empty() { return Ok(None); }
+        edited_settings(&format!("{path} on {host}"), text, |settings| {
+            unmerge_status_hooks(settings, cfg)
+        })
+        .map(Some)
+    };
+    edit_remote_settings(host, path, read, edit, write).map(|_| ())
 }
 
 pub async fn install(cfg: &'static JsonHookConfig, host: Option<String>, config_dir: Option<String>) -> Result<(), AppError> {
     tauri::async_runtime::spawn_blocking(move || match host {
         None => {
             let path = local_settings_path(cfg, config_dir.as_deref());
-            let text = std::fs::read_to_string(&path).unwrap_or_default();
-            let mut json = load_json(&text);
-            merge_status_hooks(&mut json, host_os(), cfg, false);
-            if let Some(parent) = path.parent() {
-                std::fs::create_dir_all(parent).map_err(AppError::io)?;
-            }
-            let body = serde_json::to_vec_pretty(&json)
-                .map_err(|e| AppError::io(std::io::Error::new(std::io::ErrorKind::Other, e)))?;
-            std::fs::write(&path, body).map_err(AppError::io)
+            let text = read_settings(&path)?;
+            let body = edited_settings(&path.display().to_string(), &text, |settings| {
+                merge_status_hooks(settings, host_os(), cfg, false)
+            })?;
+            write_local_file(&path, &body)
         }
         Some(host) => {
             let remote_path = remote_settings_path(cfg, config_dir.as_deref());
-            let text = String::from_utf8_lossy(
-                &crate::commands::ssh::ssh_run(&host, &format!("cat {remote_path} 2>/dev/null"))?,
-            )
-            .to_string();
-            let mut json = load_json(&text);
-            merge_status_hooks(&mut json, "unix", cfg, true);
-            let body = serde_json::to_string_pretty(&json)
-                .map_err(|e| AppError::io(std::io::Error::new(std::io::ErrorKind::Other, e)))?;
-            write_remote_file(&host, &remote_path, &body)
+            install_remote(cfg, &host, &remote_path, read_remote_file, write_remote_file)
         }
     })
     .await
@@ -233,30 +257,22 @@ pub async fn uninstall(cfg: &'static JsonHookConfig, host: Option<String>, confi
     tauri::async_runtime::spawn_blocking(move || match host {
         None => {
             let path = local_settings_path(cfg, config_dir.as_deref());
-            let Ok(text) = std::fs::read_to_string(&path) else { return Ok(()) };
-            let mut json = load_json(&text);
-            unmerge_status_hooks(&mut json, cfg);
-            let body = serde_json::to_vec_pretty(&json)
-                .map_err(|e| AppError::io(std::io::Error::new(std::io::ErrorKind::Other, e)))?;
-            std::fs::write(&path, body).map_err(AppError::io)
+            let text = read_settings(&path)?;
+            if text.trim().is_empty() { return Ok(()); }
+            let body = edited_settings(&path.display().to_string(), &text, |settings| {
+                unmerge_status_hooks(settings, cfg)
+            })?;
+            write_local_file(&path, &body)
         }
         Some(host) => {
             let remote_path = remote_settings_path(cfg, config_dir.as_deref());
-            let text = String::from_utf8_lossy(
-                &crate::commands::ssh::ssh_run(&host, &format!("cat {remote_path} 2>/dev/null"))?,
-            )
-            .to_string();
-            if text.trim().is_empty() { return Ok(()); }
-            let mut json = load_json(&text);
-            unmerge_status_hooks(&mut json, cfg);
-            let body = serde_json::to_string_pretty(&json)
-                .map_err(|e| AppError::io(std::io::Error::new(std::io::ErrorKind::Other, e)))?;
-            write_remote_file(&host, &remote_path, &body)
+            uninstall_remote(cfg, &host, &remote_path, read_remote_file, write_remote_file)
         }
     })
     .await
     .map_err(AppError::io)?
 }
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -528,5 +544,127 @@ mod tests {
 
         merge_status_hooks(&mut settings, "unix", &CLAUDE, true);
         assert!(!settings["hooks"]["PreToolUse"].as_array().unwrap().iter().any(is_ours));
+    }
+
+    fn account_dir(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("atelier-status-hooks-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    fn install_in(dir: &std::path::Path) -> Result<(), AppError> {
+        tauri::async_runtime::block_on(install(&CLAUDE, None, Some(dir.display().to_string())))
+    }
+
+    fn uninstall_in(dir: &std::path::Path) -> Result<(), AppError> {
+        tauri::async_runtime::block_on(uninstall(&CLAUDE, None, Some(dir.display().to_string())))
+    }
+
+    #[test]
+    fn a_settings_file_that_is_not_a_json_object_is_refused_and_left_untouched() {
+        let dir = account_dir("invalid");
+        let file = dir.join("settings.json");
+        for body in ["{\"permissions\": {\"deny\": [\"Bash\"]},}", "[\"keep\"]"] {
+            std::fs::write(&file, body).unwrap();
+            for result in [install_in(&dir), uninstall_in(&dir)] {
+                let error = result.unwrap_err();
+                assert_eq!(error.code, "parse_error");
+                assert!(error.message.contains(&file.display().to_string()), "{}", error.message);
+            }
+            assert_eq!(std::fs::read_to_string(&file).unwrap(), body);
+        }
+    }
+
+    #[test]
+    fn an_unreadable_settings_file_is_refused() {
+        let dir = account_dir("unreadable");
+        std::fs::write(dir.join("settings.json"), [0xff, 0xfe, b'{', b'}']).unwrap();
+        assert!(install_in(&dir).is_err());
+        assert_eq!(std::fs::read(dir.join("settings.json")).unwrap(), [0xff, 0xfe, b'{', b'}']);
+    }
+
+    #[test]
+    fn install_then_uninstall_keeps_the_users_settings() {
+        let dir = account_dir("roundtrip");
+        let file = dir.join("settings.json");
+        std::fs::write(&file, "{\"permissions\":{\"deny\":[\"Bash\"]}}").unwrap();
+        install_in(&dir).unwrap();
+        let installed = std::fs::read_to_string(&file).unwrap();
+        assert!(installed.contains(SENTINEL) && installed.contains("deny"));
+        uninstall_in(&dir).unwrap();
+        let removed = std::fs::read_to_string(&file).unwrap();
+        assert!(!removed.contains(SENTINEL) && removed.contains("deny"));
+    }
+
+    #[test]
+    fn install_creates_a_missing_file_and_uninstall_does_not() {
+        let dir = account_dir("missing");
+        let file = dir.join("settings.json");
+        uninstall_in(&dir).unwrap();
+        assert!(!file.exists());
+        install_in(&dir).unwrap();
+        assert!(std::fs::read_to_string(&file).unwrap().contains(SENTINEL));
+    }
+
+    const REMOTE_PATH: &str = "~/.claude/settings.json";
+
+    fn install_over(read: Result<&[u8], AppError>) -> (Result<(), AppError>, Option<String>) {
+        let mut written = None;
+        let result = install_remote(&CLAUDE, "box", REMOTE_PATH, |_, _| read.map(<[u8]>::to_vec), |host, path, body| {
+            assert_eq!((host, path), ("box", REMOTE_PATH));
+            written = Some(body.to_string());
+            Ok(())
+        });
+        (result, written)
+    }
+
+    fn uninstall_over(read: Result<&[u8], AppError>) -> (Result<(), AppError>, Option<String>) {
+        let mut written = None;
+        let result = uninstall_remote(&CLAUDE, "box", REMOTE_PATH, |_, _| read.map(<[u8]>::to_vec), |host, path, body| {
+            assert_eq!((host, path), ("box", REMOTE_PATH));
+            written = Some(body.to_string());
+            Ok(())
+        });
+        (result, written)
+    }
+
+    #[test]
+    fn a_remote_settings_file_that_cannot_be_read_back_is_never_written() {
+        for run in [install_over, uninstall_over] {
+            for (read, code) in [
+                (Ok(&b"{\"model\":\"\xff\"}"[..]), "parse_error"),
+                (Ok(&b"{\"model\":"[..]), "parse_error"),
+                (Err(AppError::ssh("connection lost")), "ssh_error"),
+            ] {
+                let (result, written) = run(read);
+                assert_eq!(result.unwrap_err().code, code);
+                assert_eq!(written, None);
+            }
+        }
+    }
+
+    #[test]
+    fn a_remote_install_then_uninstall_keeps_the_users_settings() {
+        let (result, installed) = install_over(Ok(b"{\"permissions\":{\"deny\":[\"Bash\"]}}"));
+        result.unwrap();
+        let installed = installed.unwrap();
+        assert!(installed.contains(SENTINEL) && installed.contains("deny"));
+
+        let (result, removed) = uninstall_over(Ok(installed.as_bytes()));
+        result.unwrap();
+        let removed = removed.unwrap();
+        assert!(!removed.contains(SENTINEL) && removed.contains("deny"));
+    }
+
+    #[test]
+    fn a_remote_install_creates_a_missing_file_and_uninstall_does_not() {
+        let (result, written) = install_over(Ok(b""));
+        result.unwrap();
+        assert!(written.unwrap().contains(SENTINEL));
+
+        let (result, written) = uninstall_over(Ok(b""));
+        result.unwrap();
+        assert_eq!(written, None);
     }
 }

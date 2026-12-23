@@ -67,8 +67,8 @@ export const SHORTCUTS = [
   { id: "resize-mode", label: "Toggle pane resize mode", scope: "panes", keys: ["Ctrl+Shift+R"] },
 
   { id: "toggle-panel", label: "Toggle workspace panel", scope: "panel", keys: ["Ctrl+Shift+B"] },
-  { id: "panel-diff", label: "Open panel on the Diff tab", scope: "panel", keys: ["Ctrl+Shift+D"] },
-  { id: "panel-files", label: "Open panel on the Files tab", scope: "panel", keys: ["Ctrl+Shift+X"] },
+  { id: "panel-diff", label: "Show or hide the panel on the Diff tab", scope: "panel", keys: ["Ctrl+Shift+D"] },
+  { id: "panel-files", label: "Show or hide the panel on the Files tab", scope: "panel", keys: ["Ctrl+Shift+X"] },
 
   { id: "terminal-search", label: "Search terminal output", scope: "terminal", keys: ["Ctrl+Shift+F"] },
   { id: "soft-newline", label: "Insert line break (don't submit)", scope: "terminal", keys: ["Shift+Enter"] },
@@ -214,6 +214,14 @@ const PANE_DIGIT_CODE = /^Digit([1-9])$/;
 export function paneIndexFromEvent(e: KeyEventLike): number | null {
   if (!e.ctrlKey || !e.altKey || e.shiftKey || e.metaKey) return null;
   const m = PANE_DIGIT_CODE.exec(e.code ?? "") ?? /^([1-9])$/.exec(e.key);
+  return m ? Number(m[1]) : null;
+}
+
+// Alt+1…3 answers a permission prompt. Numpad digits are left out: on Windows
+// Alt+numpad types a character by its code.
+export function attentionOptionFromEvent(e: KeyEventLike): number | null {
+  if (!e.altKey || e.ctrlKey || e.shiftKey || e.metaKey) return null;
+  const m = /^Digit([1-3])$/.exec(e.code ?? "");
   return m ? Number(m[1]) : null;
 }
 

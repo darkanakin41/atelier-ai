@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import type { LeafNode, SplitNode, Session } from "@/lib/workspaceTypes";
-import { makeLeaf, collectLeaves, findLeaf, findLeafByPtyId, replaceSession, splitLeaf, removeLeaf, dropLeaf, resizeChild, pruneKind, appendRootSplit, resolveActiveModel, reorganizeLayout } from "@/lib/paneTree";
+import { makeLeaf, collectLeaves, findLeaf, findLeafByPtyId, findSessionByPtyId, findInputTarget, findAgentTarget, replaceSession, splitLeaf, removeLeaf, dropLeaf, resizeChild, pruneKind, appendRootSplit, resolveActiveModel, reorganizeLayout } from "@/lib/paneTree";
 
 function session(id: string, kind: Session["kind"] = "agent"): Session {
   return { sessionId: id, kind, status: "working" };
@@ -57,6 +57,50 @@ describe("paneTree traversal", () => {
     expect(findLeafByPtyId({}, "a:0")).toBeUndefined();
     const layouts = { w1: { root: leaf("a"), activeSessionId: "a" } };
     expect(findLeafByPtyId(layouts, "zzz:0")).toBeUndefined();
+  });
+
+  it("findSessionByPtyId resolves a ptyId, epoch included, across every layout", () => {
+    const reset = { ...session("b"), epoch: 1 };
+    const layouts = {
+      w1: { root: leaf("a"), activeSessionId: "a" },
+      w2: { root: split("horizontal", [leaf("c"), makeLeaf(reset)]), activeSessionId: "c" },
+    };
+    expect(findSessionByPtyId(layouts, "b:1")).toBe(reset);
+    expect(findSessionByPtyId(layouts, "b:0")).toBeUndefined();
+    expect(findSessionByPtyId({}, "a:0")).toBeUndefined();
+  });
+
+  it("findInputTarget prefers the last-focused session, and only among the accepted ones", () => {
+    const root = split("horizontal", [makeLeaf(session("f", "file")), makeLeaf(session("t", "terminal")), leaf("a")]);
+    const layout = { root, activeSessionId: "f" };
+    const hasPty = (s: Session) => s.kind !== "file";
+    expect(findInputTarget(layout, "a:0", hasPty)?.sessionId).toBe("a");
+    expect(findInputTarget(layout, "f:0", hasPty)?.sessionId).toBe("t");
+    expect(findInputTarget(layout, undefined, hasPty)?.sessionId).toBe("t");
+    expect(findInputTarget(layout, "a:0", () => false)).toBeUndefined();
+    expect(findInputTarget(undefined, "a:0", hasPty)).toBeUndefined();
+  });
+
+  describe("findAgentTarget", () => {
+    const pane = (id: string, over: Partial<Session> = {}) => makeLeaf({ ...session(id), ...over });
+    const layout = (...leaves: LeafNode[]) => ({ root: split("horizontal", leaves), activeSessionId: "" });
+
+    it("prefers the last-focused pane when it is an agent", () => {
+      expect(findAgentTarget(layout(pane("a"), pane("b")), "b:0")).toEqual({ sessionId: "b", epoch: undefined, label: "#02" });
+    });
+
+    it("falls back to a live agent when a shell or an exited agent was focused last", () => {
+      const l = layout(pane("t", { kind: "terminal" }), pane("x", { status: "exited" }), pane("a", { name: "api", epoch: 1 }));
+      const target = { sessionId: "a", epoch: 1, label: "api" };
+      expect(findAgentTarget(l, "t:0")).toEqual(target);
+      expect(findAgentTarget(l, "x:0")).toEqual(target);
+      expect(findAgentTarget(l, undefined)).toEqual(target);
+    });
+
+    it("returns undefined when no agent is running", () => {
+      expect(findAgentTarget(layout(pane("t", { kind: "terminal" }), pane("s", { kind: "script" })), "t:0")).toBeUndefined();
+      expect(findAgentTarget(undefined, undefined)).toBeUndefined();
+    });
   });
 
   it("resolveActiveModel returns undefined when there's no layout", () => {

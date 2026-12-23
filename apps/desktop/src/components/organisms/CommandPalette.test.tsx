@@ -92,6 +92,13 @@ vi.mock("@/store/commandPalette", () => ({
   useCommandPaletteStore: { getState: () => mockPaletteStore },
 }));
 
+const { mockFuzzyMatch } = vi.hoisted(() => ({ mockFuzzyMatch: vi.fn() }));
+vi.mock("@/lib/fuzzyMatch", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/fuzzyMatch")>();
+  mockFuzzyMatch.mockImplementation(actual.fuzzyMatch);
+  return { ...actual, fuzzyMatch: mockFuzzyMatch };
+});
+
 import { CommandPalette } from "./CommandPalette";
 import { useAgentAvailability } from "@/store/agentAvailability";
 
@@ -199,6 +206,31 @@ describe("CommandPalette", () => {
     render(<CommandPalette {...DEFAULT_PROPS} open={false} />);
     expect(screen.queryByRole("combobox", { name: "Search commands, workspaces, files, and actions" })).not.toBeInTheDocument();
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  describe("once closed after a file search", () => {
+    const ws = makeWorkspace({ id: "ws-1", folder: "/repo" });
+    const searchFiles = () => {
+      mockFileIndexState.entries = { "ws-1": { status: "done", files: ["src/alpha.ts", "src/beta.ts"] } };
+      const view = render(<CommandPalette {...DEFAULT_PROPS} activeWorkspace={ws} initialQuery="/alpha" />);
+      expect(screen.getByRole("combobox")).toHaveValue("/alpha");
+      return view;
+    };
+
+    it("does no scoring when a re-render arrives", () => {
+      const { rerender } = searchFiles();
+      rerender(<CommandPalette {...DEFAULT_PROPS} activeWorkspace={ws} open={false} />);
+      mockFuzzyMatch.mockClear();
+      rerender(<CommandPalette {...DEFAULT_PROPS} activeWorkspace={ws} open={false} blockedSessionCount={1} />);
+      expect(mockFuzzyMatch).not.toHaveBeenCalled();
+    });
+
+    it("does not score the file index again on the render that closes it", () => {
+      const { rerender } = searchFiles();
+      mockFuzzyMatch.mockClear();
+      rerender(<CommandPalette {...DEFAULT_PROPS} activeWorkspace={ws} open={false} />);
+      expect(mockFuzzyMatch.mock.calls.filter(([text]) => String(text).includes("alpha.ts"))).toEqual([]);
+    });
   });
 
   it("renders the search input when open", () => {
@@ -1323,6 +1355,17 @@ describe("CommandPalette", () => {
       expect(confirmAndExportWorkspace).toHaveBeenCalledWith(ws, expect.any(Function));
     });
 
+    it("still shows an action's confirm dialog after the palette has closed", async () => {
+      const { confirmAndExportWorkspace } = await import("@/lib/exportWorkspace");
+      const ws = makeWorkspace({ id: "ws-1" });
+      const { rerender } = await act(async () => render(<CommandPalette {...DEFAULT_PROPS} activeWorkspace={ws} />));
+      fireEvent.click(screen.getByText("Export workspace…"));
+      const confirm = vi.mocked(confirmAndExportWorkspace).mock.lastCall![1];
+      await act(async () => { rerender(<CommandPalette {...DEFAULT_PROPS} activeWorkspace={ws} open={false} />); });
+      act(() => { void confirm({ title: "Export?" }); });
+      expect(screen.getByRole("alertdialog", { name: "Export?" })).toBeInTheDocument();
+    });
+
     it("opens the preview pane for the active workspace, revealing the panel on the preview tab (#403)", async () => {
       const { revealWorkspacePanelTab } = await import("@/lib/workspacePanelTab");
       const ws = makeWorkspace({ id: "ws-1" });
@@ -1516,6 +1559,20 @@ describe("CommandPalette", () => {
       expect(screen.queryByText("test")).not.toBeInTheDocument();
     });
 
+    it("keeps the fetched scripts across a close and reopen", async () => {
+      const ws = makeWorkspace({ id: "ws-1", folder: "/home/user/project" });
+      mockInvoke.mockResolvedValue({ package_manager: "pnpm", scripts: [{ name: "build", command: "vite build" }] });
+      const props = { ...DEFAULT_PROPS, activeWorkspace: ws, initialQuery: "!" };
+      const { rerender } = await act(async () => render(<CommandPalette {...props} />));
+      expect(screen.getByText("build")).toBeInTheDocument();
+      await act(async () => { rerender(<CommandPalette {...props} open={false} />); });
+      expect(screen.queryByText("build")).not.toBeInTheDocument();
+      mockInvoke.mockClear();
+      await act(async () => { rerender(<CommandPalette {...props} />); });
+      expect(screen.getByText("build")).toBeInTheDocument();
+      expect(mockInvoke).not.toHaveBeenCalled();
+    });
+
     it("does not show a previous workspace's scripts after switching to a different active workspace", async () => {
       const wsA = makeWorkspace({ id: "ws-a", folder: "/home/user/a" });
       const wsB = makeWorkspace({ id: "ws-b", folder: "/home/user/b" });
@@ -1591,7 +1648,7 @@ describe("CommandPalette", () => {
       // The remote command itself is a fixed, secret-free reader — the script
       // (including the folder) travels via stdin instead of argv.
       expect(scriptArg).toBe("bash --norc -s");
-      expect(spec.stdin).toBe(`cd '/home/user/project' && ${LOGIN_SHELL_HANDOFF} || exit $?\nnpm run build\n`);
+      expect(spec.stdin).toBe(`export COLORTERM='truecolor'; export TERM_PROGRAM='atelier'; cd '/home/user/project' && ${LOGIN_SHELL_HANDOFF} || exit $?\nnpm run build\n`);
     });
 
     it("forwards workspace/project env into a remote script run (#416)", async () => {

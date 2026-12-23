@@ -9,7 +9,8 @@ import { CHANGELOG_ENTRIES } from "@/lib/changelog";
 import { useSettings } from "@/store/settings";
 import { useAttentionSnooze } from "@/store/attentionSnooze";
 import { useWorkspaceGitSummary } from "@/store/workspaceGitSummary";
-import { registerTerminalBuffer, registerTerminalInput } from "@/lib/terminalBufferRegistry";
+import { revealWorkspacePanelTab } from "@/lib/workspacePanelTab";
+import { registerPromptAnswer, registerTerminalBuffer, type AnswerOutcome } from "@/lib/terminalBufferRegistry";
 
 // --- Tauri stubs ---
 const winApi = vi.hoisted(() => ({
@@ -66,7 +67,7 @@ vi.mock("@dnd-kit/core", async (importOriginal) => {
 // --- Toast + Toaster stubs (exit-toast branching) ---
 const toastApi = vi.hoisted(() => {
   const fn = vi.fn();
-  return { toast: Object.assign(fn, { error: vi.fn(), info: vi.fn() }) };
+  return { toast: Object.assign(fn, { error: vi.fn(), info: vi.fn(), warning: vi.fn() }) };
 });
 vi.mock("sonner", () => ({ toast: toastApi.toast }));
 vi.mock("@/components/ui/sonner", () => ({ Toaster: () => <div /> }));
@@ -460,6 +461,7 @@ beforeEach(() => {
   toastApi.toast.mockReset();
   toastApi.toast.error.mockReset();
   toastApi.toast.info.mockReset();
+  toastApi.toast.warning.mockReset();
   mockStore.openPreviewPane.mockReset();
   mockStore.applyDerivedTitle.mockReset();
   mockStore.updateLiveCwd.mockReset();
@@ -652,6 +654,74 @@ describe("responsive narrow-window layout", () => {
     expect(screen.queryByTestId("panel-overlay")).not.toBeInTheDocument();
   });
 
+  const pressReviewShortcut = () => fireEvent.keyDown(window, { key: "D", ctrlKey: true, shiftKey: true });
+
+  it("reveals the overlay on Ctrl+Shift+D and hides it on a second press", () => {
+    elementWidthApi.width = 600;
+    renderWorkbench();
+
+    pressReviewShortcut();
+    expect(screen.getByTestId("panel-overlay")).toBeInTheDocument();
+    expect(useSettings.getState().layout.panelActiveTabByWorkspace[WORKBENCH.id]).toBe("diff");
+
+    pressReviewShortcut();
+    expect(screen.queryByTestId("panel-overlay")).not.toBeInTheDocument();
+  });
+
+  it("hides the overlay on a second press of the status bar's changes chip", () => {
+    elementWidthApi.width = 600;
+    useWorkspaceGitSummary.setState({ byWorkspace: { [WORKBENCH.id]: { files: 2, added: 12, removed: 3, entries: [] } } });
+    renderWorkbench();
+    const chip = screen.getByTitle(/^2 .*\+12/);
+    const press = () => { fireEvent.pointerDown(chip); fireEvent.click(chip); };
+
+    press();
+    expect(screen.getByTestId("panel-overlay")).toBeInTheDocument();
+    press();
+    expect(screen.queryByTestId("panel-overlay")).not.toBeInTheDocument();
+  });
+
+  it("hides a docked panel on a second press too, since entering review can dock the overlay", () => {
+    elementWidthApi.width = 1280;
+    renderWorkbench();
+
+    pressReviewShortcut();
+    expect(screen.getByTestId("workspace-panel")).toBeInTheDocument();
+    pressReviewShortcut();
+    expect(screen.queryByTestId("workspace-panel")).not.toBeInTheDocument();
+  });
+
+  it("switches an overlay on another tab to the changes instead of hiding it", () => {
+    elementWidthApi.width = 600;
+    renderWorkbench();
+    fireEvent.click(screen.getByRole("button", { name: "Show panel" }));
+
+    pressReviewShortcut();
+    expect(screen.getByTestId("panel-overlay")).toBeInTheDocument();
+    expect(useSettings.getState().layout.panelActiveTabByWorkspace[WORKBENCH.id]).toBe("diff");
+  });
+
+  it("does not leave an overlay behind when the panel was revealed docked", () => {
+    elementWidthApi.width = 1280;
+    const { rerender } = renderWorkbench();
+    pressReviewShortcut();
+    expect(screen.getByTestId("workspace-panel")).toBeInTheDocument();
+
+    resizeTo(600, rerender);
+    expect(screen.queryByTestId("panel-overlay")).not.toBeInTheDocument();
+  });
+
+  it("reveals the overlay of a workspace that is opened right after", () => {
+    elementWidthApi.width = 600;
+    const { rerender } = renderWorkbench();
+    act(() => revealWorkspacePanelTab(WORKBENCH_2.id, "git"));
+    expect(screen.queryByTestId("panel-overlay")).not.toBeInTheDocument();
+
+    mockStore.activeId = WORKBENCH_2.id;
+    rerender(<App />);
+    expect(screen.getByTestId("panel-overlay")).toBeInTheDocument();
+  });
+
   it("closes the overlay when the active workspace changes", () => {
     elementWidthApi.width = 600;
     const { rerender } = renderWorkbench();
@@ -806,6 +876,8 @@ describe("header — needs-you chip", () => {
             status: "blocked",
             name: "Claude",
             attention: {
+              id: "prompt-1",
+              complete: true,
               tool: "Bash",
               command: "pnpm test:e2e",
               options: ["Yes", "No"],
@@ -840,6 +912,8 @@ describe("header — needs-you chip", () => {
             status: "blocked",
             name: "Claude",
             attention: {
+              id: "prompt-1",
+              complete: true,
               tool: "Bash",
               command: "pnpm test:e2e",
               options: ["Yes", "No"],
@@ -862,6 +936,56 @@ describe("header — needs-you chip", () => {
     );
   });
 
+  it.each([
+    ["changed", "warning"],
+    ["unavailable", "error"],
+  ] as const)("keeps the row and reports no success when the answer is refused as %s", async (outcome, level) => {
+    mockStore.workspaces = [WORKBENCH];
+    mockStore.activeId = WORKBENCH.id;
+    mockStore.layouts = {
+      [WORKBENCH.id]: {
+        activeSessionId: "s1",
+        root: {
+          id: "r",
+          type: "leaf" as const,
+          session: {
+            sessionId: "s1",
+            kind: "agent" as const,
+            status: "blocked",
+            name: "Claude",
+            attention: {
+              id: "prompt-1",
+              complete: true,
+              tool: "Bash",
+              command: "pnpm test:e2e",
+              options: ["Yes", "No"],
+              summary: "Claude wants to run a Bash command",
+              capturedAt: Date.now(),
+            },
+          },
+        },
+      },
+    };
+    mockStore.blockedSessionCount = 1;
+    const answer = vi.fn(async (): Promise<AnswerOutcome> => outcome);
+    const unregister = registerPromptAnswer("s1", answer);
+    try {
+      renderApp();
+      fireEvent.click(screen.getByRole("button", { name: "1 needs you" }));
+      const queue = screen.getByTestId("attention-queue");
+      await act(async () => {
+        fireEvent.click(within(queue).getByRole("button", { name: /^No/ }));
+      });
+      expect(answer).toHaveBeenCalledExactlyOnceWith("prompt-1", "2\r");
+      expect(toastApi.toast[level]).toHaveBeenCalledOnce();
+      expect(toastApi.toast).not.toHaveBeenCalled();
+      expect(within(queue).getByRole("button", { name: /Blocked.*Claude/ })).toBeInTheDocument();
+      expect(within(queue).getByText("1 of 1")).toBeInTheDocument();
+    } finally {
+      unregister();
+    }
+  });
+
   it("shows the captured prompt context in the Attention Queue", () => {
     mockStore.workspaces = [WORKBENCH];
     mockStore.activeId = WORKBENCH.id;
@@ -877,6 +1001,8 @@ describe("header — needs-you chip", () => {
             status: "blocked",
             name: "Claude",
             attention: {
+              id: "prompt-1",
+              complete: true,
               tool: "Bash",
               command: "pnpm test:e2e",
               options: ["Yes", "No"],
@@ -2484,6 +2610,8 @@ describe("navbar — Settings and version buttons", () => {
             status: "blocked",
             name: "Claude",
             attention: {
+              id: "prompt-1",
+              complete: true,
               tool: "Bash",
               command: "pnpm test",
               options: ["Yes", "No"],
@@ -2495,16 +2623,187 @@ describe("navbar — Settings and version buttons", () => {
       },
     };
     mockStore.blockedSessionCount = 1;
-    const writer = vi.fn();
-    const unregister = registerTerminalInput("s1", writer);
+    const answer = vi.fn(async (): Promise<AnswerOutcome> => "sent");
+    const unregister = registerPromptAnswer("s1", answer);
     renderApp();
     fireEvent.click(screen.getByRole("button", { name: "1 needs you" }));
     const queue = screen.getByTestId("attention-queue");
-    fireEvent.click(within(queue).getByRole("button", { name: /^Approve once/ }));
+    fireEvent.click(within(queue).getByRole("button", { name: /^Yes/ }));
     fireEvent.click(within(queue).getByRole("button", { name: "Confirm" }));
-    await waitFor(() => expect(writer).toHaveBeenCalledWith("1\r"));
+    await waitFor(() => expect(answer).toHaveBeenCalledWith("prompt-1", "1\r"));
     expect(useSettings.getState().layout.mainView).toEqual({ kind: "attention" });
     unregister();
+  });
+
+  describe("Attention Queue selection", () => {
+    const setBlocked = (...ids: string[]) => {
+      mockStore.layouts = Object.fromEntries(
+        ids.map((id) => [
+          id,
+          {
+            activeSessionId: id,
+            root: {
+              id: `leaf-${id}`,
+              type: "leaf" as const,
+              session: {
+                sessionId: id,
+                kind: "agent" as const,
+                status: "blocked",
+                name: id,
+                attention: {
+                  id: `prompt-${id}`, complete: true, tool: id.startsWith("e") ? "Edit" : "Bash", command: `run ${id}`, options: ["Yes", "No"],
+                  summary: `Run ${id}?`, capturedAt: { a: 1000, b: 2000, e: 2500, c: 3000 }[id],
+                },
+              },
+            },
+          },
+        ]),
+      );
+    };
+
+    const watchAnswers = (...ids: string[]) => {
+      const answers = Object.fromEntries(ids.map((id) => [id, vi.fn(async (): Promise<AnswerOutcome> => "sent")]));
+      const stops = ids.map((id) => registerPromptAnswer(id, answers[id]));
+      return { answers, stop: () => stops.forEach((run) => run()) };
+    };
+
+    beforeEach(() => void vi.useFakeTimers({ toFake: ["performance"] }));
+    afterEach(() => void vi.useRealTimers());
+
+    it("stays on the agent shown when a filter is on and an older request arrives", async () => {
+      mockStore.workspaces = ["a", "b", "e", "c"].map((id) => ({ ...WORKBENCH, id, name: id }));
+      mockStore.activeId = "b";
+      mockStore.blockedSessionCount = 3;
+      setBlocked("b", "e", "c");
+      const { answers, stop } = watchAnswers("a", "b", "e", "c");
+      const { rerender } = renderApp();
+      fireEvent.click(screen.getByRole("button", { name: "3 need you" }));
+      fireEvent.click(within(screen.getByTestId("attention-queue")).getByRole("button", { name: /^Bash/ }));
+      answers.b.mockImplementation(async () => {
+        setBlocked("e", "c");
+        return "sent";
+      });
+      await act(async () => void fireEvent.keyDown(document.body, { key: "d" }));
+      expect(answers.b).toHaveBeenCalledOnce();
+      rerender(<App />);
+
+      setBlocked("a", "e", "c");
+      rerender(<App />);
+      vi.advanceTimersByTime(500);
+      await act(async () => void fireEvent.keyDown(document.body, { key: "d" }));
+      expect(answers.c).toHaveBeenCalledOnce();
+      expect(answers.a).not.toHaveBeenCalled();
+      expect(answers.e).not.toHaveBeenCalled();
+      stop();
+    });
+
+    const openQueue = (...ids: string[]) => {
+      mockStore.workspaces = ["a", "b", "c"].map((id) => ({ ...WORKBENCH, id, name: id }));
+      mockStore.activeId = "a";
+      mockStore.blockedSessionCount = ids.length;
+      setBlocked(...ids);
+      const { rerender } = renderApp();
+      fireEvent.click(screen.getByRole("button", { name: `${ids.length} need you` }));
+      return (...next: string[]) => {
+        setBlocked(...next);
+        rerender(<App />);
+        vi.advanceTimersByTime(500);
+      };
+    };
+    const press = (key: string) => act(async () => void fireEvent.keyDown(document.body, { key }));
+
+    it("stays on the row it moved to when the selected session leaves by itself", async () => {
+      const { answers, stop } = watchAnswers("a", "c");
+      const show = openQueue("b", "c");
+      show("c");
+      show("a", "c");
+      await press("d");
+      expect(answers.c).toHaveBeenCalledOnce();
+      expect(answers.a).not.toHaveBeenCalled();
+      stop();
+    });
+
+    it("opens on the oldest request when its snooze ran out since the last tick", async () => {
+      const now = vi.spyOn(Date, "now").mockReturnValue(1_000_000);
+      try {
+        const { answers, stop } = watchAnswers("a", "b");
+        useAttentionSnooze.setState({ snoozedUntil: { "a:a": 1_001_000 }, snoozedCapturedAt: { "a:a": 1000 } });
+        mockStore.workspaces = ["a", "b"].map((id) => ({ ...WORKBENCH, id, name: id }));
+        mockStore.activeId = "a";
+        mockStore.blockedSessionCount = 2;
+        setBlocked("a", "b");
+        renderApp();
+        now.mockReturnValue(1_002_000);
+        fireEvent.click(screen.getByRole("button", { name: "2 need you" }));
+        await press("d");
+        expect(answers.a).toHaveBeenCalledOnce();
+        expect(answers.b).not.toHaveBeenCalled();
+        stop();
+      } finally {
+        now.mockRestore();
+      }
+    });
+
+    it("goes back to the row above after the last one is answered", async () => {
+      const { answers, stop } = watchAnswers("a", "b", "c");
+      const show = openQueue("a", "b", "c");
+      await press("k");
+      vi.advanceTimersByTime(500);
+      await press("d");
+      expect(answers.c).toHaveBeenCalledOnce();
+      show("a", "b");
+      await press("d");
+      expect(answers.b).toHaveBeenCalledOnce();
+      expect(answers.a).not.toHaveBeenCalled();
+      stop();
+    });
+
+    it("keeps a row picked while an answer is on its way", async () => {
+      const { answers, stop } = watchAnswers("a", "b", "c");
+      let settle = (_: AnswerOutcome) => {};
+      answers.a.mockImplementation(() => new Promise((resolve) => { settle = resolve; }));
+      const show = openQueue("a", "b", "c");
+      await press("d");
+      await press("k");
+      await act(async () => settle("sent"));
+      show("b", "c");
+      await press("d");
+      expect(answers.c).toHaveBeenCalledOnce();
+      expect(answers.b).not.toHaveBeenCalled();
+      stop();
+    });
+
+    it("follows its session when the list changes, and moves on by one after an answer", async () => {
+      mockStore.workspaces = ["a", "b", "c"].map((id) => ({ ...WORKBENCH, id, name: id }));
+      mockStore.activeId = "a";
+      mockStore.blockedSessionCount = 3;
+      setBlocked("a", "b", "c");
+      const { answers, stop } = watchAnswers("a", "b", "c");
+      const { rerender } = renderApp();
+      fireEvent.click(screen.getByRole("button", { name: "3 need you" }));
+      fireEvent.keyDown(document.body, { key: "j" });
+
+      setBlocked("b", "c");
+      rerender(<App />);
+      vi.advanceTimersByTime(500);
+      answers.b.mockImplementation(async () => {
+        setBlocked("c");
+        return "sent";
+      });
+      await act(async () => void fireEvent.keyDown(document.body, { key: "d" }));
+      expect(answers.b).toHaveBeenCalledWith("prompt-b", "2\r");
+      expect(answers.c).not.toHaveBeenCalled();
+
+      setBlocked("a", "c");
+      rerender(<App />);
+      await act(async () => void fireEvent.keyDown(document.body, { key: "d" }));
+      expect(answers.c).not.toHaveBeenCalled();
+      vi.advanceTimersByTime(500);
+      await act(async () => void fireEvent.keyDown(document.body, { key: "d" }));
+      expect(answers.c).toHaveBeenCalledWith("prompt-c", "2\r");
+      expect(answers.a).not.toHaveBeenCalled();
+      stop();
+    });
   });
 
   it("opens the Machines view from the command palette", () => {

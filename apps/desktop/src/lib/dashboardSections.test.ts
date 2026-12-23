@@ -85,6 +85,8 @@ describe("collectBlockedRows", () => {
   it("carries the host, live attention, and the waiting time since it was captured", () => {
     const ws = makeWorkspace({ id: "ws1", name: "Alpha", remoteHost: "prod" });
     const attention = {
+      id: "prompt-1",
+      complete: true,
       tool: "Bash",
       command: "pnpm test",
       options: ["Yes", "No"],
@@ -115,7 +117,7 @@ describe("collectBlockedRows", () => {
     const blocked = makeSession({
       sessionId: "s1",
       status: "blocked",
-      attention: { options: [], summary: "", capturedAt: 200_000 },
+      attention: { id: "prompt-1", complete: true, options: [], summary: "", capturedAt: 200_000 },
     });
     const layouts: Record<string, WorkspaceLayout> = { ws1: { root: leaf(blocked), activeSessionId: "s1" } };
 

@@ -7,6 +7,10 @@ export type AttentionQueueItem = {
   agentLabel?: string;
   sessionName: string;
   waitingMs: number;
+  /** The prompt on screen now. Absent when nobody has read it (see docs/architecture.md). */
+  promptId?: string;
+  /** Whether every part of that prompt was read. */
+  complete?: boolean;
   tool?: string;
   command?: string;
   summary: string;
@@ -48,6 +52,29 @@ export function nextIndex(current: number, length: number, delta: number): numbe
   if (length <= 0) return 0;
   const start = Number.isFinite(current) ? Math.trunc(current) : 0;
   return (((start + delta) % length) + length) % length;
+}
+
+export type AttentionSelection = Pick<AttentionQueueItem, "workspaceId" | "sessionId"> & { index: number };
+
+/** Follows the selected session as the queue changes. Once it leaves, the selection
+ * stays at its place in the list. */
+export function selectedAttentionIndex(items: readonly AttentionQueueItem[], selection: AttentionSelection | null): number {
+  if (!selection) return 0;
+  const index = items.findIndex((i) => i.workspaceId === selection.workspaceId && i.sessionId === selection.sessionId);
+  return index >= 0 ? index : Math.max(0, Math.min(selection.index, items.length - 1));
+}
+
+/** Selects the item at `index`. Returns `current` itself when nothing changes. */
+export function selectAttentionAt(
+  items: readonly AttentionQueueItem[],
+  index: number,
+  current: AttentionSelection | null,
+): AttentionSelection | null {
+  const item = items[index];
+  if (!item) return null;
+  const { workspaceId, sessionId } = item;
+  const unchanged = current?.workspaceId === workspaceId && current.sessionId === sessionId && current.index === index;
+  return unchanged ? current : { workspaceId, sessionId, index };
 }
 
 /** Longest-waiting first. Returns a new array; never mutates the caller's. */

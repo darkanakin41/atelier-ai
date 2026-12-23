@@ -5,6 +5,8 @@ import { FolderTree, GitBranch, GitCompare, Globe } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { parseError } from "@/lib/error";
 import { quotePathForShell } from "@/lib/terminalInput";
+import { pasteIntoSession } from "@/lib/sendToSession";
+import { focusActivePane } from "@/lib/paneFocusRegistry";
 import { startGitWatch, stopGitWatch } from "@/lib/gitWatch";
 import { readGitRepoInfo, readGitStatus, diffPathToFilePath, folderRelativeStatus } from "@/lib/gitRepoInfo";
 import {
@@ -23,7 +25,7 @@ import {
   type FileDiff,
 } from "@/lib/gitDiff";
 import { DiffPanel } from "@/components/organisms/DiffPanel";
-import { collectLeaves, findLeafByPtyId } from "@/lib/paneTree";
+import { collectLeaves, findInputTarget } from "@/lib/paneTree";
 import { FileExplorer } from "@/components/organisms/FileExplorer";
 import { GitPanel } from "@/components/organisms/GitPanel";
 import { ErrorBoundary } from "@/components/atoms/ErrorBoundary";
@@ -31,7 +33,7 @@ import { useRecentFiles } from "@/store/recentFiles";
 import { useWorkspaceFileIndex } from "@/store/workspaceFileIndex";
 import { useWorkspaceGitSummary } from "@/store/workspaceGitSummary";
 import { PreviewPaneBody } from "@/components/organisms/PreviewPaneBody";
-import { useWorkspaces, TERMINAL_PANE_KINDS } from "@/store/workspaces";
+import { useAgentTarget, useWorkspaces, TERMINAL_PANE_KINDS } from "@/store/workspaces";
 import { useSettings } from "@/store/settings";
 import {
   PANEL_WIDTH_DEFAULT,
@@ -516,29 +518,30 @@ export function WorkspacePanel({
   // the target pane through the same session-scoped window event Terminal.tsx
   // already listens for, since this component has no direct reference to
   // that pane's xterm instance.
-  const dispatchInsertText = (text: string) => {
+  const handleInsertIntoTerminal = (path: string) => {
     const state = useWorkspaces.getState();
-    const layout = state.layouts[workspaceId];
     // `activeSessionId` tracks whichever pane is focused, including a file or
     // log viewer with no PTY at all — `lastFocusedTerminalPane` is the store's
-    // own answer to "which pane would actually receive typed input" (grab
-    // mode uses it for the same reason), but it's in-memory only and isn't
-    // re-seeded for a terminal pane restored alongside a non-terminal active
+    // own answer to "which pane would actually receive typed input", but it's
+    // in-memory only and isn't re-seeded for a terminal pane restored alongside a non-terminal active
     // one — so a workspace just reopened with, say, a file pane focused
     // falls back to whichever terminal-kind leaf the layout still has.
-    const ptyId = state.lastFocusedTerminalPane[workspaceId];
-    const sessionId =
-      (ptyId && layout ? findLeafByPtyId({ [workspaceId]: layout }, ptyId)?.sessionId : undefined) ??
-      (layout?.root ? collectLeaves(layout.root).find((l) => TERMINAL_PANE_KINDS.has(l.session.kind))?.session.sessionId : undefined);
-    if (!sessionId) {
+    const target = findInputTarget(state.layouts[workspaceId], state.lastFocusedTerminalPane[workspaceId], (s) =>
+      TERMINAL_PANE_KINDS.has(s.kind),
+    );
+    if (!target) {
       toast.error("No terminal to insert into");
-      return false;
+      return;
     }
-    window.dispatchEvent(new CustomEvent(`insert-text:${sessionId}`, { detail: text }));
-    return true;
+    window.dispatchEvent(new CustomEvent(`insert-text:${target.sessionId}`, { detail: quotePathForShell(path) }));
   };
 
-  const handleInsertIntoTerminal = (path: string) => dispatchInsertText(quotePathForShell(path));
+  const agentTarget = useAgentTarget(workspaceId);
+  const sendReview = async (brief: string) => {
+    if (!agentTarget) return;
+    await pasteIntoSession(agentTarget, brief);
+    focusActivePane(agentTarget.sessionId);
+  };
 
   const changedFileCount = Object.keys(gitStatus ?? {}).length;
   const tabs = useMemo(
@@ -619,7 +622,8 @@ export function WorkspacePanel({
           hasStagedChanges={hasStagedChanges}
           onCommit={handleCommit}
           commitBoxKey={`${activeRoot}:${remoteHost ?? ""}`}
-          onSendReview={(brief) => dispatchInsertText(brief)}
+          onSendReview={sendReview}
+          reviewTarget={agentTarget?.label ?? null}
           reviewMode={reviewMode}
           onToggleReview={toggleReview}
         />

@@ -262,4 +262,71 @@ describe("formatGrabPayloadAsMarkdown", () => {
     expect(bulletLines).toHaveLength(2);
     expect(bulletLines.some((line) => line.includes("```"))).toBe(false);
   });
+
+  it("keeps every page-provided field on one line, without control characters", () => {
+    const dirty = "a\r\nb\x1b\x7f\x9bc";
+    const { target } = basePayload();
+    const clean = formatGrabPayloadAsMarkdown(basePayload());
+    const md = formatGrabPayloadAsMarkdown(
+      basePayload({
+        target: {
+          ...target,
+          selector: dirty,
+          accessibility: { role: dirty, accessibleName: dirty },
+          htmlSnippet: dirty,
+          nearbyText: [dirty, dirty],
+          reactComponentName: dirty,
+          reactSourceFile: dirty,
+        },
+        pageContext: { url: dirty, title: dirty },
+      }),
+    );
+    expect(md).not.toMatch(/[\x00-\x09\x0b-\x1f\x7f-\x9f]/);
+    expect(md.split("\n")).toHaveLength(clean.split("\n").length);
+    expect(md).toContain("Element: `a bc`");
+    expect(md).toContain("Page: a bc");
+    expect(md).toContain("Accessible name/role: a bc / a bc");
+  });
+
+  it("removes hidden characters from every page-provided field", () => {
+    const dirty = "a\u200b\u202e\u2028\u3164\ufe0f\ue000\u{e0041}b";
+    const { target } = basePayload();
+    const md = formatGrabPayloadAsMarkdown(
+      basePayload({
+        target: {
+          ...target,
+          selector: dirty,
+          accessibility: { role: dirty, accessibleName: dirty },
+          htmlSnippet: dirty,
+          nearbyText: [dirty],
+          reactComponentName: dirty,
+          reactSourceFile: dirty,
+        },
+        pageContext: { url: dirty, title: dirty },
+      }),
+    );
+    expect(md.split("\n").filter((line) => line.includes("ab"))).toEqual([
+      "Element: `ab`",
+      "Component: ab (ab)",
+      "Page: ab",
+      "Page title: ab",
+      "Accessible name/role: ab / ab",
+      "ab",
+      "- ab",
+    ]);
+    expect(md).not.toMatch(/[\u200b\u202e\u2028\u3164\ufe0f\ue000\u{e0041}]/u);
+  });
+
+  it("keeps page text in any script, and an ellipsis", () => {
+    const text = "Привет, 日本語 שלום déjà…";
+    const md = formatGrabPayloadAsMarkdown(basePayload({ target: { ...basePayload().target, nearbyText: [text] } }));
+    expect(md).toContain(`- ${text}`);
+  });
+
+  it("still splits a backtick run that hidden characters were hiding", () => {
+    const md = formatGrabPayloadAsMarkdown(
+      basePayload({ target: { ...basePayload().target, nearbyText: ["`\u2060`\u2060`"] } }),
+    );
+    expect(md).toContain("- `\u200b`\u200b`");
+  });
 });

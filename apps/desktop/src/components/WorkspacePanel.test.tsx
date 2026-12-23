@@ -3,6 +3,7 @@ import { screen, act, fireEvent, waitFor } from "@testing-library/react";
 import { renderWithTooltip as render } from "@/test/renderWithProviders";
 import { useSettings } from "@/store/settings";
 import React from "react";
+import type { WorkspaceLayout } from "@/lib/workspaceTypes";
 
 // DiffPanel's file/hunk lists are virtualized (@tanstack/react-virtual), which
 // renders nothing in jsdom's 0x0 layout — mock it to render every item, same
@@ -59,7 +60,8 @@ vi.mock("@tauri-apps/plugin-store", () => ({
   },
 }));
 
-vi.mock("@/store/workspaces", () => {
+vi.mock("@/store/workspaces", async () => {
+  const { findAgentTarget } = await import("@/lib/paneTree");
   const state = () => ({
     workspaces: mockWorkspaces.current,
     layouts: mockLayouts.current,
@@ -74,6 +76,8 @@ vi.mock("@/store/workspaces", () => {
       getState: state,
     }),
     TERMINAL_PANE_KINDS: new Set(["agent", "terminal", "script"]),
+    useAgentTarget: (id: string) =>
+      findAgentTarget(mockLayouts.current[id] as WorkspaceLayout | undefined, mockLastFocusedTerminalPane.current[id]),
   };
 });
 
@@ -379,6 +383,51 @@ describe("WorkspacePanel Files tab file open", () => {
     onInsertIntoTerminal("/home/user/project/src/App.tsx");
 
     expect(mockToastError).toHaveBeenCalledWith("No terminal to insert into");
+  });
+});
+
+describe("WorkspacePanel send review notes", () => {
+  const layoutWith = (...sessions: { sessionId: string; kind: string }[]) => ({
+    "ws-1": {
+      root: {
+        id: "split-1",
+        type: "split",
+        direction: "horizontal",
+        sizes: sessions.map(() => 1 / sessions.length),
+        children: sessions.map((session) => ({ id: `leaf-${session.sessionId}`, type: "leaf", session: { ...session, status: "done" } })),
+      },
+      activeSessionId: sessions[0].sessionId,
+    },
+  });
+  const ptyWrites = () => mockInvoke.mock.calls.filter(([cmd]) => cmd === "pty_write");
+
+  async function openDiff() {
+    mockReadGitDiff.mockResolvedValue([{ path: "src/a.rs", status: "M", hunks: [] }]);
+    renderPanel();
+    fireEvent.click(screen.getByRole("tab", { name: /^diff$/i }));
+    await screen.findByText("src/a.rs");
+  }
+
+  it("writes to the agent session, not the shell that was focused last", async () => {
+    mockLayouts.current = layoutWith({ sessionId: "sh", kind: "terminal" }, { sessionId: "ag", kind: "agent" });
+    mockLastFocusedTerminalPane.current = { "ws-1": "sh:0" };
+    await openDiff();
+
+    fireEvent.click(screen.getByRole("button", { name: "Send notes to #02" }));
+
+    expect(await screen.findByText("Sent to #02")).toBeInTheDocument();
+    expect(ptyWrites()).toHaveLength(1);
+    const { id, data } = ptyWrites()[0][1];
+    expect(id).toBe("ag:0");
+    expect(data).toContain("Review brief");
+    expect(data).not.toMatch(/[\r\n]/);
+  });
+
+  it("disables sending when the workspace only has a shell", async () => {
+    mockLayouts.current = layoutWith({ sessionId: "sh", kind: "terminal" });
+    mockLastFocusedTerminalPane.current = { "ws-1": "sh:0" };
+    await openDiff();
+    expect(screen.getByRole("button", { name: "No agent to send notes to" })).toBeDisabled();
   });
 });
 

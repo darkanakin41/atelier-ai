@@ -7,7 +7,7 @@ import { sortLiveSessions, type LiveSession } from "@/lib/liveSessions";
 
 const MANY: LiveSession[] = sortLiveSessions([
   ...SAMPLE_LIVE_SESSIONS,
-  makeLiveSession({ key: "schema-migrate", status: "blocked", sessionName: "schema-migrate", workspaceName: "db-v4", projectName: "cistern", attention: { tool: "Bash", command: "sqlx migrate run", options: [], summary: "s", capturedAt: 0 }, waitingMs: 65_000, turnMs: null }),
+  makeLiveSession({ key: "schema-migrate", status: "blocked", sessionName: "schema-migrate", workspaceName: "db-v4", projectName: "cistern", attention: { id: "prompt-1", complete: true, tool: "Bash", command: "sqlx migrate run", options: [], summary: "s", capturedAt: 0 }, waitingMs: 65_000, turnMs: null }),
   makeLiveSession({ key: "flaky-e2e", sessionName: "flaky-e2e", workspaceName: "ci", projectName: "foundry", machine: "forge", turnMs: 70_000 }),
   makeLiveSession({ key: "i18n-pass", sessionName: "i18n-pass", workspaceName: "web", projectName: "vigil", machine: "studio-mac", accountLabel: "personal", turnMs: 40_000 }),
   makeLiveSession({ key: "rust-bump", sessionName: "rust-bump", workspaceName: "deps", machine: "forge", turnMs: 12_000, background: ["shell"] }),

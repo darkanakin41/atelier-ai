@@ -9,7 +9,7 @@ vi.mock("@/store/settings", () => ({
   useSettings: { getState: mockGetState },
 }));
 
-const { revealWorkspacePanelTab } = await import("./workspacePanelTab");
+const { PANEL_REVEAL_EVENT, revealWorkspacePanelTab } = await import("./workspacePanelTab");
 
 beforeEach(() => {
   mockUpdateLayout.mockReset();
@@ -31,6 +31,14 @@ describe("revealWorkspacePanelTab", () => {
       panelCollapsedByWorkspace: { "ws-other": true, "ws-1": false },
       panelActiveTabByWorkspace: { "ws-other": "diff", "ws-1": "files" },
     });
+  });
+
+  it("announces the reveal, so a panel that doesn't fit can open as an overlay", () => {
+    const listener = vi.fn();
+    window.addEventListener(PANEL_REVEAL_EVENT, listener);
+    revealWorkspacePanelTab("ws-1", "files");
+    window.removeEventListener(PANEL_REVEAL_EVENT, listener);
+    expect(listener.mock.lastCall![0].detail).toEqual({ workspaceId: "ws-1" });
   });
 
   it("also scopes the panel's active root when a root is given", () => {

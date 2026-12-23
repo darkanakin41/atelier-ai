@@ -4,6 +4,8 @@ import {
   formatWaiting,
   matchesAttentionFilter,
   nextIndex,
+  selectAttentionAt,
+  selectedAttentionIndex,
   sortAttentionItems,
   type AttentionQueueItem,
 } from "./attentionQueue";
@@ -19,6 +21,43 @@ function item(overrides: Partial<AttentionQueueItem> = {}): AttentionQueueItem {
     ...overrides,
   };
 }
+
+describe("selectedAttentionIndex", () => {
+  const [a, b, c] = ["a", "b", "c"].map((sessionId) => item({ sessionId }));
+  const selectB = { workspaceId: "ws", sessionId: "b", index: 1 };
+
+  it("follows the selected session when the list changes", () => {
+    expect(selectedAttentionIndex([a, b, c], selectB)).toBe(1);
+    expect(selectedAttentionIndex([b, c], selectB)).toBe(0);
+    expect(selectedAttentionIndex([a, item({ workspaceId: "other", sessionId: "b" }), b], selectB)).toBe(2);
+  });
+
+  it("stays in place once the session has left, and inside the list", () => {
+    expect(selectedAttentionIndex([a, c], selectB)).toBe(1);
+    expect(selectedAttentionIndex([a], selectB)).toBe(0);
+    expect(selectedAttentionIndex([], selectB)).toBe(0);
+  });
+
+  it("starts at the top", () => {
+    expect(selectedAttentionIndex([a, b], null)).toBe(0);
+  });
+});
+
+describe("selectAttentionAt", () => {
+  const items = ["a", "b"].map((sessionId) => item({ sessionId }));
+
+  it("names the session at the index", () => {
+    expect(selectAttentionAt(items, 1, null)).toEqual({ workspaceId: "ws", sessionId: "b", index: 1 });
+    expect(selectAttentionAt([], 0, null)).toBeNull();
+  });
+
+  it("returns the same object only when nothing changes", () => {
+    const b = selectAttentionAt(items, 1, null);
+    expect(selectAttentionAt(items, 1, b)).toBe(b);
+    expect(selectAttentionAt([items[1]], 0, b)).toEqual({ ...b, index: 0 });
+    expect(selectAttentionAt([items[0], item({ workspaceId: "other", sessionId: "b" })], 1, b)).not.toBe(b);
+  });
+});
 
 describe("formatWaiting", () => {
   it("collapses anything under a minute", () => {

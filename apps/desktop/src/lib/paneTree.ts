@@ -1,3 +1,4 @@
+import { sessionLabel } from "@/lib/sessionLabel";
 import type { PaneNode, LeafNode, SplitNode, Session, SplitDirection, DropZone, WorkspaceLayout } from "@/lib/workspaceTypes";
 import { ptyIdFor } from "@/lib/workspaceTypes";
 import { equalSizes, removeSize, resizeAt } from "@/lib/paneSizes";
@@ -45,6 +46,37 @@ export function findLeafByPtyId(
     if (leaf) return { workspaceId, sessionId: leaf.session.sessionId };
   }
   return undefined;
+}
+
+export function findSessionByPtyId(layouts: Record<string, WorkspaceLayout>, ptyId: string): Session | undefined {
+  return Object.values(layouts)
+    .flatMap((layout) => collectLeaves(layout.root))
+    .find((l) => ptyIdFor(l.session) === ptyId)?.session;
+}
+
+// Where text for a pane goes when the user names none: the last-focused pane if
+// `accepts` allows it, else the first allowed one in the layout.
+export function findInputTarget(
+  layout: WorkspaceLayout | undefined,
+  lastFocusedPtyId: string | undefined,
+  accepts: (session: Session) => boolean,
+): Session | undefined {
+  const sessions = collectLeaves(layout?.root ?? null).map((l) => l.session).filter(accepts);
+  return sessions.find((s) => ptyIdFor(s) === lastFocusedPtyId) ?? sessions[0];
+}
+
+export type AgentTarget = Pick<Session, "sessionId" | "epoch"> & { label: string };
+
+// Text Atelier composes for an agent goes to a running agent, never to a shell pane.
+export function findAgentTarget(
+  layout: WorkspaceLayout | undefined,
+  lastFocusedPtyId: string | undefined,
+): AgentTarget | undefined {
+  const session = findInputTarget(layout, lastFocusedPtyId, (s) => s.kind === "agent" && s.status !== "exited");
+  if (!session) return undefined;
+  const { sessionId, epoch } = session;
+  const index = collectLeaves(layout?.root ?? null).findIndex((l) => l.session === session);
+  return { sessionId, epoch, label: sessionLabel(session, index) };
 }
 
 export function replaceSession(

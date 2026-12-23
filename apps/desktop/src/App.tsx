@@ -29,7 +29,7 @@ import { useSessionStats } from "@/store/sessionStats";
 import { WorkspacePaneLayer } from "@/components/organisms/WorkspacePaneLayer";
 import { computeDropZone } from "@/lib/dropZone";
 import { useConfirmedPaneClose } from "@/lib/useConfirmedPaneClose";
-import { revealWorkspacePanelTab } from "@/lib/workspacePanelTab";
+import { PANEL_REVEAL_EVENT, revealWorkspacePanelTab, type PanelRevealDetail } from "@/lib/workspacePanelTab";
 import { ErrorBoundary } from "@/components/atoms/ErrorBoundary";
 import { LoadingState } from "@/components/atoms/LoadingState";
 import { BootRecovery } from "@/components/organisms/BootRecovery";
@@ -68,11 +68,11 @@ import { buildAttentionQueueItems } from "@/lib/attentionQueueData";
 import { buildAttentionHandoffPrompt } from "@/lib/attentionHandoff";
 import { attentionKey, isSnoozeActive, DEFAULT_ATTENTION_SNOOZE_MINUTES, useAttentionSnooze } from "@/store/attentionSnooze";
 import { jumpAndFocusSession } from "@/lib/jumpAndFocusSession";
-import type { AttentionQueueItem } from "@/lib/attentionQueue";
+import { selectAttentionAt, selectedAttentionIndex, type AttentionQueueItem, type AttentionSelection } from "@/lib/attentionQueue";
 import { useWorkspaceGitSummary } from "@/store/workspaceGitSummary";
-import { readTerminalTranscript } from "@/lib/terminalBufferRegistry";
-import { sendToSession } from "@/lib/sendToSession";
-import { attentionApproval } from "@/lib/attentionApproval";
+import { answerPrompt, readTerminalTranscript } from "@/lib/terminalBufferRegistry";
+import type { AttentionAnswer } from "@/lib/attentionApproval";
+import { toastAnswerRefused } from "@/lib/toastAnswerRefused";
 import { withShortcut } from "@/lib/shortcuts";
 import { useTrayLifecycle } from "@/lib/useTrayLifecycle";
 import { useTraySync } from "@/lib/useTraySync";
@@ -228,7 +228,7 @@ function App() {
 
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [paletteInitialQuery, setPaletteInitialQuery] = useState<string | undefined>(undefined);
-  const [attentionIndex, setAttentionIndex] = useState(0);
+  const [attentionSelection, setAttentionSelection] = useState<AttentionSelection | null>(null);
   const [attentionClock, setAttentionClock] = useState(() => Date.now());
   const snoozedUntil = useAttentionSnooze((s) => s.snoozedUntil);
   const snoozedCapturedAt = useAttentionSnooze((s) => s.snoozedCapturedAt);
@@ -282,6 +282,11 @@ function App() {
     [allAttentionItems, snoozedAttentionKeys],
   );
   const snoozedAttentionCount = snoozedAttentionItems.length;
+  const attentionIndex = selectedAttentionIndex(attentionItems, attentionSelection);
+  const selectAttentionItem = useCallback(
+    (index: number) => setAttentionSelection((current) => selectAttentionAt(attentionItems, index, current)),
+    [attentionItems],
+  );
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [newWorkspaceOpen, setNewWorkspaceOpen] = useState(false);
   const [newWorkspaceContext, setNewWorkspaceContext] = useState<{ projectId?: string; host?: string }>({});
@@ -312,7 +317,7 @@ function App() {
   );
   const [layoutRowRef, layoutRowWidth] = useElementWidth<HTMLDivElement>();
   const [sidebarPeek, setSidebarPeek] = useState(false);
-  const [panelPeek, setPanelPeek] = useState(false);
+  const [panelPeekWorkspaceId, setPanelPeekWorkspaceId] = useState<string | undefined>(undefined);
   const responsive = resolveResponsiveLayout({
     containerWidth: layoutRowWidth,
     sidebarWidth: layout.sidebarWidth,
@@ -320,7 +325,7 @@ function App() {
     sidebarCollapsed: layout.sidebarCollapsed,
     panelCollapsed,
     sidebarPeek,
-    panelPeek,
+    panelPeek: !!activeId && panelPeekWorkspaceId === activeId,
   });
   const sidebarCollapsed = responsive.sidebarCollapsed;
   const panelHidden = responsive.panelMode === "hidden";
@@ -331,15 +336,26 @@ function App() {
     if (!responsive.narrow) setSidebarPeek(false);
   }, [responsive.narrow]);
   useEffect(() => {
-    if (responsive.panelFits) setPanelPeek(false);
-  }, [responsive.panelFits]);
-  useEffect(() => setPanelPeek(false), [activeId]);
+    if (panelFits) {
+      setPanelPeekWorkspaceId(undefined);
+      return;
+    }
+    const peek = (e: Event) => setPanelPeekWorkspaceId((e as CustomEvent<PanelRevealDetail>).detail.workspaceId);
+    window.addEventListener(PANEL_REVEAL_EVENT, peek);
+    return () => window.removeEventListener(PANEL_REVEAL_EVENT, peek);
+  }, [panelFits]);
+  // Keeps a peek requested for the workspace being switched to: a reveal can
+  // come just before its workspace opens.
+  useEffect(() => setPanelPeekWorkspaceId((id) => (id === activeId ? id : undefined)), [activeId]);
   const [fullscreenSessionId, setFullscreenSessionId] = useState<string | undefined>(undefined);
   const mainView = layout.mainView;
   useEffect(() => {
     if (mainView.kind !== "attention") return;
-    setAttentionIndex((index) => (index >= attentionItems.length ? Math.max(0, attentionItems.length - 1) : index));
-  }, [attentionItems.length, mainView.kind]);
+    // From `current`, not this render's index: the queue may have just selected another row.
+    setAttentionSelection((current) =>
+      selectAttentionAt(attentionItems, selectedAttentionIndex(attentionItems, current), current),
+    );
+  }, [attentionItems, mainView.kind]);
 
   useEffect(() => {
     if (mainView.kind !== "attention") return;
@@ -423,16 +439,18 @@ function App() {
     setMainView({ kind: "usage" });
   }, [setMainView]);
   const openAttentionQueue = useCallback(() => {
-    setAttentionIndex(0);
+    // A snooze can have run out since the last tick: start from the top of the new list.
+    setAttentionClock(Date.now());
+    setAttentionSelection(null);
     setMainView({ kind: "attention" });
   }, [setMainView]);
   const openAttentionQueueAt = useCallback(
     (workspaceId: string, sessionId: string) => {
       const index = attentionItems.findIndex((item) => item.workspaceId === workspaceId && item.sessionId === sessionId);
-      setAttentionIndex(Math.max(0, index));
+      selectAttentionItem(Math.max(0, index));
       setMainView({ kind: "attention" });
     },
-    [attentionItems, setMainView],
+    [attentionItems, selectAttentionItem, setMainView],
   );
   const [addingMachine, setAddingMachine] = useState(false);
   const openMachines = useCallback(() => {
@@ -477,29 +495,25 @@ function App() {
     addSession(item.workspaceId, undefined, buildAttentionHandoffPrompt(item));
     toast("Handed off to a new pane", { description: `${item.sessionName} · the brief is preloaded.` });
   }, [addSession, handleOpenWorkspace]);
-  const sendAttentionKeystroke = useCallback((item: AttentionQueueItem, keystroke: string) => {
-    let attempts = 0;
-    const trySend = () => {
-      const layout = useWorkspaces.getState().layouts[item.workspaceId];
-      const session = layout?.root
-        ? collectLeaves(layout.root).find((leaf) => leaf.session.sessionId === item.sessionId)?.session
-        : undefined;
-      if (!session || session.status !== "blocked") {
-        toast("Prompt already resolved", { description: "Nothing was sent to the pane." });
-        return;
-      }
-      sendToSession(session, keystroke)
-        .then(() => {
-          toast("Sent to the pane", { description: `${item.sessionName} · ${keystroke.trim() || "Enter"}` });
-          setAttentionIndex((index) => index + 1);
-        })
-        .catch(() => {
-          if (++attempts < 20) window.setTimeout(trySend, 100);
-          else toast.error("Couldn't reach the pane", { description: "Open the workspace and approve there." });
-        });
-    };
-    window.setTimeout(trySend, 100);
-  }, []);
+  const answerAttentionItem = useCallback(async (item: AttentionQueueItem, answer: AttentionAnswer) => {
+    const index = attentionItems.findIndex((i) => i.workspaceId === item.workspaceId && i.sessionId === item.sessionId);
+    const next = attentionItems[index + 1] ?? attentionItems[index - 1];
+    const outcome = item.promptId
+      ? await answerPrompt(item.sessionId, item.promptId, answer.keystroke)
+      : "unavailable";
+    if (outcome !== "sent") {
+      toastAnswerRefused(outcome);
+      return false;
+    }
+    toast("Sent to the pane", { description: `${item.sessionName} · ${answer.label}` });
+    // Only if it is still selected: the queue may have moved on by itself already.
+    setAttentionSelection((current) =>
+      next && current?.workspaceId === item.workspaceId && current.sessionId === item.sessionId
+        ? { workspaceId: next.workspaceId, sessionId: next.sessionId, index }
+        : current,
+    );
+    return true;
+  }, [attentionItems]);
   const snoozeAttentionItem = useCallback(
     (item: AttentionQueueItem, minutes = DEFAULT_ATTENTION_SNOOZE_MINUTES) => {
       snoozeAttention(item.workspaceId, item.sessionId, minutes, {
@@ -667,28 +681,34 @@ function App() {
   );
   const togglePanel = useCallback(() => {
     if (panelFits) setPanelCollapsed((c) => !c);
-    else setPanelPeek((p) => !p);
-  }, [panelFits, setPanelCollapsed]);
+    else setPanelPeekWorkspaceId((id) => (id === activeId ? undefined : activeId));
+  }, [panelFits, setPanelCollapsed, activeId]);
   const panelOverlayOpen = isWorkbenchSpace && isWorkspaceView && responsive.panelMode === "overlay";
   const panelOverlayRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (panelOverlayOpen) panelOverlayRef.current?.focus();
   }, [panelOverlayOpen]);
-  const closePanelOverlay = useCallback(() => setPanelPeek(false), []);
+  const closePanelOverlay = useCallback(() => setPanelPeekWorkspaceId(undefined), []);
   const handlePanelOverlayKeyDown = useCallback(
     (e: KeyboardEvent) => {
       if (e.key !== "Escape" || e.defaultPrevented) return;
-      setPanelPeek(false);
+      closePanelOverlay();
       focusActiveTerminalIfWorkspace(true);
     },
-    [focusActiveTerminalIfWorkspace],
+    [closePanelOverlay, focusActiveTerminalIfWorkspace],
   );
   const openPanelTab = useCallback(
     (tab: "diff" | "files") => {
       if (!activeId) return;
+      const shownTab = useSettings.getState().layout.panelActiveTabByWorkspace[activeId] ?? "files";
+      if (!panelHidden && shownTab === tab) {
+        togglePanel();
+        focusActiveTerminalIfWorkspace(true);
+        return;
+      }
       revealWorkspacePanelTab(activeId, tab);
     },
-    [activeId],
+    [activeId, panelHidden, togglePanel, focusActiveTerminalIfWorkspace],
   );
 
   const handleShortcut = useGlobalShortcuts({
@@ -988,7 +1008,7 @@ function App() {
                 <TooltipTrigger asChild>
                   <button
                     type="button"
-                    onClick={() => revealWorkspacePanelTab(activeId, "diff")}
+                    onClick={() => openPanelTab("diff")}
                     className="flex h-7 shrink-0 items-center gap-1.5 rounded-md border border-border px-2 font-mono text-xs text-muted-foreground transition-colors hover:bg-surface-2 hover:text-foreground focus-ring"
                   >
                     <GitCompare className="size-3.5" aria-hidden="true" />
@@ -1126,13 +1146,13 @@ function App() {
 
         <main id="main-content" tabIndex={-1} className="flex min-w-0 flex-1 flex-col overflow-hidden outline-none">
         <div className="relative flex flex-1 overflow-hidden">
-        <section
-          className="relative flex min-w-0 flex-1 flex-col overflow-hidden"
-          onPointerDown={panelOverlayOpen ? closePanelOverlay : undefined}
-        >
+        <section className="relative flex min-w-0 flex-1 flex-col overflow-hidden">
           {/* terminal area */}
           <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-          <div className="relative flex min-h-0 flex-1 overflow-hidden bg-background">
+          <div
+            className="relative flex min-h-0 flex-1 overflow-hidden bg-background"
+            onPointerDown={panelOverlayOpen ? closePanelOverlay : undefined}
+          >
             {!loaded ? (
               loadError ? (
                 <BootRecovery error={loadError} onRetry={() => void loadWorkspaces()} />
@@ -1221,21 +1241,11 @@ function App() {
                   <div className={MAIN_VIEW_OVERLAY_CLASSNAME}>
                     <AttentionQueue
                       items={attentionItems}
-                      selectedIndex={Math.min(attentionIndex, Math.max(0, attentionItems.length - 1))}
-                      onSelect={setAttentionIndex}
+                      selectedIndex={attentionIndex}
+                      onSelect={selectAttentionItem}
                       onOpen={openAttentionItem}
                       onReview={reviewAttentionItem}
-                      onApprove={sendAttentionKeystroke}
-                      onDeny={(item) => {
-                        const verdict = attentionApproval({
-                          tool: item.tool,
-                          command: item.command,
-                          options: item.options ?? [],
-                          summary: item.summary,
-                          detail: item.detail,
-                        });
-                        if (verdict?.kind === "deny") sendAttentionKeystroke(item, verdict.keystroke);
-                      }}
+                      onAnswer={answerAttentionItem}
                       onHandoff={handoffAttentionItem}
                       onSnooze={snoozeAttentionItem}
                       onReturn={returnAttentionItem}
@@ -1330,7 +1340,7 @@ function App() {
               sessionWorking={focusedSession?.status === "working"}
               workspaceName={activeWorkspace?.name}
               changes={gitSummary ? { files: gitSummary.files, added: gitSummary.added, removed: gitSummary.removed } : undefined}
-              onOpenChanges={activeId ? () => revealWorkspacePanelTab(activeId, "diff") : undefined}
+              onOpenChanges={activeId ? () => openPanelTab("diff") : undefined}
               cwd={focusedSession?.liveCwd}
               blockedCount={blockedSessionCount}
               onOpenAttention={openAttentionQueue}

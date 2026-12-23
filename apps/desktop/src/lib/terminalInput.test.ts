@@ -14,6 +14,8 @@ import {
   quotePathForShell,
   extractDroppedFilePath,
   stripControlChars,
+  toPastedLine,
+  toSingleLine,
 } from "./terminalInput";
 
 describe("terminalInput constants", () => {
@@ -188,6 +190,32 @@ describe("stripControlChars", () => {
 
   it("strips DEL (0x7f)", () => {
     expect(stripControlChars("a\x7fb")).toBe("ab");
+  });
+
+  it("strips C1 controls", () => {
+    expect(stripControlChars("a\x85\x9bb\u00a0c")).toBe("ab\u00a0c");
+  });
+});
+
+describe("toPastedLine", () => {
+  it("wraps one line in paste markers, and leaves none inside", () => {
+    expect(toPastedLine("one\ntwo\x1b[201~three")).toBe("\x1b[200~one twothree\x1b[201~");
+  });
+});
+
+describe("toSingleLine", () => {
+  it("joins lines with spaces, drops blank ones and strips controls", () => {
+    expect(toSingleLine("one\r\n\n  \ntwo\x1b\x9b\rthree")).toBe("one two three");
+  });
+
+  it("leaves no control character from a paste marker, whole or split", () => {
+    for (const marker of ["\x1b[201~", "\x1b[20\x1b[201~1~", "\x1b\x00[201~", "\x9b201~"]) {
+      expect(toSingleLine(`a${marker}b`)).not.toMatch(/[\x00-\x1f\x7f-\x9f]/);
+    }
+  });
+
+  it("turns tabs into spaces rather than joining words", () => {
+    expect(toSingleLine("a\tb")).toBe("a b");
   });
 });
 

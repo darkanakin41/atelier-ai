@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { screen, fireEvent } from "@testing-library/react";
 import { renderWithTooltip as render } from "@/test/renderWithProviders";
+import { PROJECTS_LANDMARK_LABEL } from "@/lib/projectsLandmark";
 import type { Workspace } from "@/store/workspaces";
 import type { LeafNode, Session } from "@/lib/workspaceTypes";
 
@@ -158,7 +159,7 @@ describe("Sidebar (collapsed)", () => {
 
   it("labels the aside landmark", () => {
     render(<Sidebar {...DEFAULT_PROPS} />);
-    expect(screen.getByRole("navigation", { name: "Projects" })).toBeInTheDocument();
+    expect(screen.getByRole("navigation", { name: PROJECTS_LANDMARK_LABEL })).toBeInTheDocument();
   });
 });
 
@@ -376,7 +377,7 @@ describe("Sidebar (expanded) empty state", () => {
     mockProjects = [];
     mockWorkspaces = [];
     render(<Sidebar {...EXPANDED_PROPS} />);
-    expect(screen.getByRole("navigation", { name: "Projects" })).toBeInTheDocument();
+    expect(screen.getByRole("navigation", { name: PROJECTS_LANDMARK_LABEL })).toBeInTheDocument();
   });
 });
 

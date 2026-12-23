@@ -18,7 +18,35 @@ export const FILE_DRAG_MIME = "application/x-atelier-file-path";
 // written into a live PTY — a newline would auto-submit as a command with no
 // Enter keypress, and a real filename never contains them.
 export function stripControlChars(text: string): string {
-  return text.replace(/[\x00-\x1f\x7f]/g, "");
+  return text.replace(/[\x00-\x1f\x7f-\x9f]/g, "");
+}
+
+// A pasted end marker would close xterm's bracketed paste early and let the
+// rest of the clipboard run as typed input.
+const BRACKETED_PASTE_MARKERS = /\x1b\[20[01]~/g;
+
+// Repeated so a marker split around another ("\x1b[20\x1b[201~1~") can't
+// reassemble after one pass.
+export function stripPasteMarkers(text: string): string {
+  let prev;
+  do {
+    prev = text;
+    text = text.replace(BRACKETED_PASTE_MARKERS, "");
+  } while (text !== prev);
+  return text;
+}
+
+export function toSingleLine(text: string): string {
+  return stripPasteMarkers(text)
+    .replace(/\t/g, " ")
+    .split(/\r\n?|\n/)
+    .map(stripControlChars)
+    .filter((line) => line.trim())
+    .join(" ");
+}
+
+export function toPastedLine(text: string): string {
+  return `\x1b[200~${toSingleLine(text)}\x1b[201~`;
 }
 
 // Dropped file paths are inserted live into a PTY (SessionPane) and can be

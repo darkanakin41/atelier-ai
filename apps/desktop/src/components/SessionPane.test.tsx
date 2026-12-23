@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, afterEach, beforeEach } from "vitest";
 import { useImperativeHandle } from "react";
-import { screen, fireEvent, waitFor } from "@testing-library/react";
+import { act, screen, fireEvent, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { save } from "@tauri-apps/plugin-dialog";
 import { renderWithTooltip as render } from "@/test/renderWithProviders";
@@ -9,7 +9,7 @@ import { Terminal } from "@/components/Terminal";
 import { CodeViewer } from "@/components/organisms/CodeViewer";
 import { SessionStatsChip } from "@/components/molecules/SessionStatsChip";
 import { quotePathForShell } from "@/lib/terminalInput";
-import { registerTerminalInput } from "@/lib/terminalBufferRegistry";
+import { registerPromptAnswer, type AnswerOutcome } from "@/lib/terminalBufferRegistry";
 import type { Session } from "@/store/workspaces";
 import type { SessionAttention } from "@/lib/workspaceTypes";
 import { useSessionStats } from "@/store/sessionStats";
@@ -57,6 +57,8 @@ vi.mock("@/components/Terminal", () => ({
     return null;
   }),
 }));
+const mockToast = vi.hoisted(() => Object.assign(vi.fn(), { warning: vi.fn(), error: vi.fn() }));
+vi.mock("sonner", () => ({ toast: mockToast }));
 const mockWriteText = vi.hoisted(() => vi.fn(() => Promise.resolve()));
 vi.mock("@tauri-apps/plugin-clipboard-manager", () => ({ writeText: mockWriteText }));
 vi.mock("@/components/organisms/CodeViewer", () => ({ CodeViewer: vi.fn(() => null) }));
@@ -138,6 +140,8 @@ describe("SessionPane status ring", () => {
 
 describe("SessionPane permission card", () => {
   const attention: SessionAttention = {
+    id: "prompt-1",
+    complete: true,
     tool: "Bash",
     command: "ls -la",
     options: ["Yes", "No"],
@@ -158,7 +162,7 @@ describe("SessionPane permission card", () => {
     expect(card).toHaveTextContent("Claude wants to run a Bash command");
     expect(card).toHaveTextContent("ls -la");
     expect(screen.getByRole("button", { name: "Focus terminal" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Copy command" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Copy prompt text" })).toBeInTheDocument();
   });
 
   it("does not render the card when the session is not blocked", () => {
@@ -173,7 +177,7 @@ describe("SessionPane permission card", () => {
 
   it("copies the command to the clipboard", async () => {
     render(<SessionPane {...baseProps} session={makeSession({ status: "blocked", attention })} />);
-    fireEvent.click(screen.getByRole("button", { name: "Copy command" }));
+    fireEvent.click(screen.getByRole("button", { name: "Copy prompt text" }));
     await waitFor(() => expect(mockWriteText).toHaveBeenCalledWith("ls -la"));
   });
 
@@ -183,23 +187,62 @@ describe("SessionPane permission card", () => {
     expect(mockFocus).toHaveBeenCalledOnce();
   });
 
-  it("hides the card for this session until the attention timestamp changes", () => {
+  it("keeps a dismissed card closed until the agent is no longer blocked", () => {
     const { rerender } = render(
       <SessionPane {...baseProps} session={makeSession({ status: "blocked", attention })} />,
     );
+    const show = (overrides: Partial<Session>) =>
+      rerender(<SessionPane {...baseProps} session={makeSession(overrides)} />);
+    const card = () => screen.queryByRole("region", { name: "Permission required" });
     fireEvent.click(screen.getByRole("button", { name: "Dismiss permission details" }));
-    expect(screen.queryByRole("region", { name: "Permission required" })).not.toBeInTheDocument();
+    expect(card()).not.toBeInTheDocument();
 
-    rerender(
-      <SessionPane
-        {...baseProps}
-        session={makeSession({ status: "blocked", attention: { ...attention, capturedAt: 5678 } })}
-      />,
-    );
-    expect(screen.getByRole("region", { name: "Permission required" })).toBeInTheDocument();
+    show({ status: "blocked", attention: { ...attention, id: "prompt-2", complete: false } });
+    expect(card()).not.toBeInTheDocument();
+    show({ status: "blocked", attention: undefined });
+    show({ status: "blocked", attention: { ...attention, id: "prompt-3" } });
+    expect(card()).not.toBeInTheDocument();
+
+    show({ status: "working" });
+    show({ status: "blocked", attention: { ...attention, id: "prompt-4" } });
+    expect(card()).toBeInTheDocument();
   });
 
-  it("hides Copy command when there is no command to copy", () => {
+  it("still shows that the agent is waiting while the card is dismissed", () => {
+    const { container } = render(
+      <SessionPane {...baseProps} session={makeSession({ status: "blocked", attention })} />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Dismiss permission details" }));
+    expect(container.querySelector('[data-status-ring="blocked"]')).toBeInTheDocument();
+    expect(screen.getByRole("group", { name: /, blocked$/ })).toBeInTheDocument();
+    expect(screen.getByRole("img", { name: "blocked" })).toBeInTheDocument();
+  });
+
+  it("never shrinks the card while the agent is blocked, and starts again after", () => {
+    let contentHeight = 120;
+    const height = vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockImplementation(() => contentHeight);
+    try {
+      const { rerender } = render(
+        <SessionPane {...baseProps} session={makeSession({ status: "blocked", attention })} />,
+      );
+      const show = (overrides: Partial<Session>) =>
+        rerender(<SessionPane {...baseProps} session={makeSession(overrides)} />);
+      const card = () => screen.getByRole("region", { name: "Permission required" });
+      expect(card().style.minHeight).toBe("120px");
+
+      contentHeight = 60;
+      show({ status: "blocked", attention: { ...attention, id: "prompt-2", complete: false } });
+      expect(card().style.minHeight).toBe("120px");
+
+      show({ status: "working" });
+      show({ status: "blocked", attention: { ...attention, id: "prompt-3" } });
+      expect(card().style.minHeight).toBe("60px");
+    } finally {
+      height.mockRestore();
+    }
+  });
+
+  it("hides Copy prompt text when there is no command to copy", () => {
     render(
       <SessionPane
         {...baseProps}
@@ -209,7 +252,7 @@ describe("SessionPane permission card", () => {
         })}
       />,
     );
-    expect(screen.queryByRole("button", { name: "Copy command" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Copy prompt text" })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Focus terminal" })).toBeInTheDocument();
   });
 
@@ -223,37 +266,222 @@ describe("SessionPane permission card", () => {
     expect(screen.getByRole("button", { name: /1\. Yes/ })).toHaveClass("bg-signal-amber/15");
   });
 
-  it("sends the clicked option number to the pane", () => {
-    const writer = vi.fn();
-    const unregister = registerTerminalInput("s1", writer);
+  describe("answer buttons", () => {
+    beforeEach(() => void vi.useFakeTimers({ toFake: ["performance"] }));
+    afterEach(() => void vi.useRealTimers());
+    const pane = (id = "prompt-1") => (
+      <SessionPane {...baseProps} session={makeSession({ status: "blocked", attention: { ...attention, id } })} />
+    );
+    const yes = () => screen.getByRole("button", { name: /1\. Yes/ });
+
+    it("answer only the prompt that has been up for 500 ms, and lose focus to the next", () => {
+      const answer = vi.fn(async (): Promise<AnswerOutcome> => "sent");
+      const unregister = registerPromptAnswer("s1", answer);
+      try {
+        const { rerender } = render(pane());
+        vi.advanceTimersByTime(500);
+        yes().focus();
+        fireEvent.click(yes());
+        rerender(pane("prompt-2"));
+        expect(yes()).not.toHaveFocus();
+        vi.advanceTimersByTime(499);
+        fireEvent.click(yes());
+        expect(answer.mock.calls).toEqual([["prompt-1", "1\r"]]);
+        vi.advanceTimersByTime(1);
+        fireEvent.click(screen.getByRole("button", { name: /2\. No/ }));
+        expect(answer).toHaveBeenLastCalledWith("prompt-2", "2\r");
+      } finally {
+        unregister();
+      }
+    });
+
+    it("say so when the prompt changed before the answer arrived", async () => {
+      const unregister = registerPromptAnswer("s1", async () => "changed");
+      try {
+        render(pane());
+        vi.advanceTimersByTime(500);
+        fireEvent.click(yes());
+        await waitFor(() => expect(mockToast.warning).toHaveBeenCalledWith("The prompt changed", expect.anything()));
+      } finally {
+        unregister();
+      }
+    });
+  });
+
+  it("offers no answer, by button or shortcut, for a prompt that was not fully read", async () => {
+    vi.useFakeTimers({ toFake: ["performance"] });
+    const answer = vi.fn(async (): Promise<AnswerOutcome> => "sent");
+    const unregister = registerPromptAnswer("s1", answer);
     try {
-      render(<SessionPane {...baseProps} session={makeSession({ status: "blocked", attention })} />);
-      fireEvent.click(screen.getByRole("button", { name: /2\. No/ }));
-      expect(writer).toHaveBeenCalledWith("2\r");
+      render(
+        <SessionPane
+          {...baseProps}
+          isActive
+          session={makeSession({ status: "blocked", attention: { ...attention, complete: false } })}
+        />,
+      );
+      expect(screen.getByText(/did not read all of this prompt/)).toBeInTheDocument();
+      expect(screen.queryByRole("group", { name: "Permission choices" })).not.toBeInTheDocument();
+      vi.advanceTimersByTime(500);
+      screen.getByRole("button", { name: "Focus terminal" }).focus();
+      await userEvent.keyboard("{Alt>}1{/Alt}");
+      expect(answer).not.toHaveBeenCalled();
     } finally {
       unregister();
+      vi.useRealTimers();
     }
   });
 
+  it("scrolls to the unread end of a long command instead of answering", async () => {
+    vi.useFakeTimers({ toFake: ["performance"] });
+    const answer = vi.fn(async (): Promise<AnswerOutcome> => "sent");
+    const unregister = registerPromptAnswer("s1", answer);
+    try {
+      render(<SessionPane {...baseProps} session={makeSession({ status: "blocked", attention })} />);
+      const text = screen.getByText("ls -la");
+      const box = text.parentElement!;
+      text.getBoundingClientRect = () => ({ top: 0, bottom: 300 }) as DOMRect;
+      box.getBoundingClientRect = () => ({ top: 0, bottom: 96, height: 96 }) as DOMRect;
+      box.scrollBy = vi.fn() as typeof box.scrollBy;
+
+      vi.advanceTimersByTime(500);
+      fireEvent.click(screen.getByRole("button", { name: /1\. Yes/ }));
+      expect(box.scrollBy).toHaveBeenCalled();
+      expect(answer).not.toHaveBeenCalled();
+    } finally {
+      unregister();
+      vi.useRealTimers();
+    }
+  });
+
+  it("hides the prompt of a pane that has not read its screen again", () => {
+    render(<SessionPane {...baseProps} session={makeSession({ status: "blocked", attention: { ...attention, stale: true } })} />);
+    expect(screen.queryByRole("region", { name: "Permission required" })).not.toBeInTheDocument();
+  });
+
   it("picks an option with Alt+1…3 in the active pane only", async () => {
-    const writer = vi.fn();
-    const unregister = registerTerminalInput("s1", writer);
+    vi.useFakeTimers({ toFake: ["performance"] });
+    const answer = vi.fn(async (): Promise<AnswerOutcome> => "sent");
+    const unregister = registerPromptAnswer("s1", answer);
     try {
       const { rerender } = render(
         <SessionPane {...baseProps} session={makeSession({ status: "blocked", attention })} />,
       );
       await userEvent.keyboard("{Alt>}1{/Alt}");
-      expect(writer).not.toHaveBeenCalled();
+      expect(answer).not.toHaveBeenCalled();
 
       rerender(
         <SessionPane {...baseProps} isActive session={makeSession({ status: "blocked", attention })} />,
       );
+      vi.advanceTimersByTime(500);
       screen.getByRole("button", { name: "Focus terminal" }).focus();
       await userEvent.keyboard("{Alt>}2{/Alt}");
-      expect(writer).toHaveBeenCalledWith("2\r");
+      expect(answer).toHaveBeenCalledWith("prompt-1", "2\r");
     } finally {
       unregister();
+      vi.useRealTimers();
     }
+  });
+
+  describe("Alt+1…3 with the terminal focused", () => {
+    const answer = vi.fn(async (): Promise<AnswerOutcome> => "sent");
+    let unregister: () => void;
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ["performance"] });
+      answer.mockClear();
+      unregister = registerPromptAnswer("s1", answer);
+    });
+    afterEach(() => {
+      unregister();
+      vi.useRealTimers();
+    });
+
+    const pressInTerminal = (init: KeyboardEventInit = {}) =>
+      vi.mocked(Terminal).mock.lastCall![0].onShortcut!(
+        new KeyboardEvent("keydown", { altKey: true, code: "Digit2", key: "2", ...init }),
+      );
+
+    it("answers the prompt and claims the key", () => {
+      render(<SessionPane {...baseProps} isActive session={makeSession({ status: "blocked", attention })} />);
+      vi.advanceTimersByTime(500);
+      expect(pressInTerminal()).toBe(true);
+      expect(answer.mock.calls).toEqual([["prompt-1", "2\r"]]);
+    });
+
+    it("claims but ignores the keys until a prompt has been up for 500 ms", async () => {
+      const { rerender } = render(
+        <SessionPane {...baseProps} isActive session={makeSession({ status: "blocked", attention })} />,
+      );
+      expect(pressInTerminal()).toBe(true);
+      vi.advanceTimersByTime(499);
+      expect(pressInTerminal()).toBe(true);
+      expect(answer).not.toHaveBeenCalled();
+      vi.advanceTimersByTime(1);
+      await act(async () => void pressInTerminal());
+      expect(answer.mock.calls).toEqual([["prompt-1", "2\r"]]);
+
+      const next = { ...attention, id: "prompt-2" };
+      rerender(<SessionPane {...baseProps} isActive session={makeSession({ status: "blocked", attention: next })} />);
+      expect(pressInTerminal()).toBe(true);
+      expect(answer).toHaveBeenCalledTimes(1);
+
+      vi.advanceTimersByTime(400);
+      rerender(
+        <SessionPane {...baseProps} isActive session={makeSession({ status: "blocked", attention: { ...next } })} />,
+      );
+      vi.advanceTimersByTime(100);
+      await act(async () => void pressInTerminal());
+      expect(answer).toHaveBeenLastCalledWith("prompt-2", "2\r");
+    });
+
+    it("leaves a held key to the program until a prompt shows", () => {
+      const { rerender } = render(<SessionPane {...baseProps} isActive session={makeSession({ status: "working" })} />);
+      expect(pressInTerminal()).toBe(false);
+      expect(pressInTerminal({ repeat: true })).toBe(false);
+      rerender(<SessionPane {...baseProps} isActive session={makeSession({ status: "blocked", attention })} />);
+      expect(pressInTerminal({ repeat: true })).toBe(true);
+      expect(answer).not.toHaveBeenCalled();
+    });
+
+    it("leaves the key to the program only when no prompt is showing", () => {
+      const { rerender } = render(
+        <SessionPane {...baseProps} isActive session={makeSession({ status: "working", attention })} />,
+      );
+      expect(pressInTerminal()).toBe(false);
+      rerender(<SessionPane {...baseProps} isActive session={makeSession({ status: "blocked", attention })} />);
+      vi.advanceTimersByTime(500);
+      expect(pressInTerminal({ code: "Digit3", key: "3" })).toBe(true);
+      expect(answer).not.toHaveBeenCalled();
+    });
+
+    it("never answers a prompt that was not fully read", () => {
+      const partial = { ...attention, complete: false };
+      render(<SessionPane {...baseProps} isActive session={makeSession({ status: "blocked", attention: partial })} />);
+      vi.advanceTimersByTime(500);
+      expect(pressInTerminal()).toBe(true);
+      expect(answer).not.toHaveBeenCalled();
+    });
+
+    it("claims a held key's repeats without answering again", () => {
+      render(<SessionPane {...baseProps} isActive session={makeSession({ status: "blocked", attention })} />);
+      vi.advanceTimersByTime(500);
+      expect(pressInTerminal({ repeat: true })).toBe(true);
+      expect(answer).not.toHaveBeenCalled();
+    });
+
+    it("lets an app shortcut remapped onto the same keys win", () => {
+      render(
+        <SessionPane
+          {...baseProps}
+          onShortcut={() => true}
+          isActive
+          session={makeSession({ status: "blocked", attention })}
+        />,
+      );
+      vi.advanceTimersByTime(500);
+      expect(pressInTerminal()).toBe(true);
+      expect(answer).not.toHaveBeenCalled();
+    });
   });
 });
 

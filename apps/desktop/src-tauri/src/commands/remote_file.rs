@@ -1,6 +1,7 @@
 use crate::commands::ssh::{check_ssh_output, shell_quote, ssh_exec};
 use crate::AppError;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 /// Resolve a $HOME-relative path from its components, optionally appending a
 /// trailing filename. Callers whose last component *is* the filename pass
@@ -21,6 +22,42 @@ pub fn resolve_remote(components: &[&str], filename: Option<&str>) -> String {
         Some(f) => format!("~/{joined}/{f}"),
         None => format!("~/{joined}"),
     }
+}
+
+/// Write `body` to a temp file beside the target, then rename it over the
+/// target, so a failed write never leaves a truncated file. Keeps the target's
+/// mode. A symlink is resolved so the file it points to is replaced, not the link.
+pub fn write_local_file(path: &Path, body: &str) -> Result<(), AppError> {
+    static COUNTER: AtomicU64 = AtomicU64::new(0);
+    let target = if path.is_symlink() { std::fs::canonicalize(path)? } else { path.to_path_buf() };
+    let dir = target.parent().ok_or_else(|| AppError::io("The file has no parent folder"))?;
+    std::fs::create_dir_all(dir)?;
+    // A rename would replace a read-only file, so open it for writing to be refused.
+    let permissions = match std::fs::OpenOptions::new().write(true).open(&target) {
+        Ok(file) => Some(file.metadata()?.permissions()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+        Err(e) => return Err(AppError::io(format!("Couldn't write {}: {e}", target.display()))),
+    };
+    let temp = dir.join(format!(
+        ".atelier-write.{}.{}",
+        std::process::id(),
+        COUNTER.fetch_add(1, Ordering::Relaxed)
+    ));
+    let written = write_new_file(&temp, permissions, body).and_then(|()| std::fs::rename(&temp, &target));
+    if written.is_err() {
+        let _ = std::fs::remove_file(&temp);
+    }
+    written.map_err(|e| AppError::io(format!("Couldn't write {}: {e}", target.display())))
+}
+
+fn write_new_file(path: &Path, permissions: Option<std::fs::Permissions>, body: &str) -> std::io::Result<()> {
+    use std::io::Write;
+    let mut file = std::fs::File::create(path)?;
+    if let Some(permissions) = permissions {
+        file.set_permissions(permissions)?;
+    }
+    file.write_all(body.as_bytes())?;
+    file.sync_all()
 }
 
 /// Decodes stdin into a temp file beside the target, then renames it over the
@@ -133,6 +170,54 @@ mod tests {
             assert_eq!(std::fs::read_to_string(&file).unwrap(), "{\"new\":true}");
             assert_eq!(std::fs::metadata(&file).unwrap().permissions().mode() & 0o777, 0o640);
             assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
+        }
+
+        #[test]
+        fn a_local_write_keeps_the_mode_and_leaves_no_temp_file() {
+            let dir = scratch("local-mode");
+            let file = dir.join("settings.json");
+            std::fs::write(&file, "old").unwrap();
+            std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o640)).unwrap();
+            write_local_file(&file, "new").unwrap();
+            assert_eq!(std::fs::read_to_string(&file).unwrap(), "new");
+            assert_eq!(std::fs::metadata(&file).unwrap().permissions().mode() & 0o777, 0o640);
+            assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
+        }
+
+        #[test]
+        fn a_local_write_goes_through_a_relative_symlink() {
+            let dir = scratch("local-link");
+            std::fs::create_dir(dir.join("dotfiles")).unwrap();
+            let target = dir.join("dotfiles/real.json");
+            let link = dir.join("settings.json");
+            std::fs::write(&target, "old").unwrap();
+            symlink("dotfiles/real.json", &link).unwrap();
+            write_local_file(&link, "new").unwrap();
+            assert!(link.is_symlink());
+            assert_eq!(std::fs::read_to_string(&target).unwrap(), "new");
+            assert_eq!(std::fs::read_dir(dir.join("dotfiles")).unwrap().count(), 1);
+        }
+
+        #[test]
+        fn a_local_write_replaces_the_file_instead_of_truncating_it() {
+            let dir = scratch("local-rename");
+            let file = dir.join("settings.json");
+            std::fs::write(&file, "old").unwrap();
+            let mut before = std::fs::File::open(&file).unwrap();
+            write_local_file(&file, "new").unwrap();
+            let mut text = String::new();
+            std::io::Read::read_to_string(&mut before, &mut text).unwrap();
+            assert_eq!(text, "old");
+        }
+
+        #[test]
+        fn a_local_write_refuses_a_read_only_file() {
+            let dir = scratch("local-readonly");
+            let file = dir.join("settings.json");
+            std::fs::write(&file, "old").unwrap();
+            std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o444)).unwrap();
+            assert!(write_local_file(&file, "new").is_err());
+            assert_eq!(std::fs::read_to_string(&file).unwrap(), "old");
         }
 
         #[test]

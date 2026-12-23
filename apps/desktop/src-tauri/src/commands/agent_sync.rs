@@ -1,7 +1,7 @@
 use crate::commands::agents::{hide_window, INSTALL_DIRS};
 use crate::commands::claude_config_dir::{local_config_home, profile_dir, remote_config_home};
 use crate::commands::id_validation::is_safe_id;
-use crate::commands::remote_file::write_remote_file;
+use crate::commands::remote_file::{write_local_file, write_remote_file};
 use crate::commands::ssh::{
     ensure_registered_host, shell_quote, ssh_exec_batch, ssh_run, HostCheck, SSH_CONNECT_TIMEOUT_SECS,
 };
@@ -363,17 +363,23 @@ pub(crate) fn set_auto_updater_disabled(settings: &mut Value, disabled: bool) ->
     true
 }
 
-/// The new file body, or `None` when nothing changes. A file that isn't a
-/// JSON object is left alone rather than replaced.
-fn edited_settings(text: &str, disabled: bool) -> Result<Option<String>, AppError> {
-    let mut settings = if text.trim().is_empty() {
-        Value::Object(Map::new())
-    } else {
-        serde_json::from_str(text).map_err(|e| AppError::parse(format!("settings.json is not valid JSON: {e}")))?
-    };
-    if !settings.is_object() {
-        return Err(AppError::parse("settings.json is not a JSON object"));
+/// An empty file counts as an empty object. Anything else that isn't a JSON
+/// object is an error, so a caller never replaces a file it can't read back.
+pub(crate) fn parse_settings(name: &str, text: &str) -> Result<Value, AppError> {
+    if text.trim().is_empty() {
+        return Ok(Value::Object(Map::new()));
     }
+    let settings: Value =
+        serde_json::from_str(text).map_err(|e| AppError::parse(format!("{name} is not valid JSON: {e}")))?;
+    if !settings.is_object() {
+        return Err(AppError::parse(format!("{name} is not a JSON object")));
+    }
+    Ok(settings)
+}
+
+/// The new file body, or `None` when nothing changes.
+fn edited_settings(text: &str, disabled: bool) -> Result<Option<String>, AppError> {
+    let mut settings = parse_settings("settings.json", text)?;
     if !set_auto_updater_disabled(&mut settings, disabled) {
         return Ok(None);
     }
@@ -387,6 +393,10 @@ pub(crate) fn read_if_exists(path: &Path) -> std::io::Result<String> {
         Err(e) if e.kind() == ErrorKind::NotFound => Ok(String::new()),
         other => other,
     }
+}
+
+pub(crate) fn read_settings(path: &Path) -> Result<String, AppError> {
+    read_if_exists(path).map_err(|e| AppError::io(format!("Couldn't read {}: {e}", path.display())))
 }
 
 /// A local account folder from the webview. On Windows only a drive path
@@ -438,15 +448,35 @@ fn local_settings_path(config_dir: Option<&str>) -> Result<PathBuf, AppError> {
 
 fn set_local_auto_updater(config_dir: Option<&str>, disabled: bool) -> Result<bool, AppError> {
     let path = local_settings_path(config_dir)?;
-    let text = read_if_exists(&path).map_err(|e| AppError::io(format!("Couldn't read {}: {e}", path.display())))?;
+    let text = read_settings(&path)?;
     let Some(body) = edited_settings(&text, disabled)? else { return Ok(false) };
-    std::fs::write(&path, body)?;
+    write_local_file(&path, &body)?;
     Ok(true)
 }
 
 /// Prints nothing for a missing file, and fails for a file `cat` can't read.
 pub(crate) fn remote_read_command(path: &str) -> String {
     format!("[ -e {path} ] || exit 0; cat {path}")
+}
+
+pub(crate) fn read_remote_file(host: &str, path: &str) -> Result<Vec<u8>, AppError> {
+    ssh_run(host, &remote_read_command(path))
+}
+
+/// Writes back what `edit` returns, or nothing for `None`. Returns whether it
+/// wrote. Refuses text that is not UTF-8: writing it back would corrupt it.
+pub(crate) fn edit_remote_settings(
+    host: &str,
+    path: &str,
+    read: impl FnOnce(&str, &str) -> Result<Vec<u8>, AppError>,
+    edit: impl FnOnce(&str) -> Result<Option<String>, AppError>,
+    write: impl FnOnce(&str, &str, &str) -> Result<(), AppError>,
+) -> Result<bool, AppError> {
+    let text = String::from_utf8(read(host, path)?)
+        .map_err(|e| AppError::parse(format!("{path} on {host} is not valid UTF-8: {e}")))?;
+    let Some(body) = edit(&text)? else { return Ok(false) };
+    write(host, path, &body)?;
+    Ok(true)
 }
 
 /// Checks every input of `run_agent_sync_step` before it runs anything and
@@ -511,10 +541,13 @@ pub async fn set_claude_auto_updater(
         None => set_local_auto_updater(config_dir.as_deref(), disabled),
         Some(host) => {
             let path = format!("{}/settings.json", remote_config_home(config_dir.as_deref()));
-            let text = String::from_utf8_lossy(&ssh_run(&host, &remote_read_command(&path))?).into_owned();
-            let Some(body) = edited_settings(&text, disabled)? else { return Ok(false) };
-            write_remote_file(&host, &path, &body)?;
-            Ok(true)
+            edit_remote_settings(
+                &host,
+                &path,
+                read_remote_file,
+                |text| edited_settings(text, disabled),
+                write_remote_file,
+            )
         }
     })
     .await
@@ -990,6 +1023,59 @@ mod tests {
             remote_read_command("'/w'/settings.json"),
             "[ -e '/w'/settings.json ] || exit 0; cat '/w'/settings.json"
         );
+    }
+
+    fn disable_remotely(read: Result<&[u8], AppError>) -> (Result<bool, AppError>, Option<String>) {
+        let mut written = None;
+        let result = edit_remote_settings(
+            "box",
+            "~/.claude/settings.json",
+            |_, _| read.map(<[u8]>::to_vec),
+            |text| edited_settings(text, true),
+            |host, path, body| {
+                assert_eq!((host, path), ("box", "~/.claude/settings.json"));
+                written = Some(body.to_string());
+                Ok(())
+            },
+        );
+        (result, written)
+    }
+
+    #[test]
+    fn a_remote_settings_file_that_cannot_be_read_back_is_never_written() {
+        for (read, code) in [
+            (Ok(&b"{\"model\":\"\xff\"}"[..]), "parse_error"),
+            (Ok(&b"{\"model\":"[..]), "parse_error"),
+            (Err(AppError::ssh("connection lost")), "ssh_error"),
+        ] {
+            let (result, written) = disable_remotely(read);
+            assert_eq!(result.unwrap_err().code, code);
+            assert_eq!(written, None);
+        }
+    }
+
+    #[test]
+    fn a_valid_remote_settings_file_is_written_only_when_it_changes() {
+        let (changed, written) = disable_remotely(Ok(b"{\"model\":\"opus\"}"));
+        assert!(changed.unwrap());
+        let written: Value = serde_json::from_str(&written.unwrap()).unwrap();
+        assert_eq!(written, json!({ "model": "opus", "env": { "DISABLE_AUTOUPDATER": "1" } }));
+
+        let (changed, written) = disable_remotely(Ok(b"{\"env\":{\"DISABLE_AUTOUPDATER\":\"1\"}}"));
+        assert!(!changed.unwrap());
+        assert_eq!(written, None);
+    }
+
+    #[test]
+    fn a_failed_remote_write_is_reported() {
+        let result = edit_remote_settings(
+            "box",
+            "p",
+            |_, _| Ok(Vec::new()),
+            |_| Ok(Some("{}".into())),
+            |_, _, _| Err(AppError::ssh("connection lost")),
+        );
+        assert_eq!(result.unwrap_err().code, "ssh_error");
     }
 
     fn refuse_every_host(host: Option<&str>) -> Result<(), String> {

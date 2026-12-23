@@ -471,29 +471,37 @@ describe("remotePathArg", () => {
 });
 
 describe("remoteEnvExports", () => {
-  it("returns an empty string for undefined or empty env", () => {
-    expect(remoteEnvExports(undefined)).toBe("");
-    expect(remoteEnvExports({})).toBe("");
+  const TERMINAL = "export COLORTERM='truecolor'; export TERM_PROGRAM='atelier'; ";
+
+  it("lets the user's own terminal variables win", () => {
+    expect(remoteEnvExports({ COLORTERM: "24bit" })).toBe(
+      "export COLORTERM='24bit'; export TERM_PROGRAM='atelier'; ",
+    );
+  });
+
+  it("exports only the terminal variables for undefined or empty env", () => {
+    expect(remoteEnvExports(undefined)).toBe(TERMINAL);
+    expect(remoteEnvExports({})).toBe(TERMINAL);
   });
 
   it("builds one export statement per var, single-quoted", () => {
-    expect(remoteEnvExports({ FOO: "bar" })).toBe("export FOO='bar'; ");
+    expect(remoteEnvExports({ FOO: "bar" })).toBe(TERMINAL + "export FOO='bar'; ");
   });
 
   it("escapes single quotes in the value", () => {
-    expect(remoteEnvExports({ FOO: "it's" })).toBe("export FOO='it'\\''s'; ");
+    expect(remoteEnvExports({ FOO: "it's" })).toBe(TERMINAL + "export FOO='it'\\''s'; ");
   });
 
   it("preserves insertion order across multiple vars", () => {
-    expect(remoteEnvExports({ A: "1", B: "2" })).toBe("export A='1'; export B='2'; ");
+    expect(remoteEnvExports({ A: "1", B: "2" })).toBe(TERMINAL + "export A='1'; export B='2'; ");
   });
 
   it("drops a key that isn't a valid shell identifier", () => {
-    expect(remoteEnvExports({ "FOO BAR": "x", "1FOO": "x", "FOO;rm": "x" })).toBe("");
+    expect(remoteEnvExports({ "FOO BAR": "x", "1FOO": "x", "FOO;rm": "x" })).toBe(TERMINAL);
   });
 
   it("allows underscores and leading underscore in keys", () => {
-    expect(remoteEnvExports({ _FOO_BAR: "x" })).toBe("export _FOO_BAR='x'; ");
+    expect(remoteEnvExports({ _FOO_BAR: "x" })).toBe(TERMINAL + "export _FOO_BAR='x'; ");
   });
 });
 

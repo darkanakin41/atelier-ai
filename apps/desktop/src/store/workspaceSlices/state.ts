@@ -13,7 +13,7 @@ import { collectLeaves, pruneKind, findLeaf } from "@/lib/paneTree";
 export type StepResizeFn = (workspaceId: string, sessionId: string, axis: SplitDirection, direction: 1 | -1) => void;
 
 // Session kinds that own a live PTY a user can type into — the candidates for
-// "last-focused terminal pane" routing (grab-mode Attach, #205). "preview"
+// "last-focused terminal pane" routing (Insert into terminal). "preview"
 // and "file" have no PTY at all; "log" has one but is read-only (no input is
 // ever forwarded to it, see workspaceTypes.ts's Session.logCommand), so it's
 // excluded too even though it's process-backed.

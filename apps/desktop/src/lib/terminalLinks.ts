@@ -139,6 +139,23 @@ function isSafeUrl(url: string): boolean {
   }
 }
 
+// Where an OSC 8 link really goes, in a form safe to show: the parser turns
+// lookalike hosts into punycode and escapes direction overrides, and credentials
+// (`https://github.com@evil.com`) are dropped because they can pose as the host.
+export function embeddedLinkTarget(uri: string): string {
+  const url = new URL(uri);
+  url.username = "";
+  url.password = "";
+  return url.href;
+}
+
+/** The address a link goes to, cut after its host so that a view can shorten only the rest. */
+export function splitLinkTarget(uri: string): { host: string; rest: string } {
+  const target = embeddedLinkTarget(uri);
+  const host = new URL(target).origin;
+  return { host, rest: target.slice(host.length) };
+}
+
 export function computeTerminalLinks(
   anchorIndex: number,
   cols: number,

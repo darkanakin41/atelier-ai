@@ -287,7 +287,7 @@ describe("Terminal web font race", () => {
   });
 
   it("re-checks pane size once the web font finishes loading", async () => {
-    h.termCols = 40;
+    h.termCols = 20;
     const { queryByText } = render(<Terminal {...baseProps} />);
     expect(queryByText(/too small to render/i)).toBeInTheDocument();
 
@@ -396,63 +396,71 @@ describe("Terminal connecting placeholder + onExit contract", () => {
   });
 });
 
-describe("Terminal pane-too-small watermark", () => {
-  it("does not show the watermark at a normal pane size", () => {
-    const { queryByText } = render(<Terminal {...baseProps} />);
-    expect(queryByText(/too small to render/i)).not.toBeInTheDocument();
+describe("Terminal small pane label and cover", () => {
+  const cover = () => screen.queryByText(/too small to render/i);
+  const label = () => screen.queryByText(/^\d+×\d+$/);
+
+  it.each([
+    [60, 20, null, false],
+    [59, 20, "59×20", false],
+    [60, 19, "60×19", false],
+    [30, 8, "30×8", false],
+    [29, 20, null, true],
+    [80, 7, null, true],
+  ])("at %i×%i shows the label %s and the cover: %s", (cols, rows, text, covered) => {
+    h.termCols = cols;
+    h.termRows = rows;
+    render(<Terminal {...baseProps} />);
+    expect(label()?.textContent ?? null).toBe(text);
+    expect(cover() !== null).toBe(covered);
   });
 
-  it("shows the watermark when the grid is narrower than the column minimum", () => {
-    h.termCols = 40;
-    const { queryByText } = render(<Terminal {...baseProps} />);
-    expect(queryByText(/too small to render/i)).toBeInTheDocument();
-  });
-
-  it("shows the watermark when the grid is shorter than the row minimum", () => {
-    h.termRows = 10;
-    const { queryByText } = render(<Terminal {...baseProps} />);
-    expect(queryByText(/too small to render/i)).toBeInTheDocument();
-  });
-
-  it("re-checks on resize-driven fit and clears once the pane grows back", () => {
+  it("follows a resize and clears once the pane grows back", () => {
     vi.useFakeTimers();
     try {
-      h.termCols = 40;
-      const { queryByText } = render(<Terminal {...baseProps} />);
-      expect(queryByText(/too small to render/i)).toBeInTheDocument();
+      h.termCols = 20;
+      render(<Terminal {...baseProps} />);
+      expect(cover()).toBeInTheDocument();
 
-      h.xtermInstance!.cols = 80;
-      act(() => { h.resizeCallback!(); });
-      act(() => { vi.advanceTimersByTime(32); });
-      expect(queryByText(/too small to render/i)).not.toBeInTheDocument();
+      const resizeTo = (cols: number) => {
+        h.xtermInstance!.cols = cols;
+        act(() => { h.resizeCallback!(); });
+        act(() => { vi.advanceTimersByTime(32); });
+      };
+      resizeTo(40);
+      expect(cover()).not.toBeInTheDocument();
+      expect(label()).toHaveTextContent("40×24");
+      resizeTo(80);
+      expect(label()).not.toBeInTheDocument();
     } finally {
       vi.useRealTimers();
     }
   });
 
-  it("does not show the watermark exactly at the minimum thresholds (strict less-than)", () => {
-    h.termCols = 60;
-    h.termRows = 20;
-    const { queryByText } = render(<Terminal {...baseProps} />);
-    expect(queryByText(/too small to render/i)).not.toBeInTheDocument();
-  });
-
-  it("does not show the watermark for log/script panes even at a tiny grid size", () => {
+  it("shows neither for log/script panes even at a tiny grid size", () => {
     h.termCols = 20;
     h.termRows = 5;
-    const log = render(<Terminal {...baseProps} kind="log" />);
-    expect(log.queryByText(/too small to render/i)).not.toBeInTheDocument();
-    log.unmount();
-
-    const script = render(<Terminal {...baseProps} kind="script" />);
-    expect(script.queryByText(/too small to render/i)).not.toBeInTheDocument();
+    for (const kind of ["log", "script"] as const) {
+      const { unmount } = render(<Terminal {...baseProps} kind={kind} />);
+      expect(cover()).not.toBeInTheDocument();
+      expect(label()).not.toBeInTheDocument();
+      unmount();
+    }
   });
 
-  it("suppresses the watermark while the remote connecting placeholder is showing", () => {
+  it.each([20, 40])("shows neither at %i columns while the remote connecting placeholder is up", (cols) => {
+    h.termCols = cols;
+    render(<Terminal {...baseProps} remoteHost="myhost" />);
+    expect(screen.getByText(/Connecting to myhost/i)).toBeInTheDocument();
+    expect(cover()).not.toBeInTheDocument();
+    expect(label()).not.toBeInTheDocument();
+  });
+
+  it("gives way to the find bar, which uses the same corner", () => {
     h.termCols = 40;
-    const { queryByText } = render(<Terminal {...baseProps} remoteHost="myhost" />);
-    expect(queryByText(/Connecting to myhost/i)).toBeInTheDocument();
-    expect(queryByText(/too small to render/i)).not.toBeInTheDocument();
+    render(<Terminal {...baseProps} />);
+    pressKey({ ctrlKey: true, shiftKey: true, key: "F" });
+    expect(label()).not.toBeInTheDocument();
   });
 });
 
@@ -987,6 +995,98 @@ describe("Terminal link provider wiring", () => {
     expect(screen.getByRole("tooltip").style.right).toBe("50px");
     expect(screen.getByRole("tooltip").style.left).toBe("");
   });
+
+  it("opens the tooltip away from the nearest horizontal edge, so the pane does not clip it", () => {
+    render(<Terminal {...baseProps} />);
+    vi.spyOn(screen.getByRole("application"), "getBoundingClientRect").mockReturnValue({
+      left: 0, top: 0, width: 400, height: 200,
+    } as DOMRect);
+    const link = provideSingleLink();
+
+    act(() => link.hover({ clientX: 100, clientY: 20 } as MouseEvent));
+    expect(screen.getByRole("tooltip").style.top).toBe("36px");
+    expect(screen.getByRole("tooltip").style.bottom).toBe("");
+
+    act(() => link.hover({ clientX: 100, clientY: 190 } as MouseEvent));
+    expect(screen.getByRole("tooltip").style.bottom).toBe("26px");
+    expect(screen.getByRole("tooltip").style.top).toBe("");
+  });
+
+  it("shortens only the part of a long address that follows its host", () => {
+    render(<Terminal {...baseProps} />);
+    const host = `https://${"sub.".repeat(50)}example.com`;
+    const path = `/${"a".repeat(500)}`;
+    const linkHandler = h.xtermInstance!.options.linkHandler as { hover: (e: MouseEvent, uri: string) => void };
+
+    act(() => linkHandler.hover({ clientX: 10, clientY: 20 } as MouseEvent, host + path));
+    expect(screen.getByText(host).className).not.toMatch(/line-clamp|truncate/);
+    expect(screen.getByText(path)).toHaveClass("line-clamp-4");
+  });
+
+  it("shows the host a plain-text link goes to, whole and on its own", () => {
+    render(<Terminal {...baseProps} />);
+    const host = `https://${"sub.".repeat(20)}example.com`;
+    const text = `${host.replace("https://", "https://user@")}/path`;
+    h.getLine.mockImplementation((i: number) => (i === 0 ? { translateToString: () => text, isWrapped: false } : null));
+    const callback = vi.fn();
+    h.provideLinks!(1, callback);
+    act(() => (callback.mock.calls[0][0] as Link[])[0].hover({ clientX: 10, clientY: 20 } as MouseEvent));
+    expect(screen.getByText(host).className).not.toMatch(/line-clamp|truncate/);
+    expect(screen.getByText("/path")).toBeInTheDocument();
+  });
+
+  it("shows a file reference as it is written", () => {
+    h.getLine.mockImplementation((i: number) =>
+      i === 0 ? { translateToString: () => "see src/a.ts:42 now", isWrapped: false } : null,
+    );
+    render(<Terminal {...baseProps} workspaceId="w1" cwd="/repo" />);
+    const callback = vi.fn();
+    h.provideLinks!(1, callback);
+    act(() => (callback.mock.calls[0][0] as Link[])[0].hover({ clientX: 10, clientY: 20 } as MouseEvent));
+    expect(screen.getByText("src/a.ts:42")).toBeInTheDocument();
+  });
+});
+
+describe("Terminal embedded (OSC 8) links", () => {
+  type Handler = {
+    activate: (e: MouseEvent, uri: string) => void;
+    hover: (e: MouseEvent, uri: string) => void;
+    leave: () => void;
+    allowNonHttpProtocols?: boolean;
+  };
+  const linkHandler = () => h.xtermInstance!.options.linkHandler as Handler;
+
+  it("opens on Ctrl+click only", () => {
+    render(<Terminal {...baseProps} />);
+    linkHandler().activate({ ctrlKey: false, metaKey: false } as MouseEvent, "https://example.com/a");
+    expect(openUrl).not.toHaveBeenCalled();
+    linkHandler().activate({ ctrlKey: true, metaKey: false } as MouseEvent, "https://example.com/a");
+    expect(openUrl).toHaveBeenCalledExactlyOnceWith("https://example.com/a");
+  });
+
+  it("shows the address it opens in the hover tooltip", () => {
+    render(<Terminal {...baseProps} />);
+    act(() => linkHandler().hover({ clientX: 10, clientY: 20 } as MouseEvent, "https://good.com@evil.com/a"));
+    expect(screen.getByRole("tooltip")).toHaveTextContent("https://evil.com/a");
+    expect(screen.getByRole("tooltip")).toHaveTextContent("Ctrl+click to open");
+    linkHandler().activate({ ctrlKey: true, metaKey: false } as MouseEvent, "https://good.com@evil.com/a");
+    expect(openUrl).toHaveBeenCalledExactlyOnceWith("https://evil.com/a");
+
+    act(() => linkHandler().leave());
+    expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
+  });
+
+  it("leaves xterm's http/https filter on", () => {
+    render(<Terminal {...baseProps} />);
+    expect(linkHandler().allowNonHttpProtocols).toBeFalsy();
+  });
+});
+
+describe("Terminal contrast floor", () => {
+  it("asks xterm for at least 4.5:1", () => {
+    render(<Terminal {...baseProps} />);
+    expect(h.xtermInstance!.options.minimumContrastRatio).toBe(4.5);
+  });
 });
 
 describe("Terminal live font size", () => {
@@ -1023,7 +1123,7 @@ describe("Terminal live font size", () => {
     const { rerender, queryByText } = render(<Terminal {...baseProps} fontSize={14} />);
     expect(queryByText(/too small to render/i)).not.toBeInTheDocument();
 
-    h.xtermInstance!.cols = 40;
+    h.xtermInstance!.cols = 20;
     rerender(<Terminal {...baseProps} fontSize={18} />);
 
     expect(queryByText(/too small to render/i)).toBeInTheDocument();
@@ -1314,6 +1414,49 @@ describe("Terminal copy mode and digit-row shortcuts", () => {
     expect(handled).toBe(false);
     expect(onShortcut).toHaveBeenCalledWith(expect.objectContaining({ code: "Digit6" }));
     expect(useSettings.getState().terminalFontSize).toBe(before);
+  });
+});
+
+describe("Terminal held keys", () => {
+  const ALT_1 = { altKey: true, key: "1", code: "Digit1" };
+  const ENTER = { key: "Enter", code: "Enter" };
+
+  it.each([
+    ["the shortcut no longer applies", ALT_1],
+    ["its modifier is released first", { ...ALT_1, altKey: false }],
+  ])("keeps a shortcut's repeats from the program when %s", (_, held) => {
+    const onShortcut = vi.fn(() => false).mockReturnValueOnce(true);
+    render(<Terminal {...baseProps} onShortcut={onShortcut} />);
+    expect(pressKey({ ...ALT_1, altKey: false }).handled).toBe(true);
+    expect(pressKey(ALT_1).handled).toBe(false);
+    expect(pressKey({ altKey: true, key: "Alt", code: "AltLeft" }).handled).toBe(true);
+    const { handled, preventDefault } = pressKey({ ...held, repeat: true });
+    expect(handled).toBe(false);
+    expect(preventDefault).toHaveBeenCalled();
+  });
+
+  it("passes on a key it was given first, a modifier pressed meanwhile included", () => {
+    render(<Terminal {...baseProps} />);
+    expect(pressKey(ENTER).handled).toBe(true);
+    pressKey({ shiftKey: true, key: "Shift", code: "ShiftLeft" });
+    expect(pressKey({ ...ENTER, repeat: true }).handled).toBe(true);
+  });
+
+  it("drops the repeats of a key first pressed outside, until it is pressed again", () => {
+    const { container } = render(<Terminal {...baseProps} />);
+    expect(pressKey({ ...ENTER, repeat: true }).handled).toBe(false);
+    expect(pressKey(ENTER).handled).toBe(true);
+    container.querySelectorAll("div").forEach((element) => fireEvent.focusOut(element));
+    expect(pressKey({ ...ENTER, repeat: true }).handled).toBe(false);
+    expect(pressKey(ENTER).handled).toBe(true);
+    expect(pressKey({ ...ENTER, repeat: true }).handled).toBe(true);
+  });
+
+  it("drops the repeats of the Escape that closed the find bar", () => {
+    render(<Terminal {...baseProps} />);
+    pressKey({ ctrlKey: true, shiftKey: true, key: "F", code: "KeyF" });
+    expect(pressKey({ key: "Escape", code: "Escape" }).handled).toBe(false);
+    expect(pressKey({ key: "Escape", code: "Escape", repeat: true }).handled).toBe(false);
   });
 });
 
