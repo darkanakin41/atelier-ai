@@ -11,8 +11,16 @@ export type DiffLine = {
 
 export type DiffHunk = { header: string; lines: DiffLine[] };
 
-/** `partlyStaged` is set in every scope, while `staged` is forced by the "staged" and "unstaged" ones. */
-export type FileDiff = { path: string; status: string; hunks: DiffHunk[]; staged: boolean; partlyStaged?: boolean };
+export type FileDiff = {
+  path: string;
+  status: string;
+  hunks: DiffHunk[];
+  staged: boolean;
+  /** Set in every scope, while `staged` is forced by the "staged" and "unstaged" ones. */
+  partlyStaged?: boolean;
+  /** Git blob id of the whole file, all zeros once deleted. Null when the backend did not read it in full. */
+  contentId?: string | null;
+};
 
 export type DiffScope = "staged" | "unstaged" | "all";
 

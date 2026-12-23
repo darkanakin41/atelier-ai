@@ -14,6 +14,8 @@ import { IconButton } from "@/components/atoms/IconButton";
 type Props = {
   hunks: DiffHunk[];
   layout: "unified" | "split";
+  /** Names the code and makes it a tab stop, for a view with nothing else to focus in it. */
+  label?: string;
   path?: string;
   comments?: { line: number }[];
   onCommentRequest?: (line: number) => void;
@@ -44,7 +46,7 @@ const MARK_CLASS: Record<"+" | "-", string> = {
 const LINE_ROW_HEIGHT = 14;
 const HUNK_HEADER_ROW_HEIGHT = 24;
 
-export function DiffHunkList({ hunks, layout, path, comments, onCommentRequest, selectedHunks, onToggleHunk }: Props) {
+export function DiffHunkList({ hunks, layout, label, path, comments, onCommentRequest, selectedHunks, onToggleHunk }: Props) {
   const [hljs, setHljs] = useState<Hljs | null>(null);
   const language = useMemo(() => (path ? detectLanguage(path) : undefined), [path]);
   const parentRef = useRef<HTMLDivElement>(null);
@@ -185,7 +187,11 @@ export function DiffHunkList({ hunks, layout, path, comments, onCommentRequest, 
   }
 
   return (
-    <div ref={parentRef} className="flex-1 overflow-y-auto">
+    <div
+      ref={parentRef}
+      {...(label && { role: "region", "aria-label": label, tabIndex: 0 })}
+      className={cn("flex-1 overflow-y-auto", label && "focus-ring")}
+    >
       <div style={{ height: virtualizer.getTotalSize(), position: "relative" }}>
         {virtualizer.getVirtualItems().map((vItem) => (
           <div

@@ -1,22 +1,26 @@
-import { useEffect, useId, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { ArrowLeft } from "lucide-react";
 import { ConsoleCard } from "@/components/atoms/ConsoleCard";
 import { ConsoleCardHeader } from "@/components/atoms/ConsoleCardHeader";
 import { DiffStatCounts } from "@/components/atoms/DiffStatCounts";
 import { EmptyState } from "@/components/atoms/EmptyState";
-import { GitStatusChip } from "@/components/atoms/GitStatusChip";
-import { LoadingState } from "@/components/atoms/LoadingState";
-import { AsyncStatusIndicator } from "@/components/molecules/AsyncStatusIndicator";
+import { CompareFileRow } from "@/components/molecules/CompareFileRow";
+import { CompareSideStatus } from "@/components/molecules/CompareSideStatus";
 import { PageHeader } from "@/components/molecules/PageHeader";
+import { CompareFileDialog } from "@/components/organisms/CompareFileDialog";
 import { Button } from "@/components/ui/button";
+import { SCROLLABLE_LIST } from "@/lib/consoleStyles";
 import { readGitDiff, readRemoteGitDiff, type FileDiff } from "@/lib/gitDiff";
+import { readGitRepoInfo } from "@/lib/gitRepoInfo";
+import { cn } from "@/lib/utils";
 import {
   compareSummary,
   compareWorkspaceFiles,
   hasStatsDelta,
   summarizeDiffFile,
   type CompareFile,
-  type ComparedFile,
+  type CompareMatch,
+  type DiffLoad,
 } from "@/lib/workspaceCompare";
 import { useProjects } from "@/store/projects";
 import { useWorkspaces, type Workspace } from "@/store/workspaces";
@@ -31,10 +35,24 @@ type Props = {
 
 type SideKey = "left" | "right";
 
-type DiffLoad =
-  | { status: "idle" | "loading"; files: FileDiff[]; error: null }
-  | { status: "ready"; files: FileDiff[]; error: null }
-  | { status: "error"; files: FileDiff[]; error: unknown };
+const MATCH_LABEL: Record<CompareMatch, string> = {
+  identical: "identical",
+  different: "different",
+  unknown: "not compared",
+};
+
+const MATCH_VERDICT: Record<CompareMatch, string> = {
+  identical: "Identical: the file has the same content in both workspaces.",
+  different: "Different: the file does not have the same content in both workspaces.",
+  unknown: "Not compared: the whole content could not be read on both sides.",
+};
+
+// The local diff is empty, not an error, for a folder that is missing or not a repository.
+async function readLocalDiff(folder: string): Promise<FileDiff[]> {
+  const files = await readGitDiff(folder, "all");
+  if (files.length === 0 && !(await readGitRepoInfo(folder)).isRepo) throw new Error("Not a git repository.");
+  return files;
+}
 
 function useWorkspaceDiff(workspace: Workspace | undefined, reloadToken: number): DiffLoad {
   const [load, setLoad] = useState<DiffLoad>({ status: "idle", files: [], error: null });
@@ -50,7 +68,7 @@ function useWorkspaceDiff(workspace: Workspace | undefined, reloadToken: number)
     let cancelled = false;
     setLoad({ status: "loading", files: [], error: null });
 
-    const request = host ? readRemoteGitDiff(host, folder, "all") : readGitDiff(folder, "all");
+    const request = host ? readRemoteGitDiff(host, folder, "all") : readLocalDiff(folder);
     request
       .then((files) => {
         if (!cancelled) setLoad({ status: "ready", files, error: null });
@@ -87,6 +105,8 @@ export function WorkspaceCompare({ leftWorkspaceId, rightWorkspaceId, onClose, o
   const projects = useProjects((s) => s.projects);
   const [leftReload, setLeftReload] = useState(0);
   const [rightReload, setRightReload] = useState(0);
+  const [openPath, setOpenPath] = useState<string | null>(null);
+  const openedRowRef = useRef<HTMLButtonElement | null>(null);
 
   const leftWorkspace = workspaces.find((workspace) => workspace.id === leftWorkspaceId);
   const rightWorkspace = workspaces.find((workspace) => workspace.id === rightWorkspaceId);
@@ -94,12 +114,12 @@ export function WorkspaceCompare({ leftWorkspaceId, rightWorkspaceId, onClose, o
   const rightDiff = useWorkspaceDiff(rightWorkspace, rightReload);
 
   const bothReady = leftDiff.status === "ready" && rightDiff.status === "ready";
-  const comparison = useMemo(
-    () => compareWorkspaceFiles(leftDiff.files, rightDiff.files),
-    [leftDiff.files, rightDiff.files],
-  );
+  const leftRows = useMemo(() => leftDiff.files.map(summarizeDiffFile), [leftDiff.files]);
+  const rightRows = useMemo(() => rightDiff.files.map(summarizeDiffFile), [rightDiff.files]);
+  const comparison = useMemo(() => compareWorkspaceFiles(leftRows, rightRows), [leftRows, rightRows]);
   const summary = useMemo(() => compareSummary(comparison), [comparison]);
-  const sharedChanged = useMemo(() => comparison.both.filter(hasStatsDelta), [comparison.both]);
+  const sharedNotIdentical = useMemo(() => comparison.both.filter((file) => file.match !== "identical"), [comparison]);
+  const matchByPath = useMemo(() => new Map(comparison.both.map((file) => [file.path, file.match])), [comparison]);
 
   // Both pickers offer only the pair's project: the copy promises a
   // same-project comparison, so the selection must not be able to break it.
@@ -108,11 +128,6 @@ export function WorkspaceCompare({ leftWorkspaceId, rightWorkspaceId, onClose, o
     () => workspaces.filter((workspace) => !pairProjectId || workspace.projectId === pairProjectId),
     [workspaces, pairProjectId],
   );
-
-  const leftRows = useMemo(() => leftDiff.files.map(summarizeDiffFile), [leftDiff.files]);
-  const rightRows = useMemo(() => rightDiff.files.map(summarizeDiffFile), [rightDiff.files]);
-  const leftPaths = useMemo(() => new Set(leftRows.map((file) => file.path)), [leftRows]);
-  const rightPaths = useMemo(() => new Set(rightRows.map((file) => file.path)), [rightRows]);
 
   const projectNameFor = (workspace: Workspace | undefined) =>
     workspace ? projects.find((project) => project.id === workspace.projectId)?.name : undefined;
@@ -124,7 +139,6 @@ export function WorkspaceCompare({ leftWorkspaceId, rightWorkspaceId, onClose, o
     workspace: Workspace | undefined;
     diff: DiffLoad;
     rows: CompareFile[];
-    otherPaths: Set<string>;
     onlyLabel: string;
     onPick?: (id: string) => void;
     onRetry: () => void;
@@ -136,7 +150,6 @@ export function WorkspaceCompare({ leftWorkspaceId, rightWorkspaceId, onClose, o
       workspace: leftWorkspace,
       diff: leftDiff,
       rows: leftRows,
-      otherPaths: rightPaths,
       onlyLabel: "only left",
       onPick: onPickLeft,
       onRetry: () => setLeftReload((token) => token + 1),
@@ -148,12 +161,41 @@ export function WorkspaceCompare({ leftWorkspaceId, rightWorkspaceId, onClose, o
       workspace: rightWorkspace,
       diff: rightDiff,
       rows: rightRows,
-      otherPaths: leftPaths,
       onlyLabel: "only right",
       onPick: onPickRight,
       onRetry: () => setRightReload((token) => token + 1),
     },
   ];
+
+  const failedSide = sides.find((side) => side.diff.status === "error");
+  const pendingText = failedSide
+    ? `Nothing compared: the ${failedSide.key} diff could not load.`
+    : sides.some((side) => !side.workspace)
+      ? "Nothing compared: pick a workspace for each side."
+      : "Waiting for both workspaces to load diffs…";
+  const sharedText = [
+    `${summary.shared} shared`,
+    `${summary.identical} identical`,
+    `${summary.different} different`,
+    ...(summary.unknown > 0 ? [`${summary.unknown} not compared`] : []),
+  ].join(" · ");
+
+  function openFile(path: string, row: HTMLButtonElement) {
+    openedRowRef.current = row;
+    setOpenPath(path);
+  }
+
+  function labelFor(path: string, onlyLabel: string): string {
+    const match = matchByPath.get(path);
+    return match ? MATCH_LABEL[match] : onlyLabel;
+  }
+
+  function verdictFor(path: string): string {
+    if (!bothReady) return pendingText;
+    const match = matchByPath.get(path);
+    if (match) return MATCH_VERDICT[match];
+    return `Changed only in the ${leftRows.some((file) => file.path === path) ? "left" : "right"} workspace.`;
+  }
 
   return (
     <div data-testid="workspace-compare" className="flex min-h-0 flex-1 flex-col gap-3 p-4">
@@ -220,11 +262,11 @@ export function WorkspaceCompare({ leftWorkspaceId, rightWorkspaceId, onClose, o
               <span className="text-destructive">-{summary.right.removed}</span>
             </div>
             <span data-testid="compare-summary-shared" className="font-mono text-xs text-subtle-foreground">
-              {summary.shared} shared · {summary.changed} changed
+              {sharedText}
             </span>
           </>
         ) : (
-          <span className="font-mono text-xs text-subtle-foreground">Waiting for both workspaces to load diffs…</span>
+          <span className="font-mono text-xs text-subtle-foreground">{pendingText}</span>
         )}
       </ConsoleCard>
 
@@ -237,33 +279,30 @@ export function WorkspaceCompare({ leftWorkspaceId, rightWorkspaceId, onClose, o
                 <DiffStatCounts added={totals.added} removed={totals.removed} />
               </ConsoleCardHeader>
               <div className="min-h-0 flex-1 overflow-y-auto">
-                {side.diff.status === "loading" ? (
-                  <LoadingState label="Loading diff…" />
-                ) : side.diff.status === "error" ? (
-                  <AsyncStatusIndicator status="error" error={side.diff.error} subject="diff" onRetry={side.onRetry} />
-                ) : !side.workspace ? (
-                  <EmptyState title="Workspace not found." description="Pick another workspace for this side." />
-                ) : side.rows.length === 0 ? (
-                  <EmptyState title="No changes in this workspace." />
-                ) : (
-                  <ul aria-label={`${side.label} workspace files`} className="flex flex-col">
-                    {side.rows.map((file) => (
-                      <li
-                        key={file.path}
-                        className="grid grid-cols-[1.25rem_minmax(0,1fr)_auto_auto] items-center gap-2 border-b border-border px-3 py-1.5 last:border-b-0"
-                      >
-                        <GitStatusChip status={file.status} className="justify-self-start" />
-                        <span className="min-w-0 truncate font-mono text-xs text-foreground" title={file.path}>{file.path}</span>
-                        <DiffStatCounts added={file.added} removed={file.removed} className="shrink-0" />
-                        {bothReady && !side.otherPaths.has(file.path) ? (
-                          <span className="shrink-0 font-mono text-micro uppercase tracking-[0.14em] text-faint-foreground">
-                            {side.onlyLabel}
-                          </span>
-                        ) : <span aria-hidden="true" />}
-                      </li>
-                    ))}
-                  </ul>
-                )}
+                <CompareSideStatus hasWorkspace={!!side.workspace} diff={side.diff} onRetry={side.onRetry}>
+                  {side.rows.length === 0 ? (
+                    <EmptyState title="No changes in this workspace." />
+                  ) : (
+                    <ul aria-label={`${side.label} workspace files`} className="flex flex-col">
+                      {side.rows.map((file) => (
+                        <CompareFileRow
+                          key={file.path}
+                          path={file.path}
+                          status={file.status}
+                          onOpen={(row) => openFile(file.path, row)}
+                          className="grid-cols-[1.25rem_minmax(0,1fr)_auto_auto]"
+                        >
+                          <DiffStatCounts added={file.added} removed={file.removed} className="shrink-0" />
+                          {bothReady && (
+                            <span className="col-start-4 shrink-0 font-mono text-micro uppercase tracking-[0.14em] text-faint-foreground">
+                              {labelFor(file.path, side.onlyLabel)}
+                            </span>
+                          )}
+                        </CompareFileRow>
+                      ))}
+                    </ul>
+                  )}
+                </CompareSideStatus>
               </div>
             </ConsoleCard>
           );
@@ -273,24 +312,26 @@ export function WorkspaceCompare({ leftWorkspaceId, rightWorkspaceId, onClose, o
       <ConsoleCard className="flex shrink-0 flex-col">
         <ConsoleCardHeader label="Shared files" className="flex items-center justify-between">
           <span data-testid="compare-shared-count" className="font-mono text-xs text-subtle-foreground">
-            {bothReady ? `${summary.shared} shared · ${summary.changed} changed` : "Waiting for both sides"}
+            {bothReady ? sharedText : pendingText}
           </span>
         </ConsoleCardHeader>
-        {bothReady && sharedChanged.length === 0 ? (
-          <p className="px-3 py-2 font-mono text-xs text-subtle-foreground">No shared files with differing stats.</p>
-        ) : sharedChanged.length > 0 ? (
-          <ul aria-label="Shared files with differing stats" className="flex flex-col">
-            {sharedChanged.map((file: ComparedFile) => {
-              const left = file.left;
-              const right = file.right;
+        {bothReady && sharedNotIdentical.length === 0 ? (
+          <p className="px-3 py-2 font-mono text-xs text-subtle-foreground">
+            {summary.shared === 0 ? "No file is changed on both sides." : "Every shared file is identical."}
+          </p>
+        ) : sharedNotIdentical.length > 0 ? (
+          <ul aria-label="Shared files that are not identical" className={cn("flex flex-col", SCROLLABLE_LIST)}>
+            {sharedNotIdentical.map((file) => {
+              const { left, right } = file;
               if (!left || !right) return null;
               return (
-                <li
+                <CompareFileRow
                   key={file.path}
-                  className="grid grid-cols-[1.25rem_minmax(0,1fr)_auto_auto_auto] items-center gap-2 border-b border-border px-3 py-1.5 last:border-b-0"
+                  path={file.path}
+                  status={left.status}
+                  onOpen={(row) => openFile(file.path, row)}
+                  className="grid-cols-[1.25rem_minmax(0,1fr)_auto_auto_auto]"
                 >
-                  <GitStatusChip status={left.status} className="justify-self-start" />
-                  <span className="min-w-0 truncate font-mono text-xs text-foreground" title={file.path}>{file.path}</span>
                   <span className="font-mono text-xs text-subtle-foreground" data-testid={`compare-left-stat-${file.path}`}>
                     +{left.added} -{left.removed}
                   </span>
@@ -298,14 +339,34 @@ export function WorkspaceCompare({ leftWorkspaceId, rightWorkspaceId, onClose, o
                     +{right.added} -{right.removed}
                   </span>
                   <span className="font-mono text-xs text-foreground" data-testid={`compare-delta-${file.path}`}>
-                    ± {signed(file.delta.added)} / {signed(file.delta.removed)}
+                    {file.match === "unknown"
+                      ? MATCH_LABEL.unknown
+                      : hasStatsDelta(file)
+                        ? `± ${signed(file.delta.added)} / ${signed(file.delta.removed)}`
+                        : "same line counts"}
                   </span>
-                </li>
+                </CompareFileRow>
               );
             })}
           </ul>
         ) : null}
       </ConsoleCard>
+
+      {openPath !== null && (
+        <CompareFileDialog
+          path={openPath}
+          verdict={verdictFor(openPath)}
+          sides={sides.map((side) => ({
+            key: side.key,
+            title: `${side.label} · ${side.workspace?.name ?? "No workspace"}`,
+            hasWorkspace: !!side.workspace,
+            diff: side.diff,
+            onRetry: side.onRetry,
+          }))}
+          onClose={() => setOpenPath(null)}
+          onRestoreFocus={() => openedRowRef.current?.focus()}
+        />
+      )}
     </div>
   );
 }

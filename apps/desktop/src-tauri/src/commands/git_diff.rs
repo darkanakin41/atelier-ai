@@ -109,6 +109,9 @@ pub struct FileDiff {
     // Also has unstaged changes, so a commit would leave part of the file out.
     // Set in every scope, whatever `staged` says there.
     pub partly_staged: bool,
+    /// Git blob id of the whole file after the change, all zeros once deleted.
+    /// `None` when it was not read in full, so equal ids always mean equal content.
+    pub content_id: Option<String>,
 }
 
 // Parses `git diff --no-color -U3` unified-diff text into the same FileDiff
@@ -131,11 +134,19 @@ fn parse_hunk_header_start(header: &str) -> (u32, u32) {
     (old_start, new_start)
 }
 
+// Reads the new id of `<old>..<new>[ <mode>]`. Only `--full-index` prints it
+// whole, and an abbreviated one proves nothing about the content.
+fn parse_index_line_content_id(ids: &str) -> Option<String> {
+    let new_id = ids.split_whitespace().next()?.split_once("..")?.1;
+    (new_id.len() >= 40).then(|| new_id.to_string())
+}
+
 pub fn parse_git_diff_text(text: &str) -> Vec<FileDiff> {
     let mut files: Vec<FileDiff> = Vec::new();
     let mut current: Option<FileDiff> = None;
     let mut old_lineno = 0u32;
     let mut new_lineno = 0u32;
+    let mut is_submodule = false;
 
     for line in text.lines() {
         if let Some(rest) = line.strip_prefix("diff --git a/") {
@@ -143,12 +154,18 @@ pub fn parse_git_diff_text(text: &str) -> Vec<FileDiff> {
                 files.push(f);
             }
             let path = rest.split(" b/").last().unwrap_or(rest).to_string();
-            current = Some(FileDiff { path, status: "M".to_string(), hunks: vec![], staged: false, partly_staged: false });
+            current = Some(FileDiff { path, status: "M".to_string(), hunks: vec![], staged: false, partly_staged: false, content_id: None });
+            is_submodule = false;
         } else if let Some(f) = current.as_mut() {
+            if f.hunks.is_empty() && line.ends_with(" 160000") {
+                is_submodule = true;
+            }
             if line.starts_with("new file mode") {
                 f.status = "A".to_string();
             } else if line.starts_with("deleted file mode") {
                 f.status = "D".to_string();
+            } else if let Some(ids) = line.strip_prefix("index ") {
+                f.content_id = parse_index_line_content_id(ids).filter(|_| !is_submodule);
             } else if let Some(rest) = line.strip_prefix("rename to ") {
                 f.status = "R".to_string();
                 f.path = rest.to_string();
@@ -198,6 +215,19 @@ fn file_path(file: git2::DiffFile) -> Option<String> {
     file.path().map(|p| p.to_string_lossy().to_string())
 }
 
+// libgit2 fills the id of a working-tree file in as it loads the content, and
+// leaves it zero for a file it skips (over its size limit, binary by attribute).
+// A submodule's id is its commit, which says nothing of the edits inside it.
+fn delta_content_id(delta: &git2::DiffDelta, path: &str) -> Option<String> {
+    use git2::{FileMode, Oid};
+    let file = delta.new_file();
+    if delta.status() == git2::Delta::Deleted || file_path(delta.new_file()).as_deref() != Some(path) {
+        return Some(Oid::zero().to_string());
+    }
+    let is_file = matches!(file.mode(), FileMode::Blob | FileMode::BlobExecutable | FileMode::Link);
+    (is_file && !file.id().is_zero()).then(|| file.id().to_string())
+}
+
 // `row_for` gives a delta's (path, status) row, or `None` to leave it out.
 fn diff_to_file_diffs(diff: &git2::Diff, row_for: impl Fn(&git2::DiffDelta) -> Option<(String, String)>) -> Vec<FileDiff> {
     use std::cell::{Cell, RefCell};
@@ -209,7 +239,8 @@ fn diff_to_file_diffs(diff: &git2::Diff, row_for: impl Fn(&git2::DiffDelta) -> O
             let row = row_for(&delta);
             skipping.set(row.is_none());
             if let Some((path, status)) = row {
-                files.borrow_mut().push(FileDiff { path, status, hunks: vec![], staged: false, partly_staged: false });
+                let content_id = delta_content_id(&delta, &path);
+                files.borrow_mut().push(FileDiff { path, status, hunks: vec![], staged: false, partly_staged: false, content_id });
             }
             true
         },
@@ -311,7 +342,7 @@ fn mark_stage_state<'a>(files: &mut Vec<FileDiff>, statuses: impl Iterator<Item 
     let mut undone: Vec<FileDiff> = statuses
         .into_iter()
         .filter(|(_, s)| s.staged && s.unstaged)
-        .map(|(path, s)| FileDiff { path: path.to_string(), status: s.code.clone(), hunks: vec![], staged: true, partly_staged: true })
+        .map(|(path, s)| FileDiff { path: path.to_string(), status: s.code.clone(), hunks: vec![], staged: true, partly_staged: true, content_id: None })
         .collect();
     undone.sort_by(|a, b| a.path.cmp(&b.path));
     files.extend(undone);
@@ -340,7 +371,7 @@ fn build_remote_diff_command(folder: &str, scope: &str) -> String {
         "unstaged" => format!("git -C {safe} diff --no-color -U3 -- ."),
         _ => format!(
             "ref=$(git -C {safe} rev-parse -q --verify HEAD || echo {EMPTY_TREE_SHA}); \
-             git -C {safe} diff \"$ref\" --no-color -U3 -- ."
+             git -C {safe} diff \"$ref\" --no-color --full-index -U3 -- ."
         ),
     }
 }
@@ -416,7 +447,12 @@ fn parse_untracked_blocks(text: &str) -> Vec<FileDiff> {
         } else {
             vec![DiffHunk { header: format!("@@ -0,0 +1,{} @@", lines.len()), lines }]
         };
-        files.push(FileDiff { path: path.to_string(), status: "?".to_string(), hunks, staged: false, partly_staged: false });
+        // No bytes may also mean an unreadable file, and a full read a cut one.
+        let content_id = (!decoded.is_empty() && decoded.len() < UNTRACKED_FILE_CAP_BYTES as usize)
+            .then(|| git2::Oid::hash_object(git2::ObjectType::Blob, &decoded).ok())
+            .flatten()
+            .map(|id| id.to_string());
+        files.push(FileDiff { path: path.to_string(), status: "?".to_string(), hunks, staged: false, partly_staged: false, content_id });
     }
     files
 }
@@ -671,6 +707,94 @@ rename to new_name.txt
         assert!(new_file.hunks[0].lines.iter().any(|l| l.origin == '+' && l.content == "brand new"));
 
         std::fs::remove_dir_all(&dir).ok();
+    }
+
+    fn content_id_of(files: &[FileDiff], path: &str) -> Option<String> {
+        files.iter().find(|f| f.path == path).unwrap_or_else(|| panic!("{path} missing")).content_id.clone()
+    }
+
+    fn blob_id(content: &[u8]) -> Option<String> {
+        Some(git2::Oid::hash_object(git2::ObjectType::Blob, content).unwrap().to_string())
+    }
+
+    fn change_every_kind_of_file(dir: &std::path::Path) {
+        commit_test_files(dir, &[("gone.txt", "bye\n"), ("staged.txt", "old\n")]);
+        std::fs::write(dir.join("tracked.txt"), "no final newline").unwrap();
+        std::fs::write(dir.join("new.txt"), "brand new\n").unwrap();
+        std::fs::write(dir.join("new.bin"), [0u8, 159, 146, 150]).unwrap();
+        std::fs::write(dir.join("staged.txt"), "staged\n").unwrap();
+        stage_git_file_blocking(dir.to_str().unwrap(), "staged.txt").unwrap();
+        std::fs::remove_file(dir.join("gone.txt")).unwrap();
+    }
+
+    #[test]
+    fn local_git_diff_identifies_the_whole_content_of_each_file() {
+        let dir = diff_test_repo("content-id");
+        change_every_kind_of_file(&dir);
+
+        let diffs = read_git_diff_blocking(dir.to_str().unwrap(), "all");
+        assert_eq!(content_id_of(&diffs, "tracked.txt"), blob_id(b"no final newline"));
+        assert_eq!(content_id_of(&diffs, "new.txt"), blob_id(b"brand new\n"));
+        assert_eq!(content_id_of(&diffs, "new.bin"), blob_id(&[0, 159, 146, 150]));
+        assert_eq!(content_id_of(&diffs, "staged.txt"), blob_id(b"staged\n"));
+        assert_eq!(content_id_of(&diffs, "gone.txt"), Some("0".repeat(40)));
+
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn local_git_diff_does_not_identify_a_file_too_large_to_read() {
+        let dir = diff_test_repo("content-id-large");
+        std::fs::File::create(dir.join("huge.bin")).unwrap().set_len(600 * 1024 * 1024).unwrap();
+
+        let diffs = read_git_diff_blocking(dir.to_str().unwrap(), "all");
+        assert_eq!(content_id_of(&diffs, "huge.bin"), None);
+
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn remote_git_diff_identifies_content_like_the_local_one() {
+        let dir = diff_test_repo("content-id-remote");
+        change_every_kind_of_file(&dir);
+        let folder = dir.to_str().unwrap();
+        let run = |command: String| {
+            let output = std::process::Command::new("sh").args(["-c", &command]).output().unwrap();
+            assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+            String::from_utf8_lossy(&output.stdout).into_owned()
+        };
+
+        let mut remote = parse_git_diff_text(&run(build_remote_diff_command(folder, "all")));
+        remote.extend(parse_untracked_blocks(&run(build_remote_untracked_command(folder))));
+
+        let local = read_git_diff_blocking(folder, "all");
+        assert_eq!(remote.len(), local.len());
+        for file in &local {
+            assert!(file.content_id.is_some(), "{}", file.path);
+            assert_eq!(content_id_of(&remote, &file.path), file.content_id, "{}", file.path);
+        }
+
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn diff_text_has_no_content_id_without_proof_of_the_content() {
+        let id = "a".repeat(40);
+        let old = "b".repeat(40);
+        let text = format!(
+            "diff --git a/short.txt b/short.txt\nindex 1111111..2222222 100644\n\
+             diff --git a/run.sh b/run.sh\nold mode 100644\nnew mode 100755\n\
+             diff --git a/lib b/lib\nindex {old}..{id} 160000\n\
+             diff --git a/lib2 b/lib2\nnew file mode 160000\nindex {old}..{id}\n\
+             diff --git a/logo.png b/logo.png\nindex {old}..{id} 100644\nBinary files a/logo.png and b/logo.png differ\n"
+        );
+        let files = parse_git_diff_text(&text);
+        for path in ["short.txt", "run.sh", "lib", "lib2"] {
+            assert_eq!(content_id_of(&files, path), None, "{path}");
+        }
+        assert_eq!(content_id_of(&files, "logo.png"), Some(id));
     }
 
     #[test]
@@ -1080,6 +1204,22 @@ rename to new_name.txt
         assert_eq!(files[0].hunks[0].lines[0].new_lineno, Some(1));
         assert_eq!(files[1].path, "sub/new_b.txt");
         assert_eq!(files[1].hunks[0].lines.len(), 1);
+    }
+
+    #[test]
+    fn parse_untracked_blocks_identifies_only_content_read_in_full() {
+        let cap = UNTRACKED_FILE_CAP_BYTES as usize;
+        let whole = "a".repeat(cap - 1);
+        let text = [
+            untracked_block("whole.txt", &whole),
+            untracked_block("cut.txt", &"a".repeat(cap)),
+            untracked_block("empty-or-unreadable.txt", ""),
+        ]
+        .concat();
+        let files = parse_untracked_blocks(&text);
+        assert_eq!(content_id_of(&files, "whole.txt"), blob_id(whole.as_bytes()));
+        assert_eq!(content_id_of(&files, "cut.txt"), None);
+        assert_eq!(content_id_of(&files, "empty-or-unreadable.txt"), None);
     }
 
     #[test]
