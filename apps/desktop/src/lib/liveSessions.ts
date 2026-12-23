@@ -59,9 +59,10 @@ export function hasLiveAgentSession(workspaceId: string, layouts: Record<string,
   return collectLeaves(layouts[workspaceId]?.root ?? null).some((leaf) => isLiveAgent(leaf.session));
 }
 
-// Folds every field the Live table reads from the pane tree into one string per
-// workspace, so a subscriber re-renders on those changes and not on every
-// liveCwd or shellReady tick.
+// Folds into one string per workspace every field that Home (Dashboard) and the
+// command palette read from the pane tree through useLiveLayouts, so that they
+// re-render on those changes and not on every liveCwd or shellReady tick. A new
+// field that either reads must be added here.
 export function liveSessionSignatures(layouts: Record<string, WorkspaceLayout>): Record<string, string> {
   const signatures: Record<string, string> = {};
   for (const [workspaceId, layout] of Object.entries(layouts)) {
@@ -71,7 +72,10 @@ export function liveSessionSignatures(layouts: Record<string, WorkspaceLayout>):
           s.sessionId,
           s.kind,
           s.status,
+          s.exitCode ?? "",
           s.name ?? "",
+          s.agentId ?? "",
+          s.attention?.id ?? "",
           s.attention?.capturedAt ?? "",
           (s.backgroundActivity ?? []).join("+"),
           s.scheduled ? "s" : "",

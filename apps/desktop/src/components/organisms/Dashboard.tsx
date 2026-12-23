@@ -2,7 +2,6 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Activity, Bell, FolderKanban, FolderPlus, LayoutGrid, Plus, Upload } from "lucide-react";
 import { open as openFileDialog } from "@tauri-apps/plugin-dialog";
 import { toast } from "sonner";
-import { useShallow } from "zustand/react/shallow";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { FormRow, formRowLabelId } from "@/components/molecules/FormRow";
@@ -28,6 +27,7 @@ import { useRetryToast } from "@/lib/useRetryToast";
 import { useConfirm } from "@/lib/useConfirm";
 import { useNow } from "@/lib/useNow";
 import { useElementWidth } from "@/lib/useElementWidth";
+import { useLiveLayouts } from "@/lib/useLiveLayouts";
 import { useLiveStatsRefresh } from "@/lib/useLiveStatsRefresh";
 import { useFiveHourWindows } from "@/lib/useFiveHourWindows";
 import { useMachineReachability } from "@/lib/useMachineReachability";
@@ -39,7 +39,6 @@ import {
   accountTargetsOf,
   collectLiveSessionTargets,
   describeLiveSession,
-  liveSessionSignatures,
   sortLiveSessions,
   statsTargetsOf,
   type LiveSession,
@@ -72,9 +71,7 @@ export function Dashboard({ onClose, onOpenProject, onOpenFolder, onOpenRemoteFo
   const createProject = useProjects((s) => s.create);
   const allWorkspaces = useWorkspaces((s) => s.workspaces);
   const history = useWorkspaces((s) => s.history);
-  // Re-renders on the pane fields Home reads, not on every liveCwd or
-  // shellReady tick; the memos below read the layouts once that happens.
-  const liveSignatures = useWorkspaces(useShallow((s) => liveSessionSignatures(s.layouts)));
+  const layouts = useLiveLayouts();
   const createWorkspace = useWorkspaces((s) => s.create);
   const openWorkspace = useWorkspaces((s) => s.open);
   const jumpToSession = useWorkspaces((s) => s.jumpToSession);
@@ -102,26 +99,21 @@ export function Dashboard({ onClose, onOpenProject, onOpenFolder, onOpenRemoteFo
   useEscapeToClose(onClose);
 
   const projectNameById = useMemo(() => new Map(projects.map((p) => [p.id, p.name])), [projects]);
-  // liveSignatures is not read in these bodies: it re-runs them when a pane
-  // field they read changes, since `layouts` is read without subscribing to it.
   const blockedRows = useMemo(
-    () => collectBlockedRows(allWorkspaces, useWorkspaces.getState().layouts, projectNameById),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [allWorkspaces, liveSignatures, projectNameById],
+    () => collectBlockedRows(allWorkspaces, layouts, projectNameById),
+    [allWorkspaces, layouts, projectNameById],
   );
   const runningWorkspaces = useMemo(
-    () => collectRunningWorkspaces(allWorkspaces, useWorkspaces.getState().layouts),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [allWorkspaces, liveSignatures],
+    () => collectRunningWorkspaces(allWorkspaces, layouts),
+    [allWorkspaces, layouts],
   );
   const liveSessionCount = useMemo(
     () => runningWorkspaces.reduce((total, row) => total + row.sessionCount, 0),
     [runningWorkspaces],
   );
   const liveTargets = useMemo(
-    () => collectLiveSessionTargets(allWorkspaces, useWorkspaces.getState().layouts),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [allWorkspaces, liveSignatures],
+    () => collectLiveSessionTargets(allWorkspaces, layouts),
+    [allWorkspaces, layouts],
   );
   const statsTargets = useMemo(() => statsTargetsOf(liveTargets, profilesByHost), [liveTargets, profilesByHost]);
   useLiveStatsRefresh(statsTargets);
@@ -146,9 +138,8 @@ export function Dashboard({ onClose, onOpenProject, onOpenFolder, onOpenRemoteFo
   const reachability = useMachineReachability(remoteHosts);
 
   const resumeItems = useMemo(
-    () => buildResumeItems({ workspaces: allWorkspaces, layouts: useWorkspaces.getState().layouts, projects, history }),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [allWorkspaces, liveSignatures, projects, history],
+    () => buildResumeItems({ workspaces: allWorkspaces, layouts, projects, history }),
+    [allWorkspaces, layouts, projects, history],
   );
   const historyById = useMemo(
     () => new Map(recentHistory.map((entry) => [entry.snapshot.id, entry])),

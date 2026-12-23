@@ -1,6 +1,5 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
-import { useShallow } from "zustand/react/shallow";
 import {
   Search,
   Settings,
@@ -49,7 +48,7 @@ import { revealWorkspacePanelTab } from "@/lib/workspacePanelTab";
 import { sessionKindLabel } from "@/lib/sessionKindIcon";
 import { aggregateStatus, type SessionStatus } from "@/lib/sessionStatus";
 import { collectLeaves } from "@/lib/paneTree";
-import { liveSessionSignatures } from "@/lib/liveSessions";
+import { useLiveLayouts } from "@/lib/useLiveLayouts";
 import { commandPaletteSessions } from "@/lib/commandPaletteSessions";
 import { fetchNpmScripts, fetchRunConfig, type NpmScriptsData, type RunConfig } from "@/lib/npmScripts";
 import { buildScriptInvocation } from "@/lib/buildScriptInvocation";
@@ -203,9 +202,7 @@ export function CommandPaletteBody({
   onRunConfigLoaded,
 }: CommandPaletteBodyProps) {
   const workspaces = useWorkspaces((s) => s.workspaces);
-  // Instead of the raw layouts tree (#493): a session's liveCwd or shellReady
-  // must not re-render the whole palette.
-  const liveSignatures = useWorkspaces(useShallow((s) => liveSessionSignatures(s.layouts)));
+  const layouts = useLiveLayouts();
   const history = useWorkspaces((s) => s.history);
   const create = useWorkspaces((s) => s.create);
   const openWorkspace = useWorkspaces((s) => s.open);
@@ -324,22 +321,16 @@ export function CommandPaletteBody({
 
   const liveIds = new Set(workspaces.map((w) => w.id));
 
-  // liveSignatures is not read in these bodies: it re-runs them when a pane
-  // field they read changes, since `layouts` is read without subscribing to it.
   const sessions = useMemo(
-    () => commandPaletteSessions(workspaces, useWorkspaces.getState().layouts, mruEntries),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [workspaces, liveSignatures, mruEntries],
+    () => commandPaletteSessions(workspaces, layouts, mruEntries),
+    [workspaces, layouts, mruEntries],
   );
   const workspaceStatus = useMemo(
-    () => {
-      const { layouts } = useWorkspaces.getState();
-      return new Map(
+    () =>
+      new Map(
         workspaces.map((w) => [w.id, aggregateStatus(collectLeaves(layouts[w.id]?.root ?? null).map((l) => l.session))]),
-      );
-    },
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [workspaces, liveSignatures],
+      ),
+    [workspaces, layouts],
   );
 
   const nameMatchIndices = new Map<string, number[]>();

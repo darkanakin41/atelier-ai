@@ -126,11 +126,14 @@ describe("liveSessionSignatures", () => {
   const base = makeSession({ name: "fix", attention: { id: "prompt-1", complete: true, options: [], summary: "x", capturedAt: 1 } });
   const sig = (session: Session) => liveSessionSignatures({ ws1: { root: leaf(session), activeSessionId: "s1" } }).ws1;
 
-  it("changes when a field the Live table reads changes", () => {
+  it("changes when a field that Home or the palette reads changes", () => {
     const before = sig(base);
     expect(sig({ ...base, status: "blocked" })).not.toBe(before);
     expect(sig({ ...base, name: "other" })).not.toBe(before);
     expect(sig({ ...base, attention: { id: "prompt-1", complete: true, options: [], summary: "x", capturedAt: 2 } })).not.toBe(before);
+    expect(sig({ ...base, attention: { id: "prompt-2", complete: true, options: [], summary: "y", capturedAt: 1 } })).not.toBe(before);
+    expect(sig({ ...base, exitCode: 0 })).not.toBe(before);
+    expect(sig({ ...base, agentId: "codex" })).not.toBe(before);
     expect(sig({ ...base, backgroundActivity: ["shell"] })).not.toBe(before);
     expect(sig({ ...base, scheduled: true })).not.toBe(before);
     expect(sig({ ...base, launchOptions: { accountId: "work" } })).not.toBe(before);
