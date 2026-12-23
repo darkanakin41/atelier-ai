@@ -45,7 +45,7 @@ fn unstage_git_file_blocking(folder: &str, path: &str) -> Result<(), AppError> {
     let path = git_index_path(Path::new(path));
     // A directory in HEAD has no index entry of its own to restore (its files
     // do), so it counts as absent rather than resetting a whole subtree.
-    let head_entry = head_tree_entry(&repo, Path::new(&path)).filter(|entry| entry.kind() != Some(git2::ObjectType::Tree));
+    let head_entry = head_tree_entry(&repo, Path::new(&path))?.filter(|entry| entry.kind() != Some(git2::ObjectType::Tree));
     reset_index_path_to_head(&repo, &path, head_entry.as_ref())
 }
 
@@ -61,8 +61,8 @@ fn git_index_path(rel: &Path) -> String {
         .join("/")
 }
 
-fn head_tree_entry(repo: &git2::Repository, rel: &Path) -> Option<git2::TreeEntry<'static>> {
-    head_tree(repo)?.get_path(rel).ok()
+fn head_tree_entry(repo: &git2::Repository, rel: &Path) -> Result<Option<git2::TreeEntry<'static>>, git2::Error> {
+    Ok(head_tree(repo)?.and_then(|tree| tree.get_path(rel).ok()))
 }
 
 // Both sides of each staged change touching `prefix`, so a rename found in
@@ -186,7 +186,7 @@ fn unstage_all_git_changes_blocking(folder: &str) -> Result<(), AppError> {
     let prefix = repo_prefix(&repo, Path::new(folder));
     if !prefix.is_empty() {
         let mut index = repo.index()?;
-        let head = head_tree(&repo);
+        let head = head_tree(&repo)?;
         let diff = repo.diff_tree_to_index(head.as_ref(), Some(&index), None)?;
         for path in staged_paths_touching(&diff, &prefix) {
             let head_entry = head.as_ref().and_then(|t| t.get_path(Path::new(&path)).ok());
@@ -309,7 +309,7 @@ fn discard_git_file_blocking(folder: &str, path: &str) -> Result<(), AppError> {
     }
     let nothing_to_discard = || AppError::git(format!("'{path}' has no changes to discard"));
     let status = repo.status_file(rel).map_err(|_| nothing_to_discard())?;
-    let head_blob = head_tree_entry(&repo, rel).filter(|entry| entry.kind() == Some(git2::ObjectType::Blob));
+    let head_blob = head_tree_entry(&repo, rel)?.filter(|entry| entry.kind() == Some(git2::ObjectType::Blob));
     if let Some(entry) = head_blob {
         reset_index_path_to_head(&repo, &path, Some(&entry))?;
         let mut checkout = git2::build::CheckoutBuilder::new();
@@ -628,7 +628,7 @@ mod tests {
         unstage_git_file_blocking(dir.to_str().unwrap(), "tracked.txt").unwrap();
 
         assert!(!is_staged(dir.to_str().unwrap(), "tracked.txt"));
-        let diffs = read_git_diff_blocking(dir.to_str().unwrap(), "unstaged");
+        let diffs = read_git_diff_blocking(dir.to_str().unwrap(), "unstaged").unwrap().files;
         assert!(diffs.iter().any(|f| f.path == "tracked.txt"));
 
         std::fs::remove_dir_all(&dir).ok();
@@ -644,7 +644,7 @@ mod tests {
         unstage_git_file_blocking(dir.to_str().unwrap(), "new_file.txt").unwrap();
 
         assert!(!is_staged(dir.to_str().unwrap(), "new_file.txt"));
-        let diffs = read_git_diff_blocking(dir.to_str().unwrap(), "all");
+        let diffs = read_git_diff_blocking(dir.to_str().unwrap(), "all").unwrap().files;
         let entry = diffs.iter().find(|f| f.path == "new_file.txt").unwrap();
         assert_eq!(entry.status, "?");
         assert!(!entry.staged);
@@ -1486,7 +1486,7 @@ mod tests {
         discard_git_file_blocking(folder, "tracked.txt").unwrap();
 
         assert_eq!(std::fs::read_to_string(dir.join("tracked.txt")).unwrap(), "line one\nline two\n");
-        assert!(read_git_diff_blocking(folder, "all").is_empty());
+        assert!(read_git_diff_blocking(folder, "all").unwrap().files.is_empty());
         assert!(!is_staged(folder, "tracked.txt"));
 
         std::fs::remove_dir_all(&dir).ok();
@@ -1528,7 +1528,7 @@ mod tests {
         discard_git_file_blocking(folder, "new_file.txt").unwrap();
 
         assert!(!dir.join("new_file.txt").exists());
-        assert!(read_git_diff_blocking(folder, "all").is_empty());
+        assert!(read_git_diff_blocking(folder, "all").unwrap().files.is_empty());
 
         std::fs::remove_dir_all(&dir).ok();
     }

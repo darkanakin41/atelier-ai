@@ -1,3 +1,5 @@
+use crate::commands::git_backend::{discover_repo, read_remote_git};
+use crate::commands::git_diff::head_tree;
 use crate::commands::ssh::{check_ssh_output, remote_path_arg, shell_quote, ssh_exec};
 use crate::AppError;
 use serde::Serialize;
@@ -85,6 +87,8 @@ pub(crate) struct GitStatusScan {
 
 pub(crate) fn git_statuses(folder: &str) -> Result<GitStatusScan, git2::Error> {
     let repo = git2::Repository::discover(folder)?;
+    // The scan itself takes a HEAD whose commit is lost for one without commits.
+    head_tree(&repo)?;
     let mut opts = git2::StatusOptions::new();
     opts.include_untracked(true)
         .recurse_untracked_dirs(true)
@@ -122,11 +126,10 @@ pub(crate) fn is_repo_not_found(e: &git2::Error) -> bool {
 }
 
 fn read_git_status_blocking(folder: &str) -> Result<std::collections::HashMap<String, String>, AppError> {
-    match git_statuses(folder) {
-        Ok(scan) => Ok(scan.by_path.into_iter().map(|(path, (status, _staged))| (path, status)).collect()),
-        Err(e) if is_repo_not_found(&e) => Ok(std::collections::HashMap::new()),
-        Err(e) => Err(e.into()),
+    if discover_repo(folder)?.is_none() {
+        return Ok(std::collections::HashMap::new());
     }
+    Ok(git_statuses(folder)?.by_path.into_iter().map(|(path, (status, _staged))| (path, status)).collect())
 }
 
 #[tauri::command]
@@ -234,10 +237,8 @@ pub async fn read_git_repo_info(folder: String) -> Result<GitRepoInfo, AppError>
 }
 
 fn read_remote_git_status_inner(host: &str, folder: &str) -> Result<std::collections::HashMap<String, String>, AppError> {
-    let output = ssh_exec(host, &format!("git -C {} status --porcelain 2>/dev/null", remote_path_arg(folder)))
-        .output()
-        .map_err(AppError::io)?;
-    Ok(parse_git_status(&output.stdout))
+    let text = read_remote_git(host, folder, &format!("git -C {} status --porcelain", remote_path_arg(folder)))?;
+    Ok(parse_git_status(text.as_bytes()))
 }
 
 #[tauri::command]
@@ -270,7 +271,7 @@ fn build_remote_repo_info_command(folder: &str) -> String {
              echo WORKTREES_BEGIN; \
              git -C {f} worktree list --porcelain 2>/dev/null; \
              echo WORKTREES_END; \
-             git -C {f} status --porcelain 2>/dev/null; \
+             git -C {f} status --porcelain; \
          fi"
     );
     format!("bash -c {}", shell_quote(&script))
@@ -351,11 +352,8 @@ fn parse_remote_repo_info(text: &str, folder: &str) -> GitRepoInfo {
 }
 
 fn read_remote_git_repo_info_inner(host: &str, folder: &str) -> Result<GitRepoInfo, AppError> {
-    let output = ssh_exec(host, &build_remote_repo_info_command(folder))
-        .output()
-        .map_err(AppError::io)?;
-    check_ssh_output(&output).map_err(AppError::ssh)?;
-    Ok(parse_remote_repo_info(&String::from_utf8_lossy(&output.stdout), folder))
+    let text = read_remote_git(host, folder, &build_remote_repo_info_command(folder))?;
+    Ok(parse_remote_repo_info(&text, folder))
 }
 
 #[tauri::command]
@@ -893,5 +891,25 @@ WORKTREES_END\n";
     fn remote_git_repo_info_inner_returns_err_for_unreachable_host() {
         let result = read_remote_git_repo_info_inner("nonexistent-host-for-test", "/tmp");
         assert!(result.is_err());
+    }
+
+    #[test]
+    fn git_status_reports_a_missing_head_object_rather_than_no_changes() {
+        let (dir, hashes) = crate::commands::git_test_support::commit_log_test_repo("status-lost-head", 1);
+        crate::commands::git_test_support::remove_object(&dir, &hashes[0]);
+        assert!(read_git_status_blocking(dir.to_str().unwrap()).is_err());
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn remote_repo_info_reports_a_failed_status_scan_with_gits_message() {
+        let dir = crate::commands::git_test_support::diff_test_repo("remote-info-broken-index");
+        let command = build_remote_repo_info_command(dir.to_str().unwrap());
+        let read = || crate::commands::git_test_support::read_as_remote(&dir, &command);
+        assert!(parse_remote_repo_info(&read().unwrap(), "/repo").is_repo);
+        std::fs::write(dir.join(".git/index"), "garbage").unwrap();
+        assert!(read().unwrap_err().message.contains("index"));
+        std::fs::remove_dir_all(&dir).ok();
     }
 }

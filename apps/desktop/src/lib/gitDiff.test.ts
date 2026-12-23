@@ -48,11 +48,17 @@ describe("gitDiff", () => {
     });
   });
 
-  it("resolves the FileDiff[] the invoke call returns", async () => {
+  it("resolves the files the invoke call returns", async () => {
     const files = [{ path: "a.txt", status: "M", hunks: [], staged: false }];
-    mocks.invoke.mockResolvedValue(files);
+    mocks.invoke.mockResolvedValue({ files, untrackedError: null });
     const result = await readGitDiff("/repo");
     expect(result).toEqual(files);
+    expect(result.untrackedError).toBeUndefined();
+  });
+
+  it("keeps why the untracked files are incomplete beside the files", async () => {
+    mocks.invoke.mockResolvedValue({ files: [], untrackedError: "bash: not found" });
+    expect((await readRemoteGitDiff("box1", "/repo")).untrackedError).toBe("bash: not found");
   });
 
   it("stageGitFile invokes stage_git_file with the folder and path", async () => {

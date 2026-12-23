@@ -1,5 +1,5 @@
-use crate::commands::git_status::is_repo_not_found;
-use crate::commands::ssh::{check_ssh_output, remote_path_arg, ssh_exec};
+use crate::commands::git_backend::{discover_repo, if_exists, read_remote_git};
+use crate::commands::ssh::remote_path_arg;
 use crate::AppError;
 use serde::Serialize;
 
@@ -34,17 +34,19 @@ pub(crate) fn format_commit_time(time: git2::Time) -> String {
 // revwalk itself streams lazily so a large history is never materialized in
 // full just to page through its first few screens.
 fn git_commit_log(folder: &str, page: u32, page_size: u32) -> Result<Vec<CommitLogEntry>, git2::Error> {
-    let repo = git2::Repository::discover(folder)?;
+    let Some(repo) = discover_repo(folder)? else { return Ok(Vec::new()) };
+    if if_exists(repo.head())?.is_none() {
+        return Ok(Vec::new());
+    }
     let mut revwalk = repo.revwalk()?;
     revwalk.push_head()?;
     let page_size = if page_size == 0 { COMMIT_LOG_PAGE_SIZE } else { page_size } as usize;
     let skip = page as usize * page_size;
     revwalk
-        .filter_map(|oid| oid.ok())
         .skip(skip)
         .take(page_size)
         .map(|oid| {
-            let commit = repo.find_commit(oid)?;
+            let commit = repo.find_commit(oid?)?;
             let entry = CommitLogEntry {
                 hash: commit.id().to_string(),
                 author: commit.author().name().unwrap_or_default().to_string(),
@@ -56,19 +58,11 @@ fn git_commit_log(folder: &str, page: u32, page_size: u32) -> Result<Vec<CommitL
         .collect()
 }
 
-fn read_git_commit_log_blocking(folder: &str, page: u32, page_size: u32) -> Result<Vec<CommitLogEntry>, AppError> {
-    match git_commit_log(folder, page, page_size) {
-        Ok(entries) => Ok(entries),
-        Err(e) if is_repo_not_found(&e) => Ok(Vec::new()),
-        Err(e) => Err(e.into()),
-    }
-}
-
 #[tauri::command]
 pub async fn read_git_commit_log(folder: String, page: u32, page_size: u32) -> Result<Vec<CommitLogEntry>, AppError> {
-    tauri::async_runtime::spawn_blocking(move || read_git_commit_log_blocking(&folder, page, page_size))
+    Ok(tauri::async_runtime::spawn_blocking(move || git_commit_log(&folder, page, page_size))
         .await
-        .map_err(AppError::io)?
+        .map_err(AppError::io)??)
 }
 
 fn build_remote_commit_log_command(folder: &str, page: u32, page_size: u32) -> String {
@@ -106,11 +100,8 @@ fn read_remote_git_commit_log_inner(
     page: u32,
     page_size: u32,
 ) -> Result<Vec<CommitLogEntry>, AppError> {
-    let output = ssh_exec(host, &build_remote_commit_log_command(folder, page, page_size))
-        .output()
-        .map_err(AppError::io)?;
-    check_ssh_output(&output).map_err(AppError::ssh)?;
-    Ok(parse_commit_log_records(&String::from_utf8_lossy(&output.stdout)))
+    let text = read_remote_git(host, folder, &build_remote_commit_log_command(folder, page, page_size))?;
+    Ok(parse_commit_log_records(&text))
 }
 
 #[tauri::command]
@@ -133,7 +124,7 @@ mod tests {
     #[test]
     fn commit_log_returns_newest_first_page() {
         let (dir, hashes) = commit_log_test_repo("log-newest-first", 5);
-        let page = read_git_commit_log_blocking(dir.to_str().unwrap(), 0, 3).unwrap();
+        let page = git_commit_log(dir.to_str().unwrap(), 0, 3).unwrap();
         assert_eq!(page.len(), 3);
         assert_eq!(page.iter().map(|c| c.hash.clone()).collect::<Vec<_>>(), hashes[0..3]);
         std::fs::remove_dir_all(&dir).ok();
@@ -143,7 +134,7 @@ mod tests {
     // covered elsewhere) must fail the revwalk with `Err`, not come back as
     // an empty page indistinguishable from "no commits yet".
     #[test]
-    fn read_git_commit_log_blocking_errors_on_a_corrupt_head_ref() {
+    fn git_commit_log_errors_on_a_corrupt_head_ref() {
         let (dir, _hashes) = commit_log_test_repo("log-corrupt-head", 1);
         let branch = {
             let repo = git2::Repository::open(&dir).unwrap();
@@ -151,14 +142,14 @@ mod tests {
             head.shorthand().unwrap().to_string()
         };
         std::fs::write(dir.join(".git").join("refs").join("heads").join(&branch), b"not-a-valid-oid\n").unwrap();
-        assert!(read_git_commit_log_blocking(dir.to_str().unwrap(), 0, 10).is_err());
+        assert!(git_commit_log(dir.to_str().unwrap(), 0, 10).is_err());
         std::fs::remove_dir_all(&dir).ok();
     }
 
     #[test]
     fn commit_log_pages_past_the_first_page() {
         let (dir, hashes) = commit_log_test_repo("log-second-page", 5);
-        let page = read_git_commit_log_blocking(dir.to_str().unwrap(), 1, 3).unwrap();
+        let page = git_commit_log(dir.to_str().unwrap(), 1, 3).unwrap();
         assert_eq!(page.iter().map(|c| c.hash.clone()).collect::<Vec<_>>(), hashes[3..6]);
         std::fs::remove_dir_all(&dir).ok();
     }
@@ -166,7 +157,7 @@ mod tests {
     #[test]
     fn commit_log_past_the_end_returns_empty() {
         let (dir, hashes) = commit_log_test_repo("log-past-end", 2);
-        let page = read_git_commit_log_blocking(dir.to_str().unwrap(), 10, 3).unwrap();
+        let page = git_commit_log(dir.to_str().unwrap(), 10, 3).unwrap();
         assert!(page.is_empty());
         std::fs::remove_dir_all(&dir).ok();
         let _ = hashes;
@@ -175,7 +166,7 @@ mod tests {
     #[test]
     fn commit_log_defaults_a_zero_page_size_to_the_standard_page() {
         let (dir, _hashes) = commit_log_test_repo("log-zero-page-size", 1);
-        let page = read_git_commit_log_blocking(dir.to_str().unwrap(), 0, 0).unwrap();
+        let page = git_commit_log(dir.to_str().unwrap(), 0, 0).unwrap();
         assert_eq!(page.len(), 2);
         std::fs::remove_dir_all(&dir).ok();
     }
@@ -183,7 +174,7 @@ mod tests {
     #[test]
     fn commit_log_entries_carry_author_and_message() {
         let (dir, _hashes) = commit_log_test_repo("log-fields", 1);
-        let page = read_git_commit_log_blocking(dir.to_str().unwrap(), 0, 10).unwrap();
+        let page = git_commit_log(dir.to_str().unwrap(), 0, 10).unwrap();
         assert_eq!(page[0].author, "Test");
         assert_eq!(page[0].message, "commit 0");
         assert!(!page[0].date.is_empty());
@@ -236,5 +227,43 @@ bbb222\u{1f}J. Smith, Jr.\u{1f}2024-01-01T00:00:00+00:00\u{1f}initial\u{1e}";
         let cmd = build_remote_commit_log_command("/repo", 0, 0);
         assert!(cmd.contains(&format!("--max-count={COMMIT_LOG_PAGE_SIZE}")), "{cmd}");
         assert!(cmd.contains("--skip=0"), "{cmd}");
+    }
+
+    #[test]
+    fn commit_log_reports_lost_history_but_not_a_missing_repository_or_commits() {
+        use crate::commands::git_test_support::{remove_object, unique_test_dir};
+        let (lost, hashes) = commit_log_test_repo("log-lost", 2);
+        remove_object(&lost, &hashes[1]);
+        assert!(git_commit_log(lost.to_str().unwrap(), 0, 10).is_err());
+
+        let empty = unique_test_dir("log-empty");
+        assert!(git_commit_log(empty.to_str().unwrap(), 0, 10).unwrap().is_empty());
+        git2::Repository::init(&empty).unwrap();
+        assert!(git_commit_log(empty.to_str().unwrap(), 0, 10).unwrap().is_empty());
+        std::fs::remove_dir_all(&lost).ok();
+        std::fs::remove_dir_all(&empty).ok();
+    }
+
+    #[test]
+    fn commit_log_of_a_shallow_clone_stops_at_its_boundary() {
+        use crate::commands::git_test_support::{run_git, unique_test_dir};
+        let (origin, _) = commit_log_test_repo("log-shallow-origin", 3);
+        let clone = unique_test_dir("log-shallow-clone");
+        let url = format!("file://{}{}", if cfg!(windows) { "/" } else { "" }, origin.to_str().unwrap().replace('\\', "/"));
+        run_git(&clone, &["clone", "-q", "--depth", "2", &url, "."]);
+        assert_eq!(git_commit_log(clone.to_str().unwrap(), 0, 10).unwrap().len(), 2);
+        std::fs::remove_dir_all(&origin).ok();
+        std::fs::remove_dir_all(&clone).ok();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn remote_commit_log_of_a_repository_without_commits_is_empty() {
+        use crate::commands::git_test_support::{read_as_remote, unique_test_dir};
+        let dir = unique_test_dir("remote-log-unborn");
+        git2::Repository::init(&dir).unwrap();
+        let command = build_remote_commit_log_command(dir.to_str().unwrap(), 0, 10);
+        assert_eq!(read_as_remote(&dir, &command).unwrap(), "");
+        std::fs::remove_dir_all(&dir).ok();
     }
 }

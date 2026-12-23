@@ -110,3 +110,31 @@ pub(crate) fn glob_folder_repo(folder: &str, siblings: &[&str]) -> std::path::Pa
     std::fs::remove_file(dir.join(&gone)).unwrap();
     dir
 }
+
+// Found, but unreadable: neither libgit2 nor git can parse its config.
+pub(crate) fn broken_repo(tag: &str) -> std::path::PathBuf {
+    let dir = diff_test_repo(tag);
+    std::fs::write(dir.join(".git/config"), "[core\n").unwrap();
+    dir
+}
+
+pub(crate) fn remove_object(dir: &Path, oid: &str) {
+    std::fs::remove_file(dir.join(".git/objects").join(&oid[..2]).join(&oid[2..])).unwrap();
+}
+
+pub(crate) fn run_git(dir: &Path, args: &[&str]) {
+    let output = crate::commands::git_sync::folder_git_command(dir.to_str().unwrap(), args).output().unwrap();
+    assert!(output.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&output.stderr));
+}
+
+// Runs a remote read's command line as the remote's shell would, against a local folder.
+#[cfg(unix)]
+pub(crate) fn output_as_remote(dir: &Path, command: &str) -> std::process::Output {
+    let line = crate::commands::git_backend::build_remote_git_read(dir.to_str().unwrap(), command);
+    std::process::Command::new("sh").arg("-c").arg(line).output().unwrap()
+}
+
+#[cfg(unix)]
+pub(crate) fn read_as_remote(dir: &Path, command: &str) -> Result<String, crate::AppError> {
+    crate::commands::git_backend::remote_git_text(&output_as_remote(dir, command))
+}

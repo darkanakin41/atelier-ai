@@ -1,4 +1,5 @@
-use crate::commands::ssh::{check_ssh_output, remote_path_arg, ssh_exec};
+use crate::commands::git_backend::{discover_repo, read_remote_git};
+use crate::commands::ssh::remote_path_arg;
 use crate::AppError;
 use serde::Serialize;
 use std::collections::HashMap;
@@ -59,7 +60,7 @@ fn refs_by_target(repo: &git2::Repository) -> Result<HashMap<String, Vec<String>
 // merges between branches show up as a single connected graph rather than
 // only the current branch's ancestry.
 fn git_commit_graph(folder: &str, limit: u32) -> Result<Vec<GraphCommit>, git2::Error> {
-    let repo = git2::Repository::discover(folder)?;
+    let Some(repo) = discover_repo(folder)? else { return Ok(Vec::new()) };
     let mut refs = refs_by_target(&repo)?;
 
     let mut revwalk = repo.revwalk()?;
@@ -68,9 +69,9 @@ fn git_commit_graph(folder: &str, limit: u32) -> Result<Vec<GraphCommit>, git2::
 
     let limit = if limit == 0 { GRAPH_COMMIT_LIMIT } else { limit } as usize;
     revwalk
-        .filter_map(|oid| oid.ok())
         .take(limit)
         .map(|oid| {
+            let oid = oid?;
             let commit = repo.find_commit(oid)?;
             let author = commit.author().name().unwrap_or_default().to_string();
             let message = commit.summary().unwrap_or_default().to_string();
@@ -86,15 +87,9 @@ fn git_commit_graph(folder: &str, limit: u32) -> Result<Vec<GraphCommit>, git2::
         .collect()
 }
 
-fn read_git_commit_graph_blocking(folder: &str, limit: u32) -> Vec<GraphCommit> {
-    git_commit_graph(folder, limit).unwrap_or_default()
-}
-
 #[tauri::command]
-pub async fn read_git_commit_graph(folder: String, limit: u32) -> Vec<GraphCommit> {
-    tauri::async_runtime::spawn_blocking(move || read_git_commit_graph_blocking(&folder, limit))
-        .await
-        .unwrap_or_default()
+pub async fn read_git_commit_graph(folder: String, limit: u32) -> Result<Vec<GraphCommit>, AppError> {
+    Ok(tauri::async_runtime::spawn_blocking(move || git_commit_graph(&folder, limit)).await.map_err(AppError::io)??)
 }
 
 fn build_remote_commit_graph_command(folder: &str, limit: u32) -> String {
@@ -139,9 +134,8 @@ fn parse_commit_graph_records(text: &str) -> Vec<GraphCommit> {
 }
 
 fn read_remote_git_commit_graph_inner(host: &str, folder: &str, limit: u32) -> Result<Vec<GraphCommit>, AppError> {
-    let output = ssh_exec(host, &build_remote_commit_graph_command(folder, limit)).output().map_err(AppError::io)?;
-    check_ssh_output(&output).map_err(AppError::ssh)?;
-    Ok(parse_commit_graph_records(&String::from_utf8_lossy(&output.stdout)))
+    let text = read_remote_git(host, folder, &build_remote_commit_graph_command(folder, limit))?;
+    Ok(parse_commit_graph_records(&text))
 }
 
 #[tauri::command]
@@ -212,7 +206,7 @@ mod tests {
 
     #[test]
     fn local_graph_on_missing_repo_yields_empty() {
-        let empty = read_git_commit_graph_blocking("/definitely/not/a/repo", 0);
+        let empty = git_commit_graph("/definitely/not/a/repo", 0).unwrap();
         assert!(empty.is_empty());
     }
 
@@ -292,5 +286,33 @@ mod tests {
     fn build_remote_commit_graph_command_falls_back_to_default_limit_when_zero() {
         let cmd = build_remote_commit_graph_command("/repo", 0);
         assert!(cmd.contains(&format!("--max-count={}", GRAPH_COMMIT_LIMIT)));
+    }
+
+    #[test]
+    fn local_graph_reports_a_broken_repository_and_lost_history() {
+        use crate::commands::git_test_support::{broken_repo, commit_log_test_repo, remove_object};
+        let broken = broken_repo("graph-broken");
+        assert!(git_commit_graph(broken.to_str().unwrap(), 0).is_err());
+        let (lost, hashes) = commit_log_test_repo("graph-lost", 2);
+        remove_object(&lost, &hashes[1]);
+        assert!(git_commit_graph(lost.to_str().unwrap(), 0).is_err());
+        std::fs::remove_dir_all(&broken).ok();
+        std::fs::remove_dir_all(&lost).ok();
+    }
+
+    #[test]
+    fn local_graph_of_a_repository_without_commits_is_empty() {
+        let dir = graph_test_repo("unborn");
+        assert!(git_commit_graph(dir.to_str().unwrap(), 0).unwrap().is_empty());
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn remote_graph_of_a_repository_without_commits_is_empty() {
+        let dir = graph_test_repo("remote-unborn");
+        let command = build_remote_commit_graph_command(dir.to_str().unwrap(), 0);
+        assert_eq!(crate::commands::git_test_support::read_as_remote(&dir, &command).unwrap(), "");
+        std::fs::remove_dir_all(&dir).ok();
     }
 }
