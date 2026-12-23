@@ -16,7 +16,7 @@ test("launches a session in a new workspace", async ({ page }) => {
   await expect(page.getByRole("navigation", { name: "Breadcrumb" }).getByRole("button", { name: "launch-workspace" })).toBeVisible();
   await expect(openFolder).not.toBeVisible();
 
-  await page.getByRole("button", { name: "New agent session", exact: true }).click();
+  await page.getByTestId("workspace-toolbar").getByRole("button", { name: "New Claude Code session" }).click();
   await expect(page.getByText("2 sessions", { exact: true })).toBeVisible();
   await expect(page.getByRole("group", { name: /^Pane #02/ })).toBeVisible();
 });

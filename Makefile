@@ -58,7 +58,7 @@ e2e: dev-image ## Run the Playwright end-to-end tests on the frontend, with the 
 	@mkdir -p $(NODE_MODULES)
 	$(RUN) sh -c '$(INSTALL) && $(DESKTOP) test:e2e'
 
-ci: dev-image typecheck lint test rust-windows ## Run what CI runs: typecheck, lint, unit tests, Windows cross-check
+ci: dev-image typecheck lint test e2e rust rust-windows ## Run what CI runs: typecheck, lint, unit tests, browser tests, Rust tests, Windows cross-check
 
 # compose run reuses an existing image, so a Dockerfile change would otherwise go untested.
 dev-image:

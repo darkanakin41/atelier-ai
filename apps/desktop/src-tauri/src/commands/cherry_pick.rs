@@ -260,6 +260,7 @@ pub async fn abort_remote_git_cherry_pick(host: String, folder: String) -> Resul
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::commands::git_test_support::set_test_identity;
     use std::path::{Path, PathBuf};
 
     fn test_repo_dir(tag: &str) -> PathBuf {
@@ -369,6 +370,7 @@ mod tests {
         }
         let dir = test_repo_dir("clean");
         let repo = git2::Repository::init(&dir).unwrap();
+        set_test_identity(&dir);
         commit_file(&repo, &dir, "a.txt", "a\n", "base");
         let main_branch = repo.head().unwrap().name().unwrap().to_string();
 
@@ -470,6 +472,7 @@ mod tests {
         }
         let dir = test_repo_dir("continue-resumes");
         let repo = git2::Repository::init(&dir).unwrap();
+        set_test_identity(&dir);
         commit_file(&repo, &dir, "f.txt", "line1\n", "base");
         let main_branch = repo.head().unwrap().name().unwrap().to_string();
 

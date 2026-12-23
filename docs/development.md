@@ -45,6 +45,8 @@ pnpm test
 pnpm --filter @atelier/desktop lint
 ```
 
+CI also runs the Playwright specs of `apps/desktop/e2e` on every pull request (`e2e-desktop`). They find elements by role and accessible name, so run `pnpm test:e2e` (or `make e2e`) when you rename a label or change a landmark.
+
 **If the branch touches `apps/desktop/src-tauri/` (Rust source, `Cargo.toml`, or `Cargo.lock`), also run, on Windows:**
 
 ```sh
@@ -52,7 +54,7 @@ git fetch origin main && git merge origin/main   # or rebase — the check must 
 pnpm check:rust
 ```
 
-This is a hard requirement, not a nicety. CI does have a `rust-check-windows-cross` job now, but it's a *cross-compile* check, not a native one: the job cross-compiles `src-tauri` to `x86_64-pc-windows-gnu` from the Linux runner via mingw-w64 (`cfg` attributes evaluate against the target triple, not the host OS, so this does exercise `#[cfg(windows)]` code, unlike a plain Linux-native build). It can't catch MSVC-only failures and doesn't produce a runnable binary, so it's a backstop for the common case, not a substitute for the real thing. `pnpm check:rust` on an actual Windows host is still the only thing that authoritatively compiles that code, and remains required here.
+This is a hard requirement, not a nicety. CI runs `cargo test --lib` on Linux only (`rust-test`), so it never runs the `#[cfg(windows)]` tests. CI does have a `rust-check-windows-cross` job now, but it's a *cross-compile* check, not a native one: the job cross-compiles `src-tauri` to `x86_64-pc-windows-gnu` from the Linux runner via mingw-w64 (`cfg` attributes evaluate against the target triple, not the host OS, so this does exercise `#[cfg(windows)]` code, unlike a plain Linux-native build). It can't catch MSVC-only failures and doesn't produce a runnable binary, so it's a backstop for the common case, not a substitute for the real thing. `pnpm check:rust` on an actual Windows host is still the only thing that authoritatively compiles that code, and remains required here.
 
 `pnpm check:rust` runs `cargo check` *and* `cargo test --lib` (#454) — a plain `cargo check` never executes test bodies, so a test that panics or a stale fixture (e.g. one that drifted out of sync with a struct's required fields) can ship silently otherwise, exactly as happened in #454.
 

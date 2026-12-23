@@ -586,6 +586,7 @@ pub async fn abort_remote_git_rebase(host: String, folder: String) -> Result<(),
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::commands::git_test_support::set_test_identity;
 
     fn test_repo_dir(tag: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!(
@@ -855,6 +856,7 @@ mod tests {
         }
         let dir = test_repo_dir("apply-reorder-drop");
         let repo = git2::Repository::init(&dir).unwrap();
+        set_test_identity(&dir);
         let base = commit_file(&repo, &dir, "a.txt", "a\n", "base");
         let c1 = commit_file(&repo, &dir, "b.txt", "b\n", "c1");
         commit_file(&repo, &dir, "c.txt", "c\n", "c2 (dropped)");
@@ -893,6 +895,7 @@ mod tests {
         }
         let dir = test_repo_dir("apply-squash-fixup");
         let repo = git2::Repository::init(&dir).unwrap();
+        set_test_identity(&dir);
         let base = commit_file(&repo, &dir, "a.txt", "a\n", "base");
         let c1 = commit_file(&repo, &dir, "b.txt", "b\n", "c1");
         let c2 = commit_file(&repo, &dir, "c.txt", "c\n", "c2");
@@ -986,6 +989,7 @@ mod tests {
         }
         let dir = test_repo_dir("continue-resumes");
         let repo = git2::Repository::init(&dir).unwrap();
+        set_test_identity(&dir);
         let base = commit_file(&repo, &dir, "f.txt", "line1\n", "base");
         let c1 = commit_file(&repo, &dir, "f.txt", "line1\nline2-c1\n", "c1");
         let c2 = commit_file(&repo, &dir, "f.txt", "line1\nline2-c2\n", "c2");

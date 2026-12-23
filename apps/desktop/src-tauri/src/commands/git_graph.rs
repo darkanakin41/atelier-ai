@@ -163,7 +163,7 @@ mod tests {
             std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()
         ));
         std::fs::create_dir_all(&dir).unwrap();
-        let repo = git2::Repository::init(&dir).unwrap();
+        let repo = git2::Repository::init_opts(&dir, git2::RepositoryInitOptions::new().initial_head("main")).unwrap();
         let mut config = repo.config().unwrap();
         config.set_str("user.name", "Test").unwrap();
         config.set_str("user.email", "test@example.com").unwrap();
@@ -196,7 +196,7 @@ mod tests {
         let feature_oid = commit_file(&repo, "b.txt", "feature", "feature commit", &[&base]);
         let feature = repo.find_commit(feature_oid).unwrap();
 
-        repo.set_head("refs/heads/master").unwrap();
+        repo.set_head("refs/heads/main").unwrap();
         repo.checkout_head(Some(git2::build::CheckoutBuilder::new().force())).unwrap();
         let merge_oid = commit_file(&repo, "c.txt", "merge", "merge feature", &[&base, &feature]);
 

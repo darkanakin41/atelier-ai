@@ -13,9 +13,10 @@ export default defineConfig({
     },
   ],
   webServer: {
-    command: "pnpm dev",
+    // The first page loads from a cold dev server can exceed the test timeout on a small CI runner.
+    command: process.env.CI ? "pnpm exec vite build && pnpm exec vite preview --port 1420 --strictPort" : "pnpm dev",
     url: "http://localhost:1420",
     reuseExistingServer: !process.env.CI,
-    timeout: 60000,
+    timeout: 120000,
   },
 });

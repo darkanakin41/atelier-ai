@@ -263,19 +263,8 @@ pub async fn test_ssh_connection(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::commands::ssh::tests::exit_status;
     use crate::commands::ssh::{TempIdentityFile, SSH_CONNECT_TIMEOUT_SECS};
-
-    #[cfg(unix)]
-    fn exit_status(code: i32) -> ExitStatus {
-        use std::os::unix::process::ExitStatusExt;
-        ExitStatus::from_raw(code << 8)
-    }
-
-    #[cfg(windows)]
-    fn exit_status(code: i32) -> ExitStatus {
-        use std::os::windows::process::ExitStatusExt;
-        ExitStatus::from_raw(code as u32)
-    }
 
     fn output(code: i32, stdout: &str, stderr: &str) -> ProbeOutput {
         ProbeOutput { status: exit_status(code), stdout: stdout.into(), stderr: stderr.into(), timed_out: false }
