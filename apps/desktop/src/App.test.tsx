@@ -425,6 +425,7 @@ vi.mock("@/components/molecules/LaunchPopover", () => ({
 }));
 
 import App from "./App";
+import { LIVE_WORKSPACE_LIMIT } from "@/lib/recentWorkspaces";
 
 const WORKBENCH = { id: "ws1", type: "workbench" as const, name: "My WB", folder: "/tmp", agentId: "claude", createdAt: 1, sessionCount: 0 };
 const OPENCODE_WB = { id: "ws3", type: "workbench" as const, name: "OC WB", folder: "/tmp/oc", agentId: "opencode", createdAt: 3, sessionCount: 0 };
@@ -2022,7 +2023,7 @@ describe("close-focused-pane shortcut (Ctrl+Shift+W)", () => {
   });
 });
 
-describe("only the active workspace's pane tree is mounted", () => {
+describe("only recent workspaces' pane trees are mounted", () => {
   const wsB = { ...WORKBENCH, id: "ws-b", name: "WB B" };
 
   it("renders exactly one SessionPane even when another workspace's layout also has sessions", () => {
@@ -2038,22 +2039,57 @@ describe("only the active workspace's pane tree is mounted", () => {
     expect(panes[0]).toHaveAttribute("data-session-id", "s1");
   });
 
-  it("unmounts the previous workspace's pane and mounts the new one's when activeId switches", () => {
-    mockStore.workspaces = [WORKBENCH, wsB];
-    mockStore.activeId = WORKBENCH.id;
-    mockStore.layouts = {
-      [WORKBENCH.id]: { activeSessionId: "s1", root: leafRoot("idle") },
-      [wsB.id]: { activeSessionId: "s2", root: { id: "r2", type: "leaf" as const, session: { sessionId: "s2", kind: "agent" as const, status: "idle" } } },
+  const openInTurn = (count: number) => {
+    const all = Array.from({ length: count }, (_, i) => ({ ...WORKBENCH, id: `ws-${i}`, name: `WB ${i}` }));
+    mockStore.workspaces = all;
+    mockStore.layouts = Object.fromEntries(
+      all.map((ws, i) => [
+        ws.id,
+        { activeSessionId: `s${i}`, root: { id: `r${i}`, type: "leaf" as const, session: { sessionId: `s${i}`, kind: "agent" as const, status: "idle" } } },
+      ]),
+    );
+    mockStore.activeId = all[0].id;
+    const view = renderApp();
+    const open = (id: string) => {
+      mockStore.activeId = id;
+      view.rerender(<App />);
     };
-    const { rerender } = renderApp();
-    expect(screen.getByTestId("session-pane")).toHaveAttribute("data-session-id", "s1");
+    for (const ws of all.slice(1)) open(ws.id);
+    return { open, rerender: () => view.rerender(<App />) };
+  };
+  const pane = (sessionId: string) => document.querySelector(`[data-session-id="${sessionId}"]`);
 
-    mockStore.activeId = wsB.id;
-    rerender(<App />);
+  it("keeps the same pane mounted, out of reach, while another workspace is active", () => {
+    const { open } = openInTurn(1);
+    const wsBLayout = { activeSessionId: "sb", root: { id: "rb", type: "leaf" as const, session: { sessionId: "sb", kind: "agent" as const, status: "idle" } } };
+    mockStore.workspaces = [...mockStore.workspaces, wsB];
+    mockStore.layouts = { ...mockStore.layouts, [wsB.id]: wsBLayout };
+    const first = pane("s0");
 
-    const panes = screen.getAllByTestId("session-pane");
-    expect(panes).toHaveLength(1);
-    expect(panes[0]).toHaveAttribute("data-session-id", "s2");
+    open(wsB.id);
+    expect(pane("s0")).toBe(first);
+    expect(first!.closest("[aria-hidden]")).toHaveAttribute("aria-hidden", "true");
+    expect(pane("sb")!.closest("[aria-hidden]")).toHaveAttribute("aria-hidden", "false");
+
+    open("ws-0");
+    expect(pane("s0")).toBe(first);
+    expect(first!.closest("[aria-hidden]")).toHaveAttribute("aria-hidden", "false");
+  });
+
+  it("unmounts the workspace that was active longest ago beyond the limit", () => {
+    openInTurn(LIVE_WORKSPACE_LIMIT + 1);
+    expect(screen.getAllByTestId("session-pane")).toHaveLength(LIVE_WORKSPACE_LIMIT);
+    expect(pane("s0")).toBeNull();
+    expect(pane(`s${LIVE_WORKSPACE_LIMIT}`)).not.toBeNull();
+  });
+
+  it("unmounts a kept workspace once it is removed", () => {
+    const { rerender } = openInTurn(2);
+    mockStore.workspaces = mockStore.workspaces.filter((w) => w.id !== "ws-0");
+    mockStore.layouts = { "ws-1": mockStore.layouts["ws-1"] };
+    rerender();
+    expect(pane("s0")).toBeNull();
+    expect(pane("s1")).not.toBeNull();
   });
 
   it("renders no SessionPane when no workspace is active, even if layouts hold sessions", () => {

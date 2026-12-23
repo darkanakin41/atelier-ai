@@ -151,6 +151,7 @@ export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
   const screenReaderMode = useSettings((s) => s.screenReaderMode);
   const terminalScrollback = useSettings((s) => s.terminalScrollback);
   const copyRef = useRef<CopyModeState>(INACTIVE);
+  const visibleRef = useRef(visible);
   const [copyMode, setCopyMode] = useState(false);
   // Remote (SSH) sessions can sit blank for up to ~30s (ConnectTimeout) before the
   // first PTY byte; show a placeholder until the first output or the process exits.
@@ -209,6 +210,7 @@ export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
   const searchOpenRef = useRef(false);
   const onShortcutRef = useRef(onShortcut);
 
+  useEffect(() => { visibleRef.current = visible; }, [visible]);
   useEffect(() => { searchOpenRef.current = searchOpen; }, [searchOpen]);
   useEffect(() => { onShortcutRef.current = onShortcut; }, [onShortcut]);
 
@@ -458,9 +460,10 @@ export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
     // OS clipboard for ANY OSC 52 sequence in the PTY stream (not just user
     // gestures) — the toast is the only signal a hostile/prompt-injected
     // sequence overwrote the clipboard, so keep it even though it fires on
-    // legitimate copies too.
+    // legitimate copies too. A hidden pane never writes: the user can't have
+    // copied from it just now.
     const osc52Handler = term.parser.registerOscHandler(52, (data) => {
-      const text = decodeOsc52(data);
+      const text = visibleRef.current ? decodeOsc52(data) : null;
       if (text !== null) {
         void writeText(text)
           .then(() => { toast(formatOsc52ToastMessage(text)); })

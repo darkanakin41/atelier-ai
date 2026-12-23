@@ -111,6 +111,7 @@ const baseProps = {
   isFullscreen: false,
   hidden: false,
   visible: true,
+  inActiveWorkspace: true,
 };
 
 describe("SessionPane status ring", () => {
@@ -1702,6 +1703,13 @@ describe("SessionPane session stats (#529)", () => {
   it("refreshes a remote pane's stats through its host", () => {
     render(<SessionPane {...baseProps} remoteHost="box" session={makeSession({ claudeSessionId: "cs-1" })} />);
     expect(mockStatsRefresh).toHaveBeenLastCalledWith("cs-1", "box", "working", undefined);
+  });
+
+  it("does not refresh while its workspace is only kept alive", () => {
+    const session = makeSession({ claudeSessionId: "cs-1" });
+    const { rerender } = render(<SessionPane {...baseProps} visible={false} session={session} />);
+    rerender(<SessionPane {...baseProps} visible={false} inActiveWorkspace={false} session={session} />);
+    expect(mockStatsRefresh).toHaveBeenLastCalledWith(undefined, undefined, "working", undefined);
   });
 
   it("does not refresh for a non-Claude agent", () => {

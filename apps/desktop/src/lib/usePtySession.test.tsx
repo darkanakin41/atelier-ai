@@ -16,6 +16,7 @@ import { __resetRemoteBackgroundShellTracking } from "@/lib/remoteBackgroundShel
 const mockTransport = vi.hoisted(() => ({
   start: vi.fn(),
   attach: vi.fn(),
+  detach: vi.fn(),
   write: vi.fn(),
   resize: vi.fn(),
   kill: vi.fn(),
@@ -218,6 +219,7 @@ describe("usePtySession", () => {
     );
     mockWorkspacesState.layouts = {};
     mockTransport.attach.mockReset().mockResolvedValue(null);
+    mockTransport.detach.mockReset();
     mockTransport.start.mockImplementation((params, onData) => { capturedStartId = params.id; capturedDataHandler = onData; return Promise.resolve(undefined); });
     mockTransport.onExit.mockImplementation((h) => { capturedExitHandler = h; return mockUnlistenExit; });
     mockTransport.onCwd.mockImplementation((h) => { capturedCwdHandler = h; return mockUnlistenCwd; });
@@ -775,6 +777,7 @@ describe("usePtySession", () => {
       await act(async () => {});
       unmount();
       expect(mockTransport.kill).not.toHaveBeenCalled();
+      expect(mockTransport.detach).toHaveBeenCalledWith("s1:0");
       // Everything else still tears down — only the underlying process survives.
       expect(mockUnlistenExit).toHaveBeenCalled();
     });
@@ -790,6 +793,7 @@ describe("usePtySession", () => {
       );
       await act(async () => {});
       unmount();
+      expect(mockTransport.detach).not.toHaveBeenCalled();
       expect(mockTransport.kill).toHaveBeenCalledWith("s1");
     });
 

@@ -71,6 +71,8 @@ type Props = {
   isFullscreen: boolean;
   hidden: boolean;
   visible: boolean;
+  /** False while the pane is only kept alive for a quick return to its workspace. */
+  inActiveWorkspace: boolean;
   onShortcut: (e: KeyboardEvent) => boolean;
   onRename?: (name: string) => void;
   onFlag?: (flagged: boolean) => void;
@@ -109,6 +111,7 @@ export const SessionPane = memo(function SessionPane({
   isFullscreen,
   hidden,
   visible,
+  inActiveWorkspace,
   onShortcut,
   onRename,
   onFlag,
@@ -258,7 +261,7 @@ export const SessionPane = memo(function SessionPane({
   const isAttachHoverTarget = useWorkspaces((s) => s.attachHoverPtyId === ptyId);
 
   const statsId = statsSessionId(session, agentId);
-  useSessionStatsRefresh(statsId, remoteHost, session.status, claudeConfigDir);
+  useSessionStatsRefresh(inActiveWorkspace ? statsId : undefined, remoteHost, session.status, claudeConfigDir);
   const stats = useSessionStats((s) => (statsId ? s.byId[statsId] : undefined));
 
   const statusRing =
@@ -854,6 +857,7 @@ export const SessionPane = memo(function SessionPane({
   prev.isFullscreen === next.isFullscreen &&
   prev.hidden === next.hidden &&
   prev.visible === next.visible &&
+  prev.inActiveWorkspace === next.inActiveWorkspace &&
   prev.ptyId === next.ptyId &&
   prev.command === next.command &&
   prev.env === next.env &&

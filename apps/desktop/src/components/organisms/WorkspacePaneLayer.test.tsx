@@ -132,6 +132,24 @@ describe("WorkspacePaneLayer", () => {
     expect(getByTestId("pane-tree")).toBeInTheDocument();
   });
 
+  it("takes the keyboard away from a layer that becomes inactive", () => {
+    const { rerender, container } = render(<WorkspacePaneLayer {...baseProps} />);
+    const button = container.querySelector("button")!;
+    button.focus();
+    expect(button).toHaveFocus();
+    rerender(<WorkspacePaneLayer {...baseProps} isActiveWs={false} />);
+    expect(button).not.toHaveFocus();
+  });
+
+  it("leaves focus elsewhere alone when a layer becomes inactive", () => {
+    const { rerender } = render(<WorkspacePaneLayer {...baseProps} />);
+    const outside = document.body.appendChild(document.createElement("button"));
+    outside.focus();
+    rerender(<WorkspacePaneLayer {...baseProps} isActiveWs={false} />);
+    expect(outside).toHaveFocus();
+    outside.remove();
+  });
+
   it("exposes the workspace name as an h1", () => {
     const { getByRole } = render(<WorkspacePaneLayer {...baseProps} />);
     expect(getByRole("heading", { level: 1, name: "WB" })).toBeInTheDocument();

@@ -743,7 +743,9 @@ export function usePtySession(
         if (options.remoteHost) statusTransport.stopRemote(ptySessionId);
         else statusTransport.stopLocal(ptySessionId);
       }
-      if (!stillMounted) {
+      if (stillMounted) {
+        tauriTransport.detach(ptySessionId);
+      } else {
         // The session is genuinely gone — nothing hook-driven should still
         // be pending for it either (the classify-path timer was already
         // canceled above, unconditionally). Background-shell tracking is

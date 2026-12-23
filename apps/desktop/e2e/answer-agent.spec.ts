@@ -1,16 +1,11 @@
 import { test, expect, type Page } from "@playwright/test";
 import { installTauriMock } from "./tauri-mock";
-import { launchWorkspaceWithSession } from "./flows";
+import { drawPrompt, launchWorkspaceWithSession } from "./flows";
 
 const COMMAND = ["cd /srv/app &&", "  rm -rf data &&", "  ./migrate --env=prod"];
 
-async function drawPrompt(page: Page, command: string[]) {
-  const rows = [
-    "─".repeat(40), " Bash command", "", ...command.map((row) => `   ${row}`), "",
-    " Do you want to proceed?", " ❯ 1. Yes", "   2. Yes, and don't ask again", "   3. No", "", " Esc to cancel · Tab to amend",
-  ];
-  await page.evaluate((text) => window.__mockPty.emit(text), `\x1b[2J\x1b[H${rows.join("\r\n")}`);
-}
+const showPrompt = (page: Page, command: string[]) =>
+  page.evaluate((text) => window.__mockPty.emit(text), drawPrompt(command));
 
 const answers = (page: Page) =>
   page.evaluate(() => window.__mockPty.writes.filter((data) => /^\d\r$/.test(data)));
@@ -21,7 +16,7 @@ async function openBlockedPane(page: Page, size: { width: number; height: number
   await page.goto("/");
   await launchWorkspaceWithSession(page);
   await page.waitForFunction(() => window.__mockPty.started);
-  await drawPrompt(page, COMMAND);
+  await showPrompt(page, COMMAND);
   await expect(page.getByRole("region", { name: "Permission required" })).toBeVisible();
 }
 
@@ -36,7 +31,7 @@ test("the queue shows the whole command and answers with the agent's own options
 
   await page.keyboard.press("a");
   await expect(page.getByRole("group", { name: "Confirm approval" })).toBeVisible();
-  await drawPrompt(page, ["rm -rf /"]);
+  await showPrompt(page, ["rm -rf /"]);
   await page.keyboard.press("a");
   await expect(detail.locator("pre")).toHaveText("rm -rf /");
   expect(await answers(page)).toEqual([]);
@@ -66,7 +61,7 @@ test("a narrow window opens the detail before it can approve", async ({ page }) 
 
 test("a prompt taller than the pane offers no answer", async ({ page }) => {
   await openBlockedPane(page, { width: 1400, height: 900 });
-  await drawPrompt(page, Array.from({ length: 80 }, (_, i) => `echo ${i}`));
+  await showPrompt(page, Array.from({ length: 80 }, (_, i) => `echo ${i}`));
   const card = page.getByRole("region", { name: "Permission required" });
   await expect(card).toContainText("did not read all of this prompt");
   await expect(card.getByRole("group", { name: "Permission choices" })).not.toBeVisible();

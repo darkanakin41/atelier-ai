@@ -24,6 +24,8 @@ export interface PtyTransport {
    * for `id` exists (the caller should fall back to `start`).
    */
   attach(id: string, onData: (bytes: Uint8Array) => void): Promise<number | null>;
+  /** Stop delivering this session's output. The session goes on, and its output is still persisted. */
+  detach(id: string): void;
   write(id: string, data: string): void;
   resize(id: string, rows: number, cols: number): void;
   kill(id: string): void;
@@ -76,16 +78,28 @@ const subscribeCwd = createFanoutSubscriber<PtyCwdPayload>("pty-cwd");
 const subscribeReady = createFanoutSubscriber<PtyReadyPayload>("pty-ready");
 
 class TauriPtyTransport implements PtyTransport {
-  async start(params: SessionStartParams, onData: (bytes: Uint8Array) => void): Promise<void> {
+  private readonly channelIds = new Map<string, number>();
+
+  private openChannel(id: string, onData: (bytes: Uint8Array) => void): Channel<ArrayBuffer> {
     const channel = new Channel<ArrayBuffer>();
     channel.onmessage = (message) => onData(new Uint8Array(message));
-    await invoke("pty_start", { args: params, onData: channel });
+    this.channelIds.set(id, channel.id);
+    return channel;
+  }
+
+  async start(params: SessionStartParams, onData: (bytes: Uint8Array) => void): Promise<void> {
+    await invoke("pty_start", { args: params, onData: this.openChannel(params.id, onData) });
   }
 
   async attach(id: string, onData: (bytes: Uint8Array) => void): Promise<number | null> {
-    const channel = new Channel<ArrayBuffer>();
-    channel.onmessage = (message) => onData(new Uint8Array(message));
-    return invoke<number | null>("pty_attach", { id, onData: channel });
+    return invoke<number | null>("pty_attach", { id, onData: this.openChannel(id, onData) });
+  }
+
+  detach(id: string): void {
+    const channelId = this.channelIds.get(id);
+    if (channelId === undefined) return;
+    this.channelIds.delete(id);
+    invoke("pty_detach", { id, channelId }).catch(() => {});
   }
 
   write(id: string, data: string): void {
@@ -99,6 +113,7 @@ class TauriPtyTransport implements PtyTransport {
   }
 
   kill(id: string): void {
+    this.channelIds.delete(id);
     invoke("pty_kill", { id }).catch(() => {});
   }
 

@@ -218,6 +218,20 @@ describe("Terminal OSC 52 handler wiring", () => {
     expect(h.toast).not.toHaveBeenCalled();
   });
 
+  it("does not write while the pane is hidden", async () => {
+    h.writeText.mockResolvedValue(undefined);
+    const { rerender } = render(<Terminal {...baseProps} visible />);
+    rerender(<Terminal {...baseProps} visible={false} />);
+
+    expect(h.oscCallback!("c;aGVsbG8=")).toBe(true);
+    await flush();
+    expect(h.writeText).not.toHaveBeenCalled();
+
+    rerender(<Terminal {...baseProps} visible />);
+    h.oscCallback!("c;aGVsbG8=");
+    expect(h.writeText).toHaveBeenCalledWith("hello");
+  });
+
   it("swallows a clipboard write rejection without toasting", async () => {
     h.writeText.mockRejectedValue(new Error("clipboard unavailable"));
     render(<Terminal {...baseProps} />);
