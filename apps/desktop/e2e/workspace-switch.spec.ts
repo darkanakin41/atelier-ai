@@ -102,7 +102,7 @@ test("a detached workspace replays its output on return without touching the cli
   const copyRequest = (text: string) => `\x1b]52;c;${btoa(text)}\x07`;
   await page.evaluate((text) => { window.__mockPty.recorded = text; }, copyRequest("recorded"));
   await page.keyboard.press("Control+1");
-  await expect.poll(() => page.evaluate(() => window.__mockPty.startedIds.at(-1))).toBe(firstId);
+  await expect.poll(() => page.evaluate(() => window.__mockPty.startedIds.slice(-1)[0])).toBe(firstId);
   await page.evaluate((text) => window.__mockPty.emit(text), copyRequest("live"));
   await expect.poll(() => page.evaluate(() => window.__mockPty.copied)).toEqual(["live"]);
 });
