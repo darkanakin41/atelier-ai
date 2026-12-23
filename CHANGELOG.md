@@ -1,3 +1,43 @@
+## [2.47.0](https://github.com/darkanakin41/atelier-ai/compare/v2.46.9...v2.47.0) (2026-12-23)
+
+### Features
+
+* **desktop:** keep the terminals of recent workspaces alive ([f5f8a7a](https://github.com/darkanakin41/atelier-ai/commit/f5f8a7a3a36593327e8dee493e9916ca26b94f5f)), closes [#31](https://github.com/darkanakin41/atelier-ai/issues/31)
+* **palette:** find every live session by name, with its real status ([0317026](https://github.com/darkanakin41/atelier-ai/commit/0317026c12eaf6bf9c75eb394541f210066527ef)), closes [#43](https://github.com/darkanakin41/atelier-ai/issues/43)
+
+### Bug Fixes
+
+* **attention:** make one press of Enter do one thing in the queue ([8027a3a](https://github.com/darkanakin41/atelier-ai/commit/8027a3a5ab3fd5992feb404071b0bb453fb7c27d)), closes [#62](https://github.com/darkanakin41/atelier-ai/issues/62)
+* **desktop:** keep review notes typed before load or right before quit ([357ee65](https://github.com/darkanakin41/atelier-ai/commit/357ee658dcdda3081e52fcf397489aaa7e202e53))
+* **desktop:** keep review notes when the code under them changes ([36192d5](https://github.com/darkanakin41/atelier-ai/commit/36192d5288688299667798256a4e016dd8bcc1bb))
+* **desktop:** keep saved review notes and count only reviewable files ([52a74e3](https://github.com/darkanakin41/atelier-ai/commit/52a74e3cf4af8f7beea9b94271b57e8f9b1aa432))
+* **desktop:** keep the size of panes hidden by a fullscreen pane ([6ce0440](https://github.com/darkanakin41/atelier-ai/commit/6ce04401501fa54e275ba8445bd128cd3251c8b0))
+* **desktop:** never move a review note to a look-alike line ([b02e9cd](https://github.com/darkanakin41/atelier-ai/commit/b02e9cd0e07496f00149ff1446a41a1c51eb1923))
+* **desktop:** settle what a pane does once its workspace is left ([fb2e9f9](https://github.com/darkanakin41/atelier-ai/commit/fb2e9f9228cc71adb4582f0c7563009d15c0aa14))
+* **desktop:** stop the header from flickering around 1200px wide ([645e9d2](https://github.com/darkanakin41/atelier-ai/commit/645e9d2e2e44a044b518e1391dd6a7c5e835a408))
+* **palette:** find an unnamed session by its kind too ([c3b7ffa](https://github.com/darkanakin41/atelier-ai/commit/c3b7ffa6b469eac27385de7d3d2092c99f276bcd))
+* **palette:** label unnamed sessions as their pane headers do ([19333a1](https://github.com/darkanakin41/atelier-ai/commit/19333a135cdf5f6cbb2ba97f7e5839ef7fa6c409)), closes [#43](https://github.com/darkanakin41/atelier-ai/issues/43)
+
+### Documentation
+
+* **changelog:** sync v2.46.9 [skip ci] ([3cfacb7](https://github.com/darkanakin41/atelier-ai/commit/3cfacb7d2e69feecc25ff0a9bc8e3e515c885215))
+
+### Code Refactors
+
+* **desktop:** read the live pane trees through one hook ([7b5417c](https://github.com/darkanakin41/atelier-ai/commit/7b5417ccfa3ce1eab3e0be607338e8ddd454feec))
+* **desktop:** share the isRecord guard ([7c22652](https://github.com/darkanakin41/atelier-ai/commit/7c226524094e7ae3aa3dfb1dc415e36e2cdc31f0))
+
+### Tests
+
+* **e2e:** read the last session id without Array.at ([6756b6a](https://github.com/darkanakin41/atelier-ai/commit/6756b6a631d1c3679f456d7c9d050351a6550bf4))
+* make the rust and browser suites pass on any machine ([d8972dd](https://github.com/darkanakin41/atelier-ai/commit/d8972dd43761dc77b616800405e640ac69130167))
+* **palette:** cover live updates, the exited label and focus after a jump ([8f7622f](https://github.com/darkanakin41/atelier-ai/commit/8f7622f834f9c033ebfb0f502851aea51171906b)), closes [#43](https://github.com/darkanakin41/atelier-ai/issues/43)
+* **ssh:** build unix exit statuses from the exit code ([750ac19](https://github.com/darkanakin41/atelier-ai/commit/750ac198e63b41c44f84dd1cb64f2622c0502144))
+
+### CI/CD
+
+* run the rust and browser tests on every pull request ([0c3329c](https://github.com/darkanakin41/atelier-ai/commit/0c3329c7ab8bc6b654c245bef0b14bc9106ce9de))
+
 ## [2.46.9](https://github.com/darkanakin41/atelier-ai/compare/v2.46.8...v2.46.9) (2026-12-23)
 
 ### Bug Fixes
