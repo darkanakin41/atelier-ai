@@ -1,9 +1,13 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
+const { visibleRows } = vi.hoisted(() => ({ visibleRows: { current: Infinity } }));
 vi.mock("@tanstack/react-virtual", async () => {
   const { mockUseVirtualizer } = await import("@/test/mockReactVirtual");
-  return { useVirtualizer: mockUseVirtualizer };
+  return {
+    useVirtualizer: (options: Parameters<typeof mockUseVirtualizer>[0]) =>
+      mockUseVirtualizer({ ...options, count: Math.min(options.count, visibleRows.current) }),
+  };
 });
 
 const { mockGetHljs } = vi.hoisted(() => ({ mockGetHljs: vi.fn() }));
@@ -14,6 +18,7 @@ vi.mock("@/lib/highlight", async () => {
 
 import { DiffHunkList } from "./DiffHunkList";
 import { measureElementMock } from "@/test/mockReactVirtual";
+import * as diffLineDiff from "@/lib/diffLineDiff";
 import type { DiffHunk } from "@/lib/gitDiff";
 
 const fakeHljs = {
@@ -259,6 +264,29 @@ describe("DiffHunkList", () => {
     expect(lines[1].querySelector("mark")).toHaveTextContent("2");
     expect(lines[2].querySelector("mark")).toHaveTextContent("9");
     expect(lines[3].querySelector("mark")).toHaveTextContent("8");
+  });
+
+  it("does not highlight a line again on a re-render with the same hunks", async () => {
+    const highlight = vi.fn(fakeHljs.highlight);
+    mockGetHljs.mockResolvedValue({ highlight });
+    const hunks = [hunk];
+    const { rerender } = render(<DiffHunkList hunks={hunks} layout="unified" path="src/main.rs" />);
+    await waitFor(() => expect(highlight).toHaveBeenCalledTimes(4));
+    const shown = screen.getByText("fn main() {");
+    rerender(<DiffHunkList hunks={hunks} layout="unified" path="src/main.rs" comments={[{ line: 1 }]} />);
+    expect(highlight).toHaveBeenCalledTimes(4);
+    expect(screen.getByText("fn main() {")).toBe(shown);
+    rerender(<DiffHunkList hunks={[{ ...hunk, lines: hunk.lines.slice(0, 1) }]} layout="unified" path="src/main.rs" />);
+    expect(highlight).toHaveBeenCalledTimes(5);
+  });
+
+  it("compares only the lines on screen", () => {
+    const spy = vi.spyOn(diffLineDiff, "changedRanges");
+    visibleRows.current = 3;
+    render(<DiffHunkList hunks={[hunk]} layout="unified" />);
+    visibleRows.current = Infinity;
+    expect(spy).toHaveBeenCalledTimes(2);
+    spy.mockRestore();
   });
 
   it("stays unhighlighted without throwing when getHljs rejects", async () => {

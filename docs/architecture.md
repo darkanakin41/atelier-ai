@@ -201,6 +201,8 @@ it with a Retry (`AsyncStatusIndicator`) in place of its content, never as a toa
   rest of the diff is kept and `untrackedError` shows above it, instead of "No changes".
 - Paths from a remote diff can be quoted (`unquote_git_path`), and the list of untracked files separates
   its fields with NUL. An untracked symlink reads as its target path and is never followed, as locally.
+- `DiffHunkList` compares and highlights a line when it is first on screen, and keeps the result while
+  the hunks are the same object.
 - A count that can't be read shows a "?" (`atoms/UnknownCountChip`): the Diff tab's badge, the Git
   panel header's ahead/behind, and a project folder's badge.
 - `AppError::git` and `AppError::ssh` mask the credentials of any URL in their message
