@@ -204,8 +204,10 @@ it with a Retry (`AsyncStatusIndicator`) in place of its content, never as a toa
 - An untracked file over 256 KiB is cut at its last whole line within that size, locally and remotely.
   `FileDiff.truncatedFrom` then holds the line count of the whole file, which the counts use, and
   `DiffHunkList` shows a note above the lines. Staging takes the whole file.
-- `DiffHunkList` compares and highlights a line when it is first on screen, and keeps the result while
-  the hunks are the same object.
+- `FileDiff.version` is a hash of a file's row in the diff. On a refresh, `reuseUnchangedFiles` keeps the
+  previous object of each file whose version is the same, and a background refresh that finds nothing new
+  sets no state (but for the "Updated" time, at most every 30 s). `DiffHunkList` compares and highlights a
+  line when it is first on screen, and keeps the result while the hunks are the same object.
 - A count that can't be read shows a "?" (`atoms/UnknownCountChip`): the Diff tab's badge, the Git
   panel header's ahead/behind, and a project folder's badge.
 - `AppError::git` and `AppError::ssh` mask the credentials of any URL in their message

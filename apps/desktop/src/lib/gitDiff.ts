@@ -21,6 +21,8 @@ export type FileDiff = {
   contentId?: string | null;
   /** Line count of the whole file, set when `hunks` holds only its first part. */
   truncatedFrom?: number | null;
+  /** Changes with any other field. Missing from a commit's diff. */
+  version?: string;
 };
 
 export const TRUNCATED_NOTE = "Only the first 256 KB of this new file is shown.";
@@ -70,6 +72,18 @@ export function computeDiffStat(file: FileDiff): DiffStat {
     }
   }
   return { added, removed };
+}
+
+/** `next` with the objects of `previous` for each file that did not change, or `previous` itself when nothing did. */
+export function reuseUnchangedFiles(previous: GitDiff | null, next: GitDiff): GitDiff {
+  if (!previous) return next;
+  const known = new Map(previous.map((file) => [file.version, file]));
+  const files = next.map((file) => (file.version && known.get(file.version)) || file);
+  const unchanged =
+    files.length === previous.length &&
+    next.untrackedError === previous.untrackedError &&
+    files.every((file, i) => file === previous[i]);
+  return unchanged ? previous : Object.assign(files, { untrackedError: next.untrackedError });
 }
 
 async function invokeDiff(cmd: string, args: Record<string, unknown>): Promise<GitDiff> {

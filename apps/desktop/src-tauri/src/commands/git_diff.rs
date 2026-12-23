@@ -109,6 +109,9 @@ pub struct FileDiff {
     pub content_id: Option<String>,
     /// Line count of the whole file, set when `hunks` holds only its first part.
     pub truncated_from: Option<u32>,
+    /// Changes with any other field, so the window can tell an unchanged file
+    /// without comparing its lines. Only `GitDiff::new` sets it.
+    pub version: String,
 }
 
 #[derive(Serialize, Clone, Debug, Default, PartialEq)]
@@ -117,6 +120,16 @@ pub struct GitDiff {
     pub files: Vec<FileDiff>,
     // Set when `files` is good but its untracked files are missing or incomplete.
     pub untracked_error: Option<String>,
+}
+
+impl GitDiff {
+    fn new(mut files: Vec<FileDiff>, untracked_error: Option<String>) -> Result<Self, AppError> {
+        for file in &mut files {
+            let json = serde_json::to_vec(file).map_err(AppError::io)?;
+            file.version = git2::Oid::hash_object(git2::ObjectType::Blob, &json)?.to_string();
+        }
+        Ok(GitDiff { files, untracked_error })
+    }
 }
 
 // Parses `git diff --no-color -U3` unified-diff text into the same FileDiff
@@ -343,11 +356,11 @@ pub(crate) fn head_tree(repo: &git2::Repository) -> Result<Option<git2::Tree<'_>
 
 pub(crate) fn read_git_diff_blocking(folder: &str, scope: &str) -> Result<GitDiff, AppError> {
     match read_diff_files(folder, scope, true) {
-        Ok(files) => Ok(GitDiff { files, untracked_error: None }),
+        Ok(files) => GitDiff::new(files, None),
         // One unreadable untracked file fails the whole diff: list the
         // untracked files without their content instead.
         Err(e) => match read_diff_files(folder, scope, false) {
-            Ok(files) => Ok(GitDiff { files, untracked_error: Some(AppError::from(e).message) }),
+            Ok(files) => GitDiff::new(files, Some(AppError::from(e).message)),
             Err(_) => Err(e.into()),
         },
     }
@@ -652,7 +665,7 @@ fn read_remote_git_diff_inner(host: &str, folder: &str, scope: &str) -> Result<G
     } else {
         untracked_files_from(remote_git_output(host, folder, &build_remote_untracked_command(folder)))
     };
-    Ok(GitDiff { files: build_remote_file_diffs(&text, untracked, scope), untracked_error })
+    GitDiff::new(build_remote_file_diffs(&text, untracked, scope), untracked_error)
 }
 
 #[tauri::command]
@@ -953,6 +966,34 @@ rename to new_name.txt
         stage_git_file_blocking(dir.to_str().unwrap(), "lines.txt").unwrap();
         let staged = read_git_diff_blocking(dir.to_str().unwrap(), "staged").unwrap().files;
         assert_eq!(content_id_of(&staged, "lines.txt"), lines.content_id);
+
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn the_version_of_a_file_changes_only_with_its_diff_or_stage_state() {
+        let dir = diff_test_repo("version");
+        let folder = dir.to_str().unwrap();
+        let versions = || -> Vec<String> { ["a.txt", "tracked.txt"].map(|path| {
+            read_git_diff_blocking(folder, "all").unwrap().files.into_iter().find(|f| f.path == path).unwrap().version
+        }).into() };
+        std::fs::write(dir.join("a.txt"), "new\n").unwrap();
+        std::fs::write(dir.join("tracked.txt"), "changed\n").unwrap();
+        let before = versions();
+        assert_eq!(versions(), before);
+
+        std::fs::write(dir.join("a.txt"), "now\n").unwrap();
+        let edited = versions();
+        assert_ne!(edited[0], before[0]);
+        assert_eq!(edited[1], before[1]);
+
+        stage_git_file_blocking(folder, "tracked.txt").unwrap();
+        let staged = versions();
+        assert_ne!(staged[1], edited[1]);
+        std::fs::write(dir.join("tracked.txt"), "changed again\n").unwrap();
+        stage_git_file_blocking(folder, "tracked.txt").unwrap();
+        std::fs::write(dir.join("tracked.txt"), "changed\n").unwrap();
+        assert_ne!(versions()[1], staged[1], "partly staged, with the same diff");
 
         std::fs::remove_dir_all(&dir).ok();
     }

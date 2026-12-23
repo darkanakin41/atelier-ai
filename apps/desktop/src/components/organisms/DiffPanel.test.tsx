@@ -408,6 +408,18 @@ describe("DiffPanel", () => {
     expect(screen.queryByText("MISSING")).not.toBeInTheDocument();
   });
 
+  it("gives up on a request whose own fetch finds nothing new, which keeps the same list", () => {
+    const props = { workspaceId: "ws-1", rootKey: "root-a", error: null, scope: "all" as const, onScopeChange: vi.fn(), updatedAt: null, onRefresh: vi.fn(), selectRequest: { path: "src/missing.rs", token: 1 } };
+    const { rerender } = renderWithTooltip(<DiffPanel {...props} files={files} status="done" />);
+    rerender(<DiffPanel {...props} files={files} status="loading" />);
+    rerender(<DiffPanel {...props} files={files} status="done" />);
+
+    const missing: FileDiff = { path: "src/missing.rs", status: "M", staged: false, hunks: [{ header: "@@", lines: [{ origin: "+", content: "MISSING", oldLineno: null, newLineno: 1 }] }] };
+    rerender(<DiffPanel {...props} files={[...files, missing]} status="done" />);
+    expect(screen.getByText("old")).toBeInTheDocument();
+    expect(screen.queryByText("MISSING")).not.toBeInTheDocument();
+  });
+
   it("still applies a selectRequest once the diff data arrives, even though it was set before the data loaded (same token throughout)", () => {
     // Regression: the caller sets activeTab="diff" and the selectRequest in the
     // same tick, but the diff fetch for a workspace's first visit to the tab is

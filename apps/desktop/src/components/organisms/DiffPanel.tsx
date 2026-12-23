@@ -210,8 +210,9 @@ export function DiffPanel({ workspaceId, rootKey, files, status, error, scope, o
   //     array by reference while a refetch is in flight — see
   //     WorkspacePanel's `data: prev.data` — so a fresh identity means a
   //     fetch actually completed since this request arrived), or
-  //   - the fetch erroring *after* having been observed in flight (`status`
-  //     passing through "loading") since the request arrived — an error
+  //   - the fetch settling *after* having been observed in flight (`status`
+  //     passing through "loading") since the request arrived: it keeps the
+  //     same array when nothing changed, and an error
   //     already in progress when the request arrives is just as stale as an
   //     old file list and must wait for the request's own fetch, not the
   //     leftover one.
@@ -242,8 +243,8 @@ export function DiffPanel({ workspaceId, rootKey, files, status, error, scope, o
     }
 
     const freshFetchLanded = files !== null && files !== pendingSelect.current.seenFiles;
-    const freshFetchErrored = status === "error" && pendingSelect.current.sawLoading;
-    if (freshFetchLanded || freshFetchErrored) {
+    const freshFetchSettled = status !== "loading" && pendingSelect.current.sawLoading;
+    if (freshFetchLanded || freshFetchSettled) {
       resolvedToken.current = selectRequest.token;
       pendingSelect.current = null;
     }
