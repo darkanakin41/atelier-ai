@@ -222,6 +222,12 @@ pub(super) fn mask_url_into(value: &str, found: &mut Vec<String>) -> String {
     masked_into(value, &url_secrets(value), found)
 }
 
+/// The URL secrets in a message made of prose, such as git's stderr. Read a
+/// word at a time, as `error: … ? a=b` would otherwise read as a URL's query.
+pub(crate) fn mask_urls_in_message(message: &str) -> String {
+    message.split_inclusive(char::is_whitespace).map(|word| masked(word, &text_url_secrets(word))).collect()
+}
+
 /// The spaces trimmed or split on inside one argument, wider than the
 /// shell's separators so that `--token<NBSP>tok` still reads as a flag and
 /// its value. Rust and JavaScript disagree on two whitespace characters;
