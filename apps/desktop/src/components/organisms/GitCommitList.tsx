@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useRef, useState, type UIEvent } from "react";
 import { toast } from "sonner";
 import { parseError } from "@/lib/error";
-import { readGitCommitDiff, readGitCommitLog, COMMIT_LOG_PAGE_SIZE, type GitCommit } from "@/lib/gitCommits";
+import { readGitCommitLog, COMMIT_LOG_PAGE_SIZE, type GitCommit } from "@/lib/gitCommits";
 import { abortGitCherryPick, cherryPickGitCommit, continueGitCherryPick, readGitCherryPickState, type CherryPickState } from "@/lib/gitCherryPick";
-import type { FileDiff } from "@/lib/gitDiff";
 import type { GitCheckout } from "@/lib/runningAgents";
+import { useCommitDiff } from "@/lib/useCommitDiff";
 import { useWorkingAgentsConfirm } from "@/lib/useWorkingAgentsConfirm";
 import { usePausedGitOperation } from "@/lib/usePausedGitOperation";
 import { isScrolledNearBottom } from "@/lib/scroll";
@@ -29,8 +29,7 @@ export function GitCommitList({ onChanged, ...checkout }: Props) {
   const [page, setPage] = useState(0);
   const [hasMore, setHasMore] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
-  const [selectedHash, setSelectedHash] = useState<string | null>(null);
-  const [diffFiles, setDiffFiles] = useState<FileDiff[] | null>(null);
+  const { hash: selectedHash, files: diffFiles, error: diffError, open: openDiff, close: closeDiff } = useCommitDiff(folder, remoteHost);
   const [loadError, setLoadError] = useState<unknown>(null);
   const loadingMoreRef = useRef(false);
   // Bumped on every folder/remoteHost switch, or once a cherry-pick settles,
@@ -38,13 +37,8 @@ export function GitCommitList({ onChanged, ...checkout }: Props) {
   // (now stale) result onto the list, or leave the newly-created commit
   // missing — is recognized as stale and discarded/reloaded.
   const loadGenerationRef = useRef(0);
-  const [diffError, setDiffError] = useState<unknown>(null);
   const [loadMoreError, setLoadMoreError] = useState<unknown>(null);
   const [reloadToken, setReloadToken] = useState(0);
-  // Tracks which commit's diff is currently wanted, so an out-of-order
-  // response (e.g. clicking commit A then B, with A's fetch resolving last)
-  // can't overwrite B's diff.
-  const diffRequestRef = useRef<string | null>(null);
 
   // Cherry-pick: a conflict pauses the real `git cherry-pick` and hands off
   // to the shared ConflictResolutionPanel — the pause/continue/abort state
@@ -115,14 +109,11 @@ export function GitCommitList({ onChanged, ...checkout }: Props) {
   useEffect(() => {
     const generation = ++loadGenerationRef.current;
     loadingMoreRef.current = false;
-    diffRequestRef.current = null;
+    closeDiff();
     setCommits([]);
     setPage(0);
     setHasMore(true);
     setLoadingMore(false);
-    setSelectedHash(null);
-    setDiffFiles(null);
-
     setLoadError(null);
     setLoadMoreError(null);
     readGitCommitLog(folder, 0, remoteHost)
@@ -137,7 +128,7 @@ export function GitCommitList({ onChanged, ...checkout }: Props) {
         setHasMore(false);
         setLoadError(e);
       });
-  }, [folder, remoteHost, reloadToken]);
+  }, [folder, remoteHost, reloadToken, closeDiff]);
 
   const loadMore = () => {
     if (loadingMoreRef.current || !hasMore) return;
@@ -166,20 +157,6 @@ export function GitCommitList({ onChanged, ...checkout }: Props) {
 
   const handleScroll = (e: UIEvent<HTMLDivElement>) => {
     if (loadMoreError === null && isScrolledNearBottom(e.currentTarget)) loadMore();
-  };
-
-  const handleSelect = (hash: string) => {
-    setSelectedHash(hash);
-    setDiffFiles(null);
-    setDiffError(null);
-    diffRequestRef.current = hash;
-    readGitCommitDiff(folder, hash, remoteHost)
-      .then((files) => {
-        if (diffRequestRef.current === hash) setDiffFiles(files);
-      })
-      .catch((e) => {
-        if (diffRequestRef.current === hash) setDiffError(e);
-      });
   };
 
   if (checkingCherryPick) return null;
@@ -235,12 +212,8 @@ export function GitCommitList({ onChanged, ...checkout }: Props) {
       <CommitDiffView
         files={diffFiles}
         error={diffError}
-        onRetry={() => handleSelect(selectedHash)}
-        onBack={() => {
-          diffRequestRef.current = null;
-          setSelectedHash(null);
-          setDiffFiles(null);
-        }}
+        onRetry={() => openDiff(selectedHash)}
+        onBack={closeDiff}
       />
     );
   }
@@ -255,7 +228,7 @@ export function GitCommitList({ onChanged, ...checkout }: Props) {
         <div key={commit.hash} className="flex items-center gap-1 rounded px-1 py-1 hover:bg-surface-2">
           <button
             type="button"
-            onClick={() => handleSelect(commit.hash)}
+            onClick={() => openDiff(commit.hash)}
             className="flex min-w-0 flex-1 flex-col gap-0.5 text-left"
           >
             <div className="flex items-center gap-1.5 font-mono text-xs">
