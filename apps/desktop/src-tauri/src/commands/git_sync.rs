@@ -1,5 +1,6 @@
+use crate::commands::git_backend::{discover_repo, if_exists, read_remote_git};
 use crate::commands::git_commit_ops::git_error_message;
-use crate::commands::ssh::{check_ssh_output, remote_path_arg, shell_quote, ssh_exec};
+use crate::commands::ssh::{check_ssh_output, remote_path_arg, ssh_exec};
 use crate::AppError;
 use serde::Serialize;
 use std::process::Command;
@@ -72,8 +73,8 @@ pub(crate) fn dirty_working_tree(repo: &git2::Repository) -> Result<bool, AppErr
     Ok(!repo.statuses(Some(&mut opts))?.is_empty())
 }
 
-pub(crate) fn index_has_conflicts(repo: &git2::Repository) -> bool {
-    repo.index().and_then(|index| index.conflicts().map(|c| c.count() > 0)).unwrap_or(false)
+pub(crate) fn index_has_conflicts(repo: &git2::Repository) -> Result<bool, git2::Error> {
+    Ok(repo.index()?.has_conflicts())
 }
 
 // `--untracked-files=no` mirrors `dirty_working_tree`'s `include_untracked(false)`.
@@ -332,63 +333,59 @@ pub struct GitSyncStatus {
     pub behind: usize,
 }
 
-fn git_sync_status_blocking(folder: &str) -> GitSyncStatus {
-    let Ok(repo) = git2::Repository::discover(folder) else { return GitSyncStatus::default() };
-    let Ok(head) = repo.head() else { return GitSyncStatus::default() };
-    let Some(branch_name) = head.shorthand() else { return GitSyncStatus::default() };
-    let Ok(branch) = repo.find_branch(branch_name, git2::BranchType::Local) else { return GitSyncStatus::default() };
-    let Ok(upstream) = branch.upstream() else { return GitSyncStatus::default() };
-    let (Some(local_oid), Some(upstream_oid)) = (head.target(), upstream.get().target()) else {
-        return GitSyncStatus::default();
+fn git_sync_status_blocking(folder: &str) -> Result<GitSyncStatus, AppError> {
+    let no_upstream = Ok(GitSyncStatus::default());
+    let Some(repo) = discover_repo(folder)? else { return no_upstream };
+    let Some(head) = if_exists(repo.head())?.filter(|head| head.is_branch()) else { return no_upstream };
+    let local = head.peel_to_commit()?.id();
+    let upstream = match git2::Branch::wrap(head).upstream() {
+        // The branch tracks a URL rather than a named remote, so it has no tracking ref.
+        Err(e) if e.code() == git2::ErrorCode::InvalidSpec => None,
+        upstream => if_exists(upstream)?,
     };
-    let Ok((ahead, behind)) = repo.graph_ahead_behind(local_oid, upstream_oid) else {
-        return GitSyncStatus::default();
-    };
-    GitSyncStatus { has_upstream: true, ahead, behind }
+    let Some(upstream) = upstream else { return no_upstream };
+    let (ahead, behind) = repo.graph_ahead_behind(local, upstream.get().peel_to_commit()?.id())?;
+    Ok(GitSyncStatus { has_upstream: true, ahead, behind })
 }
 
 #[tauri::command]
-pub async fn read_git_sync_status(folder: String) -> GitSyncStatus {
+pub async fn read_git_sync_status(folder: String) -> Result<GitSyncStatus, AppError> {
     tauri::async_runtime::spawn_blocking(move || git_sync_status_blocking(&folder))
         .await
-        .unwrap_or_default()
+        .map_err(AppError::io)?
 }
 
-// `rev-list --left-right --count @{u}...HEAD` prints "<behind>\t<ahead>": the
+// `rev-list --left-right --count <upstream>...HEAD` prints "<behind>\t<ahead>": the
 // left side counts commits only on the upstream (what a pull would bring in),
 // the right side counts commits only on HEAD (what a push would send). An
-// empty line (no upstream configured for the current branch) reports no
-// sync status rather than an error, per the "skip the count" acceptance
-// criterion.
+// empty output (detached HEAD, or no upstream, or one whose tracking ref is
+// gone) reports no upstream rather than an error, like the local twin.
 fn build_remote_sync_status_command(folder: &str) -> String {
     let f = remote_path_arg(folder);
-    let script = format!(
-        "upstream=$(git -C {f} rev-parse --abbrev-ref --symbolic-full-name @{{u}} 2>/dev/null); \
-         if [ -n \"$upstream\" ]; then \
-             git -C {f} rev-list --left-right --count @{{u}}...HEAD 2>/dev/null; \
-         fi"
-    );
-    format!("bash -c {}", shell_quote(&script))
+    format!(
+        "branch=$(git -C {f} symbolic-ref -q HEAD) || {{ s=$?; [ $s -eq 1 ] && exit 0; exit $s; }}; \
+         upstream=$(git -C {f} for-each-ref --format='%(upstream)' \"$branch\") || exit; \
+         [ -n \"$upstream\" ] && git -C {f} show-ref --verify -q \"$upstream\" || exit 0; \
+         git -C {f} rev-list --left-right --count \"$upstream\"...HEAD"
+    )
 }
 
-fn parse_remote_sync_status(output: &str) -> GitSyncStatus {
+fn parse_remote_sync_status(output: &str) -> Result<GitSyncStatus, AppError> {
     let line = output.trim();
     if line.is_empty() {
-        return GitSyncStatus::default();
+        return Ok(GitSyncStatus::default());
     }
     let mut parts = line.split_whitespace();
     let (Some(behind), Some(ahead)) =
         (parts.next().and_then(|s| s.parse().ok()), parts.next().and_then(|s| s.parse().ok()))
     else {
-        return GitSyncStatus::default();
+        return Err(AppError::parse("Unexpected ahead/behind counts"));
     };
-    GitSyncStatus { has_upstream: true, ahead, behind }
+    Ok(GitSyncStatus { has_upstream: true, ahead, behind })
 }
 
 fn read_remote_git_sync_status_inner(host: &str, folder: &str) -> Result<GitSyncStatus, AppError> {
-    let output = ssh_exec(host, &build_remote_sync_status_command(folder)).output().map_err(AppError::io)?;
-    check_ssh_output(&output).map_err(AppError::ssh)?;
-    Ok(parse_remote_sync_status(&String::from_utf8_lossy(&output.stdout)))
+    parse_remote_sync_status(&read_remote_git(host, folder, &build_remote_sync_status_command(folder))?)
 }
 
 #[tauri::command]
@@ -813,25 +810,25 @@ mod tests {
 
     #[test]
     fn parse_remote_sync_status_parses_behind_and_ahead_counts() {
-        let status = parse_remote_sync_status("2\t3\n");
+        let status = parse_remote_sync_status("2\t3\n").unwrap();
         assert_eq!(status, GitSyncStatus { has_upstream: true, ahead: 3, behind: 2 });
     }
 
     #[test]
     fn parse_remote_sync_status_on_empty_output_yields_no_upstream() {
-        assert_eq!(parse_remote_sync_status(""), GitSyncStatus::default());
-        assert_eq!(parse_remote_sync_status("   \n"), GitSyncStatus::default());
+        assert_eq!(parse_remote_sync_status("").unwrap(), GitSyncStatus::default());
+        assert_eq!(parse_remote_sync_status("   \n").unwrap(), GitSyncStatus::default());
     }
 
     #[test]
-    fn parse_remote_sync_status_on_malformed_output_yields_no_upstream() {
-        assert_eq!(parse_remote_sync_status("not-a-number"), GitSyncStatus::default());
+    fn parse_remote_sync_status_on_malformed_output_is_an_error() {
+        assert!(parse_remote_sync_status("not-a-number").is_err());
     }
 
     #[test]
     fn build_remote_sync_status_command_references_the_upstream_and_folder() {
         let cmd = build_remote_sync_status_command("/repo");
-        assert!(cmd.contains("@{u}"), "{cmd}");
+        assert!(cmd.contains("%(upstream)"), "{cmd}");
         assert!(cmd.contains("rev-list --left-right --count"), "{cmd}");
         assert!(cmd.contains("/repo"), "{cmd}");
     }
@@ -839,7 +836,7 @@ mod tests {
     #[test]
     fn git_sync_status_blocking_reports_no_upstream_when_none_configured() {
         let dir = diff_test_repo("sync-no-upstream");
-        let status = git_sync_status_blocking(dir.to_str().unwrap());
+        let status = git_sync_status_blocking(dir.to_str().unwrap()).unwrap();
         assert_eq!(status, GitSyncStatus::default());
         std::fs::remove_dir_all(&dir).ok();
     }
@@ -848,7 +845,7 @@ mod tests {
     fn git_sync_status_blocking_on_a_non_repo_yields_no_upstream() {
         let dir = std::env::temp_dir().join(format!("atelier-sync-status-non-repo-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        let status = git_sync_status_blocking(dir.to_str().unwrap());
+        let status = git_sync_status_blocking(dir.to_str().unwrap()).unwrap();
         assert_eq!(status, GitSyncStatus::default());
         std::fs::remove_dir_all(&dir).ok();
     }
@@ -858,7 +855,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("atelier-sync-status-unborn-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         git2::Repository::init(&dir).unwrap();
-        let status = git_sync_status_blocking(dir.to_str().unwrap());
+        let status = git_sync_status_blocking(dir.to_str().unwrap()).unwrap();
         assert_eq!(status, GitSyncStatus::default());
         std::fs::remove_dir_all(&dir).ok();
     }
@@ -880,11 +877,60 @@ mod tests {
         // fetched — a plain fetch (no merge) is enough to populate it.
         fetch_git_remote_blocking(clone_dir.to_str().unwrap()).unwrap();
 
-        let status = git_sync_status_blocking(clone_dir.to_str().unwrap());
+        let status = git_sync_status_blocking(clone_dir.to_str().unwrap()).unwrap();
         assert_eq!(status, GitSyncStatus { has_upstream: true, ahead: 2, behind: 1 });
 
         std::fs::remove_dir_all(&clone_dir).ok();
         std::fs::remove_dir_all(&clone2_dir).ok();
         std::fs::remove_dir_all(&origin_dir).ok();
+    }
+
+    #[test]
+    fn git_sync_status_reports_a_broken_repository_and_lost_history() {
+        use crate::commands::git_test_support::{broken_repo, commit_log_test_repo, remove_object};
+        let broken = broken_repo("sync-broken");
+        assert!(git_sync_status_blocking(broken.to_str().unwrap()).is_err());
+        let (lost, hashes) = commit_log_test_repo("sync-lost", 1);
+        remove_object(&lost, &hashes[0]);
+        assert!(git_sync_status_blocking(lost.to_str().unwrap()).is_err());
+        std::fs::remove_dir_all(&broken).ok();
+        std::fs::remove_dir_all(&lost).ok();
+    }
+
+    // Each state of a branch, read by both twins.
+    #[cfg(unix)]
+    #[test]
+    fn sync_status_agrees_between_local_and_remote() {
+        use crate::commands::git_test_support::{commit_log_test_repo, read_as_remote, run_git, unique_test_dir};
+        let (origin, hashes) = commit_log_test_repo("sync-twins-origin", 2);
+        let clone = unique_test_dir("sync-twins-clone");
+        run_git(&clone, &["clone", "-q", origin.to_str().unwrap(), "."]);
+        let folder = clone.to_str().unwrap();
+        let check = |case: &str, expected: GitSyncStatus| {
+            assert_eq!(git_sync_status_blocking(folder).unwrap(), expected, "local, {case}");
+            let text = read_as_remote(&clone, &build_remote_sync_status_command(folder)).unwrap();
+            assert_eq!(parse_remote_sync_status(&text).unwrap(), expected, "remote, {case}");
+        };
+
+        run_git(&clone, &["reset", "-q", "--hard", &hashes[2]]);
+        check("behind", GitSyncStatus { has_upstream: true, ahead: 0, behind: 2 });
+        run_git(&clone, &["checkout", "-q", "--detach"]);
+        check("detached", GitSyncStatus::default());
+        run_git(&clone, &["checkout", "-q", "-"]);
+        run_git(&clone, &["remote", "remove", "origin"]);
+        check("no remote", GitSyncStatus::default());
+        run_git(&clone, &["remote", "add", "origin", origin.to_str().unwrap()]);
+        run_git(&clone, &["fetch", "-q"]);
+        let branch = git2::Repository::open(&clone).unwrap().head().unwrap().shorthand().unwrap().to_string();
+        run_git(&clone, &["branch", "-q", "-u", &format!("origin/{branch}")]);
+        run_git(&clone, &["update-ref", "-d", &format!("refs/remotes/origin/{branch}")]);
+        check("upstream gone", GitSyncStatus::default());
+        run_git(&clone, &["config", &format!("branch.{branch}.remote"), "git@example.com:fork/repo.git"]);
+        check("upstream on a URL", GitSyncStatus::default());
+        run_git(&clone, &["checkout", "-q", "--orphan", "fresh"]);
+        check("no commits", GitSyncStatus::default());
+
+        std::fs::remove_dir_all(&origin).ok();
+        std::fs::remove_dir_all(&clone).ok();
     }
 }

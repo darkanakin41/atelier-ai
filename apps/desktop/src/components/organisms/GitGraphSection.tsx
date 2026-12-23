@@ -1,9 +1,11 @@
-import { useEffect, useState } from "react";
+import { useCallback } from "react";
 import { readGitCommitGraph, type GraphCommit } from "@/lib/gitGraph";
 import { layoutCommitGraph } from "@/lib/gitGraphLayout";
 import { Chip } from "@/components/atoms/Chip";
+import { AsyncStatusIndicator } from "@/components/molecules/AsyncStatusIndicator";
 import { SCROLLABLE_LIST } from "@/lib/consoleStyles";
 import { formatRelativeTime } from "@/lib/time";
+import { useAsyncList } from "@/lib/useAsyncList";
 import { cn } from "@/lib/utils";
 
 type Props = {
@@ -26,24 +28,16 @@ function commitTitle({ message, refs, author, date }: GraphCommit): string {
 }
 
 export function GitGraphSection({ folder, remoteHost }: Props) {
-  const [commits, setCommits] = useState<GraphCommit[] | null>(null);
+  const load = useCallback(() => readGitCommitGraph(folder, remoteHost), [folder, remoteHost]);
+  const { data: commits, status, error, reload } = useAsyncList<GraphCommit>(load, { deps: [folder, remoteHost] });
 
-  useEffect(() => {
-    setCommits(null);
-    let cancelled = false;
-    readGitCommitGraph(folder, remoteHost)
-      .then((result) => {
-        if (!cancelled) setCommits(result);
-      })
-      .catch(() => {
-        if (!cancelled) setCommits([]);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [folder, remoteHost]);
+  if (status === "loading") {
+    return <AsyncStatusIndicator status="loading" />;
+  }
 
-  if (commits === null) return null;
+  if (status === "error") {
+    return <AsyncStatusIndicator status="error" error={error} onRetry={reload} />;
+  }
 
   if (commits.length === 0) {
     return <p className="font-mono text-xs text-subtle-foreground">Nothing here yet.</p>;

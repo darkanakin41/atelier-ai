@@ -1,11 +1,15 @@
-import { Check, Circle, FileText, Minus, Plus, Undo2 } from "lucide-react";
+import { Check, Circle, FileText, Square, SquareCheck, SquareMinus, Undo2 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { STAGE_ACTION_LABEL, STAGE_STATE_LABEL, type StageAction, type StageState } from "@/lib/gitDiff";
 import { GitStatusChip } from "@/components/atoms/GitStatusChip";
 import { DiffStatCounts } from "@/components/atoms/DiffStatCounts";
 import { IconButton } from "@/components/atoms/IconButton";
 import { TruncatedText } from "@/components/atoms/TruncatedText";
 import { CONSOLE_ROW_DIVIDER, CONSOLE_ROW_TEXT } from "@/lib/consoleStyles";
 import { RowContextMenu } from "@/components/molecules/RowContextMenu";
+
+// Read like a three-state checkbox, so the states differ by shape and not only by color.
+const STAGE_STATE_ICONS = { staged: SquareCheck, "partly-staged": SquareMinus, unstaged: Square };
 
 type Props = {
   path: string;
@@ -15,14 +19,15 @@ type Props = {
   onOpenFile?: () => void;
   added?: number;
   removed?: number;
-  staged?: boolean;
+  stageState?: StageState;
+  stageAction?: StageAction;
   onToggleStage?: () => void;
   onDiscard?: () => void;
   reviewed?: boolean;
   onToggleReviewed?: () => void;
 };
 
-export function DiffFileListItem({ path, status, selected, onSelect, onOpenFile, added, removed, staged, onToggleStage, onDiscard, reviewed = false, onToggleReviewed }: Props) {
+export function DiffFileListItem({ path, status, selected, onSelect, onOpenFile, added, removed, stageState = "unstaged", stageAction = "stage", onToggleStage, onDiscard, reviewed = false, onToggleReviewed }: Props) {
   // The stage/unstage toggle is its own `<button>`, so it can't live inside
   // the row's select `<button>` (nesting interactive elements is invalid
   // HTML) — the divider lives on the wrapping div, while the select
@@ -62,10 +67,11 @@ export function DiffFileListItem({ path, status, selected, onSelect, onOpenFile,
       )}
       {onToggleStage && (
         <IconButton
-          icon={staged ? Minus : Plus}
-          label={staged ? `Unstage ${path}` : `Stage ${path}`}
+          icon={STAGE_STATE_ICONS[stageState]}
+          label={`${STAGE_ACTION_LABEL[stageAction]} ${stageAction === "stage-rest" ? "of " : ""}${path}`}
+          aria-description={STAGE_STATE_LABEL[stageState]}
           size="sm"
-          className="mr-1.5 shrink-0"
+          className={cn("mr-1.5 shrink-0", stageState === "partly-staged" && "text-signal-amber")}
           onClick={onToggleStage}
         />
       )}

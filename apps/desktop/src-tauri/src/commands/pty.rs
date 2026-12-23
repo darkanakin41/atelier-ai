@@ -1,5 +1,9 @@
 use crate::commands::osc::{OscEvent, OscScanner};
 use crate::commands::pending_registry::{reap_if, start_or_reject, stop_or_mark_pending, StartOutcome};
+#[cfg(unix)]
+use crate::commands::pty_input::BlockedWrite;
+use crate::commands::pty_input::InputQueue;
+use crate::commands::pty_output::{Output, SinkChannel, EXIT_DELIVERY_LIMIT};
 use crate::commands::scrollback::{
     append_bytes_blocking, close_blocking, len_hint_blocking, ScrollbackLocks,
 };
@@ -7,7 +11,7 @@ use crate::commands::ssh::{configured_host_options, host_option_args, ssh_argv_h
 use portable_pty::{native_pty_system, ChildKiller, CommandBuilder, MasterPty, PtySize};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
-use std::io::{Read, Write};
+use std::io::Read;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread;
@@ -22,9 +26,9 @@ use tauri::{AppHandle, Emitter, Manager, State};
 static NEXT_GENERATION: AtomicU64 = AtomicU64::new(0);
 
 pub struct PtySession {
-    pub writer: Arc<Mutex<Box<dyn Write + Send>>>,
+    pub input: InputQueue,
     // Wrapped in a Mutex (even though `resize` only needs `&self`) purely so it
-    // can be cloned out from under the PtyMap lock like `writer` — Mutex<T> is
+    // can be cloned out from under the PtyMap lock — Mutex<T> is
     // Sync as long as T: Send, sidestepping the question of whether the
     // portable_pty MasterPty impl is itself Sync.
     pub master: Arc<Mutex<Box<dyn MasterPty + Send>>>,
@@ -40,80 +44,8 @@ pub struct PtySession {
     // Swappable so a frontend pane that was unmounted (workspace backgrounded,
     // not closed) can reattach a fresh Channel via `pty_attach` — the reader
     // thread below always sends through whatever channel is currently here
-    // rather than the one captured when the child was spawned. It shares one
-    // lock with the scrollback offset the reader has published, so the swap and
-    // the split point it reports can never be observed half-updated.
-    pub channel: Arc<Mutex<Sink<Channel<InvokeResponseBody>>>>,
-}
-
-/// The reader thread's live-channel target together with the scrollback position
-/// it has published alongside the chunks it sent: `scrollback_end` is the
-/// absolute end offset of the last chunk persisted (and sent) through this sink.
-/// One mutex covers both, which is what makes `pty_attach`'s reported mark and
-/// its channel swap atomic.
-pub struct Sink<C> {
-    // None while no pane is listening: output is still persisted, just not sent.
-    channel: Option<C>,
-    scrollback_end: Option<u64>,
-}
-
-/// The one thing the reader needs from a sink's channel: converting bytes into a
-/// delivery. Narrowed to a trait so the publish/split contract is unit-testable
-/// with a plain stand-in instead of a real Tauri channel.
-pub(crate) trait SinkChannel {
-    fn deliver(&mut self, chunk: Vec<u8>);
-}
-
-impl SinkChannel for Channel<InvokeResponseBody> {
-    fn deliver(&mut self, chunk: Vec<u8>) {
-        let _ = self.send(InvokeResponseBody::Raw(chunk));
-    }
-}
-
-#[cfg(test)]
-impl SinkChannel for Vec<Vec<u8>> {
-    fn deliver(&mut self, chunk: Vec<u8>) {
-        self.push(chunk);
-    }
-}
-
-/// Publish the absolute end offset of the chunk just persisted and send it — both
-/// under the sink's one lock, so a concurrent `swap_channel` lands either wholly
-/// before or wholly after the pair and can never split a chunk across the
-/// replay/live boundary. `None` publishes nothing (the append failed, or there is
-/// no scrollback id): the previous offset stands, so a chunk that never reached
-/// the file is never claimed as replayed.
-fn publish_and_send<C: SinkChannel>(
-    sink: &Mutex<Sink<C>>,
-    scrollback_end: Option<u64>,
-    chunk: Vec<u8>,
-) {
-    let mut sink = sink.lock().unwrap_or_else(|e| e.into_inner());
-    if scrollback_end.is_some() {
-        sink.scrollback_end = scrollback_end;
-    }
-    if let Some(channel) = sink.channel.as_mut() {
-        channel.deliver(chunk);
-    }
-}
-
-/// Swap a fresh channel into the sink and report the scrollback offset published
-/// at that exact instant — the replay's end. Whatever the reader sends from here
-/// on is live and belongs after that prefix.
-fn swap_channel<C>(sink: &Mutex<Sink<C>>, channel: C) -> Option<u64> {
-    let mut sink = sink.lock().unwrap_or_else(|e| e.into_inner());
-    let published = sink.scrollback_end;
-    sink.channel = Some(channel);
-    published
-}
-
-/// Stop sending, unless another pane attached its own channel in the meantime.
-/// Dropping the channel also lets the frontend free what its handler holds.
-fn detach_channel<C>(sink: &Mutex<Sink<C>>, is_own: impl FnOnce(&C) -> bool) {
-    let mut sink = sink.lock().unwrap_or_else(|e| e.into_inner());
-    if sink.channel.as_ref().is_some_and(is_own) {
-        sink.channel = None;
-    }
+    // rather than the one captured when the child was spawned.
+    pub output: Arc<Output<Channel<InvokeResponseBody>>>,
 }
 
 #[derive(Default)]
@@ -141,6 +73,16 @@ impl PtyMap {
     pub fn pid_for(&self, id: &str) -> Option<u32> {
         self.lock().sessions.get(id).and_then(|s| s.pid)
     }
+
+    pub fn detach_all(&self) {
+        for session in self.lock().sessions.values() {
+            session.output.detach(|_| true);
+        }
+    }
+
+    fn output_of(&self, id: &str) -> Option<Arc<Output<Channel<InvokeResponseBody>>>> {
+        self.lock().sessions.get(id).map(|s| s.output.clone())
+    }
 }
 
 // Kill + drop the session OFF the PtyMap lock, on a detached thread: dropping a
@@ -150,6 +92,9 @@ impl PtyMap {
 // pipe is reaped by the reader thread blocked in child.wait().
 fn close_session_detached(mut session: PtySession) {
     thread::spawn(move || {
+        // A paused reader has to go on first: on Windows the drop waits until
+        // the output is drained.
+        session.output.detach(|_| true);
         let _ = session.killer.kill();
         drop(session);
     });
@@ -166,6 +111,30 @@ fn attach_if_present<V, M>(
     swap: impl FnOnce(&V) -> M,
 ) -> Option<M> {
     sessions.get(id).map(swap)
+}
+
+/// Hands everything the program writes to `persist`, which reports the scrollback
+/// offset it ends at, then to the pane. Returns once the output has ended and the
+/// pane has it.
+fn read_output<C: SinkChannel>(
+    mut reader: Box<dyn Read + Send>,
+    output: &Output<C>,
+    mut persist: impl FnMut(&[u8]) -> Option<u64>,
+) {
+    let mut buf = [0u8; 4096];
+    loop {
+        match reader.read(&mut buf) {
+            Ok(0) | Err(_) => break,
+            Ok(n) => {
+                // Raw bytes, no UTF-8 decode: a multi-byte char split across reads
+                // stays intact for xterm's streaming decoder to reassemble.
+                let scrollback_end = persist(&buf[..n]);
+                output.publish(scrollback_end, &buf[..n]);
+                output.wait_for_pane();
+            }
+        }
+    }
+    output.finish(EXIT_DELIVERY_LIMIT);
 }
 
 #[derive(Deserialize)]
@@ -310,8 +279,10 @@ pub fn pty_start(
     let pid = child.process_id();
     let killer = child.clone_killer();
 
-    let mut reader = pair.master.try_clone_reader().map_err(|e| e.to_string())?;
+    let reader = pair.master.try_clone_reader().map_err(|e| e.to_string())?;
     let writer = pair.master.take_writer().map_err(|e| e.to_string())?;
+    #[cfg(unix)]
+    let blocked_write = BlockedWrite::of(&*pair.master);
 
     let generation = NEXT_GENERATION.fetch_add(1, Ordering::Relaxed);
     // Seed the published offset with what the scrollback already holds, so a live
@@ -321,15 +292,15 @@ pub fn pty_start(
         let locks = app.state::<ScrollbackLocks>();
         len_hint_blocking(&app, &locks, sb_id).ok()
     });
-    let channel = Arc::new(Mutex::new(Sink { channel: Some(on_data), scrollback_end }));
-    let reader_channel = channel.clone();
+    let output = Arc::new(Output::new(on_data, scrollback_end));
+    let reader_output = output.clone();
     let session = PtySession {
-        writer: Arc::new(Mutex::new(writer)),
+        input: InputQueue::start(writer),
         master: Arc::new(Mutex::new(pair.master)),
         killer,
         generation,
         pid,
-        channel,
+        output,
     };
 
     let outcome = {
@@ -362,49 +333,29 @@ pub fn pty_start(
     let app_handle = app.clone();
     let id = args.id.clone();
     let scrollback_id = args.scrollback_id.clone();
+    let group_output = reader_output.clone();
+    thread::spawn(move || group_output.send_groups());
     thread::spawn(move || {
-        let mut buf = [0u8; 4096];
         let mut osc_scanner = OscScanner::new(is_remote);
-        loop {
-            match reader.read(&mut buf) {
-                Ok(0) => break,
-                Ok(n) => {
-                    // Persist first, then publish the offset it ends at together
-                    // with the send below — the scrollback lock is taken and
-                    // released here, never under the sink lock.
-                    let scrollback_end = match scrollback_id.as_deref() {
-                        Some(sb_id) => {
-                            let locks = app_handle.state::<ScrollbackLocks>();
-                            append_bytes_blocking(&app_handle, &locks, sb_id, &buf[..n]).ok()
-                        }
-                        None => None,
-                    };
-                    for event in osc_scanner.scan(&buf[..n]) {
-                        match event {
-                            OscEvent::Cwd(cwd) => {
-                                let _ = app_handle.emit(
-                                    "pty-cwd",
-                                    PtyCwdPayload { id: id.clone(), cwd },
-                                );
-                            }
-                            OscEvent::Ready => {
-                                let _ = app_handle.emit(
-                                    "pty-ready",
-                                    PtyReadyPayload { id: id.clone() },
-                                );
-                            }
-                        }
+        read_output(reader, &reader_output, |chunk| {
+            // The scrollback lock is taken and released here, never while the
+            // output is published or paused.
+            let scrollback_end = scrollback_id.as_deref().and_then(|sb_id| {
+                let locks = app_handle.state::<ScrollbackLocks>();
+                append_bytes_blocking(&app_handle, &locks, sb_id, chunk).ok()
+            });
+            for event in osc_scanner.scan(chunk) {
+                match event {
+                    OscEvent::Cwd(cwd) => {
+                        let _ = app_handle.emit("pty-cwd", PtyCwdPayload { id: id.clone(), cwd });
                     }
-                    // Forward raw bytes over whichever channel is currently
-                    // attached — a pane reattaching after a background-unmount
-                    // swaps this via `pty_attach`. No UTF-8 decode here, so
-                    // multi-byte chars split across reads stay intact for
-                    // xterm's streaming decoder to reassemble.
-                    publish_and_send(&reader_channel, scrollback_end, buf[..n].to_vec());
+                    OscEvent::Ready => {
+                        let _ = app_handle.emit("pty-ready", PtyReadyPayload { id: id.clone() });
+                    }
                 }
-                Err(_) => break,
             }
-        }
+            scrollback_end
+        });
         // The session is done producing output: close the scrollback writer
         // now (flushing whatever's still buffered) instead of just flushing
         // and leaving its file handle open for the rest of the app's
@@ -416,6 +367,8 @@ pub fn pty_start(
             close_blocking(&locks, sb_id);
         }
         let exit_code = child.wait().map(|s| s.exit_code() as i64).ok();
+        #[cfg(unix)]
+        blocked_write.release();
 
         // Self-reap: remove this instance's PtyMap entry (if it's still the live
         // one) right here, rather than waiting on a JS round trip that may never
@@ -460,7 +413,7 @@ pub fn pty_attach(
 ) -> Result<Option<u64>, String> {
     let inner = state.lock();
     Ok(attach_if_present(&inner.sessions, &id, |session| {
-        swap_channel(&session.channel, on_data)
+        session.output.attach(on_data)
     })
     .flatten())
 }
@@ -469,26 +422,28 @@ pub fn pty_attach(
 // reader thread keeps persisting, so a later `pty_attach` replays what was missed.
 #[tauri::command]
 pub fn pty_detach(state: State<'_, PtyMap>, id: String, channel_id: u32) {
-    let sink = state.lock().sessions.get(&id).map(|s| s.channel.clone());
-    if let Some(sink) = sink {
-        detach_channel(&sink, |channel| channel.id() == channel_id);
+    if let Some(output) = state.output_of(&id) {
+        output.detach(|channel| channel.id() == channel_id);
     }
 }
 
+// The totals of one channel, reported by its pane (lib/outputAck.ts). They set how
+// far reading may run ahead of the pane.
+#[tauri::command]
+pub fn pty_ack(state: State<'_, PtyMap>, id: String, channel_id: u32, received: u64, parsed: u64) {
+    if let Some(output) = state.output_of(&id) {
+        output.acknowledge(|channel| channel.id() == channel_id, received, parsed);
+    }
+}
+
+// Only queues the input, so it returns before the program has read it. Rejects when
+// the session is gone, when it no longer takes input, or when too much is waiting.
 #[tauri::command]
 pub fn pty_write(state: State<'_, PtyMap>, id: String, data: String) -> Result<(), String> {
-    // Clone the writer handle under the lock, then release it before the
-    // blocking write — mirroring the off-lock pattern already used for
-    // spawn/teardown (see close_session_detached above) so a wedged pane (child
-    // not draining stdin) can't stall every other pane's write/resize/start/kill.
-    let writer = {
-        let inner = state.lock();
-        inner.sessions.get(&id).map(|s| s.writer.clone())
+    match state.lock().sessions.get(&id) {
+        Some(session) => session.input.push(data),
+        None => Err(format!("no pty session: {id}")),
     }
-    .ok_or_else(|| format!("no pty session: {id}"))?;
-    let mut writer = writer.lock().unwrap_or_else(|e| e.into_inner());
-    writer.write_all(data.as_bytes()).map_err(|e| e.to_string())?;
-    writer.flush().map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -536,7 +491,6 @@ pub fn pty_kill(state: State<'_, PtyMap>, id: String) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::io::Cursor;
 
     // The generic race primitives (start_or_reject/stop_or_mark_pending) are
     // unit-tested in pending_registry. Here we exercise the compositions the
@@ -595,153 +549,6 @@ mod tests {
 
     // reap_if itself (self-reap-by-generation semantics) is unit-tested in
     // pending_registry.rs.
-
-    // Sanity check that Cursor (a plain in-memory Write+Read impl) is usable
-    // through the same Arc<Mutex<Box<dyn Write+Send>>> shape as the real writer,
-    // confirming the type narrowing in pty_write compiles the way it's exercised.
-    #[test]
-    fn writer_arc_mutex_shape_is_clonable_and_writable() {
-        let writer: Arc<Mutex<Box<dyn Write + Send>>> =
-            Arc::new(Mutex::new(Box::new(Cursor::new(Vec::new()))));
-        let cloned = writer.clone();
-        cloned.lock().unwrap().write_all(b"hi").unwrap();
-        drop(cloned);
-        // Ensure the write is visible through the original handle too.
-        writer.lock().unwrap().flush().unwrap();
-    }
-
-    // The publish/send + swap pair is what makes the reattach split point
-    // atomic: the chunk and the offset it ends at are published under ONE lock,
-    // so pty_attach can never observe a channel that has moved on without the
-    // offset (or vice versa). Plain stand-ins for the channel — `Vec<Vec<u8>>`
-    // collects chunks exactly where a real Channel would send them.
-    type TestSink = Mutex<Sink<Vec<Vec<u8>>>>;
-
-    fn test_sink() -> TestSink {
-        Mutex::new(Sink { channel: Some(Vec::new()), scrollback_end: None })
-    }
-
-    fn delivered(sink: &TestSink) -> Vec<Vec<u8>> {
-        sink.lock().unwrap().channel.clone().unwrap_or_default()
-    }
-
-    fn published(sink: &TestSink) -> Option<u64> {
-        sink.lock().unwrap().scrollback_end
-    }
-
-    // Every chunk of the stream is accounted for exactly once: the replayed
-    // prefix (everything at or below the reported mark) plus the chunks the new
-    // channel delivers (everything past it) covers the whole stream, in order,
-    // with no overlap.
-    fn assert_exact_partition(chunks: &[(&[u8], u64)], mark: Option<u64>, delivered: &[Vec<u8>]) {
-        let mark = mark.expect("a live session must report the offset published when it was swapped");
-        let replayed: Vec<Vec<u8>> = chunks
-            .iter()
-            .filter(|(_, end)| *end <= mark)
-            .map(|(bytes, _)| bytes.to_vec())
-            .collect();
-        let live: Vec<Vec<u8>> = chunks
-            .iter()
-            .filter(|(_, end)| *end > mark)
-            .map(|(bytes, _)| bytes.to_vec())
-            .collect();
-        assert_eq!(delivered, live.as_slice(), "every chunk past the mark must be delivered live, in order");
-        assert_eq!(
-            replayed.len() + live.len(),
-            chunks.len(),
-            "the replayed prefix and the delivered tail must partition the stream"
-        );
-    }
-
-    #[test]
-    fn attach_reports_the_end_published_with_the_last_chunk() {
-        let sink = test_sink();
-        publish_and_send(&sink, Some(5), b"AAAAA".to_vec());
-        assert_eq!(delivered(&sink), vec![b"AAAAA".to_vec()], "the chunk went to the channel attached at the time");
-
-        let mark = swap_channel(&sink, Vec::new());
-        assert_eq!(mark, Some(5));
-        assert_eq!(published(&sink), Some(5));
-        assert!(delivered(&sink).is_empty(), "the fresh channel starts empty");
-    }
-
-    // The reader appends a chunk to the scrollback BEFORE it publishes and
-    // sends it. An attach landing in that window must not claim the chunk as
-    // part of the replay: it is not published yet, so it is delivered live.
-    #[test]
-    fn attach_between_append_and_publish_leaves_the_chunk_to_the_new_channel() {
-        let sink = test_sink();
-        publish_and_send(&sink, Some(5), b"AAAAA".to_vec());
-
-        // The append for B has happened (it ends at 10) but nothing is published.
-        let mark = swap_channel(&sink, Vec::new());
-        assert_eq!(mark, Some(5), "an unpublished chunk must not be in the reported prefix");
-
-        publish_and_send(&sink, Some(10), b"BBBBB".to_vec());
-        assert_eq!(delivered(&sink), vec![b"BBBBB".to_vec()], "B is delivered live on the new channel");
-    }
-
-    #[test]
-    fn every_chunk_is_replayed_or_delivered_but_never_both() {
-        let chunks: Vec<(&[u8], u64)> = vec![(b"aaa", 3), (b"bbb", 6), (b"ccc", 9)];
-
-        // Swap between chunks: A is replayed, B and C are delivered.
-        let sink = test_sink();
-        publish_and_send(&sink, Some(3), chunks[0].0.to_vec());
-        let mark = swap_channel(&sink, Vec::new());
-        publish_and_send(&sink, Some(6), chunks[1].0.to_vec());
-        publish_and_send(&sink, Some(9), chunks[2].0.to_vec());
-        assert_exact_partition(&chunks, mark, &delivered(&sink));
-
-        // Swap cannot land between a publish and its own send — they are one
-        // locked operation — so a chunk is either wholly replayed or wholly
-        // delivered. Nothing published yet is missing from the mark.
-        let sink = test_sink();
-        publish_and_send(&sink, Some(3), chunks[0].0.to_vec());
-        publish_and_send(&sink, Some(6), chunks[1].0.to_vec());
-        let mark = swap_channel(&sink, Vec::new());
-        assert_eq!(mark, Some(6));
-        publish_and_send(&sink, Some(9), chunks[2].0.to_vec());
-        assert_exact_partition(&chunks, mark, &delivered(&sink));
-
-        // Swap racing a send: whichever side wins, the partition stays exact.
-        for _ in 0..64 {
-            let sink = Arc::new(test_sink());
-            publish_and_send(&sink, Some(3), chunks[0].0.to_vec());
-            let writer = sink.clone();
-            let reader = std::thread::spawn(move || {
-                publish_and_send(&writer, Some(6), b"bbb".to_vec());
-                publish_and_send(&writer, Some(9), b"ccc".to_vec());
-            });
-            let mark = swap_channel(&sink, Vec::new());
-            reader.join().unwrap();
-            assert_exact_partition(&chunks, mark, &delivered(&sink));
-        }
-    }
-
-    #[test]
-    fn output_produced_while_detached_is_left_to_the_next_replay() {
-        let chunks: Vec<(&[u8], u64)> = vec![(b"aaa", 3), (b"bbb", 6), (b"ccc", 9)];
-        let sink = test_sink();
-        publish_and_send(&sink, Some(3), chunks[0].0.to_vec());
-
-        detach_channel(&sink, |_| true);
-        publish_and_send(&sink, Some(6), chunks[1].0.to_vec());
-        assert!(delivered(&sink).is_empty());
-
-        let mark = swap_channel(&sink, Vec::new());
-        assert_eq!(mark, Some(6));
-        publish_and_send(&sink, Some(9), chunks[2].0.to_vec());
-        assert_exact_partition(&chunks, mark, &delivered(&sink));
-    }
-
-    #[test]
-    fn a_late_detach_leaves_the_channel_of_a_newer_pane_in_place() {
-        let sink = test_sink();
-        detach_channel(&sink, |_| false);
-        publish_and_send(&sink, Some(3), b"aaa".to_vec());
-        assert_eq!(delivered(&sink), vec![b"aaa".to_vec()]);
-    }
 
     // pty_attach's `None` means "no live session for this id" and nothing else: a
     // live session must always report a mark, even one with no scrollback to
@@ -821,5 +628,169 @@ mod tests {
         assert_eq!(get("PATH"), Some("/bin"));
         assert_eq!(get("COLORTERM"), Some("24bit"));
         assert_eq!(get("KITTY_WINDOW_ID"), Some("7"));
+    }
+}
+
+// A real PTY, driven the way `pty_start` drives it. Not on Windows, where a ConPTY
+// has hung the test binary (see above).
+#[cfg(all(test, unix))]
+mod pty_flow_tests {
+    use super::*;
+    use crate::commands::pty_output::{GROUP_INTERVAL, HIGH_WATERMARK, MAX_GROUP_BYTES};
+    use std::sync::atomic::AtomicUsize;
+    use std::sync::mpsc::{self, Receiver};
+    use std::time::{Duration, Instant};
+
+    struct Session {
+        pty: PtySession,
+        child: Box<dyn portable_pty::Child + Send + Sync>,
+        messages: Receiver<Vec<u8>>,
+        persisted: Arc<AtomicUsize>,
+        reader: thread::JoinHandle<()>,
+        blocked_write: BlockedWrite,
+        started: Instant,
+    }
+
+    fn start(script: &str) -> Session {
+        let size = PtySize { rows: 24, cols: 80, pixel_width: 0, pixel_height: 0 };
+        let pair = native_pty_system().openpty(size).unwrap();
+        let mut cmd = CommandBuilder::new("sh");
+        cmd.args(["-c", script]);
+        let child = pair.slave.spawn_command(cmd).unwrap();
+        drop(pair.slave);
+        let (sender, messages) = mpsc::channel();
+        let channel = Channel::new(move |body| {
+            if let InvokeResponseBody::Raw(bytes) = body {
+                let _ = sender.send(bytes);
+            }
+            Ok(())
+        });
+        let output = Arc::new(Output::new(channel, None));
+        let (groups, publisher) = (output.clone(), output.clone());
+        thread::spawn(move || groups.send_groups());
+        let persisted = Arc::new(AtomicUsize::new(0));
+        let count = persisted.clone();
+        let reader = pair.master.try_clone_reader().unwrap();
+        let started = Instant::now();
+        let reader = thread::spawn(move || {
+            read_output(reader, &publisher, |chunk| {
+                count.fetch_add(chunk.len(), Ordering::Relaxed);
+                None
+            })
+        });
+        let blocked_write = BlockedWrite::of(&*pair.master);
+        let pty = PtySession {
+            input: InputQueue::start(pair.master.take_writer().unwrap()),
+            killer: child.clone_killer(),
+            generation: 0,
+            pid: child.process_id(),
+            master: Arc::new(Mutex::new(pair.master)),
+            output,
+        };
+        Session { pty, child, messages, persisted, reader, blocked_write, started }
+    }
+
+    fn wait_until(mut done: impl FnMut() -> bool) {
+        let start = Instant::now();
+        while !done() {
+            assert!(start.elapsed() < Duration::from_secs(30), "timed out");
+            thread::sleep(Duration::from_millis(2));
+        }
+    }
+
+    impl Session {
+        /// Parses like a pane until the output ends: 8 MB/s, which is what xterm
+        /// was measured at. Returns the messages, the bytes and the longest queue.
+        fn parse_all(&self) -> (usize, usize, usize) {
+            let (mut messages, mut bytes, mut longest) = (0, 0, 0);
+            while !self.reader.is_finished() || bytes < self.persisted.load(Ordering::Relaxed) {
+                let Ok(message) = self.messages.recv_timeout(Duration::from_millis(10)) else { continue };
+                longest = longest.max(self.persisted.load(Ordering::Relaxed) - bytes);
+                thread::sleep(Duration::from_nanos(message.len() as u64 * 125));
+                messages += usize::from(!message.is_empty());
+                bytes += message.len();
+                self.pty.output.acknowledge(|_| true, bytes as u64, bytes as u64);
+            }
+            (messages, bytes, longest)
+        }
+
+        /// Waits until the program is stopped by a pane that parses nothing.
+        fn wait_until_paused(&self) {
+            wait_until(|| {
+                self.pty.output.acknowledge(|_| true, 0, 0);
+                self.persisted.load(Ordering::Relaxed) as u64 >= HIGH_WATERMARK
+            });
+        }
+    }
+
+    #[test]
+    fn a_flood_is_grouped_and_slowed_to_what_the_pane_parses() {
+        let mut session = start("yes 0123456789012345678901234567890123456789 | head -c 20000000");
+        let (messages, bytes, longest) = session.parse_all();
+        let intervals = session.started.elapsed().as_millis() / GROUP_INTERVAL.as_millis();
+        assert!(session.child.wait().unwrap().success());
+        assert_eq!(bytes, session.persisted.load(Ordering::Relaxed));
+        assert!(bytes > 20_000_000);
+        let most = intervals as usize + bytes / MAX_GROUP_BYTES + 2;
+        assert!(messages <= most, "{messages} messages instead of at most {most}");
+        assert!(longest < 600 * 1024, "{longest} bytes");
+    }
+
+    #[test]
+    fn ctrl_c_reaches_a_program_whose_output_is_paused() {
+        let mut session = start("exec yes");
+        session.wait_until_paused();
+        session.pty.input.push("\x03".into()).unwrap();
+        wait_until(|| session.child.try_wait().unwrap().is_some());
+        let (_, bytes, _) = session.parse_all();
+        assert_eq!(bytes, session.persisted.load(Ordering::Relaxed), "what was read before the end still arrives");
+        session.reader.join().unwrap();
+    }
+
+    #[test]
+    fn a_paused_program_can_be_killed() {
+        let mut session = start("exec yes");
+        session.wait_until_paused();
+        let output = session.pty.output.clone();
+        close_session_detached(session.pty);
+        wait_until(|| {
+            output.acknowledge(|_| true, 0, 0);
+            session.reader.is_finished()
+        });
+        session.child.wait().unwrap();
+    }
+
+    #[test]
+    fn a_new_page_lets_a_program_go_on_that_waited_for_the_old_one() {
+        let mut session = start("exec yes");
+        session.wait_until_paused();
+        let (map, output) = (PtyMap::default(), session.pty.output.clone());
+        map.lock().sessions.insert("s".into(), session.pty);
+        map.detach_all();
+        wait_until(|| {
+            // Answers without progress, so that silence is not what releases it.
+            output.acknowledge(|_| true, 0, 0);
+            session.persisted.load(Ordering::Relaxed) as u64 > 4 * HIGH_WATERMARK
+        });
+        session.child.kill().unwrap();
+        session.child.wait().unwrap();
+        session.reader.join().unwrap();
+    }
+
+    #[test]
+    fn input_nobody_reads_blocks_neither_the_caller_nor_the_end_of_the_session() {
+        let mut session = start("stty raw -echo; echo ready; exec sleep 60");
+        wait_until(|| session.persisted.load(Ordering::Relaxed) > 0);
+        let start = Instant::now();
+        session.pty.input.push("a".repeat(1_000_000)).unwrap();
+        assert!(start.elapsed() < Duration::from_secs(30), "waited for the program");
+        thread::sleep(Duration::from_millis(100));
+
+        let input = std::mem::replace(&mut session.pty.input, InputQueue::start(Box::new(std::io::sink())));
+        close_session_detached(session.pty);
+        session.child.wait().unwrap();
+        wait_until(|| session.reader.is_finished());
+        session.blocked_write.release();
+        wait_until(|| input.push("b".into()).is_err());
     }
 }

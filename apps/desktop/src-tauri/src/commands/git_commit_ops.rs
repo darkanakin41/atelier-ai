@@ -45,7 +45,7 @@ fn unstage_git_file_blocking(folder: &str, path: &str) -> Result<(), AppError> {
     let path = git_index_path(Path::new(path));
     // A directory in HEAD has no index entry of its own to restore (its files
     // do), so it counts as absent rather than resetting a whole subtree.
-    let head_entry = head_tree_entry(&repo, Path::new(&path)).filter(|entry| entry.kind() != Some(git2::ObjectType::Tree));
+    let head_entry = head_tree_entry(&repo, Path::new(&path))?.filter(|entry| entry.kind() != Some(git2::ObjectType::Tree));
     reset_index_path_to_head(&repo, &path, head_entry.as_ref())
 }
 
@@ -61,8 +61,8 @@ fn git_index_path(rel: &Path) -> String {
         .join("/")
 }
 
-fn head_tree_entry(repo: &git2::Repository, rel: &Path) -> Option<git2::TreeEntry<'static>> {
-    head_tree(repo)?.get_path(rel).ok()
+fn head_tree_entry(repo: &git2::Repository, rel: &Path) -> Result<Option<git2::TreeEntry<'static>>, git2::Error> {
+    Ok(head_tree(repo)?.and_then(|tree| tree.get_path(rel).ok()))
 }
 
 // Both sides of each staged change touching `prefix`, so a rename found in
@@ -186,7 +186,7 @@ fn unstage_all_git_changes_blocking(folder: &str) -> Result<(), AppError> {
     let prefix = repo_prefix(&repo, Path::new(folder));
     if !prefix.is_empty() {
         let mut index = repo.index()?;
-        let head = head_tree(&repo);
+        let head = head_tree(&repo)?;
         let diff = repo.diff_tree_to_index(head.as_ref(), Some(&index), None)?;
         for path in staged_paths_touching(&diff, &prefix) {
             let head_entry = head.as_ref().and_then(|t| t.get_path(Path::new(&path)).ok());
@@ -309,7 +309,7 @@ fn discard_git_file_blocking(folder: &str, path: &str) -> Result<(), AppError> {
     }
     let nothing_to_discard = || AppError::git(format!("'{path}' has no changes to discard"));
     let status = repo.status_file(rel).map_err(|_| nothing_to_discard())?;
-    let head_blob = head_tree_entry(&repo, rel).filter(|entry| entry.kind() == Some(git2::ObjectType::Blob));
+    let head_blob = head_tree_entry(&repo, rel)?.filter(|entry| entry.kind() == Some(git2::ObjectType::Blob));
     if let Some(entry) = head_blob {
         reset_index_path_to_head(&repo, &path, Some(&entry))?;
         let mut checkout = git2::build::CheckoutBuilder::new();
@@ -576,10 +576,13 @@ mod tests {
     use super::*;
     use crate::commands::git_diff::read_git_diff_blocking;
     use crate::commands::git_status::git_statuses;
-    use crate::commands::git_test_support::{commit_test_files, diff_test_repo, disable_autocrlf, glob_folder_cases, glob_folder_repo, set_test_identity, unique_test_dir};
+    use crate::commands::git_test_support::{
+        commit_test_files, diff_test_repo, disable_autocrlf, glob_folder_cases, glob_folder_repo, guard_shell, run_remote_command, set_test_identity,
+        slash_path, unique_test_dir,
+    };
 
     fn is_staged(folder: &str, path: &str) -> bool {
-        git_statuses(folder).unwrap_or_default().by_path.get(path).is_some_and(|(_, staged)| *staged)
+        git_statuses(folder).unwrap_or_default().by_path.get(path).is_some_and(|s| s.staged)
     }
 
     #[test]
@@ -628,7 +631,7 @@ mod tests {
         unstage_git_file_blocking(dir.to_str().unwrap(), "tracked.txt").unwrap();
 
         assert!(!is_staged(dir.to_str().unwrap(), "tracked.txt"));
-        let diffs = read_git_diff_blocking(dir.to_str().unwrap(), "unstaged");
+        let diffs = read_git_diff_blocking(dir.to_str().unwrap(), "unstaged").unwrap().files;
         assert!(diffs.iter().any(|f| f.path == "tracked.txt"));
 
         std::fs::remove_dir_all(&dir).ok();
@@ -644,7 +647,7 @@ mod tests {
         unstage_git_file_blocking(dir.to_str().unwrap(), "new_file.txt").unwrap();
 
         assert!(!is_staged(dir.to_str().unwrap(), "new_file.txt"));
-        let diffs = read_git_diff_blocking(dir.to_str().unwrap(), "all");
+        let diffs = read_git_diff_blocking(dir.to_str().unwrap(), "all").unwrap().files;
         let entry = diffs.iter().find(|f| f.path == "new_file.txt").unwrap();
         assert_eq!(entry.status, "?");
         assert!(!entry.staged);
@@ -1099,14 +1102,6 @@ mod tests {
         shell
     }
 
-    fn run_remote_command(shell: &Path, cmd: &str) -> std::process::Output {
-        std::process::Command::new(shell).arg("-c").arg(cmd).output().unwrap()
-    }
-
-    fn slash_path(path: &Path) -> String {
-        path.to_str().unwrap().replace('\\', "/")
-    }
-
     #[test]
     fn remote_commit_in_a_subfolder_commits_only_the_folder_and_keeps_the_rest_staged() {
         let Some(shell) = remote_commit_shell() else { return };
@@ -1486,7 +1481,7 @@ mod tests {
         discard_git_file_blocking(folder, "tracked.txt").unwrap();
 
         assert_eq!(std::fs::read_to_string(dir.join("tracked.txt")).unwrap(), "line one\nline two\n");
-        assert!(read_git_diff_blocking(folder, "all").is_empty());
+        assert!(read_git_diff_blocking(folder, "all").unwrap().files.is_empty());
         assert!(!is_staged(folder, "tracked.txt"));
 
         std::fs::remove_dir_all(&dir).ok();
@@ -1528,7 +1523,7 @@ mod tests {
         discard_git_file_blocking(folder, "new_file.txt").unwrap();
 
         assert!(!dir.join("new_file.txt").exists());
-        assert!(read_git_diff_blocking(folder, "all").is_empty());
+        assert!(read_git_diff_blocking(folder, "all").unwrap().files.is_empty());
 
         std::fs::remove_dir_all(&dir).ok();
     }
@@ -1747,19 +1742,6 @@ mod tests {
                  else printf '%s\\n' 'app/[id]/page.tsx has no changes to discard' >&2; exit 1; fi"
             )
         );
-    }
-
-    // Runs the guard under a real bash in a scratch directory. Skips when no
-    // bash is available; on Windows only Git for Windows' bash is used (the
-    // `bash` on PATH may be WSL's, which can't see this filesystem the same way).
-    fn guard_shell() -> Option<std::path::PathBuf> {
-        if cfg!(windows) {
-            let output = std::process::Command::new("git").arg("--exec-path").output().ok()?;
-            let exec_path = std::path::PathBuf::from(String::from_utf8_lossy(&output.stdout).trim());
-            return exec_path.ancestors().map(|dir| dir.join("bin").join("bash.exe")).find(|bash| bash.is_file());
-        }
-        let ok = std::process::Command::new("bash").arg("-c").arg("true").output().is_ok_and(|o| o.status.success());
-        ok.then(|| "bash".into())
     }
 
     fn run_guard(shell: &Path, root: &Path, path: &str) -> bool {

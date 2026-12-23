@@ -1,5 +1,4 @@
 import { invoke } from "@tauri-apps/api/core";
-import { invokeList } from "@/lib/invokeList";
 import { localOrRemote } from "@/lib/workspaceIpc";
 
 export type DiffLine = {
@@ -11,9 +10,48 @@ export type DiffLine = {
 
 export type DiffHunk = { header: string; lines: DiffLine[] };
 
-export type FileDiff = { path: string; status: string; hunks: DiffHunk[]; staged: boolean };
+export type FileDiff = {
+  path: string;
+  status: string;
+  hunks: DiffHunk[];
+  staged: boolean;
+  /** Set in every scope, while `staged` is forced by the "staged" and "unstaged" ones. */
+  partlyStaged?: boolean;
+  /** Git blob id of the whole file, all zeros once deleted. Null when the backend did not read it in full. */
+  contentId?: string | null;
+};
+
+/** A diff's files. `untrackedError` is set when its untracked files are missing or incomplete. */
+export type GitDiff = FileDiff[] & { untrackedError?: string };
 
 export type DiffScope = "staged" | "unstaged" | "all";
+
+export type StageState = "staged" | "partly-staged" | "unstaged";
+
+export const STAGE_STATE_LABEL: Record<StageState, string> = {
+  staged: "Staged",
+  "partly-staged": "Partly staged",
+  unstaged: "Not staged",
+};
+
+export function stageStateOf(file: FileDiff): StageState {
+  if (file.partlyStaged) return "partly-staged";
+  return file.staged ? "staged" : "unstaged";
+}
+
+export type StageAction = "stage" | "stage-rest" | "unstage";
+
+export const STAGE_ACTION_LABEL: Record<StageAction, string> = {
+  stage: "Stage",
+  "stage-rest": "Stage the rest",
+  unstage: "Unstage",
+};
+
+/** What the per-file toggle does: it acts on the changes on screen, so a partly staged file is only unstaged from the "staged" scope. */
+export function stageActionOf(file: FileDiff, scope: DiffScope): StageAction {
+  if (file.partlyStaged && scope !== "staged") return "stage-rest";
+  return file.staged ? "unstage" : "stage";
+}
 
 export type DiffStat = { added: number; removed: number };
 
@@ -29,12 +67,17 @@ export function computeDiffStat(file: FileDiff): DiffStat {
   return { added, removed };
 }
 
-export function readGitDiff(folder: string, scope: DiffScope = "all"): Promise<FileDiff[]> {
-  return invokeList<FileDiff>("read_git_diff", { folder, scope });
+async function invokeDiff(cmd: string, args: Record<string, unknown>): Promise<GitDiff> {
+  const diff = await invoke<{ files: FileDiff[]; untrackedError: string | null } | null>(cmd, args);
+  return Object.assign(diff?.files ?? [], diff?.untrackedError ? { untrackedError: diff.untrackedError } : {});
 }
 
-export function readRemoteGitDiff(host: string, folder: string, scope: DiffScope = "all"): Promise<FileDiff[]> {
-  return invokeList<FileDiff>("read_remote_git_diff", { host, folder, scope });
+export function readGitDiff(folder: string, scope: DiffScope = "all"): Promise<GitDiff> {
+  return invokeDiff("read_git_diff", { folder, scope });
+}
+
+export function readRemoteGitDiff(host: string, folder: string, scope: DiffScope = "all"): Promise<GitDiff> {
+  return invokeDiff("read_remote_git_diff", { host, folder, scope });
 }
 
 export function stageGitFile(folder: string, path: string): Promise<void> {

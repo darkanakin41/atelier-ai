@@ -222,6 +222,12 @@ pub(super) fn mask_url_into(value: &str, found: &mut Vec<String>) -> String {
     masked_into(value, &url_secrets(value), found)
 }
 
+/// The URL secrets in a message made of prose, such as git's stderr. Read a
+/// word at a time, as `error: … ? a=b` would otherwise read as a URL's query.
+pub(crate) fn mask_urls_in_message(message: &str) -> String {
+    message.split_inclusive(char::is_whitespace).map(|word| masked(word, &text_url_secrets(word))).collect()
+}
+
 /// The spaces trimmed or split on inside one argument, wider than the
 /// shell's separators so that `--token<NBSP>tok` still reads as a flag and
 /// its value. Rust and JavaScript disagree on two whitespace characters;
@@ -647,7 +653,6 @@ pub(super) fn mask_command_into(command: &str, found: &mut Vec<String>, written:
 mod tests {
     use super::*;
     use serde_json::Value;
-    use std::time::Duration;
 
     #[test]
     fn a_header_name_holds_letters_digits_and_dashes_only() {
@@ -667,27 +672,44 @@ mod tests {
         assert_eq!(merged(vec![1..3, 3..5]), vec![1..3, 3..5]);
     }
 
+    /// The whole input takes about as long as eight runs of an eighth of it when
+    /// the work is linear, and up to 8 times as long when it is quadratic. Both
+    /// sides take turns and their fastest runs count, so a busy machine slows
+    /// both alike.
+    fn assert_linear(repeats: usize, run: impl Fn(usize)) {
+        let timed = |runs: usize| {
+            let start = std::time::Instant::now();
+            (0..runs).for_each(|_| run(repeats / runs));
+            start.elapsed()
+        };
+        let (mut parts, mut whole) = (timed(8), timed(1));
+        for _ in 0..20 {
+            if whole < parts * 2 {
+                return;
+            }
+            (parts, whole) = (parts.min(timed(8)), whole.min(timed(1)));
+        }
+        panic!("{whole:?} for the whole input, {parts:?} for its eighths");
+    }
+
     #[test]
     fn masking_a_long_command_with_many_credentials_stays_linear() {
-        let command = format!("node https://h/?{}", "a=1&".repeat(30_000));
-        let start = std::time::Instant::now();
-        let masked = mask_command_into(&command, &mut Vec::new(), &mut Vec::new());
-        assert!(start.elapsed() < Duration::from_secs(1), "{:?}", start.elapsed());
-        assert_eq!(masked.matches(REDACTED).count(), 30_000);
+        assert_linear(30_000, |repeats| {
+            let command = format!("node https://h/?{}", "a=1&".repeat(repeats));
+            let masked = mask_command_into(&command, &mut Vec::new(), &mut Vec::new());
+            assert_eq!(masked.matches(REDACTED).count(), repeats);
+        });
     }
 
     #[test]
     fn finding_urls_inside_a_long_argument_stays_linear() {
-        for (text, masks) in [
-            (format!("x{}", "a:".repeat(60_000)), 0),
-            (format!("x{}", ",https://u:p@h".repeat(10_000)), 10_000),
-            (format!("x{}", "=a:b:c".repeat(20_000)), 0),
-            (format!("x{}", " https://u:p@h?a=1".repeat(10_000)), 20_000),
-        ] {
-            let start = std::time::Instant::now();
-            let masked = mask_args_into(&[text], &mut Vec::new());
-            assert!(start.elapsed() < Duration::from_secs(1), "{:?}", start.elapsed());
-            assert_eq!(masked[0].matches(REDACTED).count(), masks);
+        for (part, repeats, masks_per_part) in
+            [("a:", 60_000, 0), (",https://u:p@h", 10_000, 1), ("=a:b:c", 20_000, 0), (" https://u:p@h?a=1", 10_000, 2)]
+        {
+            assert_linear(repeats, |repeats| {
+                let masked = mask_args_into(&[format!("x{}", part.repeat(repeats))], &mut Vec::new());
+                assert_eq!(masked[0].matches(REDACTED).count(), repeats * masks_per_part);
+            });
         }
     }
 

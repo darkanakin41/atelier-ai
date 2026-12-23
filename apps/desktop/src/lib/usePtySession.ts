@@ -4,7 +4,7 @@ import type { Terminal as XTerm } from "@xterm/xterm";
 import { invoke } from "@tauri-apps/api/core";
 import { toast } from "sonner";
 import { AGENTS, type AgentId } from "./agents";
-import tauriTransport from "./SessionManager";
+import tauriTransport, { type OutputHandler } from "./SessionManager";
 import { isParseError, parseError } from "./error";
 import { base64ToBytes as fromBase64 } from "./dataUrlBase64";
 import { classifyScreen, type ScreenStatus } from "./classifyScreen";
@@ -175,11 +175,12 @@ export function usePtySession(
       // Chunks that arrive while the replay is still parsing are held in arrival
       // order (see the release below term.onData) so the visible stream stays
       // `prefix ++ tail` with no hole and no duplicate.
-      let heldChunks: Uint8Array[] | undefined = [];
-      let deliverLive: ((bytes: Uint8Array) => void) | undefined;
-      const receive = (bytes: Uint8Array) => {
-        if (heldChunks) heldChunks.push(bytes);
-        else deliverLive?.(bytes);
+      let heldChunks: Parameters<OutputHandler>[] | undefined = [];
+      let heldExit: (() => void) | undefined;
+      let deliverLive: OutputHandler | undefined;
+      const receive: OutputHandler = (...chunk) => {
+        if (heldChunks) heldChunks.push(chunk);
+        else deliverLive?.(...chunk);
       };
 
       // A backgrounded (unmounted-but-kept-alive) pane's PTY is still running in
@@ -396,7 +397,7 @@ export function usePtySession(
           )
         : undefined;
 
-      const onData = (bytes: Uint8Array) => {
+      const onData: OutputHandler = (bytes, onParsed) => {
         // A channel message already in flight can arrive after cleanup has run
         // (disposed = true) but before `kill` stops the source — guard against
         // writing into an about-to-be-disposed xterm.
@@ -405,13 +406,12 @@ export function usePtySession(
           sawOutput = true;
           options.onFirstOutput?.();
         }
-        term.write(bytes);
+        term.write(bytes, onParsed);
         promptTracker.noteOutput();
         if (shouldScheduleClassify()) scheduleClassify();
         trackDevServer?.(textDecoder.decode(bytes));
       };
-      unlistenExit = tauriTransport.onExit((id, exitCode) => {
-        if (id !== ptySessionId || disposed) return;
+      const handleExit = (exitCode: number | null) => {
         if (classifyTimer) clearTimeout(classifyTimer);
         cancelPendingDoneEverywhere(); // the process is gone — nothing pending can still be right
         pendingBlockedExitDone = false;
@@ -421,6 +421,11 @@ export function usePtySession(
         // the child exited (before emitting this event) — calling kill here
         // would be a no-op that only leaks a pending-kill marker for an id
         // that will never start again.
+      };
+      unlistenExit = tauriTransport.onExit((id, exitCode) => {
+        if (id !== ptySessionId || disposed) return;
+        if (heldChunks) heldExit = () => handleExit(exitCode);
+        else handleExit(exitCode);
       });
       unlistenCwd = tauriTransport.onCwd((id, cwd) => {
         if (id !== ptySessionId || disposed) return;
@@ -526,7 +531,7 @@ export function usePtySession(
       // now that input is subscribed — a query in a held chunk is answered into
       // the running process, not lost.
       deliverLive = onData;
-      heldChunks?.forEach(onData);
+      heldChunks?.forEach((chunk) => onData(...chunk));
       heldChunks = undefined;
 
       // Scrollback replay writes directly into the terminal, bypassing onData —
@@ -534,6 +539,7 @@ export function usePtySession(
       // `lastEmitted`, otherwise reclassifyBackstop can never detect the
       // transition *out* of "blocked" on this fresh mount.
       if (isClaudeAgentSession) scheduleClassify();
+      heldExit?.();
 
       if (options.agentSession) {
         const integrationKey = `${options.agentId}:${options.remoteHost ?? "local"}:${options.claudeConfigDir ?? ""}`;

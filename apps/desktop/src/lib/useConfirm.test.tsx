@@ -67,6 +67,28 @@ describe("useConfirm", () => {
     expect(onResolve).toHaveBeenCalledWith(false);
   });
 
+  it("runs the alternative and resolves false, once per dialog", async () => {
+    const onResolve = vi.fn();
+    const onSelect = vi.fn();
+    function FixtureAlternative() {
+      const { confirm, confirmDialogJsx } = useConfirm();
+      return (
+        <>
+          <button onClick={() => void confirm({ title: "Sure?", alternative: { label: "Another way", onSelect } }).then(onResolve)}>Open</button>
+          {confirmDialogJsx}
+        </>
+      );
+    }
+    render(<FixtureAlternative />);
+    fireEvent.click(screen.getByRole("button", { name: "Open" }));
+
+    fireEvent.click(await screen.findByRole("button", { name: "Another way" }));
+
+    await waitFor(() => expect(onResolve).toHaveBeenCalledExactlyOnceWith(false));
+    expect(onSelect).toHaveBeenCalledOnce();
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+  });
+
   it("closes and resolves false when its pane goes out of view", async () => {
     const onResolve = vi.fn();
     const { rerender } = render(<Fixture onResolve={onResolve} paneShown />);

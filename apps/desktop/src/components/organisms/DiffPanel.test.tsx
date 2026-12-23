@@ -593,6 +593,27 @@ describe("DiffPanel", () => {
     });
   });
 
+  describe("partly staged files", () => {
+    const partly: FileDiff[] = [{ ...files[0], staged: true, partlyStaged: true }];
+    const renderScope = (scope: "all" | "staged" | "unstaged") =>
+      renderWithTooltip(
+        <DiffPanel workspaceId="ws-1" rootKey="root-a" files={partly.map((f) => ({ ...f, staged: scope !== "unstaged" }))} status="done" error={null} scope={scope} onScopeChange={vi.fn()} updatedAt={null} onRefresh={vi.fn()} onToggleStage={vi.fn()} onStageAll={vi.fn()} onUnstageAll={vi.fn()} onCommit={vi.fn()} hasStagedChanges />,
+      );
+    const names = () => screen.getAllByRole("button").map((b) => b.getAttribute("aria-label"));
+
+    it.each([
+      ["all", ["Stage all", "Unstage all", `Stage the rest of ${files[0].path}`], []],
+      ["staged", ["Unstage all", `Unstage ${files[0].path}`], ["Stage all"]],
+      ["unstaged", ["Stage all", `Stage the rest of ${files[0].path}`], ["Unstage all"]],
+    ] as const)("offers matching per-file and bulk actions in the '%s' scope, and warns beside Commit", (scope, offered, hidden) => {
+      renderScope(scope);
+      expect(names()).toEqual(expect.arrayContaining([...offered]));
+      for (const name of hidden) expect(names()).not.toContain(name);
+      expect(screen.getByRole("button", { name: /^(Stage the rest of|Unstage) src\// })).toHaveAccessibleDescription("Partly staged");
+      expect(screen.getByText(`${files[0].path} also has unstaged changes, which this commit leaves out.`)).toBeInTheDocument();
+    });
+  });
+
   describe("review ergonomics", () => {
     const renderPanel = (overrides: Partial<Parameters<typeof DiffPanel>[0]> = {}) =>
       renderWithTooltip(
@@ -1199,6 +1220,14 @@ describe("DiffPanel", () => {
       fireEvent.click(screen.getByRole("button", { name: /split/i }));
       expect(screen.queryByTestId("diff-split-row")).not.toBeInTheDocument();
       expect(screen.getAllByTestId("diff-line-unified").length).toBeGreaterThan(0);
+    });
+
+    it("spells out the selected file's stage state in narrow mode", () => {
+      renderPanel({ files: [{ ...files[0], staged: true, partlyStaged: true }], onToggleStage: vi.fn() });
+      reportContentWidth(500);
+
+      expect(screen.getByText("Partly staged")).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Stage the rest" })).toBeInTheDocument();
     });
 
     it("keeps the selected file's stage, review and open actions in narrow mode", () => {

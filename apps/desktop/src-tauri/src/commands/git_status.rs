@@ -1,7 +1,9 @@
+use crate::commands::git_backend::{discover_repo, read_remote_git};
+use crate::commands::git_diff::head_tree;
 use crate::commands::ssh::{check_ssh_output, remote_path_arg, shell_quote, ssh_exec};
 use crate::AppError;
 use serde::Serialize;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
 // Local git status/diff run in-process via libgit2 (no `git` subprocess). On Windows
@@ -13,10 +15,7 @@ use std::path::Path;
 // Splits one `git status --porcelain` line into its index (x) column,
 // worktree (y) column, and destination path — a rename's " -> " arrow is
 // resolved to the path on its right, matching `git status`'s own reporting.
-// Shared by `parse_git_status` (collapsed status char) and
-// `parse_remote_staged_paths` (index-only staged check), which each read a
-// different column of the same two-character prefix.
-pub(crate) fn parse_porcelain_line(line: &str) -> Option<(char, char, String)> {
+fn parse_porcelain_line(line: &str) -> Option<(char, char, String)> {
     if line.len() < 4 {
         return None;
     }
@@ -60,9 +59,36 @@ fn status_char(s: git2::Status) -> Option<&'static str> {
     })
 }
 
-// Whether a git2 status bitset has any change staged to the index — used to
-// tell a "staged" file apart from a merely-changed one in the "all" diff
-// scope, where both are mixed together.
+// What git reports for one path. Both flags are set on a partly staged file,
+// neither on a conflicted one.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct PathStatus {
+    pub(crate) code: String,
+    pub(crate) staged: bool,
+    pub(crate) unstaged: bool,
+}
+
+// A path can come up twice: staged as deleted (or renamed away), then recreated.
+pub(crate) fn record_path_status(by_path: &mut HashMap<String, PathStatus>, path: &str, status: PathStatus) {
+    match by_path.get_mut(path) {
+        Some(known) => {
+            if status.staged {
+                known.code = status.code;
+            }
+            known.staged |= status.staged;
+            known.unstaged |= status.unstaged;
+        }
+        None => {
+            by_path.insert(path.to_string(), status);
+        }
+    }
+}
+
+fn worktree_changed(s: git2::Status) -> bool {
+    use git2::Status as S;
+    s.intersects(S::WT_NEW | S::WT_MODIFIED | S::WT_DELETED | S::WT_RENAMED | S::WT_TYPECHANGE)
+}
+
 fn index_staged(s: git2::Status) -> bool {
     use git2::Status as S;
     s.intersects(S::INDEX_NEW | S::INDEX_MODIFIED | S::INDEX_DELETED | S::INDEX_RENAMED | S::INDEX_TYPECHANGE)
@@ -70,12 +96,12 @@ fn index_staged(s: git2::Status) -> bool {
 
 // A single libgit2 status scan's results — `git_repo_info_blocking`'s dirty
 // count, `read_git_status`'s status map, and `read_git_diff_blocking`'s
-// per-file `staged` flag all used to run this same scan separately; a repo
+// per-file stage state all used to run this same scan separately; a repo
 // with a large untracked tree paid for the `recurse_untracked_dirs` walk
 // twice per diff refresh.
 #[derive(Default)]
 pub(crate) struct GitStatusScan {
-    pub(crate) by_path: std::collections::HashMap<String, (String, bool)>,
+    pub(crate) by_path: HashMap<String, PathStatus>,
     // Count of changed entries as libgit2 itself enumerates them (one per
     // rename, not two) — kept separate from `by_path.len()` because a
     // rename is indexed under *two* keys there (see below), which would
@@ -85,28 +111,38 @@ pub(crate) struct GitStatusScan {
 
 pub(crate) fn git_statuses(folder: &str) -> Result<GitStatusScan, git2::Error> {
     let repo = git2::Repository::discover(folder)?;
+    // The scan itself takes a HEAD whose commit is lost for one without commits.
+    head_tree(&repo)?;
     let mut opts = git2::StatusOptions::new();
     opts.include_untracked(true)
         .recurse_untracked_dirs(true)
         .renames_head_to_index(true)
         .renames_index_to_workdir(true);
-    let mut by_path = std::collections::HashMap::new();
+    let mut by_path = HashMap::new();
     let mut count = 0;
     for entry in repo.statuses(Some(&mut opts))?.iter() {
         let Some(c) = status_char(entry.status()) else { continue };
         count += 1;
-        let staged = index_staged(entry.status());
-        let value = (c.to_string(), staged);
+        let status = PathStatus {
+            code: c.to_string(),
+            staged: index_staged(entry.status()),
+            unstaged: worktree_changed(entry.status()),
+        };
+        let head_to_index = entry.head_to_index();
+        let new_path = head_to_index.as_ref().and_then(|d| d.new_file().path()).and_then(|p| p.to_str());
         // `StatusEntry::path()` resolves to a rename's *old* path (git2 reads
         // `head_to_index`'s `old_file` when present) — but the diff-based
         // FileDiff list this feeds into keys a rename by its *new* path, so
         // without also indexing the new path here, that row's status/staged
         // lookup would silently miss and fall back to a default.
         if let Some(path) = entry.path() {
-            by_path.insert(path.to_string(), value.clone());
+            // The old path is gone in full; later edits belong to the new one.
+            let renamed_away = new_path.is_some_and(|new_path| new_path != path);
+            let unstaged = status.unstaged && !renamed_away;
+            record_path_status(&mut by_path, path, PathStatus { unstaged, ..status.clone() });
         }
-        if let Some(new_path) = entry.head_to_index().and_then(|d| d.new_file().path()).and_then(|p| p.to_str()) {
-            by_path.insert(new_path.to_string(), value);
+        if let Some(new_path) = new_path {
+            record_path_status(&mut by_path, new_path, status);
         }
     }
     Ok(GitStatusScan { by_path, count })
@@ -122,11 +158,10 @@ pub(crate) fn is_repo_not_found(e: &git2::Error) -> bool {
 }
 
 fn read_git_status_blocking(folder: &str) -> Result<std::collections::HashMap<String, String>, AppError> {
-    match git_statuses(folder) {
-        Ok(scan) => Ok(scan.by_path.into_iter().map(|(path, (status, _staged))| (path, status)).collect()),
-        Err(e) if is_repo_not_found(&e) => Ok(std::collections::HashMap::new()),
-        Err(e) => Err(e.into()),
+    if discover_repo(folder)?.is_none() {
+        return Ok(std::collections::HashMap::new());
     }
+    Ok(git_statuses(folder)?.by_path.into_iter().map(|(path, status)| (path, status.code)).collect())
 }
 
 #[tauri::command]
@@ -234,10 +269,8 @@ pub async fn read_git_repo_info(folder: String) -> Result<GitRepoInfo, AppError>
 }
 
 fn read_remote_git_status_inner(host: &str, folder: &str) -> Result<std::collections::HashMap<String, String>, AppError> {
-    let output = ssh_exec(host, &format!("git -C {} status --porcelain 2>/dev/null", remote_path_arg(folder)))
-        .output()
-        .map_err(AppError::io)?;
-    Ok(parse_git_status(&output.stdout))
+    let text = read_remote_git(host, folder, &format!("git -C {} status --porcelain", remote_path_arg(folder)))?;
+    Ok(parse_git_status(text.as_bytes()))
 }
 
 #[tauri::command]
@@ -270,7 +303,7 @@ fn build_remote_repo_info_command(folder: &str) -> String {
              echo WORKTREES_BEGIN; \
              git -C {f} worktree list --porcelain 2>/dev/null; \
              echo WORKTREES_END; \
-             git -C {f} status --porcelain 2>/dev/null; \
+             git -C {f} status --porcelain; \
          fi"
     );
     format!("bash -c {}", shell_quote(&script))
@@ -351,11 +384,8 @@ fn parse_remote_repo_info(text: &str, folder: &str) -> GitRepoInfo {
 }
 
 fn read_remote_git_repo_info_inner(host: &str, folder: &str) -> Result<GitRepoInfo, AppError> {
-    let output = ssh_exec(host, &build_remote_repo_info_command(folder))
-        .output()
-        .map_err(AppError::io)?;
-    check_ssh_output(&output).map_err(AppError::ssh)?;
-    Ok(parse_remote_repo_info(&String::from_utf8_lossy(&output.stdout), folder))
+    let text = read_remote_git(host, folder, &build_remote_repo_info_command(folder))?;
+    Ok(parse_remote_repo_info(&text, folder))
 }
 
 #[tauri::command]
@@ -754,6 +784,11 @@ mod tests {
     }
 
     #[test]
+    fn remote_git_status_inner_returns_err_for_unreachable_host() {
+        assert!(read_remote_git_status_inner("nonexistent-host-for-test", "/tmp").is_err());
+    }
+
+    #[test]
     fn remote_workspace_files_inner_returns_err_for_unreachable_host() {
         // Only covers the error path: an unreachable SSH host yields Err.
         // SSH command construction is not asserted here.
@@ -893,5 +928,25 @@ WORKTREES_END\n";
     fn remote_git_repo_info_inner_returns_err_for_unreachable_host() {
         let result = read_remote_git_repo_info_inner("nonexistent-host-for-test", "/tmp");
         assert!(result.is_err());
+    }
+
+    #[test]
+    fn git_status_reports_a_missing_head_object_rather_than_no_changes() {
+        let (dir, hashes) = crate::commands::git_test_support::commit_log_test_repo("status-lost-head", 1);
+        crate::commands::git_test_support::remove_object(&dir, &hashes[0]);
+        assert!(read_git_status_blocking(dir.to_str().unwrap()).is_err());
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn remote_repo_info_reports_a_failed_status_scan_with_gits_message() {
+        let dir = crate::commands::git_test_support::diff_test_repo("remote-info-broken-index");
+        let command = build_remote_repo_info_command(dir.to_str().unwrap());
+        let read = || crate::commands::git_test_support::read_as_remote(&dir, &command);
+        assert!(parse_remote_repo_info(&read().unwrap(), "/repo").is_repo);
+        std::fs::write(dir.join(".git/index"), "garbage").unwrap();
+        assert!(read().unwrap_err().message.contains("index"));
+        std::fs::remove_dir_all(&dir).ok();
     }
 }

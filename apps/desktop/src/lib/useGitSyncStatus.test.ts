@@ -37,7 +37,7 @@ describe("useGitSyncStatus", () => {
     expect(result.current.status).toEqual(BEHIND);
   });
 
-  it("clears the status when the read fails", async () => {
+  it("replaces the status with the error when the read fails, until it succeeds again", async () => {
     mockReadGitSyncStatus.mockResolvedValueOnce(AHEAD).mockRejectedValueOnce(new Error("no repo"));
     const { result } = renderHook(() => useGitSyncStatus("/repo"));
     await waitFor(() => expect(result.current.status).toEqual(AHEAD));
@@ -45,6 +45,12 @@ describe("useGitSyncStatus", () => {
     await act(() => result.current.reload());
 
     expect(result.current.status).toBeNull();
+    expect(result.current.error).toEqual(new Error("no repo"));
+
+    mockReadGitSyncStatus.mockResolvedValueOnce(BEHIND);
+    await act(() => result.current.reload());
+
+    expect(result.current.error).toBeNull();
   });
 
   it("ignores an older reload that settles after a newer one", async () => {

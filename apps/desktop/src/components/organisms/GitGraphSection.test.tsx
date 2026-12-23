@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { screen, waitFor } from "@testing-library/react";
+import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { renderWithTooltip } from "@/test/renderWithProviders";
 
 const { mockInvoke } = vi.hoisted(() => ({ mockInvoke: vi.fn() }));
@@ -66,10 +66,14 @@ describe("GitGraphSection", () => {
     await waitFor(() => expect(screen.getByText("Nothing here yet.")).toBeInTheDocument());
   });
 
-  it("renders the empty placeholder rather than crashing when the fetch fails", async () => {
-    mockInvoke.mockRejectedValue(new Error("ssh timed out"));
+  it("shows an error with a retry, not the empty placeholder, when the fetch fails", async () => {
+    mockInvoke.mockRejectedValueOnce(new Error("ssh timed out")).mockResolvedValue(COMMITS);
     renderWithTooltip(<GitGraphSection folder="/repo" />);
-    await waitFor(() => expect(screen.getByText("Nothing here yet.")).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText("Couldn't load — ssh timed out")).toBeInTheDocument());
+    expect(screen.queryByText("Nothing here yet.")).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    await waitFor(() => expect(screen.getByText("merge feature")).toBeInTheDocument());
   });
 
   it("renders one graph node and one connector per commit/parent-edge", async () => {

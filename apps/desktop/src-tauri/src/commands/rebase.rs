@@ -23,6 +23,7 @@
 use crate::commands::ssh::{check_ssh_output, remote_path_arg, shell_quote, ssh_exec, GIT_LOG_FIELD_SEP};
 use crate::commands::git_commit_ops::git_error_message;
 use crate::commands::git_commits::{format_commit_time, parse_commit_log_records, CommitLogEntry};
+use crate::commands::git_backend::discover_repo;
 use crate::commands::git_sync::{
     dirty_working_tree, folder_git_command, index_has_conflicts, remote_working_tree_dirty, run_local_git,
     GitPauseState,
@@ -149,11 +150,11 @@ fn build_rebase_todo(candidates: &[CommitLogEntry], plan: &[RebasePlanStep]) -> 
 /// `rebase-apply` — rather than any state Atelier persists itself. This is
 /// what makes "resume after an Atelier restart" free: a fresh process
 /// re-discovering the repo sees exactly what a real `git status` would.
-fn rebase_state_from_repo(folder: &str) -> RebaseState {
-    let Ok(repo) = git2::Repository::discover(folder) else { return RebaseState::default() };
+fn rebase_state_from_repo(folder: &str) -> Result<RebaseState, AppError> {
+    let Some(repo) = discover_repo(folder)? else { return Ok(RebaseState::default()) };
     let git_dir = repo.path();
     let in_progress = git_dir.join("rebase-merge").is_dir() || git_dir.join("rebase-apply").is_dir();
-    RebaseState { in_progress, conflicted: index_has_conflicts(&repo) }
+    Ok(RebaseState { in_progress, conflicted: index_has_conflicts(&repo)? })
 }
 
 fn list_git_rebase_commits_blocking(folder: &str, base: &str) -> Result<Vec<CommitLogEntry>, AppError> {
@@ -199,13 +200,13 @@ pub async fn list_git_rebase_commits(folder: String, base: String) -> Result<Vec
         .map_err(AppError::io)?
 }
 
-fn git_rebase_state_blocking(folder: &str) -> RebaseState {
+fn git_rebase_state_blocking(folder: &str) -> Result<RebaseState, AppError> {
     rebase_state_from_repo(folder)
 }
 
 #[tauri::command]
-pub async fn git_rebase_state(folder: String) -> RebaseState {
-    tauri::async_runtime::spawn_blocking(move || git_rebase_state_blocking(&folder)).await.unwrap_or_default()
+pub async fn git_rebase_state(folder: String) -> Result<RebaseState, AppError> {
+    tauri::async_runtime::spawn_blocking(move || git_rebase_state_blocking(&folder)).await.map_err(AppError::io)?
 }
 
 fn write_temp_todo(content: &str) -> Result<PathBuf, AppError> {
@@ -276,7 +277,7 @@ fn run_local_rebase_i(folder: &str, base: &str, todo_path: &Path) -> Result<std:
 fn apply_git_rebase_blocking(folder: &str, base: &str, plan: Vec<RebasePlanStep>) -> Result<RebaseState, AppError> {
     let repo = git2::Repository::discover(folder)?;
 
-    if rebase_state_from_repo(folder).in_progress {
+    if rebase_state_from_repo(folder)?.in_progress {
         return Err(AppError::new("rebase_in_progress", "A rebase is already in progress — continue or abort it first."));
     }
     if dirty_working_tree(&repo)? {
@@ -292,7 +293,7 @@ fn apply_git_rebase_blocking(folder: &str, base: &str, plan: Vec<RebasePlanStep>
     let _ = std::fs::remove_file(&todo_path);
     let output = output?;
 
-    let state = rebase_state_from_repo(folder);
+    let state = rebase_state_from_repo(folder)?;
     if !output.status.success() && !state.conflicted {
         // A non-zero exit that left the rebase in progress but *not* on a
         // plain conflict (an empty pick, a failing hook, ...) still needs
@@ -317,7 +318,7 @@ pub async fn apply_git_rebase(folder: String, base: String, plan: Vec<RebasePlan
 }
 
 fn continue_git_rebase_blocking(folder: &str) -> Result<RebaseState, AppError> {
-    let existing = rebase_state_from_repo(folder);
+    let existing = rebase_state_from_repo(folder)?;
     if !existing.in_progress {
         return Err(AppError::new("no_rebase_in_progress", "No rebase is in progress."));
     }
@@ -330,7 +331,7 @@ fn continue_git_rebase_blocking(folder: &str) -> Result<RebaseState, AppError> {
         .output()
         .map_err(AppError::io)?;
 
-    let state = rebase_state_from_repo(folder);
+    let state = rebase_state_from_repo(folder)?;
     if !output.status.success() && !state.conflicted {
         let stdout = String::from_utf8_lossy(&output.stdout);
         let stderr = String::from_utf8_lossy(&output.stderr);
@@ -945,11 +946,11 @@ mod tests {
 
         // A fresh Repository::discover call (simulating a new Atelier process
         // after a restart) must see the same state purely from disk.
-        let resumed = git_rebase_state_blocking(folder);
+        let resumed = git_rebase_state_blocking(folder).unwrap();
         assert_eq!(resumed, state);
 
         abort_git_rebase_blocking(folder).unwrap();
-        let after_abort = git_rebase_state_blocking(folder);
+        let after_abort = git_rebase_state_blocking(folder).unwrap();
         assert!(!after_abort.in_progress);
         assert!(!after_abort.conflicted);
 
@@ -1150,7 +1151,7 @@ mod tests {
         let dir = test_repo_dir("state-idle");
         let repo = git2::Repository::init(&dir).unwrap();
         commit_file(&repo, &dir, "f.txt", "a\n", "base");
-        assert_eq!(git_rebase_state_blocking(dir.to_str().unwrap()), RebaseState::default());
+        assert_eq!(git_rebase_state_blocking(dir.to_str().unwrap()).unwrap(), RebaseState::default());
         std::fs::remove_dir_all(&dir).ok();
     }
 
@@ -1211,5 +1212,12 @@ mod tests {
     #[test]
     fn abort_remote_git_rebase_inner_returns_err_for_unreachable_host() {
         assert!(abort_remote_git_rebase_inner(UNREACHABLE_HOST, "/tmp").is_err());
+    }
+
+    #[test]
+    fn git_rebase_state_reports_a_broken_repository() {
+        let dir = crate::commands::git_test_support::broken_repo("rebase-state-broken");
+        assert!(git_rebase_state_blocking(dir.to_str().unwrap()).is_err());
+        std::fs::remove_dir_all(&dir).ok();
     }
 }

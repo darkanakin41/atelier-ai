@@ -912,6 +912,26 @@ describe("CodeViewer blame gutter", () => {
     await waitFor(() => expect(screen.getByText(/Blame unavailable/)).toBeInTheDocument());
   });
 
+  it("shows an error with a retry when a blamed commit's diff can't be read", async () => {
+    let diffCalls = 0;
+    mockInvoke.mockImplementation((cmd: string) => {
+      if (cmd === "local_read_file") return Promise.resolve("line one");
+      if (cmd === "read_git_blame") {
+        return Promise.resolve([{ line: 1, commitHash: "a".repeat(40), author: "Alice", date: "2024-03-05T00:00:00+00:00" }]);
+      }
+      if (cmd === "read_git_commit_diff") return ++diffCalls === 1 ? Promise.reject(new Error("object lost")) : Promise.resolve([]);
+      return Promise.resolve(undefined);
+    });
+    render(<CodeViewer {...DEFAULT_PROPS} path="/workspace/foo.ts" filename="foo.ts" folder="/workspace" />);
+    await userEvent.click(await screen.findByRole("button", { name: "Toggle blame gutter" }));
+    await userEvent.click(await screen.findByText("2024-03-05 Alice"));
+
+    expect(await screen.findByText("Couldn't load diff — object lost")).toBeInTheDocument();
+    expect(screen.queryByText("No changes in this commit.")).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(await screen.findByText("No changes in this commit.")).toBeInTheDocument();
+  });
+
   it("opens the commit's diff via the existing diff view when a blame annotation is clicked", async () => {
     mockInvoke.mockImplementation((cmd: string) => {
       if (cmd === "local_read_file") return Promise.resolve("line one");

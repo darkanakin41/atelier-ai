@@ -118,7 +118,7 @@ const mockRemoteShellUnlisten = vi.fn();
 const mockEventListen = vi.hoisted(() => vi.fn());
 vi.mock("@tauri-apps/api/event", () => ({ listen: mockEventListen }));
 
-let capturedDataHandler: ((bytes: Uint8Array) => void) | undefined;
+let capturedDataHandler: ((bytes: Uint8Array, onParsed?: () => void) => void) | undefined;
 let capturedExitHandler: ((id: string, code: number | null) => void) | undefined;
 let capturedCwdHandler: ((id: string, cwd: string) => void) | undefined;
 let capturedReadyHandler: ((id: string) => void) | undefined;
@@ -384,8 +384,9 @@ describe("usePtySession", () => {
     );
     await act(async () => {});
     const bytes = new Uint8Array([0xe2, 0x9d, 0xaf]);
-    act(() => { capturedDataHandler?.(bytes); });
-    expect(term.write).toHaveBeenCalledWith(bytes);
+    const onParsed = vi.fn();
+    act(() => { capturedDataHandler?.(bytes, onParsed); });
+    expect(term.write).toHaveBeenCalledWith(bytes, onParsed);
   });
 
   it("calls onFirstOutput exactly once, on the first output chunk", async () => {
@@ -2441,6 +2442,66 @@ describe("usePtySession", () => {
 
       await act(async () => { term._releaseWrites(); });
       expect(term.write.mock.calls.map((call) => call[0])).toEqual([REPLAY_BYTES, chunk1, chunk2]);
+    });
+
+    it("reports a live chunk as parsed only once the terminal has parsed it, also a held one", async () => {
+      attachResolves(3);
+      readReturns(REPLAY_B64);
+      const term = makeFakeTerm();
+      term._holdWrites();
+      renderHook(() =>
+        usePtySession("s1", { current: term } as any, { agentId: "claude", agentSession: true, command: "pwsh", args: [], scrollbackId: "sb-1" }),
+      );
+      await act(async () => {});
+      const heldParsed = vi.fn();
+      const liveParsed = vi.fn();
+      act(() => { capturedDataHandler?.(BYTES, heldParsed); });
+      await act(async () => { term._releaseWrites(); term._holdWrites(); });
+      act(() => { capturedDataHandler?.(BYTES, liveParsed); });
+      expect(heldParsed).not.toHaveBeenCalled();
+      expect(liveParsed).not.toHaveBeenCalled();
+
+      act(() => { term._releaseWrites(); });
+      expect(heldParsed).toHaveBeenCalledTimes(1);
+      expect(liveParsed).toHaveBeenCalledTimes(1);
+    });
+
+    it("handles an exit that arrives during the replay after the held output", async () => {
+      attachResolves(3);
+      readReturns(REPLAY_B64);
+      const term = makeFakeTerm();
+      term._holdWrites();
+      const onExit = vi.fn();
+      renderHook(() =>
+        usePtySession("s1", { current: term } as any, { agentId: "claude", agentSession: true, command: "pwsh", args: [], scrollbackId: "sb-1", onExit }),
+      );
+      await act(async () => {});
+      act(() => { capturedDataHandler?.(BYTES); capturedExitHandler?.("s1", 0); });
+      expect(term.writeln).not.toHaveBeenCalled();
+      expect(onExit).not.toHaveBeenCalled();
+
+      await act(async () => { term._releaseWrites(); });
+      expect(term.write).toHaveBeenLastCalledWith(BYTES, undefined);
+      expect(term.writeln.mock.calls).toEqual([["\r\n[process exited with code 0]"]]);
+      expect(term.writeln.mock.invocationCallOrder[0]).toBeGreaterThan(term.write.mock.invocationCallOrder[1]);
+      expect(onExit).toHaveBeenCalledExactlyOnceWith(0);
+    });
+
+    it("drops an exit held during the replay when the pane goes away", async () => {
+      attachResolves(3);
+      readReturns(REPLAY_B64);
+      const term = makeFakeTerm();
+      term._holdWrites();
+      const onExit = vi.fn();
+      const { unmount } = renderHook(() =>
+        usePtySession("s1", { current: term } as any, { agentId: "claude", agentSession: true, command: "pwsh", args: [], scrollbackId: "sb-1", onExit }),
+      );
+      await act(async () => {});
+      act(() => { capturedExitHandler?.("s1", 0); });
+      unmount();
+      await act(async () => { term._releaseWrites(); });
+      expect(term.writeln).not.toHaveBeenCalled();
+      expect(onExit).not.toHaveBeenCalled();
     });
 
     it("does not forward replies the replay parse emits on a reattach", async () => {

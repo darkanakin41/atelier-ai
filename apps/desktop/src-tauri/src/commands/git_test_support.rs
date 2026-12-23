@@ -110,3 +110,52 @@ pub(crate) fn glob_folder_repo(folder: &str, siblings: &[&str]) -> std::path::Pa
     std::fs::remove_file(dir.join(&gone)).unwrap();
     dir
 }
+
+// Found, but unreadable: neither libgit2 nor git can parse its config.
+pub(crate) fn broken_repo(tag: &str) -> std::path::PathBuf {
+    let dir = diff_test_repo(tag);
+    std::fs::write(dir.join(".git/config"), "[core\n").unwrap();
+    dir
+}
+
+pub(crate) fn remove_object(dir: &Path, oid: &str) {
+    std::fs::remove_file(dir.join(".git/objects").join(&oid[..2]).join(&oid[2..])).unwrap();
+}
+
+pub(crate) fn run_git(dir: &Path, args: &[&str]) {
+    let output = crate::commands::git_sync::folder_git_command(dir.to_str().unwrap(), args).output().unwrap();
+    assert!(output.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&output.stderr));
+}
+
+// Runs a remote read's command line as the remote's shell would, against a local folder.
+#[cfg(unix)]
+pub(crate) fn output_as_remote(dir: &Path, command: &str) -> std::process::Output {
+    let line = crate::commands::git_backend::build_remote_git_read(dir.to_str().unwrap(), command);
+    std::process::Command::new("sh").arg("-c").arg(line).output().unwrap()
+}
+
+#[cfg(unix)]
+pub(crate) fn read_as_remote(dir: &Path, command: &str) -> Result<String, crate::AppError> {
+    crate::commands::git_backend::remote_git_text(&output_as_remote(dir, command))
+}
+
+// The bash that runs remote scripts under test, or `None` so the test can skip.
+// On Windows only Git for Windows' bash is used (the `bash` on PATH may be
+// WSL's, which can't see this filesystem the same way).
+pub(crate) fn guard_shell() -> Option<std::path::PathBuf> {
+    if cfg!(windows) {
+        let output = std::process::Command::new("git").arg("--exec-path").output().ok()?;
+        let exec_path = std::path::PathBuf::from(String::from_utf8_lossy(&output.stdout).trim());
+        return exec_path.ancestors().map(|dir| dir.join("bin").join("bash.exe")).find(|bash| bash.is_file());
+    }
+    let ok = std::process::Command::new("bash").arg("-c").arg("true").output().is_ok_and(|o| o.status.success());
+    ok.then(|| "bash".into())
+}
+
+pub(crate) fn run_remote_command(shell: &Path, cmd: &str) -> std::process::Output {
+    std::process::Command::new(shell).arg("-c").arg(cmd).output().unwrap()
+}
+
+pub(crate) fn slash_path(path: &Path) -> String {
+    path.to_str().unwrap().replace('\\', "/")
+}

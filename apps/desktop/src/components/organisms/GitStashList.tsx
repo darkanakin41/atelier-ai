@@ -1,10 +1,11 @@
-import { useEffect, useId, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { toast } from "sonner";
 import { parseError } from "@/lib/error";
 import { applyGitStash, createGitStash, dropGitStash, listGitStashes, type GitStashInfo } from "@/lib/gitStash";
 import { useConfirm } from "@/lib/useConfirm";
 import { SCROLLABLE_LIST } from "@/lib/consoleStyles";
 import { cn } from "@/lib/utils";
+import { AsyncStatusIndicator } from "@/components/molecules/AsyncStatusIndicator";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -17,7 +18,8 @@ type Props = {
 };
 
 export function GitStashList({ folder, remoteHost, onChanged }: Props) {
-  const [stashes, setStashes] = useState<GitStashInfo[]>([]);
+  const [stashes, setStashes] = useState<GitStashInfo[] | null>(null);
+  const [loadError, setLoadError] = useState<unknown>(null);
   const [message, setMessage] = useState("");
   const [creating, setCreating] = useState(false);
   // A single flag, not per-row state: a stash's index shifts as other
@@ -29,26 +31,26 @@ export function GitStashList({ folder, remoteHost, onChanged }: Props) {
   const { confirm, confirmDialogJsx } = useConfirm();
   const messageInputId = useId();
 
-  useEffect(() => {
-    let cancelled = false;
-    setStashes([]);
-    listGitStashes(folder, remoteHost)
-      .then((result) => {
-        if (!cancelled) setStashes(result);
-      })
-      .catch(() => {
-        if (!cancelled) setStashes([]);
-      });
-    return () => {
-      cancelled = true;
+  // Only the latest load may land, so one from a since-switched folder can't.
+  const requestIdRef = useRef(0);
+  const loadStashes = useCallback(() => {
+    const requestId = ++requestIdRef.current;
+    const settle = (result: GitStashInfo[] | null, error: unknown) => {
+      if (requestIdRef.current !== requestId) return;
+      setStashes(result);
+      setLoadError(error);
     };
+    return listGitStashes(folder, remoteHost).then(
+      (result) => settle(result, null),
+      (e) => settle(null, e),
+    );
   }, [folder, remoteHost]);
 
-  const loadStashes = () => {
-    return listGitStashes(folder, remoteHost)
-      .then(setStashes)
-      .catch(() => setStashes([]));
-  };
+  useEffect(() => {
+    setStashes(null);
+    setLoadError(null);
+    void loadStashes();
+  }, [loadStashes]);
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -103,7 +105,11 @@ export function GitStashList({ folder, remoteHost, onChanged }: Props) {
 
   return (
     <div className="flex flex-col gap-2">
-      {stashes.length === 0 ? (
+      {loadError !== null ? (
+        <AsyncStatusIndicator status="error" error={loadError} onRetry={() => void loadStashes()} className="p-0" />
+      ) : stashes === null ? (
+        <AsyncStatusIndicator status="loading" className="p-0" />
+      ) : stashes.length === 0 ? (
         <p className="font-mono text-xs text-subtle-foreground">Nothing here yet.</p>
       ) : (
         <ul className={cn("flex flex-col gap-0.5", SCROLLABLE_LIST)}>

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { CheckCheck, ClipboardCheck, ClipboardCopy, GitCompare, ListMinus, ListPlus, ListX, Maximize2, MessageSquare, Minimize2, RefreshCw, Send, Trash2, X } from "lucide-react";
 import { toast } from "sonner";
-import { computeDiffStat, type DiffScope, type FileDiff } from "@/lib/gitDiff";
+import { computeDiffStat, STAGE_ACTION_LABEL, STAGE_STATE_LABEL, stageActionOf, stageStateOf, type DiffScope, type FileDiff, type GitDiff } from "@/lib/gitDiff";
 import {
   anchorAt,
   EMPTY_REVIEW,
@@ -50,7 +50,7 @@ type Props = {
   // format orphans them. It also remounts the commit box, so a message typed for
   // one repo cannot be committed in another.
   rootKey: string;
-  files: FileDiff[] | null;
+  files: GitDiff | null;
   status: SectionState<FileDiff[]>["status"];
   error: string | null;
   scope: DiffScope;
@@ -285,8 +285,10 @@ export function DiffPanel({ workspaceId, rootKey, files, status, error, scope, o
   // skeleton — while `status` itself is free to go back to "loading" and disable
   // the refresh button for the duration of the retry.
   const hasError = files === null && error !== null;
-  const canStageAll = onStageAll && scope !== "staged" && list.some((f) => !f.staged);
+  const canStageAll = onStageAll && scope !== "staged" && list.some((f) => stageStateOf(f) !== "staged");
   const canUnstageAll = onUnstageAll && scope !== "unstaged" && list.some((f) => f.staged);
+
+  const partlyStaged = list.filter((f) => f.partlyStaged).map((f) => f.path);
 
   const handleDiscard = async (file: FileDiff) => {
     const untracked = file.status === "?" || file.status === "A";
@@ -560,6 +562,9 @@ export function DiffPanel({ workspaceId, rootKey, files, status, error, scope, o
           ))}
         </ul>
       )}
+      {files?.untrackedError && (
+        <AsyncStatusIndicator status="error" error={files.untrackedError} onRetry={onRefresh} retryDisabled={refreshing} subject="untracked files" />
+      )}
       {isLoading ? (
         <div className="flex min-h-0 flex-1 gap-1" role="status" aria-label="Loading diff">
           <span className="sr-only">Loading diff…</span>
@@ -574,7 +579,7 @@ export function DiffPanel({ workspaceId, rootKey, files, status, error, scope, o
         </div>
       ) : hasError ? (
         <AsyncStatusIndicator status="error" error={error} onRetry={onRefresh} retryDisabled={refreshing} subject="diff" />
-      ) : list.length === 0 ? (
+      ) : list.length === 0 ? files?.untrackedError ? null : (
         <EmptyState
           icon={GitCompare}
           title="No changes."
@@ -645,7 +650,8 @@ export function DiffPanel({ workspaceId, rootKey, files, status, error, scope, o
                         onOpenFile={onOpenFile ? () => onOpenFile(file.path) : undefined}
                         added={stat.added}
                         removed={stat.removed}
-                        staged={file.staged}
+                        stageState={stageStateOf(file)}
+                        stageAction={stageActionOf(file, scope)}
                         onToggleStage={onToggleStage ? () => onToggleStage(file) : undefined}
                         // A rename's old path isn't in the list, so discarding only the new
                         // path would delete it while leaving the old one deleted too.
@@ -682,7 +688,7 @@ export function DiffPanel({ workspaceId, rootKey, files, status, error, scope, o
               </ConsoleCardHeader>
               {selected.hunks.length === 0 ? (
                 <div className="flex-1 overflow-y-auto">
-                  <p className="px-4 py-3 font-mono text-xs text-subtle-foreground">No hunks (rename, binary or mode change only), so this file can't be marked as reviewed.</p>
+                  <p className="px-4 py-3 font-mono text-xs text-subtle-foreground">No hunks (rename, binary or mode change only, or unstaged changes that undo the staged ones), so this file can't be marked as reviewed.</p>
                 </div>
               ) : (
                 <DiffHunkList
@@ -700,13 +706,14 @@ export function DiffPanel({ workspaceId, rootKey, files, status, error, scope, o
           {isNarrowDiff && (
             <div className="flex shrink-0 flex-wrap items-center gap-x-2 gap-y-1 font-mono text-xs text-subtle-foreground">
               <span data-testid="diff-reviewed-count">{reviewedText}</span>
+              <span>{STAGE_STATE_LABEL[stageStateOf(selected)]}</span>
               {onToggleStage && (
                 <button
                   type="button"
                   onClick={() => onToggleStage(selected)}
                   className="rounded-sm border border-border px-1.5 py-0.5 text-muted-foreground transition-colors hover:bg-surface-2 hover:text-foreground focus-ring"
                 >
-                  {selected.staged ? "Unstage" : "Stage"}
+                  {STAGE_ACTION_LABEL[stageActionOf(selected, scope)]}
                 </button>
               )}
               {selected.hunks.length > 0 && (
@@ -761,7 +768,7 @@ export function DiffPanel({ workspaceId, rootKey, files, status, error, scope, o
       )}
       {onCommit && (list.length > 0 || hasStagedChanges) && (
         <div className="sticky bottom-0 z-10 shrink-0 bg-card/95 backdrop-blur">
-          <CommitBox key={rootKey} disabled={!hasStagedChanges} onCommit={onCommit} />
+          <CommitBox key={rootKey} disabled={!hasStagedChanges} partlyStaged={partlyStaged} onCommit={onCommit} />
         </div>
       )}
       {confirmDialogJsx}

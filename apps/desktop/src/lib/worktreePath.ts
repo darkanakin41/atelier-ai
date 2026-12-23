@@ -16,12 +16,18 @@ export function deriveWorktreePath(repoRoot: string, branch: string): string {
 // Git (and git2) report worktree paths with forward slashes, while a workspace
 // opened from a Windows folder picker stores backslashes; compare the two
 // ignoring separator style, a trailing slash, and drive-letter case.
+function comparablePath(p: string): string {
+  const forward = p.replace(/\\/g, "/").replace(/\/+$/, "");
+  return /^[A-Za-z]:/.test(forward) ? forward.toLowerCase() : forward;
+}
+
 export function isSameFolderPath(a: string, b: string): boolean {
-  const normalize = (p: string) => {
-    const forward = p.replace(/\\/g, "/").replace(/\/+$/, "");
-    return /^[A-Za-z]:/.test(forward) ? forward.toLowerCase() : forward;
-  };
-  return normalize(a) === normalize(b);
+  return comparablePath(a) === comparablePath(b);
+}
+
+/** True for `root` itself and anything under it. */
+export function isFolderWithin(folder: string, root: string): boolean {
+  return `${comparablePath(folder)}/`.startsWith(`${comparablePath(root)}/`);
 }
 
 // remote_path_arg (ssh.rs) only expands "~" and "~/…", not "~\…".

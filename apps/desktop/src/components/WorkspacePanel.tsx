@@ -21,8 +21,10 @@ import {
   stageAllGitChanges,
   unstageAllGitChanges,
   discardGitFile,
+  stageActionOf,
   type DiffScope,
   type FileDiff,
+  type GitDiff,
 } from "@/lib/gitDiff";
 import { DiffPanel } from "@/components/organisms/DiffPanel";
 import { collectLeaves, findInputTarget } from "@/lib/paneTree";
@@ -241,7 +243,8 @@ export function WorkspacePanel({
   // focus-request effect is needed here (#403).
 
   const [gitStatus, setGitStatus] = useState<Record<string, string>>({});
-  const [diffSection, setDiffSection] = useState<SectionState<FileDiff[]>>(idle);
+  const [gitStatusFailed, setGitStatusFailed] = useState(false);
+  const [diffSection, setDiffSection] = useState<SectionState<GitDiff>>(idle);
   const [diffScope, setDiffScope] = useState<DiffScope>("all");
   const [diffUpdatedAt, setDiffUpdatedAt] = useState<number | null>(null);
   const [diffSelectRequest, setDiffSelectRequest] = useState<{ path: string; token: number } | null>(null);
@@ -250,7 +253,7 @@ export function WorkspacePanel({
   // Diff paths and status keys are repo-root relative; mapping them waits for
   // this root's prefix (and `load`), and is dropped if the root changes first.
   const repoPrefixRef = useRef<Promise<string>>(Promise.resolve(""));
-  useEffect(() => {
+  const loadRepoPrefix = useCallback(() => {
     repoPrefixRef.current = readGitRepoInfo(activeRoot, remoteHost)
       .then((info) => info.repoPrefix)
       .catch((e) => {
@@ -258,6 +261,7 @@ export function WorkspacePanel({
         return "";
       });
   }, [activeRoot, remoteHost]);
+  useEffect(loadRepoPrefix, [loadRepoPrefix]);
   const withRepoPrefix = useCallback(
     <T,>(load: Promise<T>, apply: (prefix: string, value: T) => void, onError?: () => void) => {
       const pending = repoPrefixRef.current;
@@ -299,8 +303,14 @@ export function WorkspacePanel({
   const fetchGitStatus = useCallback(() => {
     withRepoPrefix(
       readGitStatus(activeRoot, remoteHost),
-      (prefix, status) => setGitStatus(folderRelativeStatus(status, prefix)),
-      () => setGitStatus({}),
+      (prefix, status) => {
+        setGitStatus(folderRelativeStatus(status, prefix));
+        setGitStatusFailed(false);
+      },
+      () => {
+        setGitStatus({});
+        setGitStatusFailed(true);
+      },
     );
   }, [activeRoot, remoteHost, withRepoPrefix]);
 
@@ -310,7 +320,7 @@ export function WorkspacePanel({
   const diffRequestIdRef = useRef(0);
   const fetchGitDiff = useCallback(() => {
     const requestId = ++diffRequestIdRef.current;
-    const applyIfCurrent = (files: FileDiff[]) => {
+    const applyIfCurrent = (files: GitDiff) => {
       if (diffRequestIdRef.current === requestId) {
         setDiffSection({ status: "done", data: files, error: null });
         setDiffUpdatedAt(Date.now());
@@ -322,7 +332,9 @@ export function WorkspacePanel({
       }
     };
     const applyErrorIfCurrent = (e: unknown) => {
-      if (diffRequestIdRef.current === requestId) setDiffSection({ status: "error", data: null, error: parseError(e) });
+      if (diffRequestIdRef.current !== requestId) return;
+      setDiffSection({ status: "error", data: null, error: parseError(e) });
+      useWorkspaceGitSummary.getState().clear(workspaceId);
     };
     // Carry the previous error forward into "loading" (rather than clearing it) so
     // DiffPanel can keep showing the error through a repeat fetch — a
@@ -398,21 +410,26 @@ export function WorkspacePanel({
 
   const handleToggleStage = useCallback(
     (file: FileDiff) => {
-      const action = file.staged
+      const unstages = stageActionOf(file, diffScope) === "unstage";
+      const action = unstages
         ? remoteHost
           ? unstageRemoteGitFile(remoteHost, activeRoot, file.path)
           : unstageGitFile(activeRoot, file.path)
         : remoteHost
           ? stageRemoteGitFile(remoteHost, activeRoot, file.path)
           : stageGitFile(activeRoot, file.path);
-      runWorkingTreeAction(action, file.staged ? refreshStagedState : markStaged);
+      // Staging the rest can undo what was staged (a new file, deleted since).
+      runWorkingTreeAction(action, unstages || file.partlyStaged ? refreshStagedState : markStaged);
     },
-    [activeRoot, remoteHost, runWorkingTreeAction, markStaged, refreshStagedState],
+    [activeRoot, remoteHost, diffScope, runWorkingTreeAction, markStaged, refreshStagedState],
   );
 
   const handleStageAll = useCallback(
-    () => runWorkingTreeAction(stageAllGitChanges(activeRoot, remoteHost), markStaged),
-    [activeRoot, remoteHost, runWorkingTreeAction, markStaged],
+    () => runWorkingTreeAction(stageAllGitChanges(activeRoot, remoteHost), () => {
+        markStaged();
+        refreshStagedState();
+      }),
+    [activeRoot, remoteHost, runWorkingTreeAction, markStaged, refreshStagedState],
   );
 
   const handleUnstageAll = useCallback(
@@ -448,6 +465,7 @@ export function WorkspacePanel({
   // On workspace change: reset everything
   useEffect(() => {
     setGitStatus({});
+    setGitStatusFailed(false);
     setDiffSection(idle());
     setDiffScope("all");
     setDiffUpdatedAt(null);
@@ -468,6 +486,14 @@ export function WorkspacePanel({
       fetchGitDiff();
     }
   }, [activeTab, fetchGitDiff]);
+
+  // Nothing else re-reads a failed status on a remote workspace, so a diff that
+  // loads (the host is back) does. The prefix may have failed along with it.
+  useEffect(() => {
+    if (!gitStatusFailed || diffSection.status !== "done") return;
+    loadRepoPrefix();
+    fetchGitStatus();
+  }, [gitStatusFailed, diffSection.status, loadRepoPrefix, fetchGitStatus]);
 
   // Watch local filesystem for changes and refresh git data automatically
   useEffect(() => {
@@ -543,7 +569,7 @@ export function WorkspacePanel({
     focusActivePane(agentTarget.sessionId);
   };
 
-  const changedFileCount = Object.keys(gitStatus ?? {}).length;
+  const changedFileCount = gitStatusFailed ? ("unknown" as const) : Object.keys(gitStatus ?? {}).length;
   const tabs = useMemo(
     () => TABS.map((t) => (t.id === "diff" ? { ...t, badge: changedFileCount } : t)),
     [changedFileCount],

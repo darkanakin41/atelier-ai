@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { screen, act, fireEvent, waitFor } from "@testing-library/react";
 import { renderWithTooltip as render } from "@/test/renderWithProviders";
 import { useSettings } from "@/store/settings";
+import { useWorkspaceGitSummary } from "@/store/workspaceGitSummary";
 import React from "react";
 import type { WorkspaceLayout } from "@/lib/workspaceTypes";
 
@@ -961,6 +962,53 @@ describe("WorkspacePanel diff <-> file jump (issue 280)", () => {
       expect(screen.getByPlaceholderText(/^summary$/i)).not.toBeDisabled();
     });
 
+    it("stages the rest of a partly staged file, then re-checks whether anything is still staged", async () => {
+      mockReadGitDiff.mockResolvedValue([{ path: "gone.rs", status: "A", hunks: [], staged: true, partlyStaged: true }]);
+      await openDiff();
+      mockReadGitDiff.mockResolvedValue([{ path: "gone.rs", status: "D", hunks: [], staged: false, partlyStaged: true }]);
+      fireEvent.click(screen.getByRole("button", { name: "Unstaged" }));
+      await flush();
+      expect(screen.getByPlaceholderText(/^summary$/i)).not.toBeDisabled();
+      mockReadGitDiff.mockResolvedValue([]);
+
+      fireEvent.click(screen.getByRole("button", { name: "Stage the rest of gone.rs" }));
+      await flush();
+
+      expect(mockStageGitFile).toHaveBeenCalledWith("/home/user/project", "gone.rs");
+      expect(mockUnstageGitFile).not.toHaveBeenCalled();
+      expect(mockReadGitDiff).toHaveBeenCalledWith("/home/user/project", "staged");
+      expect(screen.queryByPlaceholderText(/^summary$/i)).not.toBeInTheDocument();
+    });
+
+    it("re-checks the index after Stage all from the 'unstaged' view, as it can undo the only staged change", async () => {
+      mockReadGitDiff.mockResolvedValue([{ path: "gone.rs", status: "A", hunks: [], staged: true, partlyStaged: true }]);
+      await openDiff();
+      mockReadGitDiff.mockResolvedValue([{ path: "gone.rs", status: "D", hunks: [], staged: false, partlyStaged: true }]);
+      fireEvent.click(screen.getByRole("button", { name: "Unstaged" }));
+      await flush();
+      expect(screen.getByPlaceholderText(/^summary$/i)).not.toBeDisabled();
+      mockReadGitDiff.mockResolvedValue([]);
+
+      fireEvent.click(screen.getByRole("button", { name: "Stage all" }));
+      await flush();
+
+      expect(mockReadGitDiff).toHaveBeenCalledWith("/home/user/project", "staged");
+      expect(screen.queryByPlaceholderText(/^summary$/i)).not.toBeInTheDocument();
+    });
+
+    it("unstages a partly staged file from the 'staged' view", async () => {
+      mockReadGitDiff.mockResolvedValue([{ path: "src/a.rs", status: "M", hunks: [], staged: true, partlyStaged: true }]);
+      await openDiff();
+      fireEvent.click(screen.getByRole("button", { name: "Staged" }));
+      await flush();
+
+      fireEvent.click(screen.getByRole("button", { name: "Unstage src/a.rs" }));
+      await flush();
+
+      expect(mockUnstageGitFile).toHaveBeenCalledWith("/home/user/project", "src/a.rs");
+      expect(mockStageGitFile).not.toHaveBeenCalled();
+    });
+
     it("shows a toast and does not refresh when a working-tree action fails", async () => {
       mockReadGitDiff.mockResolvedValue([{ path: "src/a.rs", status: "M", hunks: [], staged: false }]);
       mockDiscardGitFile.mockRejectedValue({ code: "git_error", message: "src/a.rs has no changes to discard" });
@@ -1053,6 +1101,30 @@ describe("WorkspacePanel Files tab navigation", () => {
 
     fireEvent.click(screen.getByRole("tab", { name: "Files" }));
     expect(capturedFileExplorerProps.current?.gitStatus).toEqual({ "src/nested/deep/App.tsx": "M" });
+  });
+
+  it("marks the diff tab's count unknown while the status can't be read, silently, until a diff loads", async () => {
+    vi.useFakeTimers();
+    const tick = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
+    let hostIsUp = false;
+    mockInvoke.mockImplementation((cmd: string) => {
+      if (cmd === "read_remote_git_status") return hostIsUp ? Promise.resolve({ "a.rs": "M", "b.rs": "M" }) : Promise.reject(new Error("host gone"));
+      return Promise.resolve(null);
+    });
+    mockReadRemoteGitDiff.mockImplementation(() => (hostIsUp ? Promise.resolve([]) : Promise.reject(new Error("host gone"))));
+    renderPanel({ remoteHost: "box" });
+    await tick(300);
+    expect(screen.getByRole("img", { name: "Couldn't read changes" })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByText("Diff"));
+    await tick(20000);
+    expect(mockToastError).not.toHaveBeenCalled();
+    expect(mockInvoke.mock.calls.filter(([cmd]) => cmd === "read_remote_git_status")).toHaveLength(1);
+
+    hostIsUp = true;
+    await tick(5000);
+    expect(screen.queryByRole("img", { name: "Couldn't read changes" })).not.toBeInTheDocument();
+    expect(screen.getByLabelText("2 changed")).toBeInTheDocument();
   });
 
   it("shows the changed-file count as a badge on the diff tab", async () => {
@@ -1276,6 +1348,31 @@ describe("WorkspacePanel diff tab", () => {
 
     expect(screen.getByText(/couldn't load diff/i)).toBeInTheDocument();
     expect(screen.queryByText(/no changes/i)).not.toBeInTheDocument();
+  });
+
+  it("shows a good diff beside why its untracked files are missing, and never calls it clean", async () => {
+    const files = [{ path: "src/a.rs", status: "M", hunks: [], staged: false }];
+    mockReadGitDiff.mockResolvedValueOnce(Object.assign(files, { untrackedError: "bash: not found" }));
+    renderPanel();
+    fireEvent.click(screen.getByText("Diff"));
+    expect(await screen.findByText("Couldn't load untracked files — bash: not found")).toBeInTheDocument();
+    expect(screen.getAllByText(/a\.rs/).length).toBeGreaterThan(0);
+
+    mockReadGitDiff.mockResolvedValueOnce(Object.assign([], { untrackedError: "still not found" }));
+    fireEvent.click(screen.getByRole("button", { name: /refresh diff/i }));
+    expect(await screen.findByText("Couldn't load untracked files — still not found")).toBeInTheDocument();
+    expect(screen.queryByText("No changes.")).not.toBeInTheDocument();
+  });
+
+  it("drops the workspace's change summary when its diff can no longer be read", async () => {
+    mockReadGitDiff.mockResolvedValueOnce([{ path: "a.rs", status: "M", hunks: [], staged: false }]);
+    renderPanel();
+    fireEvent.click(screen.getByText("Diff"));
+    await waitFor(() => expect(useWorkspaceGitSummary.getState().byWorkspace["ws-1"]?.files).toBe(1));
+
+    mockReadGitDiff.mockRejectedValueOnce(new Error("host gone"));
+    fireEvent.click(screen.getByRole("button", { name: /refresh diff/i }));
+    await waitFor(() => expect(useWorkspaceGitSummary.getState().byWorkspace).not.toHaveProperty("ws-1"));
   });
 
   it("does not flash the loading skeleton on a repeat fetch after an already-known error", async () => {

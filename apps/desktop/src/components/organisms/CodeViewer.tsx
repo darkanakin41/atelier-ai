@@ -17,8 +17,7 @@ import { FocusableTooltipTarget } from "@/components/atoms/FocusableTooltipTarge
 import { useCodeSearchMatches } from "@/lib/useCodeSearchMatches";
 import { useGitBlame } from "@/lib/useGitBlame";
 import { injectMarks } from "@/lib/diffLineHtml";
-import { readGitCommitDiff } from "@/lib/gitCommits";
-import type { FileDiff } from "@/lib/gitDiff";
+import { useCommitDiff } from "@/lib/useCommitDiff";
 import { MarkdownHtml } from "@/components/molecules/MarkdownHtml";
 import { CodeSearchBar } from "@/components/molecules/CodeSearchBar";
 import { BlameGutterCell } from "@/components/molecules/BlameGutterCell";
@@ -77,30 +76,13 @@ export function CodeViewer({ sessionId, filename, path, folder, remoteHost, hide
   const [caseSensitive, setCaseSensitive] = useState(false);
   const [useRegex, setUseRegex] = useState(false);
   const [blameOn, setBlameOn] = useState(false);
-  const [blameCommit, setBlameCommit] = useState<string | null>(null);
-  const [blameCommitFiles, setBlameCommitFiles] = useState<FileDiff[] | null>(null);
   const parentRef = useRef<HTMLDivElement>(null);
   const mdScrollRef = useRef<HTMLDivElement>(null);
-  // Tracks which commit's diff is currently wanted, so clicking blame cell A
-  // then B before A's fetch resolves can't have A's response overwrite B's
-  // diff — same out-of-order guard as GitCommitList's diffRequestRef.
-  const blameCommitRequestRef = useRef<string | null>(null);
 
   const blameState = useGitBlame(blameOn, folder, path, remoteHost);
 
-  function openBlameCommit(commitHash: string) {
-    if (!folder) return;
-    setBlameCommit(commitHash);
-    setBlameCommitFiles(null);
-    blameCommitRequestRef.current = commitHash;
-    readGitCommitDiff(folder, commitHash, remoteHost)
-      .then((files) => {
-        if (blameCommitRequestRef.current === commitHash) setBlameCommitFiles(files);
-      })
-      .catch(() => {
-        if (blameCommitRequestRef.current === commitHash) setBlameCommitFiles([]);
-      });
-  }
+  const blameCommit = useCommitDiff(folder, remoteHost);
+  const closeBlameCommit = blameCommit.close;
 
   const lines = highlighted ?? [];
   const virtualizer = useVirtualizer({
@@ -243,14 +225,12 @@ export function CodeViewer({ sessionId, filename, path, folder, remoteHost, hide
     setSearchQuery("");
     setMatchIndex(0);
     setBlameOn(false);
-    setBlameCommit(null);
-    setBlameCommitFiles(null);
-    blameCommitRequestRef.current = null;
+    closeBlameCommit();
 
     loadContent(() => cancelled, false);
 
     return () => { cancelled = true; };
-  }, [path, remoteHost, filename, loadContent]);
+  }, [path, remoteHost, filename, loadContent, closeBlameCommit]);
 
   // Re-reads the file whenever it changes on disk instead of requiring a
   // close/reopen — local only, matching start_git_watch's own filesystem-watch
@@ -461,15 +441,13 @@ export function CodeViewer({ sessionId, filename, path, folder, remoteHost, hide
             <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v4a4 4 0 00-4 4H4z" />
           </svg>
         </div>
-      ) : blameCommit ? (
+      ) : blameCommit.hash !== null ? (
         <div className="min-h-0 flex-1 overflow-y-auto px-2 py-1.5">
           <CommitDiffView
-            files={blameCommitFiles}
-            onBack={() => {
-              blameCommitRequestRef.current = null;
-              setBlameCommit(null);
-              setBlameCommitFiles(null);
-            }}
+            files={blameCommit.files}
+            error={blameCommit.error}
+            onRetry={() => blameCommit.hash !== null && blameCommit.open(blameCommit.hash)}
+            onBack={blameCommit.close}
           />
         </div>
       ) : imageDataUrl ? (
@@ -521,7 +499,7 @@ export function CodeViewer({ sessionId, filename, path, folder, remoteHost, hide
                   <BlameGutterCell
                     blame={blameState.status === "ready" ? blameState.byLine.get(vItem.index + 1) : undefined}
                     loading={blameState.status === "loading"}
-                    onSelectCommit={openBlameCommit}
+                    onSelectCommit={blameCommit.open}
                   />
                 )}
                 <span className="w-8 shrink-0 select-none pl-2 pr-3 text-right font-mono text-xs leading-5 text-subtle-foreground">

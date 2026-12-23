@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { deriveWorktreePath, isSameFolderPath, repoRootOf, resolveWorktreePath, worktreePathError } from "./worktreePath";
+import { deriveWorktreePath, isFolderWithin, isSameFolderPath, repoRootOf, resolveWorktreePath, worktreePathError } from "./worktreePath";
 
 describe("deriveWorktreePath", () => {
   it("places the worktree next to the repo, named after the repo and branch", () => {
@@ -39,6 +39,19 @@ describe("isSameFolderPath", () => {
   it("keeps POSIX paths case-sensitive and tells different folders apart", () => {
     expect(isSameFolderPath("/Repo-wt", "/repo-wt")).toBe(false);
     expect(isSameFolderPath("/repo-wt", "/repo-wt-2")).toBe(false);
+  });
+});
+
+describe("isFolderWithin", () => {
+  it("accepts the folder itself and anything under it, whatever the separator style", () => {
+    expect(isFolderWithin("/repo/", "/repo")).toBe(true);
+    expect(isFolderWithin("C:\\Code\\repo\\web", "c:/code/repo")).toBe(true);
+    expect(isFolderWithin("/repo", "/")).toBe(true);
+  });
+
+  it("refuses a parent and a sibling sharing the name's start", () => {
+    expect(isFolderWithin("/", "/repo")).toBe(false);
+    expect(isFolderWithin("/repo-2", "/repo")).toBe(false);
   });
 });
 

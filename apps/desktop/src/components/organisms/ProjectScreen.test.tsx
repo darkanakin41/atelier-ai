@@ -1018,4 +1018,18 @@ describe("ProjectScreen tabs", () => {
     expect(screen.getByRole("button", { name: "Workspaces" })).toHaveAttribute("aria-pressed", "true");
     expect(screen.getByText("New workspace")).toBeInTheDocument();
   });
+
+  it("marks a folder whose repo can't be read as unknown and keeps the other folders' badges", async () => {
+    mockProjectsState.projects = [{ ...mockProjectsState.projects[0], folders: ["/repo/broken", "/repo/good"] }];
+    mockInvoke.mockImplementation((cmd: string, args?: { folder?: string }) => {
+      if (cmd !== "read_git_repo_info") return Promise.resolve(undefined);
+      return args?.folder === "/repo/broken"
+        ? Promise.reject(new Error("corrupt"))
+        : Promise.resolve({ isRepo: true, branch: "main", dirtyCount: 0, worktrees: [] });
+    });
+    render(<ProjectScreen {...DEFAULT_PROPS} />);
+    showTab("Overview");
+    expect(await screen.findByTitle("Branch: main")).toBeInTheDocument();
+    expect(screen.getAllByRole("img", { name: "Couldn't read git details" })).toHaveLength(1);
+  });
 });

@@ -5,10 +5,18 @@ import { Textarea } from "@/components/ui/textarea";
 
 type Props = {
   disabled: boolean;
+  /** Paths to commit that also have unstaged changes. */
+  partlyStaged?: string[];
   onCommit: (summary: string, body?: string) => Promise<void>;
 };
 
-export function CommitBox({ disabled, onCommit }: Props) {
+function partlyStagedWarning(paths: string[]): string | null {
+  if (paths.length === 0) return null;
+  const files = paths.length === 1 ? `${paths[0]} also has` : `${paths.length} files to commit also have`;
+  return `${files} unstaged changes, which this commit leaves out.`;
+}
+
+export function CommitBox({ disabled, partlyStaged = [], onCommit }: Props) {
   const [summary, setSummary] = useState("");
   const [body, setBody] = useState("");
   const [committing, setCommitting] = useState(false);
@@ -54,15 +62,20 @@ export function CommitBox({ disabled, onCommit }: Props) {
         disabled={disabled || committing}
         className="min-h-12 text-xs"
       />
-      <ButtonWithReason
-        type="submit"
-        size="sm"
-        disabled={!canSubmit}
-        disabledReason={commitDisabledReason}
-        containerClassName="items-end"
-      >
-        {committing ? "Committing…" : "Commit"}
-      </ButtonWithReason>
+      <div className="flex items-end justify-end gap-2">
+        <p role="status" className="min-w-0 flex-1 break-words text-xs text-signal-amber empty:hidden">
+          {partlyStagedWarning(partlyStaged)}
+        </p>
+        <ButtonWithReason
+          type="submit"
+          size="sm"
+          disabled={!canSubmit}
+          disabledReason={commitDisabledReason}
+          containerClassName="shrink-0 items-end"
+        >
+          {committing ? "Committing…" : "Commit"}
+        </ButtonWithReason>
+      </div>
     </form>
   );
 }

@@ -16,6 +16,7 @@ import { FormRow, formRowLabelId } from "@/components/molecules/FormRow";
 import { AgentPicker } from "@/components/molecules/AgentPicker";
 import { RecentCard } from "@/components/molecules/RecentCard";
 import { AddFolderButton } from "@/components/molecules/AddFolderButton";
+import { UnknownCountChip } from "@/components/atoms/UnknownCountChip";
 import { GitRepoBadge } from "@/components/molecules/GitRepoBadge";
 import { EnvVarEditor } from "@/components/molecules/EnvVarEditor";
 import { LaunchControls } from "@/components/molecules/LaunchControls";
@@ -129,8 +130,8 @@ export function ProjectScreen({ projectId, onClose, onOpenWorkspace, onLaunchWor
   // a local project's folders. A remote (SSH) project's git state would need
   // a separate shelled-out path, which is out of scope here.
   const localFolders = project && !project.host ? project.folders : [];
-  const { data: gitInfoRows } = useAsyncList<{ folder: string; info: GitRepoInfo }>(
-    () => Promise.all(localFolders.map(async (folder) => ({ folder, info: await readGitRepoInfo(folder) }))),
+  const { data: gitInfoRows } = useAsyncList<{ folder: string; info: GitRepoInfo | null }>(
+    () => Promise.all(localFolders.map(async (folder) => ({ folder, info: await readGitRepoInfo(folder).catch(() => null) }))),
     { deps: [localFolders.join(",")] },
   );
   const gitInfoByFolder = useMemo(() => new Map(gitInfoRows.map((r) => [r.folder, r.info])), [gitInfoRows]);
@@ -392,6 +393,7 @@ export function ProjectScreen({ projectId, onClose, onOpenWorkspace, onLaunchWor
                     value={f}
                     className="min-w-0 flex-1 rounded-md border border-border bg-muted/20 px-2 py-1 font-mono text-xs"
                   />
+                  {gitInfo === null && <UnknownCountChip label="Couldn't read git details" />}
                   {gitInfo && (
                     <GitRepoBadge
                       info={gitInfo}

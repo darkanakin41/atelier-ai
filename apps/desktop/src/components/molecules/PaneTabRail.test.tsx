@@ -202,4 +202,13 @@ describe("PaneTabRail", () => {
       expect(shouldCollapseTabRail(339)).toBe(true);
     });
   });
+
+  it("marks an unreadable count as unknown, in both layouts", () => {
+    const tabs = [{ id: "diff", label: "Diff", icon: GitCompare, badge: "unknown" as const }];
+    const { unmount } = render(<PaneTabRail tabs={tabs} activeTab="diff" onSelect={vi.fn()} />);
+    expect(screen.getByRole("img", { name: "Couldn't read changes" })).toHaveTextContent("?");
+    unmount();
+    renderWithTooltip(<PaneTabRail tabs={tabs} activeTab="diff" onSelect={vi.fn()} collapsed />);
+    expect(screen.getByRole("tab", { name: "Diff, couldn't read changes" })).toBeInTheDocument();
+  });
 });

@@ -16,6 +16,8 @@ import {
   stageAllGitChanges,
   unstageAllGitChanges,
   discardGitFile,
+  stageStateOf,
+  stageActionOf,
   type FileDiff,
 } from "./gitDiff";
 
@@ -48,11 +50,19 @@ describe("gitDiff", () => {
     });
   });
 
-  it("resolves the FileDiff[] the invoke call returns", async () => {
+  it("resolves the files the invoke call returns", async () => {
     const files = [{ path: "a.txt", status: "M", hunks: [], staged: false }];
-    mocks.invoke.mockResolvedValue(files);
+    mocks.invoke.mockResolvedValue({ files, untrackedError: null });
     const result = await readGitDiff("/repo");
     expect(result).toEqual(files);
+    expect(result.untrackedError).toBeUndefined();
+  });
+
+  it("keeps why the untracked files are incomplete beside the files", async () => {
+    mocks.invoke.mockResolvedValue({ files: [], untrackedError: "bash: not found" });
+    const result = await readRemoteGitDiff("box1", "/repo");
+    expect(result).toHaveLength(0);
+    expect(result.untrackedError).toBe("bash: not found");
   });
 
   it("stageGitFile invokes stage_git_file with the folder and path", async () => {
@@ -180,5 +190,27 @@ describe("computeDiffStat", () => {
       ],
     };
     expect(computeDiffStat(file)).toEqual({ added: 0, removed: 0 });
+  });
+});
+
+describe("stage state and action", () => {
+  const file = (staged: boolean, partlyStaged = false): FileDiff => ({ path: "a.ts", status: "M", hunks: [], staged, partlyStaged });
+
+  it("tells staged, partly staged and unstaged files apart, whatever the scope forced on `staged`", () => {
+    expect(stageStateOf(file(true))).toBe("staged");
+    expect(stageStateOf(file(false))).toBe("unstaged");
+    expect(stageStateOf(file(true, true))).toBe("partly-staged");
+    expect(stageStateOf(file(false, true))).toBe("partly-staged");
+  });
+
+  it("toggles a file that is wholly staged or unstaged", () => {
+    expect(stageActionOf(file(true), "all")).toBe("unstage");
+    expect(stageActionOf(file(false), "all")).toBe("stage");
+  });
+
+  it("unstages a partly staged file only from the staged scope, and stages the rest elsewhere", () => {
+    expect(stageActionOf(file(true, true), "staged")).toBe("unstage");
+    expect(stageActionOf(file(true, true), "all")).toBe("stage-rest");
+    expect(stageActionOf(file(false, true), "unstaged")).toBe("stage-rest");
   });
 });

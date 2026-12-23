@@ -1,3 +1,4 @@
+use crate::commands::connector_masking::mask_urls_in_message;
 use serde::Serialize;
 
 #[derive(Debug, Serialize)]
@@ -21,9 +22,10 @@ impl AppError {
         Self { code, message: message.to_string() }
     }
     pub fn io(message: impl ToString) -> Self { Self::new("io_error", message) }
-    pub fn ssh(message: impl ToString) -> Self { Self::new("ssh_error", message) }
+    // Shown to the user, and git's own output can quote a remote URL with its password.
+    pub fn ssh(message: impl ToString) -> Self { Self::new("ssh_error", mask_urls_in_message(&message.to_string())) }
     pub fn parse(message: impl ToString) -> Self { Self::new("parse_error", message) }
-    pub fn git(message: impl ToString) -> Self { Self::new("git_error", message) }
+    pub fn git(message: impl ToString) -> Self { Self::new("git_error", mask_urls_in_message(&message.to_string())) }
 }
 
 impl From<std::io::Error> for AppError {
@@ -85,5 +87,17 @@ mod tests {
         assert_eq!(AppError::ssh("x").code, "ssh_error");
         assert_eq!(AppError::parse("x").code, "parse_error");
         assert_eq!(AppError::git("x").code, "git_error");
+    }
+
+    #[test]
+    fn git_and_ssh_messages_hide_the_credentials_of_a_remote_url() {
+        let stderr = "fatal: unable to access 'https://jane:hunter2@example.com/r.git/': timed out\nhint: pathspec '#a=b' for origin/main?";
+        let shown = "fatal: unable to access 'https://••••@example.com/r.git/': timed out\nhint: ";
+        for err in [AppError::git(stderr), AppError::ssh(stderr)] {
+            assert!(err.message.starts_with(shown), "{}", err.message);
+            assert!(err.message.ends_with("for origin/main?"), "{}", err.message);
+        }
+        let plain = "error: 'src/a.rs' is locked? use key=value, or git@example.com:r.git";
+        assert_eq!(AppError::git(plain).message, plain);
     }
 }
