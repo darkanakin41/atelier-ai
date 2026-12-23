@@ -740,6 +740,8 @@ export const SessionPane = memo(function SessionPane({
                       aria-keyshortcuts={shortcut}
                       aria-label={`${i + 1}. ${option}${shortcut ? ` (${shortcut})` : ""}`}
                       title={option}
+                      // A held Enter would click again and again: scroll a long command, then answer it.
+                      onKeyDown={(e) => { if (e.repeat) e.preventDefault(); }}
                       onClick={(e) => {
                         e.stopPropagation();
                         void answerOption(optionKeystroke(i));

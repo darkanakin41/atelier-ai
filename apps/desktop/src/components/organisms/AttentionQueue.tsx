@@ -138,6 +138,7 @@ export function AttentionQueue({
     promptShownAtRef.current = performance.now();
   }, [promptId]);
 
+  const sendingRef = useRef(false);
   const answeredAtRef = useRef(-Infinity);
   useLayoutEffect(() => {
     if (decided.size > 0) answeredAtRef.current = performance.now();
@@ -152,7 +153,12 @@ export function AttentionQueue({
     // An approval has its own confirmation instead.
     if (answer.kind === "deny" && !hasTimeToRead(promptShownAtRef.current)) return;
     setPendingApproval(null);
-    if (await onAnswer(active, answer)) setDecided((previous) => new Set(previous).add(promptId));
+    sendingRef.current = true;
+    try {
+      if (await onAnswer(active, answer)) setDecided((previous) => new Set(previous).add(promptId));
+    } finally {
+      sendingRef.current = false;
+    }
   };
 
   const showUnread = () => {
@@ -235,7 +241,7 @@ export function AttentionQueue({
           if (active) {
             event.preventDefault();
             // A second Enter meant for the answer must not open the next agent's pane.
-            if (event.key === "Enter" && !hasTimeToRead(answeredAtRef.current)) break;
+            if (event.key === "Enter" && (sendingRef.current || !hasTimeToRead(answeredAtRef.current))) break;
             onOpen(active);
           }
           break;

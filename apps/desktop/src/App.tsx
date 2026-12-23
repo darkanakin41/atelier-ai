@@ -446,11 +446,13 @@ function App() {
   }, [setMainView]);
   const openAttentionQueueAt = useCallback(
     (workspaceId: string, sessionId: string) => {
-      const index = attentionItems.findIndex((item) => item.workspaceId === workspaceId && item.sessionId === sessionId);
-      selectAttentionItem(Math.max(0, index));
+      // Home also lists snoozed sessions, which the queue would leave out.
+      clearAttentionSnooze(workspaceId, sessionId);
+      setAttentionClock(Date.now());
+      setAttentionSelection({ workspaceId, sessionId, index: 0 });
       setMainView({ kind: "attention" });
     },
-    [attentionItems, selectAttentionItem, setMainView],
+    [clearAttentionSnooze, setMainView],
   );
   const [addingMachine, setAddingMachine] = useState(false);
   const openMachines = useCallback(() => {

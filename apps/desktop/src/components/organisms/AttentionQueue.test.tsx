@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { AttentionQueue } from "./AttentionQueue";
 import type { AttentionQueueItem } from "@/lib/attentionQueue";
@@ -574,6 +574,21 @@ describe("AttentionQueue", () => {
       expect(onOpen).toHaveBeenCalledOnce();
       expect(answered).toEqual(["p1"]);
     });
+  });
+
+  it("does not open the pane with a second Enter while the answer is on its way", async () => {
+    const onOpen = vi.fn();
+    let settle = (_: boolean) => {};
+    const onAnswer = vi.fn(() => new Promise<boolean>((resolve) => { settle = resolve; }));
+    render(
+      <AttentionQueue items={ITEMS} selectedIndex={0} onSelect={vi.fn()} onOpen={onOpen} onClose={vi.fn()} onAnswer={onAnswer} />,
+    );
+    await userEvent.keyboard("a{Enter}{Enter}");
+    expect(onAnswer).toHaveBeenCalledOnce();
+    expect(onOpen).not.toHaveBeenCalled();
+    await act(async () => settle(false));
+    await userEvent.keyboard("{Enter}");
+    expect(onOpen).toHaveBeenCalledOnce();
   });
 
   it("ignores shortcuts while typing in an input", async () => {

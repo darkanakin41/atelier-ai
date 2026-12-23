@@ -33,6 +33,7 @@ import {
   INACTIVE,
   type CopyModeState,
 } from "@/lib/copyMode";
+import { isHeldKeyRepeat, isModifierKey } from "@/lib/heldKey";
 import { useSettings } from "@/store/settings";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import {
@@ -498,7 +499,9 @@ export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
             renderCopySelection(state);
           }
         }
-        return false; // swallow all other keys so nothing reaches the PTY
+        // xterm would still send the key from the keypress that follows.
+        e.preventDefault();
+        return false;
       }
 
       if (matchesShortcut("copy-mode", e)) {
@@ -507,14 +510,6 @@ export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
         copyRef.current = state;
         setCopyMode(true);
         renderCopySelection(state);
-        return false;
-      }
-      // Shift+Enter inserts a line break instead of submitting. xterm sends a
-      // bare CR for it, which Claude treats as Enter, so emit the ESC+CR soft
-      // newline its terminal-setup expects.
-      if (isSoftNewline(e)) {
-        e.preventDefault();
-        term.input(SOFT_NEWLINE);
         return false;
       }
       // Swallowed even with no selection: xterm would otherwise send Ctrl+C (\x03).
@@ -557,19 +552,26 @@ export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
     // Otherwise a key that ran a shortcut, or that moved focus here, would go on
     // typing: a held Enter would accept each prompt that shows.
     const container = containerRef.current;
-    let typedCode: string | null = null;
-    const forgetTypedKey = () => { typedCode = null; };
+    let typedKey: string | null = null;
+    const forgetTypedKey = () => { typedKey = null; };
     container.addEventListener("focusout", forgetTypedKey);
     term.attachCustomKeyEventHandler((e) => {
       if (e.type !== "keydown") return true;
       if (!passesToProgram(e)) {
-        typedCode = null;
+        typedKey = null;
         return false;
       }
-      if (["Shift", "Control", "Alt", "AltGraph", "Meta"].includes(e.key)) return true;
-      if (!e.repeat) typedCode = e.code;
-      if (typedCode === e.code) return true;
+      if (isModifierKey(e)) return true;
+      // Kept apart from Enter: releasing Shift first must not submit the message.
+      const softNewline = isSoftNewline(e);
+      const key = softNewline ? "soft-newline" : e.code;
+      if (!isHeldKeyRepeat(e)) typedKey = key;
+      if (typedKey === key && !softNewline) return true;
       e.preventDefault();
+      // Shift+Enter inserts a line break instead of submitting. xterm sends a
+      // bare CR for it, which Claude treats as Enter, so emit the ESC+CR soft
+      // newline its terminal-setup expects.
+      if (typedKey === key) term.input(SOFT_NEWLINE);
       return false;
     });
 

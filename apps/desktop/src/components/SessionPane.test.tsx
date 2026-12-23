@@ -295,6 +295,13 @@ describe("SessionPane permission card", () => {
       }
     });
 
+    it("answer once for a held Enter", () => {
+      render(pane());
+      yes().focus();
+      expect(fireEvent.keyDown(yes(), { key: "Enter" })).toBe(true);
+      expect(fireEvent.keyDown(yes(), { key: "Enter", repeat: true })).toBe(false);
+    });
+
     it("say so when the prompt changed before the answer arrived", async () => {
       const unregister = registerPromptAnswer("s1", async () => "changed");
       try {
