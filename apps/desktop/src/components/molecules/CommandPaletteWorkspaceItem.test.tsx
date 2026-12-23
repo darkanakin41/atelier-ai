@@ -1,6 +1,7 @@
 import { describe, it, expect, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
 
+import type { SessionStatus } from "@/lib/sessionStatus";
 import { CommandPaletteWorkspaceItem } from "./CommandPaletteWorkspaceItem";
 
 type WorkspaceItem = {
@@ -10,7 +11,7 @@ type WorkspaceItem = {
   name: string;
   folder: string;
   remoteHost?: string;
-  running: boolean;
+  status: SessionStatus;
 };
 
 function makeItem(overrides: Partial<WorkspaceItem> = {}): WorkspaceItem {
@@ -20,7 +21,7 @@ function makeItem(overrides: Partial<WorkspaceItem> = {}): WorkspaceItem {
     type: "workbench",
     name: "My Project",
     folder: "/home/user/project",
-    running: false,
+    status: "idle",
     ...overrides,
   };
 }

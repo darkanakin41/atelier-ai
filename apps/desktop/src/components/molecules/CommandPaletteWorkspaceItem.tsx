@@ -3,6 +3,7 @@ import { RemoteHostIcon } from "@/components/atoms/RemoteHostIcon";
 import { TruncatedText } from "@/components/atoms/TruncatedText";
 import { workspaceFolderLabel } from "@/lib/workspaceType";
 import { highlightMatch } from "@/lib/highlightMatch";
+import type { SessionStatus } from "@/lib/sessionStatus";
 import { cn } from "@/lib/utils";
 
 export type WorkspaceItem = {
@@ -12,7 +13,7 @@ export type WorkspaceItem = {
   name: string;
   folder: string;
   remoteHost?: string;
-  running: boolean;
+  status: SessionStatus;
 };
 
 type Props = {
@@ -36,7 +37,7 @@ export function CommandPaletteWorkspaceItem({ item, isActive, matchIndices, onAc
         isActive ? "bg-muted/50" : "hover:bg-muted/20",
       )}
     >
-      <StatusDot status={item.running ? "working" : "idle"} />
+      <StatusDot status={item.status} />
       <span className="min-w-0 flex-1">
         <span
           title={item.name}
