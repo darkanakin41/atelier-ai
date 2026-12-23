@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen, waitFor } from "@testing-library/react";
+import { renderWithTooltip } from "@/test/renderWithProviders";
 import userEvent from "@testing-library/user-event";
 
 const { mockInvoke, mockToastError } = vi.hoisted(() => ({
@@ -16,8 +17,8 @@ import { GitSyncSection } from "./GitSyncSection";
 // The status is owned by GitPanel via useGitSyncStatus; wire the real hook in
 // so these tests exercise the same load -> action -> reload cycle.
 function Harness(props: Omit<ComponentProps<typeof GitSyncSection>, "status" | "onReloadStatus">) {
-  const { status, reload } = useGitSyncStatus(props.folder, props.remoteHost);
-  return <GitSyncSection {...props} status={status} onReloadStatus={reload} />;
+  const { status, error, reload } = useGitSyncStatus(props.folder, props.remoteHost);
+  return <GitSyncSection {...props} status={status} statusError={error} onReloadStatus={reload} />;
 }
 
 const NO_UPSTREAM = { hasUpstream: false, ahead: 0, behind: 0 };
@@ -34,6 +35,17 @@ describe("GitSyncSection", () => {
     mockInvoke.mockResolvedValue(NO_UPSTREAM);
     render(<Harness folder="/repo" />);
     await waitFor(() => expect(screen.getByText("No upstream configured.")).toBeInTheDocument());
+  });
+
+  it("shows an error with a retry, not a no-upstream message, when the status can't be read", async () => {
+    mockInvoke.mockRejectedValueOnce(new Error("host gone")).mockResolvedValue(UP_TO_DATE);
+    renderWithTooltip(<Harness folder="/repo" />);
+    await waitFor(() => expect(screen.getByText("Couldn't load sync status — host gone")).toBeInTheDocument());
+    expect(screen.queryByText("No upstream configured.")).not.toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: "Retry" }));
+    await waitFor(() => expect(screen.getByText("Up to date with upstream")).toBeInTheDocument());
+    expect(screen.queryByText(/Couldn't load/)).not.toBeInTheDocument();
   });
 
   it("shows an up-to-date message when ahead and behind are both zero", async () => {

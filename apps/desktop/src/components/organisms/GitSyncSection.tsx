@@ -10,6 +10,7 @@ import {
   type GitSyncStatus,
 } from "@/lib/gitSync";
 import { AheadBehindChips } from "@/components/molecules/AheadBehindChips";
+import { AsyncStatusIndicator } from "@/components/molecules/AsyncStatusIndicator";
 import { Button } from "@/components/ui/button";
 import { ConflictResolutionPanel } from "@/components/organisms/ConflictResolutionPanel";
 
@@ -20,12 +21,14 @@ type Props = {
   onChanged?: () => void;
   /** Ahead/behind counts, owned by the parent (see useGitSyncStatus) so its header can show them too. */
   status: GitSyncStatus | null;
+  /** Why `status` could not be read, or null. */
+  statusError?: unknown;
   onReloadStatus: () => Promise<void>;
 };
 
 type Action = "push" | "pull" | "fetch" | "merge" | "abort" | null;
 
-export function GitSyncSection({ folder, remoteHost, onChanged, status, onReloadStatus }: Props) {
+export function GitSyncSection({ folder, remoteHost, onChanged, status, statusError = null, onReloadStatus }: Props) {
   const [busy, setBusy] = useState<Action>(null);
   // Set when a pull fails because the branches have diverged (offers "Merge
   // & resolve conflicts"), and while that merge's conflicts are being worked
@@ -90,6 +93,9 @@ export function GitSyncSection({ folder, remoteHost, onChanged, status, onReload
 
   return (
     <div className="flex flex-col gap-2">
+      {statusError !== null && (
+        <AsyncStatusIndicator status="error" error={statusError} onRetry={() => void onReloadStatus()} subject="sync status" className="p-0" />
+      )}
       {status?.hasUpstream && (
         <div className="flex items-center gap-1">
           <AheadBehindChips ahead={status.ahead} behind={status.behind} />

@@ -182,4 +182,16 @@ describe("WorkspaceCompare", () => {
     expect(mockReadGitDiff).toHaveBeenCalledTimes(1);
     expect(mockReadGitDiff).toHaveBeenCalledWith("/repo-right", "all");
   });
+
+  it("says that a side's untracked files are missing instead of calling it unchanged", async () => {
+    mockReadGitDiff.mockImplementation((folder: string) =>
+      Promise.resolve(folder === "/repo-left" ? Object.assign([], { untrackedError: "bash: not found" }) : RIGHT_FILES),
+    );
+    render(<WorkspaceCompare {...PROPS} />);
+
+    expect(await screen.findByText("Couldn't load untracked files — bash: not found")).toBeInTheDocument();
+    expect(await screen.findByText("src/right.ts")).toBeInTheDocument();
+    expect(screen.queryByText("No changes in this workspace.")).not.toBeInTheDocument();
+    expect(screen.queryByText("only right")).not.toBeInTheDocument();
+  });
 });

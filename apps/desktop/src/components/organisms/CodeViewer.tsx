@@ -79,6 +79,7 @@ export function CodeViewer({ sessionId, filename, path, folder, remoteHost, hide
   const [blameOn, setBlameOn] = useState(false);
   const [blameCommit, setBlameCommit] = useState<string | null>(null);
   const [blameCommitFiles, setBlameCommitFiles] = useState<FileDiff[] | null>(null);
+  const [blameCommitError, setBlameCommitError] = useState<unknown>(null);
   const parentRef = useRef<HTMLDivElement>(null);
   const mdScrollRef = useRef<HTMLDivElement>(null);
   // Tracks which commit's diff is currently wanted, so clicking blame cell A
@@ -92,13 +93,14 @@ export function CodeViewer({ sessionId, filename, path, folder, remoteHost, hide
     if (!folder) return;
     setBlameCommit(commitHash);
     setBlameCommitFiles(null);
+    setBlameCommitError(null);
     blameCommitRequestRef.current = commitHash;
     readGitCommitDiff(folder, commitHash, remoteHost)
       .then((files) => {
         if (blameCommitRequestRef.current === commitHash) setBlameCommitFiles(files);
       })
-      .catch(() => {
-        if (blameCommitRequestRef.current === commitHash) setBlameCommitFiles([]);
+      .catch((e) => {
+        if (blameCommitRequestRef.current === commitHash) setBlameCommitError(e);
       });
   }
 
@@ -465,6 +467,8 @@ export function CodeViewer({ sessionId, filename, path, folder, remoteHost, hide
         <div className="min-h-0 flex-1 overflow-y-auto px-2 py-1.5">
           <CommitDiffView
             files={blameCommitFiles}
+            error={blameCommitError}
+            onRetry={() => openBlameCommit(blameCommit)}
             onBack={() => {
               blameCommitRequestRef.current = null;
               setBlameCommit(null);

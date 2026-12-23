@@ -3,6 +3,7 @@ import { GitBranch } from "lucide-react";
 import { readGitRepoInfo, type GitRepoInfo } from "@/lib/gitRepoInfo";
 import { Chip } from "@/components/atoms/Chip";
 import { EmptyState } from "@/components/atoms/EmptyState";
+import { UnknownCountChip } from "@/components/atoms/UnknownCountChip";
 import { AheadBehindChips } from "@/components/molecules/AheadBehindChips";
 import { AsyncStatusIndicator } from "@/components/molecules/AsyncStatusIndicator";
 import { CollapsibleSection } from "@/components/molecules/CollapsibleSection";
@@ -45,7 +46,7 @@ const EMPTY_COLLAPSED_SECTIONS: Partial<Record<GitSectionId, boolean>> = {};
 export function GitPanel({ folder, remoteHost, workspaceId, refreshToken }: Props) {
   const [info, setInfo] = useState<GitRepoInfo | null>(null);
   const [error, setError] = useState<unknown>(null);
-  const { status: syncStatus, reload: reloadSyncStatus } = useGitSyncStatus(folder, remoteHost);
+  const { status: syncStatus, error: syncError, reload: reloadSyncStatus } = useGitSyncStatus(folder, remoteHost);
   const [collapsedSections, setCollapsedSections] = useWorkspaceScopedLayoutField(
     "gitPanelSectionsCollapsedByWorkspace",
     workspaceId,
@@ -152,11 +153,12 @@ export function GitPanel({ folder, remoteHost, workspaceId, refreshToken }: Prop
             </Chip>
           )}
           {syncStatus?.hasUpstream && <AheadBehindChips ahead={syncStatus.ahead} behind={syncStatus.behind} />}
+          {syncError !== null && <UnknownCountChip label="Couldn't read ahead/behind counts" />}
         </div>
       </PanelHeader>
       <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-3 py-2">
         <CollapsibleSection title="Sync" {...sectionProps("sync")}>
-          <GitSyncSection folder={folder} remoteHost={remoteHost} onChanged={refreshInfo} status={syncStatus} onReloadStatus={reloadSyncStatus} />
+          <GitSyncSection folder={folder} remoteHost={remoteHost} onChanged={refreshInfo} status={syncStatus} statusError={syncError} onReloadStatus={reloadSyncStatus} />
         </CollapsibleSection>
         <CollapsibleSection title="Branches" {...sectionProps("branches")}>
           <GitBranchList folder={folder} remoteHost={remoteHost} onCheckedOut={refresh} />

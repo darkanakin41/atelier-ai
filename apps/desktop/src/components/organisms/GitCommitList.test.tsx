@@ -156,10 +156,11 @@ describe("GitCommitList", () => {
     await waitFor(() => expect(screen.getByText("fix the bug")).toBeInTheDocument());
   });
 
-  it("shows 'No changes' rather than hanging when the diff fetch fails", async () => {
+  it("shows an error with a retry, not 'No changes', when the diff fetch fails", async () => {
+    let diffCalls = 0;
     mockInvoke.mockImplementation((cmd: string) => {
       if (cmd === "read_git_commit_log") return Promise.resolve(COMMITS);
-      if (cmd === "read_git_commit_diff") return Promise.reject(new Error("boom"));
+      if (cmd === "read_git_commit_diff") return ++diffCalls === 1 ? Promise.reject(new Error("boom")) : Promise.resolve(DIFF);
       return Promise.resolve([]);
     });
     renderWithTooltip(<GitCommitList folder="/repo" />);
@@ -167,7 +168,34 @@ describe("GitCommitList", () => {
 
     await userEvent.click(screen.getByText("fix the bug"));
 
-    await waitFor(() => expect(screen.getByText("No changes in this commit.")).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText("Couldn't load diff — boom")).toBeInTheDocument());
+    expect(screen.queryByText("No changes in this commit.")).not.toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: "Retry" }));
+    await waitFor(() => expect(screen.getByText("src/a.rs")).toBeInTheDocument());
+  });
+
+  it("says that older commits could not be loaded, and loads them on retry", async () => {
+    const page = (n: number, count: number) =>
+      Array.from({ length: count }, (_, i) => ({ hash: `p${n}c${i}`, author: "J", date: "2024-01-01T00:00:00+00:00", message: `page ${n} commit ${i}` }));
+    let nextPageCalls = 0;
+    mockInvoke.mockImplementation((cmd: string, args?: { page?: number }) => {
+      if (cmd !== "read_git_commit_log") return Promise.resolve([]);
+      if (args?.page === 0) return Promise.resolve(page(0, COMMIT_LOG_PAGE_SIZE));
+      return ++nextPageCalls === 1 ? Promise.reject(new Error("host gone")) : Promise.resolve(page(1, 1));
+    });
+    const { container } = renderWithTooltip(<GitCommitList folder="/repo" />);
+    await waitFor(() => expect(screen.getByText("page 0 commit 0")).toBeInTheDocument());
+
+    const scrollable = container.querySelector("div[class*='overflow-y-auto']") as HTMLDivElement;
+    fireEvent.scroll(scrollable);
+    await waitFor(() => expect(screen.getByText("Couldn't load older commits — host gone")).toBeInTheDocument());
+    fireEvent.scroll(scrollable);
+    expect(nextPageCalls).toBe(1);
+
+    await userEvent.click(screen.getByRole("button", { name: "Retry" }));
+    await waitFor(() => expect(screen.getByText("page 1 commit 0")).toBeInTheDocument());
+    expect(screen.queryByText(/older commits/)).not.toBeInTheDocument();
   });
 
   it("discards a stale diff response when a different commit is selected before it resolves", async () => {

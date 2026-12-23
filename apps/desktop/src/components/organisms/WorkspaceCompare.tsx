@@ -9,7 +9,7 @@ import { LoadingState } from "@/components/atoms/LoadingState";
 import { AsyncStatusIndicator } from "@/components/molecules/AsyncStatusIndicator";
 import { PageHeader } from "@/components/molecules/PageHeader";
 import { Button } from "@/components/ui/button";
-import { readGitDiff, readRemoteGitDiff, type FileDiff } from "@/lib/gitDiff";
+import { readGitDiff, readRemoteGitDiff, type GitDiff } from "@/lib/gitDiff";
 import {
   compareSummary,
   compareWorkspaceFiles,
@@ -32,9 +32,9 @@ type Props = {
 type SideKey = "left" | "right";
 
 type DiffLoad =
-  | { status: "idle" | "loading"; files: FileDiff[]; error: null }
-  | { status: "ready"; files: FileDiff[]; error: null }
-  | { status: "error"; files: FileDiff[]; error: unknown };
+  | { status: "idle" | "loading"; files: GitDiff; error: null }
+  | { status: "ready"; files: GitDiff; error: null }
+  | { status: "error"; files: GitDiff; error: unknown };
 
 function useWorkspaceDiff(workspace: Workspace | undefined, reloadToken: number): DiffLoad {
   const [load, setLoad] = useState<DiffLoad>({ status: "idle", files: [], error: null });
@@ -94,6 +94,8 @@ export function WorkspaceCompare({ leftWorkspaceId, rightWorkspaceId, onClose, o
   const rightDiff = useWorkspaceDiff(rightWorkspace, rightReload);
 
   const bothReady = leftDiff.status === "ready" && rightDiff.status === "ready";
+  // An untracked file missing from one side would read as "only" on the other.
+  const bothComplete = bothReady && !leftDiff.files.untrackedError && !rightDiff.files.untrackedError;
   const comparison = useMemo(
     () => compareWorkspaceFiles(leftDiff.files, rightDiff.files),
     [leftDiff.files, rightDiff.files],
@@ -237,13 +239,16 @@ export function WorkspaceCompare({ leftWorkspaceId, rightWorkspaceId, onClose, o
                 <DiffStatCounts added={totals.added} removed={totals.removed} />
               </ConsoleCardHeader>
               <div className="min-h-0 flex-1 overflow-y-auto">
+                {side.diff.files.untrackedError && (
+                  <AsyncStatusIndicator status="error" error={side.diff.files.untrackedError} subject="untracked files" onRetry={side.onRetry} />
+                )}
                 {side.diff.status === "loading" ? (
                   <LoadingState label="Loading diff…" />
                 ) : side.diff.status === "error" ? (
                   <AsyncStatusIndicator status="error" error={side.diff.error} subject="diff" onRetry={side.onRetry} />
                 ) : !side.workspace ? (
                   <EmptyState title="Workspace not found." description="Pick another workspace for this side." />
-                ) : side.rows.length === 0 ? (
+                ) : side.rows.length === 0 ? side.diff.files.untrackedError ? null : (
                   <EmptyState title="No changes in this workspace." />
                 ) : (
                   <ul aria-label={`${side.label} workspace files`} className="flex flex-col">
@@ -255,7 +260,7 @@ export function WorkspaceCompare({ leftWorkspaceId, rightWorkspaceId, onClose, o
                         <GitStatusChip status={file.status} className="justify-self-start" />
                         <span className="min-w-0 truncate font-mono text-xs text-foreground" title={file.path}>{file.path}</span>
                         <DiffStatCounts added={file.added} removed={file.removed} className="shrink-0" />
-                        {bothReady && !side.otherPaths.has(file.path) ? (
+                        {bothComplete && !side.otherPaths.has(file.path) ? (
                           <span className="shrink-0 font-mono text-micro uppercase tracking-[0.14em] text-faint-foreground">
                             {side.onlyLabel}
                           </span>

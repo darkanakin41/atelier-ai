@@ -283,4 +283,14 @@ describe("GitPanel", () => {
 
     expect(section("Branches")).toHaveAttribute("aria-expanded", "true");
   });
+
+  it("marks the ahead/behind counts unknown in the header when they can't be read", async () => {
+    mockInvoke.mockImplementation((cmd: string) => {
+      if (cmd === "read_git_repo_info") return Promise.resolve(A_REPO);
+      if (cmd === "read_git_sync_status") return Promise.reject(new Error("boom"));
+      return Promise.resolve([]);
+    });
+    renderWithTooltip(<GitPanel folder="/repo" workspaceId="ws-1" />);
+    expect(await screen.findByRole("img", { name: "Couldn't read ahead/behind counts" })).toBeInTheDocument();
+  });
 });

@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen, waitFor } from "@testing-library/react";
+import { renderWithTooltip } from "@/test/renderWithProviders";
 import userEvent from "@testing-library/user-event";
 
 const { mockInvoke, mockToastError } = vi.hoisted(() => ({
@@ -181,6 +182,18 @@ describe("ConflictResolutionPanel", () => {
 
     await waitFor(() => expect(screen.queryByText("a.txt")).not.toBeInTheDocument());
     expect(screen.getByText("b.bin")).toBeInTheDocument();
+    expect(onResolved).not.toHaveBeenCalled();
+  });
+
+  it("shows an error, and never reports the conflicts as resolved, when the first load fails", async () => {
+    mockInvoke.mockRejectedValueOnce({ code: "ssh_error", message: "connection lost" }).mockResolvedValue([RESOLVABLE_FILE]);
+    const onResolved = vi.fn();
+    renderWithTooltip(<ConflictResolutionPanel folder="/repo" onResolved={onResolved} />);
+    await waitFor(() => expect(screen.getByText("Couldn't load conflicts — connection lost")).toBeInTheDocument());
+    expect(onResolved).not.toHaveBeenCalled();
+
+    await userEvent.click(screen.getByRole("button", { name: "Retry" }));
+    await waitFor(() => expect(screen.getByText("a.txt")).toBeInTheDocument());
     expect(onResolved).not.toHaveBeenCalled();
   });
 });

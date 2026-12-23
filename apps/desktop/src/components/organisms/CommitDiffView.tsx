@@ -3,14 +3,18 @@ import { ArrowLeft } from "lucide-react";
 import { computeDiffStat, type FileDiff } from "@/lib/gitDiff";
 import { DiffFileListItem } from "@/components/molecules/DiffFileListItem";
 import { DiffHunkList } from "@/components/molecules/DiffHunkList";
+import { AsyncStatusIndicator } from "@/components/molecules/AsyncStatusIndicator";
 import { IconButton } from "@/components/atoms/IconButton";
 
 type Props = {
   files: FileDiff[] | null;
   onBack: () => void;
+  /** Why `files` could not be read, or null. */
+  error?: unknown;
+  onRetry?: () => void;
 };
 
-export function CommitDiffView({ files, onBack }: Props) {
+export function CommitDiffView({ files, onBack, error = null, onRetry }: Props) {
   const list = useMemo(() => files ?? [], [files]);
   const [selectedPath, setSelectedPath] = useState<string | null>(list[0]?.path ?? null);
 
@@ -25,7 +29,9 @@ export function CommitDiffView({ files, onBack }: Props) {
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-1.5">
       <IconButton icon={ArrowLeft} label="Back to commit log" size="sm" onClick={onBack} className="self-start" />
-      {files === null ? (
+      {error !== null ? (
+        <AsyncStatusIndicator status="error" error={error} onRetry={onRetry} subject="diff" />
+      ) : files === null ? (
         <p className="font-mono text-xs text-subtle-foreground">Loading diff…</p>
       ) : list.length === 0 ? (
         <p className="font-mono text-xs text-subtle-foreground">No changes in this commit.</p>
