@@ -94,7 +94,7 @@ pub struct DiffHunk {
     pub lines: Vec<DiffLine>,
 }
 
-#[derive(Serialize, Clone, Debug, PartialEq)]
+#[derive(Serialize, Clone, Debug, Default, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct FileDiff {
     pub path: String,
@@ -107,6 +107,11 @@ pub struct FileDiff {
     /// Git blob id of the whole file after the change, all zeros once deleted.
     /// `None` when it was not read in full, so equal ids always mean equal content.
     pub content_id: Option<String>,
+    /// Line count of the whole file, set when `hunks` holds only its first part.
+    pub truncated_from: Option<u32>,
+    /// Changes with any other field, so the window can tell an unchanged file
+    /// without comparing its lines. Only `GitDiff::new` sets it.
+    pub version: String,
 }
 
 #[derive(Serialize, Clone, Debug, Default, PartialEq)]
@@ -115,6 +120,16 @@ pub struct GitDiff {
     pub files: Vec<FileDiff>,
     // Set when `files` is good but its untracked files are missing or incomplete.
     pub untracked_error: Option<String>,
+}
+
+impl GitDiff {
+    fn new(mut files: Vec<FileDiff>, untracked_error: Option<String>) -> Result<Self, AppError> {
+        for file in &mut files {
+            let json = serde_json::to_vec(file).map_err(AppError::io)?;
+            file.version = git2::Oid::hash_object(git2::ObjectType::Blob, &json)?.to_string();
+        }
+        Ok(GitDiff { files, untracked_error })
+    }
 }
 
 // Parses `git diff --no-color -U3` unified-diff text into the same FileDiff
@@ -192,7 +207,7 @@ pub fn parse_git_diff_text(text: &str) -> Vec<FileDiff> {
         }
         if let Some(names) = line.strip_prefix("diff --git ") {
             let path = parse_diff_header_path(names);
-            current = Some(FileDiff { path, status: "M".to_string(), hunks: vec![], staged: false, partly_staged: false, content_id: None });
+            current = Some(FileDiff { path, status: "M".to_string(), ..Default::default() });
             is_submodule = false;
         } else if let Some(f) = current.as_mut() {
             if f.hunks.is_empty() && line.ends_with(" 160000") {
@@ -269,6 +284,10 @@ fn delta_content_id(delta: &git2::DiffDelta, path: &str) -> Option<String> {
     (is_file && !file.id().is_zero()).then(|| file.id().to_string())
 }
 
+fn whole_file_header(lines: usize) -> String {
+    format!("@@ -0,0 +1,{lines} @@")
+}
+
 // `row_for` gives a delta's (path, status) row, or `None` to leave it out.
 fn diff_to_file_diffs(
     diff: &git2::Diff,
@@ -277,14 +296,16 @@ fn diff_to_file_diffs(
     use std::cell::{Cell, RefCell};
     let files: RefCell<Vec<FileDiff>> = RefCell::new(Vec::new());
     let skipping = Cell::new(false);
+    let untracked_bytes = Cell::new(0);
 
     diff.foreach(
         &mut |delta, _progress| {
             let row = row_for(&delta);
             skipping.set(row.is_none());
+            untracked_bytes.set(0);
             if let Some((path, status)) = row {
                 let content_id = delta_content_id(&delta, &path);
-                files.borrow_mut().push(FileDiff { path, status, hunks: vec![], staged: false, partly_staged: false, content_id });
+                files.borrow_mut().push(FileDiff { path, status, content_id, ..Default::default() });
             }
             true
         },
@@ -297,18 +318,28 @@ fn diff_to_file_diffs(
             files.borrow_mut().last_mut().unwrap().hunks.push(DiffHunk { header, lines: vec![] });
             true
         }),
-        Some(&mut |_delta, _hunk, line| {
+        Some(&mut |delta, whole_hunk, line| {
             let origin = line.origin();
-            if skipping.get() || !matches!(origin, ' ' | '+' | '-') {
+            let mut files = files.borrow_mut();
+            if skipping.get() || !matches!(origin, ' ' | '+' | '-') || files.last().unwrap().truncated_from.is_some() {
                 return true;
             }
-            let content = String::from_utf8_lossy(line.content()).trim_end_matches('\n').to_string();
-            files.borrow_mut().last_mut().unwrap().hunks.last_mut().unwrap().lines.push(DiffLine {
-                origin,
-                content,
-                old_lineno: line.old_lineno(),
-                new_lineno: line.new_lineno(),
-            });
+            let file = files.last_mut().unwrap();
+            let hunk = file.hunks.last_mut().unwrap();
+            let mut bytes = line.content();
+            if delta.status() == git2::Delta::Untracked {
+                untracked_bytes.set(untracked_bytes.get() + bytes.len());
+                if untracked_bytes.get() > UNTRACKED_FILE_CAP_BYTES {
+                    file.truncated_from = whole_hunk.map(|h| h.new_lines());
+                    hunk.header = whole_file_header(hunk.lines.len().max(1));
+                    if !hunk.lines.is_empty() {
+                        return true;
+                    }
+                    bytes = &bytes[..UNTRACKED_FILE_CAP_BYTES];
+                }
+            }
+            let content = String::from_utf8_lossy(bytes).trim_end_matches('\n').to_string();
+            hunk.lines.push(DiffLine { origin, content, old_lineno: line.old_lineno(), new_lineno: line.new_lineno() });
             true
         }),
     )?;
@@ -325,11 +356,11 @@ pub(crate) fn head_tree(repo: &git2::Repository) -> Result<Option<git2::Tree<'_>
 
 pub(crate) fn read_git_diff_blocking(folder: &str, scope: &str) -> Result<GitDiff, AppError> {
     match read_diff_files(folder, scope, true) {
-        Ok(files) => Ok(GitDiff { files, untracked_error: None }),
+        Ok(files) => GitDiff::new(files, None),
         // One unreadable untracked file fails the whole diff: list the
         // untracked files without their content instead.
         Err(e) => match read_diff_files(folder, scope, false) {
-            Ok(files) => Ok(GitDiff { files, untracked_error: Some(AppError::from(e).message) }),
+            Ok(files) => GitDiff::new(files, Some(AppError::from(e).message)),
             Err(_) => Err(e.into()),
         },
     }
@@ -411,7 +442,7 @@ fn mark_stage_state<'a>(files: &mut Vec<FileDiff>, statuses: impl Iterator<Item 
     let mut undone: Vec<FileDiff> = statuses
         .into_iter()
         .filter(|(_, s)| s.staged && s.unstaged)
-        .map(|(path, s)| FileDiff { path: path.to_string(), status: s.code.clone(), hunks: vec![], staged: true, partly_staged: true, content_id: None })
+        .map(|(path, s)| FileDiff { path: path.to_string(), status: s.code.clone(), staged: true, partly_staged: true, ..Default::default() })
         .collect();
     undone.sort_by(|a, b| a.path.cmp(&b.path));
     files.extend(undone);
@@ -448,10 +479,13 @@ fn build_remote_diff_command(folder: &str, scope: &str) -> String {
 // Untracked files never show up in `git diff` — list them separately and
 // base64-encode each one's content, matching the local git2 path (which folds
 // untracked files into the same diff via include_untracked). A path and base64
-// text never hold a NUL, so that is what ends each of them. Each file is capped
-// at 256 KiB to keep a stray build artifact from blocking the panel.
+// text never hold a NUL, so that is what ends each of them. Both paths show only
+// the whole lines in the first 256 KiB of each file, to keep a stray build
+// artifact from blocking the panel.
 const ATELIER_UNTRACKED_MARKER: &str = "===ATELIER_UNTRACKED===";
-const UNTRACKED_FILE_CAP_BYTES: u32 = 256 * 1024;
+const UNTRACKED_FILE_CAP_BYTES: usize = 256 * 1024;
+// libgit2 reads no larger file.
+const MAX_READ_BYTES: usize = 512 * 1024 * 1024;
 
 // Builds the untracked-files listing script, run under an explicit `bash -c`
 // (rather than whatever the remote's login shell happens to be) because the
@@ -463,7 +497,8 @@ const UNTRACKED_FILE_CAP_BYTES: u32 = 256 * 1024;
 // when `folder` is a subdirectory, so per-file actions get one path base.
 // An unreadable file is still listed, and fails the script once all are. A
 // symlink reads as its target path, like in git, and is never followed: it may
-// lead to a pipe that never ends, or to the list the loop itself reads.
+// lead to a pipe that never ends, or to the list the loop itself reads. One byte
+// over the cap tells a cut file, whose line count then follows its content.
 fn build_remote_untracked_command(folder: &str) -> String {
     let safe = remote_path_arg(folder);
     let script = format!(
@@ -473,14 +508,18 @@ fn build_remote_untracked_command(folder: &str) -> String {
          git -C {safe} ls-files -z --others --exclude-standard --full-name | {{ \
          while IFS= read -r -d '' f; do \
              p=\"$top/$f\"; \
+             size=0; \
+             if [ ! -L \"$p\" ] && [ -f \"$p\" ]; then size=$(wc -c 2>/dev/null <\"$p\"); fi; \
              printf '%s\\0' \"$f\"; \
              if [ -L \"$p\" ]; then readlink -n \"$p\"; \
-             elif [ -f \"$p\" ]; then head -c {cap} -- \"$p\"; \
+             elif [ -f \"$p\" ] && [ ${{size:-0}} -le {MAX_READ_BYTES} ]; then head -c {read} -- \"$p\"; \
              fi 2>/dev/null | base64 | tr -d '\\n'; \
+             printf '\\0'; \
+             if [ ${{size:-0}} -gt {UNTRACKED_FILE_CAP_BYTES} ] && [ $size -le {MAX_READ_BYTES} ]; then LC_ALL=C grep -c '' -- \"$p\" 2>/dev/null; fi; \
              printf '\\0'; \
              if [ ! -L \"$p\" ] && [ -f \"$p\" ] && [ ! -r \"$p\" ]; then echo \"could not read '$f'\" >&2; failed=1; fi; \
          done; exit ${{failed:-0}}; }}",
-        cap = UNTRACKED_FILE_CAP_BYTES,
+        read = UNTRACKED_FILE_CAP_BYTES + 1,
     );
     format!("bash -c {}", shell_quote(&script))
 }
@@ -496,7 +535,7 @@ fn untracked_files_from(output: Result<std::process::Output, AppError>) -> (Vec<
     }
 }
 
-// Parses the `<path>\0<base64 content>\0` pairs produced by
+// Parses the `<path>\0<base64 content>\0<line count>\0` records produced by
 // `build_remote_untracked_command`, turning each into an all-additions
 // FileDiff — matching how the local git2 path represents untracked content.
 fn parse_untracked_blocks(text: &str) -> Vec<FileDiff> {
@@ -507,10 +546,18 @@ fn parse_untracked_blocks(text: &str) -> Vec<FileDiff> {
     // What follows the last NUL is empty, or a file that was cut short.
     let mut fields: Vec<&str> = list.split('\0').collect();
     fields.pop();
-    for pair in fields.chunks_exact(2) {
-        let (path, encoded) = (pair[0], pair[1]);
+    for record in fields.chunks_exact(3) {
+        let (path, encoded, line_count) = (record[0], record[1], record[2]);
         let decoded = STANDARD.decode(encoded).unwrap_or_default();
-        let content = String::from_utf8_lossy(&decoded);
+        let is_cut = decoded.len() > UNTRACKED_FILE_CAP_BYTES;
+        // Git's own test for a binary file, which shows no lines.
+        let is_binary = decoded.iter().take(8000).any(|byte| *byte == 0);
+        let shown = match &decoded[..decoded.len().min(UNTRACKED_FILE_CAP_BYTES)] {
+            _ if is_binary => &[],
+            head if is_cut => &head[..head.iter().rposition(|byte| *byte == b'\n').map_or(head.len(), |end| end + 1)],
+            whole => whole,
+        };
+        let content = String::from_utf8_lossy(shown);
         let content = content.strip_suffix('\n').unwrap_or(&content);
         let lines: Vec<DiffLine> = content
             .lines()
@@ -522,17 +569,18 @@ fn parse_untracked_blocks(text: &str) -> Vec<FileDiff> {
                 new_lineno: Some((i + 1) as u32),
             })
             .collect();
+        let truncated_from = (is_cut && !is_binary).then(|| line_count.trim().parse().unwrap_or(lines.len() as u32));
         let hunks = if lines.is_empty() {
             vec![]
         } else {
-            vec![DiffHunk { header: format!("@@ -0,0 +1,{} @@", lines.len()), lines }]
+            vec![DiffHunk { header: whole_file_header(lines.len()), lines }]
         };
         // No bytes may also mean an unreadable file, and a full read a cut one.
-        let content_id = (!decoded.is_empty() && decoded.len() < UNTRACKED_FILE_CAP_BYTES as usize)
+        let content_id = (!decoded.is_empty() && !is_cut)
             .then(|| git2::Oid::hash_object(git2::ObjectType::Blob, &decoded).ok())
             .flatten()
             .map(|id| id.to_string());
-        files.push(FileDiff { path: path.to_string(), status: "?".to_string(), hunks, staged: false, partly_staged: false, content_id });
+        files.push(FileDiff { path: path.to_string(), status: "?".to_string(), hunks, content_id, truncated_from, ..Default::default() });
     }
     files
 }
@@ -617,7 +665,7 @@ fn read_remote_git_diff_inner(host: &str, folder: &str, scope: &str) -> Result<G
     } else {
         untracked_files_from(remote_git_output(host, folder, &build_remote_untracked_command(folder)))
     };
-    Ok(GitDiff { files: build_remote_file_diffs(&text, untracked, scope), untracked_error })
+    GitDiff::new(build_remote_file_diffs(&text, untracked, scope), untracked_error)
 }
 
 #[tauri::command]
@@ -877,6 +925,75 @@ rename to new_name.txt
             assert!(file.content_id.is_some(), "{}", file.path);
             assert_eq!(content_id_of(&remote, &file.path), file.content_id, "{}", file.path);
         }
+
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_large_untracked_file_is_cut_the_same_locally_and_remotely() {
+        let dir = diff_test_repo("untracked-cap");
+        let cap = UNTRACKED_FILE_CAP_BYTES;
+        let many_lines = "0123456789\n".repeat(cap / 10);
+        std::fs::write(dir.join("lines.txt"), format!("{many_lines}no final newline")).unwrap();
+        std::fs::write(dir.join("one line.txt"), "é".repeat(cap)).unwrap();
+        std::fs::write(dir.join("exact.txt"), "a\n".repeat(cap / 2)).unwrap();
+        std::fs::write(dir.join("large.bin"), vec![0u8; cap * 2]).unwrap();
+
+        let by_path = |mut files: Vec<FileDiff>| {
+            files.sort_by(|a, b| a.path.cmp(&b.path));
+            files
+        };
+        let local = by_path(read_git_diff_blocking(dir.to_str().unwrap(), "all").unwrap().files);
+        let remote = by_path(remote_diff_in_shell(Path::new("bash"), &dir, "all"));
+        assert_eq!(remote.len(), local.len());
+        for (remote, local) in remote.iter().zip(&local) {
+            assert_eq!((&remote.path, remote.truncated_from), (&local.path, local.truncated_from));
+            assert!(remote.hunks == local.hunks, "{}", local.path);
+        }
+
+        let file = |path: &str| local.iter().find(|f| f.path == path).unwrap();
+        let lines = file("lines.txt");
+        assert_eq!(lines.truncated_from, Some((cap / 10 + 1) as u32));
+        assert_eq!(lines.hunks[0].lines.len(), cap / 11);
+        assert_eq!(lines.hunks[0].header, format!("@@ -0,0 +1,{} @@", cap / 11));
+        assert_eq!(lines.content_id, blob_id(format!("{many_lines}no final newline").as_bytes()));
+        assert_eq!(file("one line.txt").truncated_from, Some(1));
+        assert_eq!(file("one line.txt").hunks[0].lines[0].content.chars().count(), cap / 2);
+        assert_eq!((file("exact.txt").truncated_from, file("exact.txt").hunks[0].lines.len()), (None, cap / 2));
+        assert_eq!((file("large.bin").truncated_from, file("large.bin").hunks.len()), (None, 0));
+
+        stage_git_file_blocking(dir.to_str().unwrap(), "lines.txt").unwrap();
+        let staged = read_git_diff_blocking(dir.to_str().unwrap(), "staged").unwrap().files;
+        assert_eq!(content_id_of(&staged, "lines.txt"), lines.content_id);
+
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn the_version_of_a_file_changes_only_with_its_diff_or_stage_state() {
+        let dir = diff_test_repo("version");
+        let folder = dir.to_str().unwrap();
+        let versions = || -> Vec<String> { ["a.txt", "tracked.txt"].map(|path| {
+            read_git_diff_blocking(folder, "all").unwrap().files.into_iter().find(|f| f.path == path).unwrap().version
+        }).into() };
+        std::fs::write(dir.join("a.txt"), "new\n").unwrap();
+        std::fs::write(dir.join("tracked.txt"), "changed\n").unwrap();
+        let before = versions();
+        assert_eq!(versions(), before);
+
+        std::fs::write(dir.join("a.txt"), "now\n").unwrap();
+        let edited = versions();
+        assert_ne!(edited[0], before[0]);
+        assert_eq!(edited[1], before[1]);
+
+        stage_git_file_blocking(folder, "tracked.txt").unwrap();
+        let staged = versions();
+        assert_ne!(staged[1], edited[1]);
+        std::fs::write(dir.join("tracked.txt"), "changed again\n").unwrap();
+        stage_git_file_blocking(folder, "tracked.txt").unwrap();
+        std::fs::write(dir.join("tracked.txt"), "changed\n").unwrap();
+        assert_ne!(versions()[1], staged[1], "partly staged, with the same diff");
 
         std::fs::remove_dir_all(&dir).ok();
     }
@@ -1287,7 +1404,7 @@ rename to new_name.txt
     }
 
     fn untracked_block(path: &str, content: &str) -> String {
-        format!("{path}\0{}\0", b64(content))
+        format!("{path}\0{}\0\0", b64(content))
     }
 
     #[test]
@@ -1310,12 +1427,11 @@ rename to new_name.txt
 
     #[test]
     fn parse_untracked_blocks_identifies_only_content_read_in_full() {
-        let cap = UNTRACKED_FILE_CAP_BYTES as usize;
-        let whole = "a".repeat(cap - 1);
+        let whole = "a".repeat(UNTRACKED_FILE_CAP_BYTES);
         let text = [
             format!("{ATELIER_UNTRACKED_MARKER}\n"),
             untracked_block("whole.txt", &whole),
-            untracked_block("cut.txt", &"a".repeat(cap)),
+            untracked_block("cut.txt", &"a".repeat(UNTRACKED_FILE_CAP_BYTES + 1)),
             untracked_block("empty-or-unreadable.txt", ""),
         ]
         .concat();
@@ -1350,14 +1466,13 @@ rename to new_name.txt
         let files = parse_untracked_blocks(&text);
         assert_eq!(files.len(), 2);
         assert_eq!(files[0].path, "hostile.txt");
-        let joined: String = files[0].hunks[0].lines.iter().map(|l| l.content.clone() + "\n").collect();
-        assert_eq!(joined, hostile);
+        assert_eq!(files[0].content_id, blob_id(hostile.as_bytes()));
         assert_eq!(files[1].path, "after.txt");
     }
 
     #[test]
     fn parse_untracked_blocks_invalid_base64_yields_empty_hunks_not_a_panic() {
-        let text = format!("{ATELIER_UNTRACKED_MARKER}\nbad.txt\0not-valid-base64!!\0cut short.txt\0Zmly");
+        let text = format!("{ATELIER_UNTRACKED_MARKER}\nbad.txt\0not-valid-base64!!\0\0cut short.txt\0Zmly");
         let files = parse_untracked_blocks(&text);
         assert_eq!(files.len(), 1);
         assert_eq!(files[0].path, "bad.txt");
@@ -1418,7 +1533,7 @@ rename to new_name.txt
     #[test]
     fn build_remote_untracked_command_caps_bytes_read_per_file() {
         let cmd = build_remote_untracked_command("/repo");
-        assert!(cmd.contains(&format!("head -c {}", UNTRACKED_FILE_CAP_BYTES)));
+        assert!(cmd.contains(&format!("head -c {} ", UNTRACKED_FILE_CAP_BYTES + 1)));
     }
 
     #[test]
@@ -1433,7 +1548,7 @@ rename to new_name.txt
         let script = quoted.replace("'\\''", "'");
         assert!(script.contains("top=$(git -C \"$HOME\"/'projects' rev-parse --show-toplevel) || exit 1;"));
         assert!(script.contains("git -C \"$HOME\"/'projects' ls-files -z --others --exclude-standard --full-name"));
-        assert!(script.contains(&format!("head -c {UNTRACKED_FILE_CAP_BYTES} -- \"$p\"")));
+        assert!(script.contains(&format!("head -c {} -- \"$p\"", UNTRACKED_FILE_CAP_BYTES + 1)));
     }
 
     #[test]

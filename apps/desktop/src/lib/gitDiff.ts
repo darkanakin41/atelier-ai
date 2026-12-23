@@ -19,7 +19,13 @@ export type FileDiff = {
   partlyStaged?: boolean;
   /** Git blob id of the whole file, all zeros once deleted. Null when the backend did not read it in full. */
   contentId?: string | null;
+  /** Line count of the whole file, set when `hunks` holds only its first part. */
+  truncatedFrom?: number | null;
+  /** Changes with any other field. Missing from a commit's diff. */
+  version?: string;
 };
+
+export const TRUNCATED_NOTE = "Only the first 256 KB of this new file is shown.";
 
 /** A diff's files. `untrackedError` is set when its untracked files are missing or incomplete. */
 export type GitDiff = FileDiff[] & { untrackedError?: string };
@@ -56,6 +62,7 @@ export function stageActionOf(file: FileDiff, scope: DiffScope): StageAction {
 export type DiffStat = { added: number; removed: number };
 
 export function computeDiffStat(file: FileDiff): DiffStat {
+  if (file.truncatedFrom != null) return { added: file.truncatedFrom, removed: 0 };
   let added = 0;
   let removed = 0;
   for (const hunk of file.hunks) {
@@ -65,6 +72,18 @@ export function computeDiffStat(file: FileDiff): DiffStat {
     }
   }
   return { added, removed };
+}
+
+/** `next` with the objects of `previous` for each file that did not change, or `previous` itself when nothing did. */
+export function reuseUnchangedFiles(previous: GitDiff | null, next: GitDiff): GitDiff {
+  if (!previous) return next;
+  const known = new Map(previous.map((file) => [file.version, file]));
+  const files = next.map((file) => (file.version && known.get(file.version)) || file);
+  const unchanged =
+    files.length === previous.length &&
+    next.untrackedError === previous.untrackedError &&
+    files.every((file, i) => file === previous[i]);
+  return unchanged ? previous : Object.assign(files, { untrackedError: next.untrackedError });
 }
 
 async function invokeDiff(cmd: string, args: Record<string, unknown>): Promise<GitDiff> {

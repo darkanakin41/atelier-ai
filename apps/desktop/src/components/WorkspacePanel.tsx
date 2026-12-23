@@ -12,6 +12,7 @@ import { readGitRepoInfo, readGitStatus, diffPathToFilePath, folderRelativeStatu
 import {
   readGitDiff,
   readRemoteGitDiff,
+  reuseUnchangedFiles,
   stageGitFile,
   unstageGitFile,
   stageRemoteGitFile,
@@ -318,12 +319,19 @@ export const WorkspacePanel = memo(function WorkspacePanel({
   // (e.g. rapid scope toggling, or a workspace switch mid-request) landing
   // after a newer one and clobbering its result.
   const diffRequestIdRef = useRef(0);
-  const fetchGitDiff = useCallback(() => {
+  const lastDiffRef = useRef<GitDiff | null>(null);
+  // A background fetch that finds nothing new renders nothing.
+  const fetchGitDiff = useCallback(({ background = false } = {}) => {
     const requestId = ++diffRequestIdRef.current;
-    const applyIfCurrent = (files: GitDiff) => {
+    const applyIfCurrent = (fetched: GitDiff) => {
       if (diffRequestIdRef.current === requestId) {
-        setDiffSection({ status: "done", data: files, error: null });
-        setDiffUpdatedAt(Date.now());
+        const files = reuseUnchangedFiles(lastDiffRef.current, fetched);
+        const unchanged = files === lastDiffRef.current;
+        lastDiffRef.current = files;
+        setDiffSection((prev) => (prev.status === "done" && prev.data === files ? prev : { status: "done", data: files, error: null }));
+        // "Updated ..." is only precise to the minute, so it stays right.
+        const now = Date.now();
+        setDiffUpdatedAt((prev) => (unchanged && prev !== null && now - prev < 30_000 ? prev : now));
         useWorkspaceGitSummary.getState().setSummary(workspaceId, files);
         // The "unstaged" scope forces every entry's `staged` flag to false, so
         // it can't tell "nothing staged" apart from "staged files exist but
@@ -333,6 +341,7 @@ export const WorkspacePanel = memo(function WorkspacePanel({
     };
     const applyErrorIfCurrent = (e: unknown) => {
       if (diffRequestIdRef.current !== requestId) return;
+      lastDiffRef.current = null;
       setDiffSection({ status: "error", data: null, error: parseError(e) });
       useWorkspaceGitSummary.getState().clear(workspaceId);
     };
@@ -344,7 +353,7 @@ export const WorkspacePanel = memo(function WorkspacePanel({
     // in flight (only `applyIfCurrent` below ever produces a new one) — DiffPanel's
     // selectRequest effect relies on that identity to tell "no new list has landed
     // yet" apart from "a genuinely new list arrived with no match".
-    setDiffSection((prev) => ({ status: "loading", data: prev.data, error: prev.error }));
+    setDiffSection((prev) => (background && prev.status === "done" ? prev : { status: "loading", data: prev.data, error: prev.error }));
     const fetcher = remoteHost
       ? readRemoteGitDiff(remoteHost, activeRoot, diffScope)
       : readGitDiff(activeRoot, diffScope);
@@ -467,6 +476,7 @@ export const WorkspacePanel = memo(function WorkspacePanel({
     setGitStatus({});
     setGitStatusFailed(false);
     setDiffSection(idle());
+    lastDiffRef.current = null;
     setDiffScope("all");
     setDiffUpdatedAt(null);
     setDiffSelectRequest(null);
@@ -493,7 +503,7 @@ export const WorkspacePanel = memo(function WorkspacePanel({
     if (!gitStatusFailed || diffSection.status !== "done") return;
     loadRepoPrefix();
     fetchGitStatus();
-  }, [gitStatusFailed, diffSection.status, loadRepoPrefix, fetchGitStatus]);
+  }, [gitStatusFailed, diffSection.status, diffUpdatedAt, loadRepoPrefix, fetchGitStatus]);
 
   // Watch local filesystem for changes and refresh git data automatically
   useEffect(() => {
@@ -506,7 +516,7 @@ export const WorkspacePanel = memo(function WorkspacePanel({
       debounce = setTimeout(() => {
         fetchGitStatus();
         invalidateWorkspaceFiles(workspaceId);
-        if (activeTabRef.current === "diff") fetchGitDiffRef.current();
+        if (activeTabRef.current === "diff") fetchGitDiffRef.current({ background: true });
       }, 500);
     });
     return () => {
@@ -528,7 +538,7 @@ export const WorkspacePanel = memo(function WorkspacePanel({
     let timer: ReturnType<typeof setTimeout>;
     const scheduleNext = () => {
       timer = setTimeout(async () => {
-        await fetchGitDiffRef.current();
+        await fetchGitDiffRef.current({ background: true });
         if (!cancelled) scheduleNext();
       }, 5000);
     };

@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { computeIntraLineDiff, computeDiffRanges } from "./diffLineDiff";
+import { computeIntraLineDiff, changedRanges, pairChangedLines } from "./diffLineDiff";
 import type { DiffLine } from "@/lib/gitDiff";
 
 describe("computeIntraLineDiff", () => {
@@ -62,28 +62,28 @@ describe("computeIntraLineDiff", () => {
   });
 });
 
-describe("computeDiffRanges", () => {
+describe("pairChangedLines and changedRanges", () => {
   function line(origin: DiffLine["origin"], content: string): DiffLine {
     return { origin, content, oldLineno: null, newLineno: null };
   }
 
-  it("computes ranges for each genuinely paired removed/added line", () => {
-    const removed1 = line("-", "const x = old_value;");
-    const added1 = line("+", "const x = new_value;");
-    const removed2 = line("-", "foo");
-    const added2 = line("+", "bar");
-    const ranges = computeDiffRanges([removed1, added1, removed2, added2]);
-    expect(ranges.get(removed1)).toEqual([[10, 13]]);
-    expect(ranges.get(added1)).toEqual([[10, 13]]);
-    expect(ranges.get(removed2)).toEqual([[0, 3]]);
-    expect(ranges.get(added2)).toEqual([[0, 3]]);
+  it("marks each side of a genuinely paired removed/added line", () => {
+    const removed1 = line("-", "const x = 1;");
+    const removed2 = line("-", "hello world");
+    const added1 = line("+", "const x = 234;");
+    const added2 = line("+", "hello");
+    const pairs = pairChangedLines([removed1, removed2, added1, added2]);
+    expect(changedRanges(removed1, pairs.get(removed1))).toEqual([[10, 11]]);
+    expect(changedRanges(added1, pairs.get(added1))).toEqual([[10, 13]]);
+    expect(changedRanges(removed2, pairs.get(removed2))).toEqual([[5, 11]]);
+    expect(changedRanges(added2, pairs.get(added2))).toEqual([]);
   });
 
-  it("does not include unpaired lines or context lines", () => {
+  it("leaves unpaired and context lines unmarked", () => {
     const ctx = line(" ", "unchanged");
     const removedOnly = line("-", "gone");
-    const ranges = computeDiffRanges([ctx, removedOnly]);
-    expect(ranges.has(ctx)).toBe(false);
-    expect(ranges.has(removedOnly)).toBe(false);
+    const pairs = pairChangedLines([ctx, removedOnly]);
+    expect(pairs.size).toBe(0);
+    expect(changedRanges(removedOnly, undefined)).toEqual([]);
   });
 });

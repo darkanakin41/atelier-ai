@@ -84,22 +84,26 @@ export function computeIntraLineDiff(
   };
 }
 
-// Computes intra-line diff ranges once per genuinely-paired removed/added
-// line (same one-to-one pairing rule the split view uses), keyed by line
-// object identity so a single memoized pass covers every changed line in a
-// hunk instead of recomputing per render.
-export function computeDiffRanges(lines: DiffLine[]): Map<DiffLine, CharRange[]> {
-  const ranges = new Map<DiffLine, CharRange[]>();
+// Maps each genuinely-paired removed/added line (same one-to-one pairing rule
+// the split view uses) to its counterpart, by object identity. Pairing is cheap;
+// comparing the two is not, so that is left to whoever shows the line.
+export function pairChangedLines(lines: DiffLine[]): Map<DiffLine, DiffLine> {
+  const pairs = new Map<DiffLine, DiffLine>();
   for (const segment of groupHunkLines(lines)) {
     if (segment.kind === "context") continue;
     const max = Math.min(segment.removed.length, segment.added.length);
     for (let j = 0; j < max; j += 1) {
-      const removed = segment.removed[j];
-      const added = segment.added[j];
-      const diff = computeIntraLineDiff(removed.content, added.content);
-      ranges.set(removed, diff.oldRanges);
-      ranges.set(added, diff.newRanges);
+      pairs.set(segment.removed[j], segment.added[j]);
+      pairs.set(segment.added[j], segment.removed[j]);
     }
   }
-  return ranges;
+  return pairs;
+}
+
+/** The parts of `line` that differ from its counterpart. */
+export function changedRanges(line: DiffLine, counterpart: DiffLine | undefined): CharRange[] {
+  if (!counterpart) return [];
+  return line.origin === "-"
+    ? computeIntraLineDiff(line.content, counterpart.content).oldRanges
+    : computeIntraLineDiff(counterpart.content, line.content).newRanges;
 }

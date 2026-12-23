@@ -87,18 +87,18 @@ export function placeComment(comment: ReviewComment, files: FileDiff[] | null, s
   const line = file ? findLine(file, comment) : null;
   if (line !== null) return { comment, line, drift: null };
   const drift =
-    scope !== "all" ? "code changed or not in this scope" : file ? "code changed" : "code changed or committed";
+    scope !== "all" ? "code changed or not in this scope" : file ? (file.truncatedFrom != null ? "code changed or past the part shown" : "code changed") : "code changed or committed";
   return { comment, line: comment.line, drift };
 }
 
-/**
- * Identifies the changed code of a file, whatever its stage state or line numbers.
- * Null without text hunks (binary, mode change, rename), where an edit would not show.
- * shortcut: it sees only what the diff carries, so an edit past the 256 KB read of
- * a remote untracked file is missed. Hash the content in Rust if that matters.
- */
+/** False without text hunks (binary, mode change, rename) or with only the first part of them, where an edit would not show. */
+export function isReviewable(file: FileDiff): boolean {
+  return file.hunks.length > 0 && file.truncatedFrom == null;
+}
+
+/** Identifies the changed code of a file, whatever its stage state or line numbers. Null when it is not reviewable. */
 export function fingerprintDiff(file: FileDiff): string | null {
-  if (file.hunks.length === 0) return null;
+  if (!isReviewable(file)) return null;
   const text = file.hunks.map((hunk) => hunk.lines.map((line) => `${line.origin}${line.content}`).join("\n")).join("\n@@\n");
   // FNV-1a
   let hash = 0x811c9dc5;
