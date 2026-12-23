@@ -83,7 +83,7 @@ type Props = {
 const SCOPE_OPTIONS = ["all", "staged", "unstaged"] as const;
 const SCOPE_LABELS: Record<DiffScope, string> = { all: "All", staged: "Staged", unstaged: "Unstaged" };
 
-type ReviewRow = { path: string; status: string; added: number; removed: number };
+type ReviewRow = { path: string; status: string; added: number; removed: number; reviewable: boolean };
 
 const hunkKey = (path: string, index: number) => `${path}:${index}`;
 
@@ -103,6 +103,11 @@ function buildSelectedHunksPatch(files: FileDiff[], selected: Set<string>): stri
   return blocks.join("\n");
 }
 
+function reviewedLabel(rows: ReviewRow[], reviewed: Set<string>): string {
+  const reviewable = rows.filter((row) => row.reviewable);
+  return `${reviewable.filter((row) => reviewed.has(row.path)).length} of ${reviewable.length} reviewed`;
+}
+
 function buildReviewBrief(
   scope: DiffScope,
   rows: ReviewRow[],
@@ -110,7 +115,6 @@ function buildReviewBrief(
   notes: string,
   comments: PlacedComment[],
 ): string {
-  const reviewedCount = rows.filter((row) => reviewed.has(row.path)).length;
   const added = rows.reduce((n, row) => n + row.added, 0);
   const removed = rows.reduce((n, row) => n + row.removed, 0);
   const fileWord = rows.length === 1 ? "file" : "files";
@@ -120,7 +124,7 @@ function buildReviewBrief(
   );
   return [
     `Review brief (scope: ${scope})`,
-    `${rows.length} ${fileWord}, +${added} -${removed}, ${reviewedCount} of ${rows.length} reviewed`,
+    `${rows.length} ${fileWord}, +${added} -${removed}, ${reviewedLabel(rows, reviewed)}`,
     "",
     ...rows.map((row) => `${row.status} ${row.path} +${row.added} -${row.removed}${reviewed.has(row.path) ? " [reviewed]" : ""}`),
     ...(briefComments.length ? ["", "Comments:", ...briefComments.map(({ comment, line, drift }) => `L${line} ${comment.path}${drift ? ` (${drift})` : ""}: ${comment.text}`)] : []),
@@ -134,6 +138,7 @@ export function DiffPanel({ workspaceId, rootKey, files, status, error, scope, o
   const [selectedPath, setSelectedPath] = useState<string | null>(list[0]?.path ?? null);
   const review = useDiffReviews((s) => s.reviews[workspaceId]?.[rootKey]) ?? EMPTY_REVIEW;
   const updateReview = useDiffReviews((s) => s.update);
+  const reviewsLoaded = useDiffReviews((s) => s.loaded);
   const { notes, comments } = review;
   const reviewed = useMemo(
     () => new Set(list.filter((f) => f.path in review.reviewed && review.reviewed[f.path] === fingerprintDiff(f)).map((f) => f.path)),
@@ -263,10 +268,10 @@ export function DiffPanel({ workspaceId, rootKey, files, status, error, scope, o
   }, [selected, selectedHunks]);
   const stats = useMemo(() => list.map((file) => ({ file, stat: computeDiffStat(file) })), [list]);
   const reviewRows = useMemo(
-    () => stats.map(({ file, stat }) => ({ path: file.path, status: file.status, added: stat.added, removed: stat.removed })),
+    () => stats.map(({ file, stat }) => ({ path: file.path, status: file.status, added: stat.added, removed: stat.removed, reviewable: file.hunks.length > 0 })),
     [stats],
   );
-  const reviewedCount = reviewRows.filter((row) => reviewed.has(row.path)).length;
+  const reviewedText = reviewedLabel(reviewRows, reviewed);
   const totals = useMemo(
     () =>
       stats.reduce(
@@ -351,9 +356,8 @@ export function DiffPanel({ workspaceId, rootKey, files, status, error, scope, o
     if (!commentTarget) return;
     const text = commentDraft.trim();
     if (!text) return;
-    updateReview(workspaceId, rootKey, (current) => ({
-      comments: [...current.comments, { ...commentTarget, id: crypto.randomUUID(), text }],
-    }));
+    const comment = { ...commentTarget, id: crypto.randomUUID(), text };
+    updateReview(workspaceId, rootKey, (current) => ({ comments: [...current.comments, comment] }));
     cancelComment();
   };
 
@@ -542,6 +546,9 @@ export function DiffPanel({ workspaceId, rootKey, files, status, error, scope, o
                 L{line} {comment.path}:
               </span>
               {drift && <span className="shrink-0 text-signal-amber">{drift}</span>}
+              {line !== comment.line && (
+                <span className="shrink-0 text-subtle-foreground">moved from line {comment.line}</span>
+              )}
               <span className="min-w-0 flex-1 whitespace-pre-wrap break-words text-foreground">{comment.text}</span>
               <IconButton
                 icon={X}
@@ -607,7 +614,7 @@ export function DiffPanel({ workspaceId, rootKey, files, status, error, scope, o
                   <ConsoleCardHeader className="flex shrink-0 items-center justify-between gap-1" label="Files">
                     <div className="flex min-w-0 items-center gap-1.5 overflow-hidden whitespace-nowrap">
                       <span className="font-mono text-xs text-subtle-foreground" data-testid="diff-reviewed-count">
-                        {reviewedCount} of {list.length} reviewed
+                        {reviewedText}
                       </span>
                       <DiffStatCounts added={totals.added} removed={totals.removed} data-testid="diff-total-stat" />
                       {canStageAll && <IconButton icon={ListPlus} label="Stage all" size="sm" onClick={onStageAll} />}
@@ -692,7 +699,7 @@ export function DiffPanel({ workspaceId, rootKey, files, status, error, scope, o
           </div>
           {isNarrowDiff && (
             <div className="flex shrink-0 flex-wrap items-center gap-x-2 gap-y-1 font-mono text-xs text-subtle-foreground">
-              <span data-testid="diff-reviewed-count">{reviewedCount} of {list.length} reviewed</span>
+              <span data-testid="diff-reviewed-count">{reviewedText}</span>
               {onToggleStage && (
                 <button
                   type="button"
@@ -743,10 +750,12 @@ export function DiffPanel({ workspaceId, rootKey, files, status, error, scope, o
             id="diff-review-notes"
             aria-label="Review notes"
             value={notes}
+            // Typing over notes that are not read yet would replace them.
+            disabled={!reviewsLoaded}
             onChange={(e) => updateReview(workspaceId, rootKey, () => ({ notes: e.target.value }))}
             rows={2}
             placeholder="Add context for the agent — what to fix, what to keep."
-            className="w-full resize-none rounded-md border border-border bg-background px-2 py-1.5 font-mono text-xs text-foreground outline-none placeholder:text-subtle-foreground focus-ring"
+            className="w-full resize-none rounded-md border border-border bg-background px-2 py-1.5 font-mono text-xs text-foreground outline-none placeholder:text-subtle-foreground focus-ring disabled:opacity-50"
           />
         </div>
       )}

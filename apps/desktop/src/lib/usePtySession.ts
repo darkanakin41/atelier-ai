@@ -463,8 +463,11 @@ export function usePtySession(
             // as this resolves.
             const { replayingRef } = options;
             if (replayingRef) replayingRef.current = true;
-            await new Promise<void>((resolve) => term.write(fromBase64(stored), () => resolve()));
-            if (replayingRef) replayingRef.current = false;
+            try {
+              await new Promise<void>((resolve) => term.write(fromBase64(stored), () => resolve()));
+            } finally {
+              if (replayingRef) replayingRef.current = false;
+            }
           }
         } catch {
           // best-effort

@@ -2359,6 +2359,23 @@ describe("usePtySession", () => {
       expect(replayingRef.current).toBe(false);
     });
 
+    it("ends the replay when writing it fails", async () => {
+      readReturns(REPLAY_B64);
+      const term = makeFakeTerm();
+      const replayingRef = { current: false };
+      let duringWrite: boolean | undefined;
+      term.write = vi.fn(() => {
+        duringWrite ??= replayingRef.current;
+        throw new Error("write data discarded");
+      });
+      renderHook(() =>
+        usePtySession("s1", { current: term } as any, { agentId: "claude", agentSession: true, command: "pwsh", args: [], scrollbackId: "sb-1", replayingRef }),
+      );
+      await act(async () => {});
+      expect(duringWrite).toBe(true);
+      expect(replayingRef.current).toBe(false);
+    });
+
     // Regression (#16): the replayed bytes are the raw historical PTY stream,
     // queries and all (`\x1b[6n` DSR, `\x1b[c` DA1, colour probes). A fresh
     // xterm answers them, and those answers leave through onData — which this

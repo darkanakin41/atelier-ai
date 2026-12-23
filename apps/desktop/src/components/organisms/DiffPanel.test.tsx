@@ -51,7 +51,7 @@ function reportContentWidth(width: number) {
 }
 
 beforeEach(() => {
-  useDiffReviews.setState({ reviews: {} });
+  useDiffReviews.setState({ reviews: {}, loaded: true });
   mockGetHljs.mockClear();
   mockCopyText.mockClear();
   mockToastSuccess.mockClear();
@@ -661,11 +661,15 @@ describe("DiffPanel", () => {
         reviews: { "ws-1": { "root-a": { notes: "", comments: [], reviewed: { "logo.png": "0:ztntfp" } } } },
       });
       renderPanel({ files: [image, files[1]] });
-      expect(screen.getByTestId("diff-reviewed-count")).toHaveTextContent("0 of 2 reviewed");
+      expect(screen.getByTestId("diff-reviewed-count")).toHaveTextContent("0 of 1 reviewed");
       expect(screen.queryByRole("button", { name: /Mark logo.png/ })).not.toBeInTheDocument();
       expect(screen.getByRole("button", { name: "Mark src/b.rs reviewed" })).toBeInTheDocument();
       expect(screen.getByText(/can't be marked as reviewed/)).toBeInTheDocument();
+      fireEvent.click(screen.getByRole("button", { name: "Mark src/b.rs reviewed" }));
+      fireEvent.click(screen.getByRole("button", { name: "Copy review brief" }));
+      expect(mockCopyText).toHaveBeenCalledWith(expect.stringContaining("2 files, +1 -0, 1 of 1 reviewed"));
       reportContentWidth(400);
+      expect(screen.getByTestId("diff-reviewed-count")).toHaveTextContent("1 of 1 reviewed");
       expect(screen.queryByRole("button", { name: "Mark reviewed" })).not.toBeInTheDocument();
     });
 
@@ -763,6 +767,15 @@ describe("DiffPanel", () => {
       expect(onSendReview).toHaveBeenLastCalledWith(expect.stringContaining("Guard inflight before resolving."));
     });
 
+    it("keeps the notes field disabled until the saved notes are read", () => {
+      useDiffReviews.setState({ loaded: false });
+      renderPanel();
+      fireEvent.click(screen.getByRole("button", { name: "Notes" }));
+      expect(screen.getByLabelText("Review notes")).toBeDisabled();
+      act(() => useDiffReviews.setState({ loaded: true }));
+      expect(screen.getByLabelText("Review notes")).toBeEnabled();
+    });
+
     it("hides the copy brief control when there are no files", () => {
       renderPanel({ files: [] });
       expect(screen.queryByRole("button", { name: "Copy review brief" })).not.toBeInTheDocument();
@@ -832,6 +845,17 @@ describe("DiffPanel", () => {
       expect(screen.queryByText("Remove me.")).not.toBeInTheDocument();
     });
 
+    it("does not bring back a comment that was added and removed before the saved ones were read", async () => {
+      useDiffReviews.setState({ loaded: false });
+      renderPanel();
+      addComment("Never mind.");
+      expect(screen.queryByText(/moved from/)).not.toBeInTheDocument();
+      fireEvent.click(screen.getByRole("button", { name: "Remove comment on line 1 in src/a.rs" }));
+      await act(() => useDiffReviews.getState().load());
+      expect(useDiffReviews.getState().loaded).toBe(true);
+      expect(screen.queryByText("Never mind.")).not.toBeInTheDocument();
+    });
+
     it("resets comments when the root key changes (e.g. a workspace switch)", () => {
       const { rerender } = renderPanel({ rootKey: "root-a" });
       addComment("Belongs to workspace A.");
@@ -851,6 +875,7 @@ describe("DiffPanel", () => {
       expect(screen.getByText("Check the guard.")).toBeInTheDocument();
       expect(screen.getByRole("button", { name: "Remove comment on line 3 in src/a.rs" })).toBeInTheDocument();
       expect(screen.getByTestId("diff-comment-count-3")).toHaveTextContent("1");
+      expect(screen.getByText("moved from line 2")).toBeInTheDocument();
       expect(screen.queryByText(/code changed/)).not.toBeInTheDocument();
     });
 
