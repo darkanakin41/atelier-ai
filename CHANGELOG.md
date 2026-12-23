@@ -1,3 +1,15 @@
+## [2.46.9](https://github.com/darkanakin41/atelier-ai/compare/v2.46.8...v2.46.9) (2026-12-23)
+
+### Bug Fixes
+
+* **desktop:** keep Alt+1..3 out of copy mode and let a held Tab pass ([c63e9e2](https://github.com/darkanakin41/atelier-ai/commit/c63e9e2854b7902b7c3e43bc47a91c41cf2a6b5c))
+* **desktop:** keep held and copy-mode keys out of the terminal ([b4f1edd](https://github.com/darkanakin41/atelier-ai/commit/b4f1edd82c83dc58b4ce92f370d3ea6139bbfd17))
+* **desktop:** spot held keys the same way wherever a key can answer ([ad6c610](https://github.com/darkanakin41/atelier-ai/commit/ad6c610d9367a3a9ba0ea816507b0b30a8d41e18))
+
+### Documentation
+
+* **changelog:** sync v2.46.8 [skip ci] ([4c16174](https://github.com/darkanakin41/atelier-ai/commit/4c1617467ac3c1fd5f31fd9b69cfae5dda716b09))
+
 ## [2.46.8](https://github.com/darkanakin41/atelier-ai/compare/v2.46.7...v2.46.8) (2026-12-23)
 
 ### Bug Fixes
