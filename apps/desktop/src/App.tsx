@@ -438,19 +438,20 @@ function App() {
   const openUsage = useCallback(() => {
     setMainView({ kind: "usage" });
   }, [setMainView]);
-  const openAttentionQueue = useCallback(() => {
-    // A snooze can have run out since the last tick: start from the top of the new list.
+  const showAttentionQueue = useCallback((selection: AttentionSelection | null) => {
+    // A snooze can have run out since the last tick.
     setAttentionClock(Date.now());
-    setAttentionSelection(null);
+    setAttentionSelection(selection);
     setMainView({ kind: "attention" });
   }, [setMainView]);
+  const openAttentionQueue = useCallback(() => showAttentionQueue(null), [showAttentionQueue]);
   const openAttentionQueueAt = useCallback(
     (workspaceId: string, sessionId: string) => {
-      const index = attentionItems.findIndex((item) => item.workspaceId === workspaceId && item.sessionId === sessionId);
-      selectAttentionItem(Math.max(0, index));
-      setMainView({ kind: "attention" });
+      // Home also lists snoozed sessions, which the queue would leave out.
+      clearAttentionSnooze(workspaceId, sessionId);
+      showAttentionQueue({ workspaceId, sessionId, index: 0 });
     },
-    [attentionItems, selectAttentionItem, setMainView],
+    [clearAttentionSnooze, showAttentionQueue],
   );
   const [addingMachine, setAddingMachine] = useState(false);
   const openMachines = useCallback(() => {

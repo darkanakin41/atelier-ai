@@ -285,6 +285,7 @@ const dashboardApi = vi.hoisted(() => ({
     onOpenProject: (projectId: string) => void;
     onOpenFolder: () => void;
     onAddSshHost: () => void;
+    onAnswerSession: (workspaceId: string, sessionId: string) => void;
   },
 }));
 vi.mock("@/components/organisms/Dashboard", () => ({
@@ -2740,6 +2741,36 @@ describe("navbar — Settings and version buttons", () => {
         expect(answers.b).not.toHaveBeenCalled();
         stop();
       } finally {
+        now.mockRestore();
+      }
+    });
+
+    it.each([
+      ["is snoozed", 9_000_000],
+      ["came back from a snooze since the last tick", 1_001_000],
+    ])("opens on the agent answered from Home when it %s", async (_, until) => {
+      const now = vi.spyOn(Date, "now").mockReturnValue(1_000_000);
+      const { answers, stop } = watchAnswers("a", "b");
+      try {
+        useAttentionSnooze.setState({
+          snoozedUntil: { "a:a": 1_001_000, "b:b": until },
+          snoozedCapturedAt: { "a:a": 1000, "b:b": 2000 },
+        });
+        mockStore.workspaces = ["a", "b"].map((id) => ({ ...WORKBENCH, id, name: id }));
+        mockStore.activeId = "a";
+        setBlocked("a", "b");
+        renderApp();
+        fireEvent.click(screen.getAllByRole("button", { name: "Home" })[0]);
+        now.mockReturnValue(1_002_000);
+        act(() => dashboardApi.props!.onAnswerSession("b", "b"));
+        await press("d");
+        expect(answers.b).toHaveBeenCalledOnce();
+        expect(answers.a).not.toHaveBeenCalled();
+        vi.advanceTimersByTime(500);
+        await press("d");
+        expect(answers.a).toHaveBeenCalledOnce();
+      } finally {
+        stop();
         now.mockRestore();
       }
     });

@@ -35,6 +35,7 @@ import {
   type AttentionQueueStats,
 } from "@/lib/attentionQueue";
 import { attentionAnswers, hasTimeToRead, type AttentionAnswer } from "@/lib/attentionApproval";
+import { isHeldKeyRepeat } from "@/lib/heldKey";
 import { scrollUnread } from "@/lib/scrollUnread";
 
 type Props = {
@@ -138,6 +139,7 @@ export function AttentionQueue({
     promptShownAtRef.current = performance.now();
   }, [promptId]);
 
+  const sendingRef = useRef(new Set<string>());
   const answeredAtRef = useRef(-Infinity);
   useLayoutEffect(() => {
     if (decided.size > 0) answeredAtRef.current = performance.now();
@@ -152,7 +154,10 @@ export function AttentionQueue({
     // An approval has its own confirmation instead.
     if (answer.kind === "deny" && !hasTimeToRead(promptShownAtRef.current)) return;
     setPendingApproval(null);
-    if (await onAnswer(active, answer)) setDecided((previous) => new Set(previous).add(promptId));
+    sendingRef.current.add(promptId);
+    const sent = await onAnswer(active, answer);
+    sendingRef.current.delete(promptId);
+    if (sent) setDecided((previous) => new Set(previous).add(promptId));
   };
 
   const showUnread = () => {
@@ -215,7 +220,7 @@ export function AttentionQueue({
       });
       if (action.type === "ignore") return;
       // A held key must not run through "ask" and "confirm" in one press.
-      if (event.repeat && action.type !== "move") {
+      if (isHeldKeyRepeat(event) && action.type !== "move") {
         event.preventDefault();
         return;
       }
@@ -235,7 +240,8 @@ export function AttentionQueue({
           if (active) {
             event.preventDefault();
             // A second Enter meant for the answer must not open the next agent's pane.
-            if (event.key === "Enter" && !hasTimeToRead(answeredAtRef.current)) break;
+            const answering = !!promptId && sendingRef.current.has(promptId);
+            if (event.key === "Enter" && (answering || !hasTimeToRead(answeredAtRef.current))) break;
             onOpen(active);
           }
           break;

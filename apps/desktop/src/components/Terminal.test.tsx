@@ -1406,6 +1406,38 @@ describe("Terminal copy mode and digit-row shortcuts", () => {
     expect(screen.getByText(/COPY MODE/)).toBeInTheDocument();
   });
 
+  it.each(["Enter", "1", "x"])("keeps %s from the program in copy mode", (key) => {
+    render(<Terminal {...baseProps} />);
+    pressKey({ ctrlKey: true, shiftKey: true, key: " ", code: "Space" });
+    const { handled, preventDefault } = pressKey({ key });
+    expect(handled).toBe(false);
+    expect(preventDefault).toHaveBeenCalled();
+    expect(screen.getByText(/COPY MODE/)).toBeInTheDocument();
+  });
+
+  it("keeps Alt+1 from the pane's permission card in copy mode", () => {
+    render(<Terminal {...baseProps} />);
+    pressKey({ ctrlKey: true, shiftKey: true, key: " ", code: "Space" });
+    const stopPropagation = vi.fn();
+    pressKey({ altKey: true, key: "1", code: "Digit1", stopPropagation });
+    expect(stopPropagation).toHaveBeenCalled();
+  });
+
+  it.each([{ ctrlKey: true, key: "c" }, { metaKey: true, key: "c" }, { ctrlKey: true, shiftKey: true, key: "C" }])(
+    "copies the selection and leaves copy mode with %o",
+    (keys) => {
+      h.writeText.mockResolvedValue(undefined);
+      h.selection = "picked";
+      render(<Terminal {...baseProps} />);
+      pressKey({ ctrlKey: true, shiftKey: true, key: " ", code: "Space" });
+      const { handled, preventDefault } = pressKey(keys);
+      expect(handled).toBe(false);
+      expect(preventDefault).toHaveBeenCalled();
+      expect(h.writeText).toHaveBeenCalledWith("picked");
+      expect(screen.queryByText(/COPY MODE/)).not.toBeInTheDocument();
+    },
+  );
+
   it("hands AZERTY Ctrl+Digit6 ('-') to the workspace switch instead of zooming out", () => {
     const onShortcut = vi.fn(() => true);
     const before = useSettings.getState().terminalFontSize;
@@ -1450,6 +1482,39 @@ describe("Terminal held keys", () => {
     expect(pressKey({ ...ENTER, repeat: true }).handled).toBe(false);
     expect(pressKey(ENTER).handled).toBe(true);
     expect(pressKey({ ...ENTER, repeat: true }).handled).toBe(true);
+  });
+
+  it.each(["Shift", "CapsLock", "NumLock"])("keeps a key repeating when %s is pressed meanwhile", (key) => {
+    render(<Terminal {...baseProps} />);
+    pressKey(ENTER);
+    pressKey({ key, code: key });
+    expect(pressKey({ ...ENTER, repeat: true }).handled).toBe(true);
+  });
+
+  it("repeats a line break only where Shift+Enter was first pressed, and never as Enter", () => {
+    render(<Terminal {...baseProps} />);
+    const SHIFT_ENTER = { ...ENTER, shiftKey: true };
+    pressKey({ ...SHIFT_ENTER, repeat: true });
+    expect(h.input).not.toHaveBeenCalled();
+    expect(pressKey(SHIFT_ENTER).preventDefault).toHaveBeenCalled();
+    pressKey({ ...SHIFT_ENTER, repeat: true });
+    expect(h.input.mock.calls).toEqual([["\x1b\r"], ["\x1b\r"]]);
+    expect(pressKey({ ...ENTER, repeat: true }).handled).toBe(false);
+  });
+
+  it("drops a key still down from outside that is not marked as a repeat", () => {
+    render(<Terminal {...baseProps} />);
+    const digit = () => new KeyboardEvent("keydown", { key: "1", code: "Digit1", bubbles: true, cancelable: true });
+    const deliver = (event: KeyboardEvent) => {
+      document.body.dispatchEvent(event);
+      return h.customKeyEventHandler?.(event);
+    };
+    fireEvent.keyDown(document.body, ALT_1);
+    fireEvent.keyUp(document.body, { key: "Alt", code: "AltLeft" });
+    expect(deliver(digit())).toBe(false);
+    fireEvent.keyUp(document.body, { key: "1", code: "Digit1" });
+    expect(deliver(digit())).toBe(true);
+    fireEvent.keyUp(document.body, { key: "1", code: "Digit1" });
   });
 
   it("drops the repeats of the Escape that closed the find bar", () => {

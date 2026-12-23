@@ -9,6 +9,7 @@ import { ATTENTION_BUTTON_CLASSES } from "@/lib/attentionButtonClasses";
 import { copyText } from "@/lib/terminalClipboard";
 import { answerPrompt } from "@/lib/terminalBufferRegistry";
 import { attentionAnswers, hasTimeToRead, optionKeystroke } from "@/lib/attentionApproval";
+import { isHeldKeyRepeat } from "@/lib/heldKey";
 import { scrollUnread } from "@/lib/scrollUnread";
 import { toastAnswerRefused } from "@/lib/toastAnswerRefused";
 import { attentionOptionFromEvent, withShortcut } from "@/lib/shortcuts";
@@ -314,7 +315,7 @@ export const SessionPane = memo(function SessionPane({
   const answerAttentionFromKey = (event: KeyboardEvent): boolean => {
     const optionNumber = attentionOptionFromEvent(event);
     if (optionNumber === null || !attention) return false;
-    if (event.repeat) return true;
+    if (isHeldKeyRepeat(event)) return true;
     if (optionNumber <= attentionOptions.length) void answerOption(optionKeystroke(optionNumber - 1));
     return true;
   };
@@ -740,6 +741,8 @@ export const SessionPane = memo(function SessionPane({
                       aria-keyshortcuts={shortcut}
                       aria-label={`${i + 1}. ${option}${shortcut ? ` (${shortcut})` : ""}`}
                       title={option}
+                      // A held Enter would click again and again: scroll a long command, then answer it.
+                      onKeyDown={(e) => { if (e.key === "Enter" && isHeldKeyRepeat(e.nativeEvent)) e.preventDefault(); }}
                       onClick={(e) => {
                         e.stopPropagation();
                         void answerOption(optionKeystroke(i));
