@@ -483,9 +483,9 @@ export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
       }
 
       if (copyRef.current.active) {
-        const action = mapCopyKey(e.key);
+        const copies = (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "c";
+        const action = copies ? "yank" : mapCopyKey(e.key);
         if (action) {
-          e.preventDefault();
           if (action === "yank") copyText(term.getSelection());
           const { state, exit } = reduceCopyMode(copyRef.current, action, {
             rows: term.rows,

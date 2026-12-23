@@ -2752,7 +2752,10 @@ describe("navbar — Settings and version buttons", () => {
       const now = vi.spyOn(Date, "now").mockReturnValue(1_000_000);
       const { answers, stop } = watchAnswers("a", "b");
       try {
-        useAttentionSnooze.setState({ snoozedUntil: { "b:b": until }, snoozedCapturedAt: { "b:b": 2000 } });
+        useAttentionSnooze.setState({
+          snoozedUntil: { "a:a": 1_001_000, "b:b": until },
+          snoozedCapturedAt: { "a:a": 1000, "b:b": 2000 },
+        });
         mockStore.workspaces = ["a", "b"].map((id) => ({ ...WORKBENCH, id, name: id }));
         mockStore.activeId = "a";
         setBlocked("a", "b");
@@ -2763,6 +2766,9 @@ describe("navbar — Settings and version buttons", () => {
         await press("d");
         expect(answers.b).toHaveBeenCalledOnce();
         expect(answers.a).not.toHaveBeenCalled();
+        vi.advanceTimersByTime(500);
+        await press("d");
+        expect(answers.a).toHaveBeenCalledOnce();
       } finally {
         stop();
         now.mockRestore();

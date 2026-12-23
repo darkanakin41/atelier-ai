@@ -32,6 +32,20 @@ describe("isHeldKeyRepeat", () => {
     expect(send("keydown", ONE)).toBe(false);
   });
 
+  it("knows a repeat before the focused element handles it, a modifier pressed meanwhile included", () => {
+    const seen: boolean[] = [];
+    const target = document.body.appendChild(document.createElement("textarea"));
+    target.addEventListener("keydown", (e) => {
+      e.stopPropagation();
+      if (!isModifierKey(e)) seen.push(isHeldKeyRepeat(e));
+    });
+    for (const init of [ONE, { key: "Shift", code: "ShiftLeft" }, ONE]) {
+      target.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, ...init }));
+    }
+    target.remove();
+    expect(seen).toEqual([false, true]);
+  });
+
   it("never links two keys that have no code", () => {
     send("keydown", { key: "a" });
     expect(send("keydown", { key: "b" })).toBe(false);

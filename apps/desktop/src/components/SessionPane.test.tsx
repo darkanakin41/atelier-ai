@@ -300,6 +300,10 @@ describe("SessionPane permission card", () => {
       yes().focus();
       expect(fireEvent.keyDown(yes(), { key: "Enter" })).toBe(true);
       expect(fireEvent.keyDown(yes(), { key: "Enter", repeat: true })).toBe(false);
+      const unmarked = { key: "Enter", code: "Enter" };
+      expect(fireEvent.keyDown(yes(), { ...unmarked, shiftKey: true })).toBe(true);
+      expect(fireEvent.keyDown(yes(), unmarked)).toBe(false);
+      fireEvent.keyUp(yes(), unmarked);
     });
 
     it("say so when the prompt changed before the answer arrived", async () => {
@@ -474,6 +478,23 @@ describe("SessionPane permission card", () => {
       vi.advanceTimersByTime(500);
       expect(pressInTerminal({ repeat: true })).toBe(true);
       expect(answer).not.toHaveBeenCalled();
+    });
+
+    it("does not answer when Ctrl is released from a held Ctrl+Alt+2", () => {
+      const props = { ...baseProps, isActive: true, session: makeSession({ status: "blocked" as const, attention }) };
+      render(<SessionPane {...props} />);
+      vi.advanceTimersByTime(500);
+      const digit = { code: "Digit2", key: "2", altKey: true };
+      const wrapper = document.querySelector<HTMLElement>("[data-pane-focus-wrapper]")!;
+      wrapper.focus();
+      fireEvent.keyDown(wrapper, { ...digit, ctrlKey: true });
+      fireEvent.keyUp(wrapper, { key: "Control", code: "ControlLeft", altKey: true });
+      expect(fireEvent.keyDown(wrapper, digit)).toBe(false);
+      expect(answer).not.toHaveBeenCalled();
+      fireEvent.keyUp(wrapper, digit);
+      fireEvent.keyDown(wrapper, digit);
+      fireEvent.keyUp(wrapper, digit);
+      expect(answer).toHaveBeenCalledOnce();
     });
 
     it("lets an app shortcut remapped onto the same keys win", () => {

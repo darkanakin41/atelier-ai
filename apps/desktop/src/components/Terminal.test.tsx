@@ -1415,6 +1415,21 @@ describe("Terminal copy mode and digit-row shortcuts", () => {
     expect(screen.getByText(/COPY MODE/)).toBeInTheDocument();
   });
 
+  it.each([{ ctrlKey: true, key: "c" }, { metaKey: true, key: "c" }, { ctrlKey: true, shiftKey: true, key: "C" }])(
+    "copies the selection and leaves copy mode with %o",
+    (keys) => {
+      h.writeText.mockResolvedValue(undefined);
+      h.selection = "picked";
+      render(<Terminal {...baseProps} />);
+      pressKey({ ctrlKey: true, shiftKey: true, key: " ", code: "Space" });
+      const { handled, preventDefault } = pressKey(keys);
+      expect(handled).toBe(false);
+      expect(preventDefault).toHaveBeenCalled();
+      expect(h.writeText).toHaveBeenCalledWith("picked");
+      expect(screen.queryByText(/COPY MODE/)).not.toBeInTheDocument();
+    },
+  );
+
   it("hands AZERTY Ctrl+Digit6 ('-') to the workspace switch instead of zooming out", () => {
     const onShortcut = vi.fn(() => true);
     const before = useSettings.getState().terminalFontSize;
@@ -1473,9 +1488,9 @@ describe("Terminal held keys", () => {
     const SHIFT_ENTER = { ...ENTER, shiftKey: true };
     pressKey({ ...SHIFT_ENTER, repeat: true });
     expect(h.input).not.toHaveBeenCalled();
-    pressKey(SHIFT_ENTER);
+    expect(pressKey(SHIFT_ENTER).preventDefault).toHaveBeenCalled();
     pressKey({ ...SHIFT_ENTER, repeat: true });
-    expect(h.input).toHaveBeenCalledTimes(2);
+    expect(h.input.mock.calls).toEqual([["\x1b\r"], ["\x1b\r"]]);
     expect(pressKey({ ...ENTER, repeat: true }).handled).toBe(false);
   });
 

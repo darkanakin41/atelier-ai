@@ -362,6 +362,46 @@ describe("AttentionQueue", () => {
     expect(onAnswer).not.toHaveBeenCalled();
   });
 
+  it("asks for nothing when the modifiers of a held Ctrl+Shift+A are released", () => {
+    render(
+      <AttentionQueue items={ITEMS} selectedIndex={0} onSelect={vi.fn()} onOpen={vi.fn()} onClose={vi.fn()} onAnswer={vi.fn()} />,
+    );
+    fireEvent.keyDown(document.body, { key: "A", code: "KeyA", ctrlKey: true, shiftKey: true });
+    fireEvent.keyDown(document.body, { key: "a", code: "KeyA" });
+    expect(screen.queryByRole("group", { name: "Confirm approval" })).not.toBeInTheDocument();
+    fireEvent.keyUp(document.body, { key: "a", code: "KeyA" });
+    fireEvent.keyDown(document.body, { key: "a", code: "KeyA" });
+    expect(screen.getByRole("group", { name: "Confirm approval" })).toBeInTheDocument();
+    fireEvent.keyUp(document.body, { key: "a", code: "KeyA" });
+  });
+
+  it("holds Enter back only on the agents whose answer is on its way", async () => {
+    const onOpen = vi.fn();
+    const settle: Record<string, (sent: boolean) => void> = {};
+    const onAnswer = vi.fn((target: AttentionQueueItem) => new Promise<boolean>((resolve) => { settle[target.sessionId] = resolve; }));
+    const items = ["p1", "p2", "p3"].map((id) => item({ sessionId: id, options: ["Yes", "No"] }));
+    const clock = vi.spyOn(performance, "now").mockReturnValue(10_000);
+    const queue = (index: number) => (
+      <AttentionQueue items={items} selectedIndex={index} onSelect={noop} onOpen={onOpen} onClose={noop} onAnswer={onAnswer} />
+    );
+    try {
+      const { rerender } = render(queue(0));
+      await userEvent.keyboard("d");
+      rerender(queue(1));
+      clock.mockReturnValue(20_000);
+      await userEvent.keyboard("d");
+      await act(async () => settle.p1(false));
+      await userEvent.keyboard("{Enter}");
+      expect(onOpen).not.toHaveBeenCalled();
+      rerender(queue(2));
+      await userEvent.keyboard("d{Enter}");
+      expect(onAnswer).toHaveBeenCalledTimes(2);
+      expect(onOpen).toHaveBeenCalledExactlyOnceWith(items[2]);
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
   it("shows every line of the command and offers no answer when it was not fully read", async () => {
     const onAnswer = vi.fn(async () => true);
     const partial = item({ sessionId: "s5", command: "cd /srv &&\nrm -rf data", options: ["Yes", "No"], complete: false });
