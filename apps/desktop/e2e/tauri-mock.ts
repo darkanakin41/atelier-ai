@@ -9,6 +9,14 @@ export type TauriMockSeed = {
 export type MockPty = {
   started: boolean;
   writes: string[];
+  /** The same writes, by session id. */
+  writesTo: Record<string, string[]>;
+  /** Ids in the order in which the sessions started. */
+  startedIds: string[];
+  /** Recorded output that a pane replays when it mounts. */
+  recorded: string;
+  /** Every text the app put on the clipboard. */
+  copied: string[];
   emit: (text: string) => void;
   /** Ids of the sessions that `pty_detach` was called for. */
   detached: string[];
@@ -76,6 +84,10 @@ export async function installTauriMock(page: Page, seed: TauriMockSeed = {}): Pr
     const pty: MockPty = {
       started: false,
       writes: [],
+      writesTo: {},
+      startedIds: [],
+      recorded: "",
+      copied: [],
       emit: () => {
         throw new Error("no pty has started");
       },
@@ -137,6 +149,7 @@ export async function installTauriMock(page: Page, seed: TauriMockSeed = {}): Pr
             callbacks[channel.id]({ index: index++, message });
           };
           pty.started = true;
+          pty.startedIds.push((payload.args as { id: string }).id);
           return null;
         }
         case "pty_detach":
@@ -149,6 +162,13 @@ export async function installTauriMock(page: Page, seed: TauriMockSeed = {}): Pr
 
         case "pty_write":
           pty.writes.push(payload.data as string);
+          (pty.writesTo[payload.id as string] ??= []).push(payload.data as string);
+          return null;
+
+        case "scrollback_read":
+          return btoa(pty.recorded);
+        case "plugin:clipboard-manager|write_text":
+          pty.copied.push(payload.text as string);
           return null;
 
         case "read_ssh_hosts":

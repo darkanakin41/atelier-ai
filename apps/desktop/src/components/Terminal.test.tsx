@@ -13,6 +13,7 @@ type PtyOpts = {
   onFirstOutput?: () => void;
   onExit?: (code: number) => void;
   onEvent?: (event: SessionEvent) => void;
+  replayingRef: { current: boolean };
 };
 
 const h = vi.hoisted(() => {
@@ -216,6 +217,29 @@ describe("Terminal OSC 52 handler wiring", () => {
 
     expect(h.writeText).not.toHaveBeenCalled();
     expect(h.toast).not.toHaveBeenCalled();
+  });
+
+  it("does not write while recorded output is replayed", async () => {
+    h.writeText.mockResolvedValue(undefined);
+    render(<Terminal {...baseProps} />);
+    const { replayingRef } = h.usePtySession.mock.lastCall![2];
+
+    replayingRef.current = true;
+    expect(h.oscCallback!("c;aGVsbG8=")).toBe(true);
+    await flush();
+    expect(h.writeText).not.toHaveBeenCalled();
+
+    replayingRef.current = false;
+    h.oscCallback!("c;aGVsbG8=");
+    expect(h.writeText).toHaveBeenCalledWith("hello");
+  });
+
+  it("closes the context menu when the pane goes out of view", async () => {
+    const { container, rerender } = render(<Terminal {...baseProps} visible />);
+    fireEvent.contextMenu(container.querySelector("[data-slot=context-menu-trigger]")!);
+    await screen.findByRole("menu");
+    rerender(<Terminal {...baseProps} visible={false} />);
+    await waitFor(() => expect(screen.queryByRole("menu")).not.toBeInTheDocument());
   });
 
   it("does not write while the pane is hidden", async () => {

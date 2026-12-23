@@ -201,9 +201,8 @@ export function createWorkspaceSlice(
       useRecentFiles.getState().clear(id);
       useDiffReviews.getState().clear(id);
       void useSettings.getState().clearWorkspaceLayout(id);
-      // A removed workspace may not be the active one — App.tsx only mounts
-      // the active workspace's pane tree, so no Terminal is mounted for any
-      // of its sessions and usePtySession's unmount-cleanup teardown never
+      // A removed workspace may not be mounted — App.tsx only mounts the pane
+      // trees of recent workspaces. Then no Terminal exists for its sessions and usePtySession's unmount-cleanup teardown never
       // fires for them. Tear each one down here instead. See #455. Kill the
       // pty before clearing its scrollback file: for a still-live pane (an
       // active workspace being removed) the pty's reader thread keeps

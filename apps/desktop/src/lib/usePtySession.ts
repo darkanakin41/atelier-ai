@@ -71,6 +71,8 @@ type Options = {
   sessionId?: string;
   /** Local scrollback persistence key — replayed on mount, appended to as output arrives. */
   scrollbackId?: string;
+  /** True while recorded output is parsed, so its side effects can be ignored. */
+  replayingRef?: RefObject<boolean>;
   agentId: AgentId;
   onExit?: (code: number | undefined) => void;
   onEvent?: (event: SessionEvent) => void;
@@ -459,7 +461,10 @@ export function usePtySession(
             // *live* startup query (Claude blocks on its initial DSR), so input
             // must be subscribed normally — and queued on pendingInput — as soon
             // as this resolves.
+            const { replayingRef } = options;
+            if (replayingRef) replayingRef.current = true;
             await new Promise<void>((resolve) => term.write(fromBase64(stored), () => resolve()));
+            if (replayingRef) replayingRef.current = false;
           }
         } catch {
           // best-effort

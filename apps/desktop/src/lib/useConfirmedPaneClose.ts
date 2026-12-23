@@ -8,8 +8,8 @@ type UseConfirmedPaneCloseReturn = {
   confirmDialogJsx: React.ReactElement;
 };
 
-export function useConfirmedPaneClose(): UseConfirmedPaneCloseReturn {
-  const { confirm, confirmDialogJsx } = useConfirm();
+export function useConfirmedPaneClose(paneShown = true): UseConfirmedPaneCloseReturn {
+  const { confirm, confirmDialogJsx } = useConfirm(paneShown);
 
   const requestClose = useCallback(
     (status: SessionStatus, onConfirmedClose: () => void) => {

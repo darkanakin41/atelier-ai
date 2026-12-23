@@ -34,6 +34,7 @@ import { useSessionStatsRefresh } from "@/lib/useSessionStatsRefresh";
 import { useSessionStats } from "@/store/sessionStats";
 import { useConfirm } from "@/lib/useConfirm";
 import { useConfirmedPaneClose } from "@/lib/useConfirmedPaneClose";
+import { useOverlayOpen } from "@/lib/useOverlayOpen";
 import { computeDropZone } from "@/lib/dropZone";
 import { FILE_DRAG_MIME, extractDroppedFilePath, quotePathForShell } from "@/lib/terminalInput";
 import { useDragOverlay } from "@/lib/useDragOverlay";
@@ -180,7 +181,8 @@ export const SessionPane = memo(function SessionPane({
     if (editing) editingInputRef.current?.focus();
   }, [editing]);
   const [draft, setDraft] = useState("");
-  const [noteOpen, setNoteOpen] = useState(false);
+  const [noteOpen, setNoteOpen] = useOverlayOpen(inActiveWorkspace);
+  const [moreOpen, setMoreOpen] = useOverlayOpen(inActiveWorkspace);
   const [noteDraft, setNoteDraft] = useState("");
   const [noteDismissed, setNoteDismissed] = useState(false);
   const [cardDismissed, setCardDismissed] = useState(false);
@@ -199,8 +201,8 @@ export const SessionPane = memo(function SessionPane({
 
   const workspaceFolder = useWorkspaces((s) => s.workspaces.find((w) => w.id === workspaceId)?.folder);
   const openFile = useWorkspaces((s) => s.openFile);
-  const { confirm: confirmReset, confirmDialogJsx: resetConfirmDialogJsx } = useConfirm();
-  const { requestClose, confirmDialogJsx: closeConfirmDialogJsx } = useConfirmedPaneClose();
+  const { confirm: confirmReset, confirmDialogJsx: resetConfirmDialogJsx } = useConfirm(inActiveWorkspace);
+  const { requestClose, confirmDialogJsx: closeConfirmDialogJsx } = useConfirmedPaneClose(inActiveWorkspace);
 
   const handleExport = async () => {
     const content = termRef.current?.exportBuffer();
@@ -551,7 +553,7 @@ export const SessionPane = memo(function SessionPane({
         <div className="w-px h-3 bg-border/40 mx-0.5 shrink-0" />
 
         <Popover open={noteOpen} onOpenChange={setNoteOpen}>
-          <DropdownMenu>
+          <DropdownMenu open={moreOpen} onOpenChange={setMoreOpen}>
             <Tooltip
               open={moreTooltipOpen}
               onOpenChange={(open) => setMoreTooltipOpen(open && !suppressMoreTooltipRef.current)}

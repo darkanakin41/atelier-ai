@@ -62,3 +62,47 @@ test("only the workspace that was active longest ago stops receiving output", as
   await expect.poll(detached).toBe(1);
   await expect(page.locator("[data-first]")).toHaveCount(0);
 });
+
+test("a key pressed after a keyboard switch does not reach the agent that was left", async ({ page }) => {
+  await openFirstWorkspace(page);
+  const firstId = await page.evaluate(() => window.__mockPty.startedIds[0]);
+  await launchAnotherWorkspace(page);
+  await switchToOtherWorkspace(page);
+  await emitFirst(page, drawPrompt(["./migrate"]));
+  await page.locator("[data-first] textarea").focus();
+
+  await page.keyboard.press("Control+Tab");
+  await expect(page.locator("[data-first]")).not.toBeVisible();
+  await page.keyboard.press("1");
+  await page.keyboard.press("Enter");
+  await page.waitForTimeout(200);
+  expect(await page.evaluate((id) => window.__mockPty.writesTo[id] ?? [], firstId)).toEqual([]);
+});
+
+test("a question about a pane closes when its workspace is left", async ({ page }) => {
+  await openFirstWorkspace(page);
+  await launchAnotherWorkspace(page);
+  await switchToOtherWorkspace(page);
+  await page.getByRole("button", { name: "More actions" }).click();
+  await page.getByRole("menuitem", { name: "Reset session" }).click();
+  await expect(page.getByRole("alertdialog")).toBeVisible();
+
+  await page.keyboard.press("Control+Tab");
+  await expect(page.locator("[data-first]")).not.toBeVisible();
+  await expect(page.getByRole("alertdialog")).toHaveCount(0);
+});
+
+test("a detached workspace replays its output on return without touching the clipboard", async ({ page }) => {
+  await openFirstWorkspace(page);
+  const firstId = await page.evaluate(() => window.__mockPty.startedIds[0]);
+  for (let i = 0; i < 3; i++) await launchAnotherWorkspace(page);
+  await expect.poll(() => page.evaluate(() => window.__mockPty.startedIds.length)).toBe(4);
+  await expect(page.locator("[data-first]")).toHaveCount(0);
+
+  const copyRequest = (text: string) => `\x1b]52;c;${btoa(text)}\x07`;
+  await page.evaluate((text) => { window.__mockPty.recorded = text; }, copyRequest("recorded"));
+  await page.keyboard.press("Control+1");
+  await expect.poll(() => page.evaluate(() => window.__mockPty.startedIds.at(-1))).toBe(firstId);
+  await page.evaluate((text) => window.__mockPty.emit(text), copyRequest("live"));
+  await expect.poll(() => page.evaluate(() => window.__mockPty.copied)).toEqual(["live"]);
+});

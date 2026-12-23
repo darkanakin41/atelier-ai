@@ -252,6 +252,10 @@ export const WorkspacePaneLayer = memo(function WorkspacePaneLayer({
                   }}
                   onExit={(code, elapsedMs) => {
                     applySessionEvent(wsId, session.sessionId, "exited", code);
+                    // useNotificationWatcher covers the other workspaces, with
+                    // the user's settings. Read now: the terminal keeps the
+                    // callback it was mounted with.
+                    if (useWorkspaces.getState().activeId !== wsId) return;
                     const label = sessionLabel(session, index);
                     // A clean (code 0) exit is expected — the inline
                     // "[process exited]" line is enough; skip the toast.

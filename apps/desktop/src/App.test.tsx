@@ -2096,6 +2096,40 @@ describe("only recent workspaces' pane trees are mounted", () => {
     expect(pane("s1")).not.toBeNull();
   });
 
+  it("gives the place of a removed workspace to one that is still open", () => {
+    const { open } = openInTurn(LIVE_WORKSPACE_LIMIT);
+    delete mockStore.layouts["ws-1"];
+    mockStore.workspaces = [...mockStore.workspaces.filter((w) => w.id !== "ws-1"), wsB];
+    mockStore.layouts[wsB.id] = { activeSessionId: "sb", root: { id: "rb", type: "leaf" as const, session: { sessionId: "sb", kind: "agent" as const, status: "idle" } } };
+    open(wsB.id);
+    expect(pane("s0")).not.toBeNull();
+  });
+
+  it("does not move the kept panes in the document on a switch, which would reset their scroll", () => {
+    const { open } = openInTurn(LIVE_WORKSPACE_LIMIT);
+    const order = () => screen.getAllByTestId("session-pane").map((el) => el.dataset.sessionId);
+    const before = order();
+    open("ws-0");
+    expect(order()).toEqual(before);
+    open("ws-1");
+    expect(order()).toEqual(before);
+  });
+
+  it("cancels the close question of a workspace that is left", async () => {
+    const { open } = openInTurn(2);
+    mockStore.layouts["ws-1"] = { activeSessionId: "s1", root: leafRoot("working") };
+    open("ws-1");
+    act(() => { commandPaletteApi.props?.onCloseFocusedPane(); });
+    expect(screen.getByRole("alertdialog")).toBeInTheDocument();
+
+    open("ws-0");
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    open("ws-1");
+    await act(async () => {});
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    expect(mockStore.closeSession).not.toHaveBeenCalled();
+  });
+
   it("renders no SessionPane when no workspace is active, even if layouts hold sessions", () => {
     mockStore.workspaces = [WORKBENCH];
     mockStore.activeId = null;

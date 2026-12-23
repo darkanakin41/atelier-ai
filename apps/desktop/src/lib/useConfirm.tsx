@@ -1,4 +1,5 @@
-import { useState, useRef, useCallback } from "react";
+import { useEffect, useState, useRef, useCallback } from "react";
+import { useOverlayOpen } from "@/lib/useOverlayOpen";
 import {
   AlertDialog,
   AlertDialogContent,
@@ -24,8 +25,9 @@ type UseConfirmReturn = {
   confirmDialogJsx: React.ReactElement;
 };
 
-export function useConfirm(): UseConfirmReturn {
-  const [open, setOpen] = useState(false);
+/** `paneShown` is for a dialog about one pane: it counts as cancelled once the pane is out of view. */
+export function useConfirm(paneShown = true): UseConfirmReturn {
+  const [open, setOpen] = useOverlayOpen(paneShown);
   const [options, setOptions] = useState<ConfirmOptions>({ title: "" });
   const resolveRef = useRef<((v: boolean) => void) | null>(null);
   const returnFocusRef = useRef<HTMLElement | null>(null);
@@ -36,7 +38,11 @@ export function useConfirm(): UseConfirmReturn {
     return new Promise((resolve) => {
       resolveRef.current = resolve;
     });
-  }, []);
+  }, [setOpen]);
+
+  useEffect(() => {
+    if (!paneShown) resolveRef.current?.(false);
+  }, [paneShown]);
 
   function handleConfirm() {
     resolveRef.current?.(true);

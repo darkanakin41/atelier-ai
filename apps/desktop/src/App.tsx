@@ -186,7 +186,7 @@ function App() {
   const isWorkbenchSpace = !!activeWorkspace;
   const [recentWorkspaceIds, setRecentWorkspaceIds] = useState<string[]>([]);
   if (activeId && recentWorkspaceIds[0] !== activeId) {
-    setRecentWorkspaceIds(touchRecentWorkspace(recentWorkspaceIds, activeId));
+    setRecentWorkspaceIds(touchRecentWorkspace(recentWorkspaceIds.filter((id) => layouts[id]), activeId));
   }
 
   // Position of the active session within the global blocked-session queue —
@@ -203,7 +203,12 @@ function App() {
   const usageWarning = useUsageWarning();
   useAppBootstrap();
   const { confirm: confirmQuit, confirmDialogJsx: quitConfirmDialogJsx } = useConfirm();
-  const { requestClose: requestClosePane, confirmDialogJsx: closePaneConfirmDialogJsx } = useConfirmedPaneClose();
+  const [closeAskedIn, setCloseAskedIn] = useState<string>();
+  const { requestClose, confirmDialogJsx: closePaneConfirmDialogJsx } = useConfirmedPaneClose(closeAskedIn === activeId);
+  const requestClosePane = useCallback<typeof requestClose>((status, onConfirmedClose) => {
+    setCloseAskedIn(activeId);
+    requestClose(status, onConfirmedClose);
+  }, [activeId, requestClose]);
   useUpdateChecks();
   const { requestInstall: requestUpdateInstall, confirmDialogJsx: updateConfirmDialogJsx } = useInstallUpdate();
   const whatsNew = useWhatsNew(CHANGELOG_ENTRIES);

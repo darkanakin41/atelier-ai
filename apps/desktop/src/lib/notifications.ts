@@ -74,10 +74,9 @@ export function shouldNotify(
   // handler (see WorkspacePaneLayer), which already toasts locally — with
   // exit-code awareness this generic path doesn't have (skips clean exits,
   // flags an immediate agent crash). That only duplicates the toast channel
-  // for the active workspace: a backgrounded workspace has no pane mounted at
-  // all, so it has no local toast to double up with and must still get this
-  // one — otherwise a background exit produces nothing while the window is
-  // focused, defeating the point of this trigger existing.
+  // for the active workspace: elsewhere the pane is not mounted or does not
+  // toast, so this one must fire — otherwise a background exit produces nothing
+  // while the window is focused, defeating the point of this trigger existing.
   const suppressDuplicatePaneToast = trigger === "exited" && isActiveWorkspace;
   const toast = !suppressDuplicatePaneToast && s.toast && windowFocused;
   const system = s.system && (s.systemOnlyWhenUnfocused ? !windowFocused : true);

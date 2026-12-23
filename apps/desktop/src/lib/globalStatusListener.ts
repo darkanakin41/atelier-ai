@@ -6,8 +6,8 @@ import { applyStatusEvent } from "@/lib/statusEventCorrelation";
 
 type StatusPayload = { id: string; event: string; toolTarget?: string };
 
-// A pane's Terminal/usePtySession unmounts the moment its workspace is
-// backgrounded (see App.tsx), which tears down that pane's own status-event
+// A pane's Terminal/usePtySession unmounts once its workspace is no longer a
+// recent one (see App.tsx), which tears down that pane's own status-event
 // subscription — but Claude's hooks keep writing to the still-running PTY's
 // status file regardless of whether anything's listening. Without a
 // listener alive for the app's whole lifetime, those transitions (done,

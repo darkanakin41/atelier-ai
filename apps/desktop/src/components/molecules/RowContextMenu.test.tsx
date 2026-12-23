@@ -47,6 +47,21 @@ describe("RowContextMenu", () => {
     expect(onClick).toHaveBeenCalledTimes(1);
   });
 
+  it("closes when its row goes out of view and stays closed", async () => {
+    const menu = (shown: boolean) => (
+      <RowContextMenu shown={shown} actions={[{ label: "Paste", icon: Copy, onClick: vi.fn() }]}>
+        <button type="button">row</button>
+      </RowContextMenu>
+    );
+    const { rerender } = render(menu(true));
+    fireEvent.contextMenu(screen.getByRole("button", { name: "row" }));
+    await screen.findByText("Paste");
+    rerender(menu(false));
+    await waitFor(() => expect(screen.queryByText("Paste")).not.toBeInTheDocument());
+    rerender(menu(true));
+    expect(screen.queryByText("Paste")).not.toBeInTheDocument();
+  });
+
   it("lists multiple actions in order and calls only the clicked one", async () => {
     const onOpen = vi.fn();
     const onCopy = vi.fn();

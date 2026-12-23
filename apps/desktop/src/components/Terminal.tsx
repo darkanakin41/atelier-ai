@@ -152,6 +152,7 @@ export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
   const terminalScrollback = useSettings((s) => s.terminalScrollback);
   const copyRef = useRef<CopyModeState>(INACTIVE);
   const visibleRef = useRef(visible);
+  const replayingRef = useRef(false);
   const [copyMode, setCopyMode] = useState(false);
   // Remote (SSH) sessions can sit blank for up to ~30s (ConnectTimeout) before the
   // first PTY byte; show a placeholder until the first output or the process exits.
@@ -460,10 +461,10 @@ export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
     // OS clipboard for ANY OSC 52 sequence in the PTY stream (not just user
     // gestures) — the toast is the only signal a hostile/prompt-injected
     // sequence overwrote the clipboard, so keep it even though it fires on
-    // legitimate copies too. A hidden pane never writes: the user can't have
-    // copied from it just now.
+    // legitimate copies too. A hidden pane never writes, nor does output that
+    // is replayed: the user can't have copied it just now.
     const osc52Handler = term.parser.registerOscHandler(52, (data) => {
-      const text = visibleRef.current ? decodeOsc52(data) : null;
+      const text = visibleRef.current && !replayingRef.current ? decodeOsc52(data) : null;
       if (text !== null) {
         void writeText(text)
           .then(() => { toast(formatOsc52ToastMessage(text)); })
@@ -686,6 +687,7 @@ export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
     claudeConfigDir,
     agentSessionStarted,
     agentSession: kind === "agent",
+    replayingRef,
     onFirstOutput: () => setConnecting(false),
     onExit: (code) => {
       setConnecting(false);
@@ -811,6 +813,7 @@ export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
           only after that, in place of the restore. */}
       <RowContextMenu
         actions={contextMenuActions}
+        shown={visible}
         onCloseAutoFocus={(e) => {
           if (!keepSearchFocusRef.current) return;
           keepSearchFocusRef.current = false;
