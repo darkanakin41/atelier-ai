@@ -96,7 +96,7 @@ export const SHORTCUTS = [
 
   { id: "copy-move", label: "Move cursor (arrow keys also work)", scope: "copy", keys: ["hjkl"], displayOnly: true },
   { id: "copy-visual", label: "Start / stop visual selection", scope: "copy", keys: ["v"], displayOnly: true },
-  { id: "copy-yank", label: "Yank selection to clipboard", scope: "copy", keys: ["y"], displayOnly: true },
+  { id: "copy-yank", label: "Yank selection to clipboard", scope: "copy", keys: ["y", "Ctrl+C"], displayOnly: true },
   { id: "copy-top-bottom", label: "Jump to top / bottom", scope: "copy", keys: ["g", "G"], displayOnly: true },
   { id: "copy-line-ends", label: "Jump to line start / end", scope: "copy", keys: ["0", "$"], displayOnly: true },
   { id: "copy-exit", label: "Exit copy mode", scope: "copy", keys: ["Escape", "q"], displayOnly: true },

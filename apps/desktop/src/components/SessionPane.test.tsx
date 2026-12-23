@@ -304,6 +304,7 @@ describe("SessionPane permission card", () => {
       expect(fireEvent.keyDown(yes(), { ...unmarked, shiftKey: true })).toBe(true);
       expect(fireEvent.keyDown(yes(), unmarked)).toBe(false);
       fireEvent.keyUp(yes(), unmarked);
+      expect(fireEvent.keyDown(yes(), { key: "Tab", repeat: true })).toBe(true);
     });
 
     it("say so when the prompt changed before the answer arrived", async () => {

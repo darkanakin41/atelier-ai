@@ -1415,6 +1415,14 @@ describe("Terminal copy mode and digit-row shortcuts", () => {
     expect(screen.getByText(/COPY MODE/)).toBeInTheDocument();
   });
 
+  it("keeps Alt+1 from the pane's permission card in copy mode", () => {
+    render(<Terminal {...baseProps} />);
+    pressKey({ ctrlKey: true, shiftKey: true, key: " ", code: "Space" });
+    const stopPropagation = vi.fn();
+    pressKey({ altKey: true, key: "1", code: "Digit1", stopPropagation });
+    expect(stopPropagation).toHaveBeenCalled();
+  });
+
   it.each([{ ctrlKey: true, key: "c" }, { metaKey: true, key: "c" }, { ctrlKey: true, shiftKey: true, key: "C" }])(
     "copies the selection and leaves copy mode with %o",
     (keys) => {

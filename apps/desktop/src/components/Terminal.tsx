@@ -499,8 +499,10 @@ export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
             renderCopySelection(state);
           }
         }
-        // xterm would still send the key from the keypress that follows.
+        // xterm would still send the key from the keypress that follows, and the
+        // pane would still answer its prompt with Alt+1…3.
         e.preventDefault();
+        e.stopPropagation();
         return false;
       }
 
