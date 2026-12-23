@@ -4,6 +4,8 @@ import { parseError } from "@/lib/error";
 import { readGitCommitDiff, readGitCommitLog, COMMIT_LOG_PAGE_SIZE, type GitCommit } from "@/lib/gitCommits";
 import { abortGitCherryPick, cherryPickGitCommit, continueGitCherryPick, readGitCherryPickState, type CherryPickState } from "@/lib/gitCherryPick";
 import type { FileDiff } from "@/lib/gitDiff";
+import type { GitCheckout } from "@/lib/runningAgents";
+import { useWorkingAgentsConfirm } from "@/lib/useWorkingAgentsConfirm";
 import { usePausedGitOperation } from "@/lib/usePausedGitOperation";
 import { isScrolledNearBottom } from "@/lib/scroll";
 import { SCROLLABLE_LIST } from "@/lib/consoleStyles";
@@ -14,16 +16,15 @@ import { ConflictResolutionPanel } from "@/components/organisms/ConflictResoluti
 import { Button } from "@/components/ui/button";
 import { AsyncStatusIndicator } from "@/components/molecules/AsyncStatusIndicator";
 
-type Props = {
-  folder: string;
-  remoteHost?: string;
+type Props = GitCheckout & {
   /** Called after a cherry-pick finishes (applied cleanly, continued to completion, or was aborted). */
   onChanged?: () => void;
 };
 
 const IDLE_CHERRY_PICK_STATE: CherryPickState = { inProgress: false, conflicted: false };
 
-export function GitCommitList({ folder, remoteHost, onChanged }: Props) {
+export function GitCommitList({ onChanged, ...checkout }: Props) {
+  const { folder, remoteHost } = checkout;
   const [commits, setCommits] = useState<GitCommit[]>([]);
   const [page, setPage] = useState(0);
   const [hasMore, setHasMore] = useState(true);
@@ -76,8 +77,16 @@ export function GitCommitList({ folder, remoteHost, onChanged }: Props) {
     },
   });
 
+  const { confirmIfAgentsWork, confirmDialogJsx } = useWorkingAgentsConfirm(checkout);
+
   const handleCherryPick = async (hash: string) => {
     if (cherryPicking || cherryPickState.inProgress) return;
+    const ok = await confirmIfAgentsWork({
+      title: `Cherry-pick ${hash.slice(0, 7)}?`,
+      description: "A cherry-pick changes the files under them and adds a commit to their branch.",
+      confirmLabel: "Cherry-pick anyway",
+    });
+    if (!ok) return;
     setCherryPicking(hash);
     try {
       const result = await cherryPickGitCommit(folder, hash, remoteHost);
@@ -274,6 +283,7 @@ export function GitCommitList({ folder, remoteHost, onChanged }: Props) {
       {loadMoreError !== null && (
         <AsyncStatusIndicator status="error" error={loadMoreError} onRetry={loadMore} subject="older commits" className="px-1 py-1" />
       )}
+      {confirmDialogJsx}
     </div>
   );
 }

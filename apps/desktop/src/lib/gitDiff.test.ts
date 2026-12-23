@@ -58,7 +58,9 @@ describe("gitDiff", () => {
 
   it("keeps why the untracked files are incomplete beside the files", async () => {
     mocks.invoke.mockResolvedValue({ files: [], untrackedError: "bash: not found" });
-    expect((await readRemoteGitDiff("box1", "/repo")).untrackedError).toBe("bash: not found");
+    const result = await readRemoteGitDiff("box1", "/repo");
+    expect(result).toHaveLength(0);
+    expect(result.untrackedError).toBe("bash: not found");
   });
 
   it("stageGitFile invokes stage_git_file with the folder and path", async () => {

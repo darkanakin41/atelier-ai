@@ -1,9 +1,9 @@
 use crate::commands::git_backend::{discover_repo, if_exists, read_remote_git, remote_git_output, remote_git_text};
-use crate::commands::git_status::{folder_scope, git_statuses, parse_porcelain_line};
+use crate::commands::git_status::{folder_scope, git_statuses, record_path_status, PathStatus};
 use crate::commands::ssh::{remote_path_arg, shell_quote};
 use crate::AppError;
 use serde::Serialize;
-use std::collections::HashSet;
+use std::collections::HashMap;
 
 // Maps a per-file diff delta's own change kind (as opposed to `status_char`,
 // which reads working-tree/index status) to the same porcelain-style letters
@@ -94,6 +94,9 @@ pub struct FileDiff {
     pub status: String,
     pub hunks: Vec<DiffHunk>,
     pub staged: bool,
+    // Also has unstaged changes, so a commit would leave part of the file out.
+    // Set in every scope, whatever `staged` says there.
+    pub partly_staged: bool,
 }
 
 #[derive(Serialize, Clone, Debug, Default, PartialEq)]
@@ -136,7 +139,7 @@ pub fn parse_git_diff_text(text: &str) -> Vec<FileDiff> {
                 files.push(f);
             }
             let path = rest.split(" b/").last().unwrap_or(rest).to_string();
-            current = Some(FileDiff { path, status: "M".to_string(), hunks: vec![], staged: false });
+            current = Some(FileDiff { path, status: "M".to_string(), hunks: vec![], staged: false, partly_staged: false });
         } else if let Some(f) = current.as_mut() {
             if line.starts_with("new file mode") {
                 f.status = "A".to_string();
@@ -205,7 +208,7 @@ fn diff_to_file_diffs(
             let row = row_for(&delta);
             skipping.set(row.is_none());
             if let Some((path, status)) = row {
-                files.borrow_mut().push(FileDiff { path, status, hunks: vec![], staged: false });
+                files.borrow_mut().push(FileDiff { path, status, hunks: vec![], staged: false, partly_staged: false });
             }
             true
         },
@@ -291,15 +294,37 @@ fn read_diff_files(folder: &str, scope: &str, untracked_content: bool) -> Result
     let in_folder = |file: git2::DiffFile| file_path(file).filter(|p| p.starts_with(&prefix));
     let mut files = diff_to_file_diffs(&diff, |delta| {
         let path = in_folder(delta.new_file()).or_else(|| in_folder(delta.old_file()))?;
-        let status = statuses.get(&path).map(|(c, _)| c.clone()).unwrap_or_else(|| delta_status_char(delta.status()).to_string());
+        let status = statuses.get(&path).map(|s| s.code.clone()).unwrap_or_else(|| delta_status_char(delta.status()).to_string());
         Some((path, status))
     })?;
-    match scope {
-        "staged" => files.iter_mut().for_each(|f| f.staged = true),
-        "unstaged" => {}
-        _ => files.iter_mut().for_each(|f| f.staged = statuses.get(&f.path).is_some_and(|(_, staged)| *staged)),
-    }
+    mark_stage_state(&mut files, statuses.iter().filter(|(path, _)| path.starts_with(&prefix)), scope);
     Ok(files)
+}
+
+// `statuses` must be limited to the workspace folder.
+fn mark_stage_state<'a>(files: &mut Vec<FileDiff>, statuses: impl Iterator<Item = (&'a String, &'a PathStatus)>, scope: &str) {
+    let mut statuses: HashMap<&str, &PathStatus> = statuses.map(|(path, status)| (path.as_str(), status)).collect();
+    for file in files.iter_mut() {
+        let status = statuses.remove(file.path.as_str());
+        file.partly_staged = status.is_some_and(|s| s.staged && s.unstaged);
+        file.staged = match scope {
+            "staged" => true,
+            "unstaged" => false,
+            _ => status.is_some_and(|s| s.staged),
+        };
+    }
+    if matches!(scope, "staged" | "unstaged") {
+        return;
+    }
+    // When the worktree undoes a staged change (a new file staged, then deleted),
+    // HEAD vs worktree shows nothing, yet a commit would still take that change.
+    let mut undone: Vec<FileDiff> = statuses
+        .into_iter()
+        .filter(|(_, s)| s.staged && s.unstaged)
+        .map(|(path, s)| FileDiff { path: path.to_string(), status: s.code.clone(), hunks: vec![], staged: true, partly_staged: true })
+        .collect();
+    undone.sort_by(|a, b| a.path.cmp(&b.path));
+    files.extend(undone);
 }
 
 #[tauri::command]
@@ -407,67 +432,75 @@ fn parse_untracked_blocks(text: &str) -> Vec<FileDiff> {
         } else {
             vec![DiffHunk { header: format!("@@ -0,0 +1,{} @@", lines.len()), lines }]
         };
-        files.push(FileDiff { path: path.to_string(), status: "?".to_string(), hunks, staged: false });
+        files.push(FileDiff { path: path.to_string(), status: "?".to_string(), hunks, staged: false, partly_staged: false });
     }
     files
 }
 
-// Porcelain's index (first) column, matching parse_git_status's `x` — staged
-// if it's neither blank (no index change) nor `?` (untracked).
-fn parse_remote_staged_paths(output: &[u8]) -> HashSet<String> {
-    String::from_utf8_lossy(output)
-        .lines()
-        .filter_map(parse_porcelain_line)
-        .filter(|(x, _, _)| *x != ' ' && *x != '?')
-        .map(|(_, _, path)| path)
-        .collect()
+// Parses `git status --porcelain -z`, whose paths are never quoted, into what
+// `git_statuses` reports locally. A rename or copy is followed by its old path.
+fn parse_porcelain_z(text: &str) -> HashMap<String, PathStatus> {
+    let mut by_path = HashMap::new();
+    let mut records = text.split('\0');
+    while let Some(record) = records.next() {
+        let (Some(&[x, y, _]), Some(path)) = (record.as_bytes().first_chunk::<3>(), record.get(3..)) else { continue };
+        let old_path = if matches!(x, b'R' | b'C') || matches!(y, b'R' | b'C') { records.next() } else { None };
+        if matches!(&[x, y], b"DD" | b"AA") || x == b'U' || y == b'U' {
+            continue;
+        }
+        let staged = !matches!(x, b' ' | b'?');
+        let code = char::from(if staged { x } else { y }).to_string();
+        if let Some(old_path) = old_path.filter(|_| x == b'R') {
+            record_path_status(&mut by_path, old_path, PathStatus { code: code.clone(), staged, unstaged: false });
+        }
+        record_path_status(&mut by_path, path, PathStatus { code, staged, unstaged: y != b' ' });
+    }
+    by_path
 }
 
-// Marks where the "all"-scope combined command's porcelain status output
-// starts, after the diff text — chosen to match `parse_untracked_blocks`'s
-// existing marker style below.
+// Marks where the combined command's porcelain status output starts, after the
+// diff text — chosen to match `parse_untracked_blocks`'s existing marker style.
 const ATELIER_STATUS_MARKER: &str = "===ATELIER_STATUS===";
 
-// The "all" scope needs both the diff text and which of its paths are staged
-// (`git diff`'s tree-to-workdir comparison doesn't distinguish index from
-// worktree changes) — bundled into one remote shell round trip rather than
-// two, since `WorkspacePanel` polls this on a timer for a remote workspace.
-fn build_remote_diff_and_status_command(folder: &str) -> String {
+// Every scope needs both the diff text and the stage state of its paths (no
+// single `git diff` tells a partly staged file apart) — bundled into one remote
+// shell round trip rather than two, since `WorkspacePanel` polls this on a
+// timer for a remote workspace.
+fn build_remote_diff_and_status_command(folder: &str, scope: &str) -> String {
     let safe = remote_path_arg(folder);
-    let diff_cmd = build_remote_diff_command(folder, "all");
-    let script = format!("{diff_cmd} && printf '\\n{ATELIER_STATUS_MARKER}\\n' && git -C {safe} status --porcelain");
+    let diff_cmd = build_remote_diff_command(folder, scope);
+    let script = format!(
+        "{diff_cmd} && printf '\\n{ATELIER_STATUS_MARKER}\\n' && git -C {safe} status --porcelain -z --untracked-files=all -- ."
+    );
     format!("bash -c {}", shell_quote(&script))
 }
 
-fn remote_diff_and_staged_paths(host: &str, folder: &str) -> Result<(String, HashSet<String>), AppError> {
-    let text = read_remote_git(host, folder, &build_remote_diff_and_status_command(folder))?;
-    let (diff_text, status_text) = text.split_once(&format!("{ATELIER_STATUS_MARKER}\n")).unwrap_or((&text, ""));
-    Ok((diff_text.to_string(), parse_remote_staged_paths(status_text.as_bytes())))
+fn parse_remote_diff_and_status(text: &str) -> (&str, HashMap<String, PathStatus>) {
+    let (diff_text, status_text) = text.split_once(&format!("\n{ATELIER_STATUS_MARKER}\n")).unwrap_or((text, ""));
+    (diff_text, parse_porcelain_z(status_text))
+}
+
+fn build_remote_file_diffs(text: &str, untracked: Vec<FileDiff>, scope: &str) -> Vec<FileDiff> {
+    let (diff_text, statuses) = parse_remote_diff_and_status(text);
+    let mut files = parse_git_diff_text(diff_text);
+    // A file staged as deleted then recreated is untracked too, but one row as locally.
+    let new_files: Vec<FileDiff> = untracked.into_iter().filter(|u| !files.iter().any(|f| f.path == u.path)).collect();
+    files.extend(new_files);
+    mark_stage_state(&mut files, statuses.iter(), scope);
+    files
 }
 
 fn read_remote_git_diff_inner(host: &str, folder: &str, scope: &str) -> Result<GitDiff, AppError> {
-    let (diff_text, staged_paths) = if scope == "all" {
-        remote_diff_and_staged_paths(host, folder)?
-    } else {
-        (read_remote_git(host, folder, &build_remote_diff_command(folder, scope))?, HashSet::new())
-    };
-    let mut files = parse_git_diff_text(&diff_text);
+    let text = read_remote_git(host, folder, &build_remote_diff_and_status_command(folder, scope))?;
     // Degrade rather than fail outright: an untracked-listing error (e.g. no
     // `bash` on the remote) shouldn't wipe out the tracked diff that already
     // fetched successfully above, so it is reported beside it.
-    let mut untracked_error = None;
-    if scope != "staged" {
-        let (untracked, error) =
-            untracked_files_from(remote_git_output(host, folder, &build_remote_untracked_command(folder)));
-        files.extend(untracked);
-        untracked_error = error;
-    }
-    match scope {
-        "staged" => files.iter_mut().for_each(|f| f.staged = true),
-        "unstaged" => {}
-        _ => files.iter_mut().for_each(|f| f.staged = staged_paths.contains(&f.path)),
-    }
-    Ok(GitDiff { files, untracked_error })
+    let (untracked, untracked_error) = if scope == "staged" {
+        (vec![], None)
+    } else {
+        untracked_files_from(remote_git_output(host, folder, &build_remote_untracked_command(folder)))
+    };
+    Ok(GitDiff { files: build_remote_file_diffs(&text, untracked, scope), untracked_error })
 }
 
 #[tauri::command]
@@ -484,7 +517,8 @@ mod tests {
     use super::*;
     use crate::commands::git_commit_ops::stage_git_file_blocking;
     use crate::commands::git_test_support::{
-        broken_repo, commit_log_test_repo, commit_test_files, diff_test_repo, glob_folder_cases, glob_folder_repo, remove_object, unique_test_dir,
+        broken_repo, commit_log_test_repo, commit_test_files, diff_test_repo, disable_autocrlf, glob_folder_cases, glob_folder_repo, guard_shell,
+        remove_object, run_remote_command, slash_path, unique_test_dir,
     };
     #[cfg(unix)]
     use crate::commands::git_test_support::{output_as_remote, read_as_remote};
@@ -803,27 +837,129 @@ rename to new_name.txt
     }
 
     #[test]
-    fn remote_parse_staged_paths_excludes_untracked_and_unmodified() {
-        let out = b" M src/a.rs\nA  src/b.rs\n?? new.txt\nR  old.txt -> renamed.txt\n";
-        let staged = parse_remote_staged_paths(out);
-        assert!(!staged.contains("src/a.rs"));
-        assert!(staged.contains("src/b.rs"));
-        assert!(!staged.contains("new.txt"));
-        assert!(staged.contains("renamed.txt"));
+    fn porcelain_z_tells_staged_partly_staged_and_unstaged_paths_apart() {
+        let statuses = parse_porcelain_z("M  staged.rs\0MM both ways.rs\0 M edited.rs\0?? new.txt\0RM renamed.txt\0old.txt\0D  back.txt\0?? back.txt\0UU c.rs\0AA d.rs\0");
+        let state = |path: &str| statuses.get(path).map(|s| (s.code.as_str(), s.staged, s.unstaged));
+        assert_eq!(state("staged.rs"), Some(("M", true, false)));
+        assert_eq!(state("both ways.rs"), Some(("M", true, true)));
+        assert_eq!(state("edited.rs"), Some(("M", false, true)));
+        assert_eq!(state("new.txt"), Some(("?", false, true)));
+        assert_eq!(state("renamed.txt"), Some(("R", true, true)));
+        assert_eq!(state("old.txt"), Some(("R", true, false)));
+        assert_eq!(state("back.txt"), Some(("D", true, true)));
+        assert_eq!((state("c.rs"), state("d.rs")), (None, None));
+    }
+
+    // (path, staged, partly staged), sorted by path.
+    fn stage_states(files: Vec<FileDiff>) -> Vec<(String, bool, bool)> {
+        let mut states: Vec<_> = files.into_iter().map(|f| (f.path, f.staged, f.partly_staged)).collect();
+        states.sort();
+        states
+    }
+
+    // Runs the remote commands in a local shell, as `ssh_exec` would on the host.
+    fn remote_diff_in_shell(shell: &Path, folder: &Path, scope: &str) -> Vec<FileDiff> {
+        let run = |command: &str| {
+            let output = run_remote_command(shell, command);
+            assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+            String::from_utf8_lossy(&output.stdout).into_owned()
+        };
+        let folder = slash_path(folder);
+        let untracked = if scope == "staged" { vec![] } else { parse_untracked_blocks(&run(&build_remote_untracked_command(&folder))) };
+        build_remote_file_diffs(&run(&build_remote_diff_and_status_command(&folder, scope)), untracked, scope)
+    }
+
+    // One subfolder holding every way a file can be staged, then changed again.
+    fn partly_staged_repo(tag: &str) -> std::path::PathBuf {
+        let dir = diff_test_repo(tag);
+        disable_autocrlf(&git2::Repository::open(&dir).unwrap());
+        let long = |name: &str| (1..=20).map(|n| format!("{name} line {n}\n")).collect::<String>();
+        let names = ["deleted.txt", "edited twice.txt", "renamed.txt", "recreated.txt", "staged.txt", "undone.txt", "unstaged.txt"];
+        let committed: Vec<(String, String)> = names.iter().map(|n| (format!("apps/web/{n}"), long(n))).collect();
+        let mut files: Vec<(&str, &str)> = committed.iter().map(|(p, c)| (p.as_str(), c.as_str())).collect();
+        files.push(("apps/outside.txt", "one\n"));
+        commit_test_files(&dir, &files);
+
+        let write = |path: &str, content: &str| std::fs::write(dir.join(path), content).unwrap();
+        let remove = |path: &str| std::fs::remove_file(dir.join(path)).unwrap();
+        let stage = |path: &str| stage_git_file_blocking(dir.to_str().unwrap(), path).unwrap();
+        for path in ["apps/web/deleted.txt", "apps/web/edited twice.txt", "apps/web/staged.txt", "apps/web/undone.txt", "apps/web/new.txt", "apps/web/new gone.txt", "apps/outside.txt"] {
+            write(path, "staged\n");
+            stage(path);
+        }
+        write("apps/web/edited twice.txt", "edited after staging\n");
+        write("apps/web/new.txt", "edited after staging\n");
+        write("apps/outside.txt", "edited after staging\n");
+        write("apps/web/unstaged.txt", "never staged\n");
+        write("apps/web/undone.txt", &long("undone.txt"));
+        remove("apps/web/deleted.txt");
+        remove("apps/web/new gone.txt");
+        remove("apps/web/recreated.txt");
+        stage("apps/web/recreated.txt");
+        write("apps/web/recreated.txt", "back again\n");
+        std::fs::rename(dir.join("apps/web/renamed.txt"), dir.join("apps/web/to.txt")).unwrap();
+        stage("apps/web/renamed.txt");
+        stage("apps/web/to.txt");
+        write("apps/web/to.txt", &format!("{}edited after staging\n", long("renamed.txt")));
+        dir
     }
 
     #[test]
-    fn build_remote_diff_and_status_command_embeds_the_all_scope_diff_and_appends_a_status_marker() {
-        let cmd = build_remote_diff_and_status_command("/repo");
-        assert!(cmd.contains("rev-parse -q --verify HEAD"));
-        assert!(cmd.contains(ATELIER_STATUS_MARKER));
-        assert!(cmd.contains("status --porcelain"));
+    fn diff_marks_partly_staged_files_the_same_locally_and_remotely() {
+        let dir = partly_staged_repo("partly-staged");
+        let folder = dir.join("apps/web");
+        let local = |scope: &str| stage_states(read_git_diff_blocking(folder.to_str().unwrap(), scope).unwrap().files);
+        let expect = |rows: &[(&str, bool, bool)]| -> Vec<(String, bool, bool)> {
+            rows.iter().map(|(name, staged, partly)| (format!("apps/web/{name}"), *staged, *partly)).collect()
+        };
+
+        let all = expect(&[
+            ("deleted.txt", true, true),
+            ("edited twice.txt", true, true),
+            ("new gone.txt", true, true),
+            ("new.txt", true, true),
+            ("recreated.txt", true, true),
+            ("staged.txt", true, false),
+            ("to.txt", true, true),
+            ("undone.txt", true, true),
+            ("unstaged.txt", false, false),
+        ]);
+        let unstaged: Vec<_> = all.iter().filter(|(path, ..)| !path.ends_with("/staged.txt")).map(|(path, _, partly)| (path.clone(), false, *partly)).collect();
+        assert_eq!(local("all"), all);
+        assert_eq!(local("unstaged"), unstaged);
+        let staged = local("staged");
+        assert!(staged.contains(&("apps/web/to.txt".to_string(), true, true)));
+        assert!(staged.contains(&("apps/web/staged.txt".to_string(), true, false)));
+
+        if let Some(shell) = guard_shell() {
+            assert_eq!(stage_states(remote_diff_in_shell(&shell, &folder, "all")), all);
+            assert_eq!(stage_states(remote_diff_in_shell(&shell, &folder, "unstaged")), unstaged);
+            // Locally this scope lists a rename as two rows, remotely as one.
+            let staged: Vec<_> = staged.into_iter().filter(|(path, ..)| path != "apps/web/renamed.txt").collect();
+            assert_eq!(stage_states(remote_diff_in_shell(&shell, &folder, "staged")), staged);
+        } else {
+            eprintln!("skipping the remote half: no bash available");
+        }
+        std::fs::remove_dir_all(&dir).ok();
     }
 
     #[test]
-    fn remote_diff_and_staged_paths_returns_err_for_unreachable_host() {
-        let result = remote_diff_and_staged_paths("nonexistent-host-for-test", "/tmp");
-        assert!(result.is_err());
+    fn staging_a_partly_staged_file_stages_the_rest() {
+        let dir = partly_staged_repo("stage-the-rest");
+        let root = dir.to_str().unwrap();
+        for file in read_git_diff_blocking(root, "all").unwrap().files.iter().filter(|f| f.partly_staged) {
+            stage_git_file_blocking(root, &file.path).unwrap();
+        }
+        assert!(!read_git_diff_blocking(root, "all").unwrap().files.iter().any(|f| f.partly_staged));
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn remote_diff_text_holding_the_status_marker_does_not_end_the_diff() {
+        let text = format!("diff --git a/a.txt b/a.txt\n@@ -0,0 +1 @@\n+{ATELIER_STATUS_MARKER}\n\n{ATELIER_STATUS_MARKER}\nMM a.txt\0");
+        let files = build_remote_file_diffs(&text, vec![], "all");
+        assert_eq!(files[0].hunks[0].lines[0].content, ATELIER_STATUS_MARKER);
+        assert!(files[0].partly_staged);
     }
 
     #[test]
@@ -1265,22 +1401,31 @@ rename to new_name.txt
 
     #[cfg(unix)]
     #[test]
-    fn remote_diff_fails_when_only_the_diff_half_of_the_combined_command_does() {
+    fn remote_diff_fails_in_every_scope_when_only_the_diff_half_of_the_combined_command_does() {
         let (dir, _) = commit_log_test_repo("remote-diff-half", 1);
-        std::fs::write(dir.join("tracked.txt"), "changed\n").unwrap();
         let folder = dir.to_str().unwrap();
-        let read = || read_as_remote(&dir, &build_remote_diff_and_status_command(folder));
-        assert!(read().unwrap().contains("+changed"));
+        std::fs::write(dir.join("tracked.txt"), "staged change\n").unwrap();
+        stage_git_file_blocking(folder, "tracked.txt").unwrap();
+        std::fs::write(dir.join("tracked.txt"), "later change\n").unwrap();
+        let read = |scope: &str| read_as_remote(&dir, &build_remote_diff_and_status_command(folder, scope));
+        for scope in ["all", "staged", "unstaged"] {
+            assert!(build_remote_file_diffs(&read(scope).unwrap(), vec![], scope)[0].partly_staged, "{scope}");
+        }
 
-        let blob = {
+        let (committed, staged) = {
             let repo = git2::Repository::open(&dir).unwrap();
             let tree = repo.head().unwrap().peel_to_tree().unwrap();
-            let id = tree.get_name("tracked.txt").unwrap().id().to_string();
-            id
+            let committed = tree.get_name("tracked.txt").unwrap().id().to_string();
+            let staged = repo.index().unwrap().get_path(Path::new("tracked.txt"), 0).unwrap().id.to_string();
+            (committed, staged)
         };
-        remove_object(&dir, &blob);
-        assert!(read_as_remote(&dir, &format!("git -C {} status --porcelain", remote_path_arg(folder))).is_ok());
-        assert!(read().is_err());
+        remove_object(&dir, &committed);
+        remove_object(&dir, &staged);
+        assert!(read_as_remote(&dir, &format!("git -C {} status --porcelain -z", remote_path_arg(folder))).is_ok());
+        for scope in ["all", "staged", "unstaged"] {
+            assert!(read(scope).is_err(), "{scope}");
+            assert!(read_git_diff_blocking(folder, scope).is_err(), "{scope}");
+        }
         std::fs::remove_dir_all(&dir).ok();
     }
 
@@ -1289,7 +1434,7 @@ rename to new_name.txt
     fn remote_diff_of_a_repository_without_commits_is_not_an_error() {
         let dir = unique_test_dir("remote-diff-unborn");
         git2::Repository::init(&dir).unwrap();
-        let text = read_as_remote(&dir, &build_remote_diff_and_status_command(dir.to_str().unwrap())).unwrap();
+        let text = read_as_remote(&dir, &build_remote_diff_and_status_command(dir.to_str().unwrap(), "all")).unwrap();
         assert!(!text.contains("diff --git"));
         std::fs::remove_dir_all(&dir).ok();
     }

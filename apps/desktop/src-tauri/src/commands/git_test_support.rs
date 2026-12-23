@@ -138,3 +138,24 @@ pub(crate) fn output_as_remote(dir: &Path, command: &str) -> std::process::Outpu
 pub(crate) fn read_as_remote(dir: &Path, command: &str) -> Result<String, crate::AppError> {
     crate::commands::git_backend::remote_git_text(&output_as_remote(dir, command))
 }
+
+// The bash that runs remote scripts under test, or `None` so the test can skip.
+// On Windows only Git for Windows' bash is used (the `bash` on PATH may be
+// WSL's, which can't see this filesystem the same way).
+pub(crate) fn guard_shell() -> Option<std::path::PathBuf> {
+    if cfg!(windows) {
+        let output = std::process::Command::new("git").arg("--exec-path").output().ok()?;
+        let exec_path = std::path::PathBuf::from(String::from_utf8_lossy(&output.stdout).trim());
+        return exec_path.ancestors().map(|dir| dir.join("bin").join("bash.exe")).find(|bash| bash.is_file());
+    }
+    let ok = std::process::Command::new("bash").arg("-c").arg("true").output().is_ok_and(|o| o.status.success());
+    ok.then(|| "bash".into())
+}
+
+pub(crate) fn run_remote_command(shell: &Path, cmd: &str) -> std::process::Output {
+    std::process::Command::new(shell).arg("-c").arg(cmd).output().unwrap()
+}
+
+pub(crate) fn slash_path(path: &Path) -> String {
+    path.to_str().unwrap().replace('\\', "/")
+}

@@ -108,7 +108,7 @@ describe("DiffFileListItem", () => {
     const onSelect = vi.fn();
     const onToggleStage = vi.fn();
     render(
-      <DiffFileListItem path="src/a.rs" status="M" selected={false} staged={false} onSelect={onSelect} onToggleStage={onToggleStage} />,
+      <DiffFileListItem path="src/a.rs" status="M" selected={false} stageState="unstaged" stageAction="stage" onSelect={onSelect} onToggleStage={onToggleStage} />,
     );
     const toggle = screen.getByRole("button", { name: "Stage src/a.rs" });
     fireEvent.click(toggle);
@@ -119,11 +119,19 @@ describe("DiffFileListItem", () => {
   it("shows an 'Unstage' toggle when staged", () => {
     const onToggleStage = vi.fn();
     render(
-      <DiffFileListItem path="src/a.rs" status="M" selected={false} staged={true} onSelect={() => {}} onToggleStage={onToggleStage} />,
+      <DiffFileListItem path="src/a.rs" status="M" selected={false} stageState="staged" stageAction="unstage" onSelect={() => {}} onToggleStage={onToggleStage} />,
     );
     const toggle = screen.getByRole("button", { name: "Unstage src/a.rs" });
     fireEvent.click(toggle);
     expect(onToggleStage).toHaveBeenCalledTimes(1);
+  });
+
+  it("names a partly staged file's state and offers to stage the rest", () => {
+    render(
+      <DiffFileListItem path="src/a.rs" status="M" selected={false} stageState="partly-staged" stageAction="stage-rest" onSelect={() => {}} onToggleStage={() => {}} />,
+    );
+    expect(screen.getByRole("img", { name: "Partly staged" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Stage the rest of src/a.rs" })).toBeInTheDocument();
   });
 
   it("renders no discard button when onDiscard is not provided", () => {

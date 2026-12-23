@@ -576,10 +576,13 @@ mod tests {
     use super::*;
     use crate::commands::git_diff::read_git_diff_blocking;
     use crate::commands::git_status::git_statuses;
-    use crate::commands::git_test_support::{commit_test_files, diff_test_repo, disable_autocrlf, glob_folder_cases, glob_folder_repo, set_test_identity, unique_test_dir};
+    use crate::commands::git_test_support::{
+        commit_test_files, diff_test_repo, disable_autocrlf, glob_folder_cases, glob_folder_repo, guard_shell, run_remote_command, set_test_identity,
+        slash_path, unique_test_dir,
+    };
 
     fn is_staged(folder: &str, path: &str) -> bool {
-        git_statuses(folder).unwrap_or_default().by_path.get(path).is_some_and(|(_, staged)| *staged)
+        git_statuses(folder).unwrap_or_default().by_path.get(path).is_some_and(|s| s.staged)
     }
 
     #[test]
@@ -1097,14 +1100,6 @@ mod tests {
             eprintln!("skipping: no bash available");
         }
         shell
-    }
-
-    fn run_remote_command(shell: &Path, cmd: &str) -> std::process::Output {
-        std::process::Command::new(shell).arg("-c").arg(cmd).output().unwrap()
-    }
-
-    fn slash_path(path: &Path) -> String {
-        path.to_str().unwrap().replace('\\', "/")
     }
 
     #[test]
@@ -1747,19 +1742,6 @@ mod tests {
                  else printf '%s\\n' 'app/[id]/page.tsx has no changes to discard' >&2; exit 1; fi"
             )
         );
-    }
-
-    // Runs the guard under a real bash in a scratch directory. Skips when no
-    // bash is available; on Windows only Git for Windows' bash is used (the
-    // `bash` on PATH may be WSL's, which can't see this filesystem the same way).
-    fn guard_shell() -> Option<std::path::PathBuf> {
-        if cfg!(windows) {
-            let output = std::process::Command::new("git").arg("--exec-path").output().ok()?;
-            let exec_path = std::path::PathBuf::from(String::from_utf8_lossy(&output.stdout).trim());
-            return exec_path.ancestors().map(|dir| dir.join("bin").join("bash.exe")).find(|bash| bash.is_file());
-        }
-        let ok = std::process::Command::new("bash").arg("-c").arg("true").output().is_ok_and(|o| o.status.success());
-        ok.then(|| "bash".into())
     }
 
     fn run_guard(shell: &Path, root: &Path, path: &str) -> bool {

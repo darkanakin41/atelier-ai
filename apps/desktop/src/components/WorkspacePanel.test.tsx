@@ -962,6 +962,24 @@ describe("WorkspacePanel diff <-> file jump (issue 280)", () => {
       expect(screen.getByPlaceholderText(/^summary$/i)).not.toBeDisabled();
     });
 
+    it("stages the rest of a partly staged file, then re-checks whether anything is still staged", async () => {
+      mockReadGitDiff.mockResolvedValue([{ path: "gone.rs", status: "A", hunks: [], staged: true, partlyStaged: true }]);
+      await openDiff();
+      mockReadGitDiff.mockResolvedValue([{ path: "gone.rs", status: "D", hunks: [], staged: false, partlyStaged: true }]);
+      fireEvent.click(screen.getByRole("button", { name: "Unstaged" }));
+      await flush();
+      expect(screen.getByPlaceholderText(/^summary$/i)).not.toBeDisabled();
+      mockReadGitDiff.mockResolvedValue([]);
+
+      fireEvent.click(screen.getByRole("button", { name: "Stage the rest of gone.rs" }));
+      await flush();
+
+      expect(mockStageGitFile).toHaveBeenCalledWith("/home/user/project", "gone.rs");
+      expect(mockUnstageGitFile).not.toHaveBeenCalled();
+      expect(mockReadGitDiff).toHaveBeenCalledWith("/home/user/project", "staged");
+      expect(screen.queryByPlaceholderText(/^summary$/i)).not.toBeInTheDocument();
+    });
+
     it("shows a toast and does not refresh when a working-tree action fails", async () => {
       mockReadGitDiff.mockResolvedValue([{ path: "src/a.rs", status: "M", hunks: [], staged: false }]);
       mockDiscardGitFile.mockRejectedValue({ code: "git_error", message: "src/a.rs has no changes to discard" });

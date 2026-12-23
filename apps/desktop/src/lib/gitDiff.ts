@@ -10,12 +10,40 @@ export type DiffLine = {
 
 export type DiffHunk = { header: string; lines: DiffLine[] };
 
-export type FileDiff = { path: string; status: string; hunks: DiffHunk[]; staged: boolean };
+/** `partlyStaged` is set in every scope, while `staged` is forced by the "staged" and "unstaged" ones. */
+export type FileDiff = { path: string; status: string; hunks: DiffHunk[]; staged: boolean; partlyStaged?: boolean };
 
 /** A diff's files. `untrackedError` is set when its untracked files are missing or incomplete. */
 export type GitDiff = FileDiff[] & { untrackedError?: string };
 
 export type DiffScope = "staged" | "unstaged" | "all";
+
+export type StageState = "staged" | "partly-staged" | "unstaged";
+
+export const STAGE_STATE_LABEL: Record<StageState, string> = {
+  staged: "Staged",
+  "partly-staged": "Partly staged",
+  unstaged: "Not staged",
+};
+
+export function stageStateOf(file: FileDiff): StageState {
+  if (file.partlyStaged) return "partly-staged";
+  return file.staged ? "staged" : "unstaged";
+}
+
+export type StageAction = "stage" | "stage-rest" | "unstage";
+
+export const STAGE_ACTION_LABEL: Record<StageAction, string> = {
+  stage: "Stage",
+  "stage-rest": "Stage the rest",
+  unstage: "Unstage",
+};
+
+/** What the per-file toggle does: it acts on the changes on screen, so a partly staged file is only unstaged from the "staged" scope. */
+export function stageActionOf(file: FileDiff, scope: DiffScope): StageAction {
+  if (file.partlyStaged && scope !== "staged") return "stage-rest";
+  return file.staged ? "unstage" : "stage";
+}
 
 export type DiffStat = { added: number; removed: number };
 

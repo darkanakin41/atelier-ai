@@ -1,6 +1,8 @@
 import { Check, Circle, FileText, Minus, Plus, Undo2 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { STAGE_ACTION_LABEL, type StageAction, type StageState } from "@/lib/gitDiff";
 import { GitStatusChip } from "@/components/atoms/GitStatusChip";
+import { StageStateIcon } from "@/components/atoms/StageStateIcon";
 import { DiffStatCounts } from "@/components/atoms/DiffStatCounts";
 import { IconButton } from "@/components/atoms/IconButton";
 import { TruncatedText } from "@/components/atoms/TruncatedText";
@@ -15,14 +17,15 @@ type Props = {
   onOpenFile?: () => void;
   added?: number;
   removed?: number;
-  staged?: boolean;
+  stageState?: StageState;
+  stageAction?: StageAction;
   onToggleStage?: () => void;
   onDiscard?: () => void;
   reviewed?: boolean;
   onToggleReviewed?: () => void;
 };
 
-export function DiffFileListItem({ path, status, selected, onSelect, onOpenFile, added, removed, staged, onToggleStage, onDiscard, reviewed = false, onToggleReviewed }: Props) {
+export function DiffFileListItem({ path, status, selected, onSelect, onOpenFile, added, removed, stageState, stageAction = "stage", onToggleStage, onDiscard, reviewed = false, onToggleReviewed }: Props) {
   // The stage/unstage toggle is its own `<button>`, so it can't live inside
   // the row's select `<button>` (nesting interactive elements is invalid
   // HTML) — the divider lives on the wrapping div, while the select
@@ -46,6 +49,7 @@ export function DiffFileListItem({ path, status, selected, onSelect, onOpenFile,
           reviewed && "opacity-60",
         )}
       >
+        {stageState && <StageStateIcon state={stageState} />}
         <GitStatusChip status={status} />
         <TruncatedText value={path} className="min-w-0 flex-1 font-mono" />
         <DiffStatCounts added={added ?? 0} removed={removed ?? 0} className="shrink-0" />
@@ -62,8 +66,8 @@ export function DiffFileListItem({ path, status, selected, onSelect, onOpenFile,
       )}
       {onToggleStage && (
         <IconButton
-          icon={staged ? Minus : Plus}
-          label={staged ? `Unstage ${path}` : `Stage ${path}`}
+          icon={stageAction === "unstage" ? Minus : Plus}
+          label={`${STAGE_ACTION_LABEL[stageAction]} ${stageAction === "stage-rest" ? "of " : ""}${path}`}
           size="sm"
           className="mr-1.5 shrink-0"
           onClick={onToggleStage}

@@ -161,10 +161,17 @@ export function GitPanel({ folder, remoteHost, workspaceId, refreshToken }: Prop
           <GitSyncSection folder={folder} remoteHost={remoteHost} onChanged={refreshInfo} status={syncStatus} statusError={syncError} onReloadStatus={reloadSyncStatus} />
         </CollapsibleSection>
         <CollapsibleSection title="Branches" {...sectionProps("branches")}>
-          <GitBranchList folder={folder} remoteHost={remoteHost} onCheckedOut={refresh} />
+          <GitBranchList
+            folder={folder}
+            remoteHost={remoteHost}
+            workspaceId={workspaceId}
+            repoPrefix={info.repoPrefix}
+            worktrees={info.worktrees}
+            onChanged={refresh}
+          />
         </CollapsibleSection>
         <CollapsibleSection title="Commits" {...sectionProps("commits")}>
-          <GitCommitList folder={folder} remoteHost={remoteHost} onChanged={refresh} />
+          <GitCommitList folder={folder} remoteHost={remoteHost} repoPrefix={info.repoPrefix} worktrees={info.worktrees} onChanged={refresh} />
         </CollapsibleSection>
         <CollapsibleSection title="Graph" {...sectionProps("graph")}>
           <GitGraphSection folder={folder} remoteHost={remoteHost} />

@@ -21,6 +21,7 @@ import {
   stageAllGitChanges,
   unstageAllGitChanges,
   discardGitFile,
+  stageActionOf,
   type DiffScope,
   type FileDiff,
   type GitDiff,
@@ -409,21 +410,26 @@ export function WorkspacePanel({
 
   const handleToggleStage = useCallback(
     (file: FileDiff) => {
-      const action = file.staged
+      const unstages = stageActionOf(file, diffScope) === "unstage";
+      const action = unstages
         ? remoteHost
           ? unstageRemoteGitFile(remoteHost, activeRoot, file.path)
           : unstageGitFile(activeRoot, file.path)
         : remoteHost
           ? stageRemoteGitFile(remoteHost, activeRoot, file.path)
           : stageGitFile(activeRoot, file.path);
-      runWorkingTreeAction(action, file.staged ? refreshStagedState : markStaged);
+      // Staging the rest can undo what was staged (a new file, deleted since).
+      runWorkingTreeAction(action, unstages || file.partlyStaged ? refreshStagedState : markStaged);
     },
-    [activeRoot, remoteHost, runWorkingTreeAction, markStaged, refreshStagedState],
+    [activeRoot, remoteHost, diffScope, runWorkingTreeAction, markStaged, refreshStagedState],
   );
 
   const handleStageAll = useCallback(
-    () => runWorkingTreeAction(stageAllGitChanges(activeRoot, remoteHost), markStaged),
-    [activeRoot, remoteHost, runWorkingTreeAction, markStaged],
+    () => runWorkingTreeAction(stageAllGitChanges(activeRoot, remoteHost), () => {
+        markStaged();
+        refreshStagedState();
+      }),
+    [activeRoot, remoteHost, runWorkingTreeAction, markStaged, refreshStagedState],
   );
 
   const handleUnstageAll = useCallback(
