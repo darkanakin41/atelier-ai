@@ -1,5 +1,6 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
+import { useShallow } from "zustand/react/shallow";
 import {
   Search,
   Settings,
@@ -37,7 +38,7 @@ import { CommandPaletteDivider } from "@/components/molecules/CommandPaletteDivi
 import { CommandPaletteMruItem, type MruItem } from "@/components/molecules/CommandPaletteMruItem";
 import { CommandPaletteModeLegend } from "@/components/molecules/CommandPaletteModeLegend";
 import { CommandPalettePreview, type CommandPreviewItem } from "@/components/molecules/CommandPalettePreview";
-import { useWorkspaces, useSessionStatusMap, useOpenWorkspaceIds, type Workspace } from "@/store/workspaces";
+import { useWorkspaces, type Workspace } from "@/store/workspaces";
 import { useSessionMru } from "@/store/sessionMru";
 import { useProjects } from "@/store/projects";
 import { useRecentFiles, type RecentFile } from "@/store/recentFiles";
@@ -46,7 +47,10 @@ import { fuzzyMatch } from "@/lib/fuzzyMatch";
 import { matchesShortcut, shortcutHint } from "@/lib/shortcuts";
 import { revealWorkspacePanelTab } from "@/lib/workspacePanelTab";
 import { sessionKindLabel } from "@/lib/sessionKindIcon";
-import type { SessionStatus } from "@/lib/sessionStatus";
+import { aggregateStatus, type SessionStatus } from "@/lib/sessionStatus";
+import { collectLeaves } from "@/lib/paneTree";
+import { liveSessionSignatures } from "@/lib/liveSessions";
+import { commandPaletteSessions } from "@/lib/commandPaletteSessions";
 import { fetchNpmScripts, fetchRunConfig, type NpmScriptsData, type RunConfig } from "@/lib/npmScripts";
 import { buildScriptInvocation } from "@/lib/buildScriptInvocation";
 import { resolveInheritedEnv } from "@/lib/resolveInheritedConfig";
@@ -69,6 +73,7 @@ export type CommandPaletteBodyProps = {
   open: boolean;
   initialQuery?: string;
   onClose: () => void;
+  onSelectSession: (workspaceId: string, sessionId: string) => void;
   onSelectWorkspace: (id: string) => void;
   onOpenDashboard: () => void;
   onOpenAttentionQueue: () => void;
@@ -165,6 +170,7 @@ export function CommandPaletteBody({
   open,
   initialQuery,
   onClose,
+  onSelectSession,
   onSelectWorkspace,
   onOpenDashboard,
   onOpenAttentionQueue,
@@ -197,16 +203,12 @@ export function CommandPaletteBody({
   onRunConfigLoaded,
 }: CommandPaletteBodyProps) {
   const workspaces = useWorkspaces((s) => s.workspaces);
-  // Scoped, primitive-valued derived slices instead of the raw layouts tree
-  // (#493) — a session's liveCwd/shellReady/unread/etc. no longer re-renders
-  // the whole palette; only an actual status transition, or a workspace
-  // opening/closing, does.
-  const sessionStatusMap = useSessionStatusMap();
-  const openWorkspaceIds = useOpenWorkspaceIds();
+  // Instead of the raw layouts tree (#493): a session's liveCwd or shellReady
+  // must not re-render the whole palette.
+  const liveSignatures = useWorkspaces(useShallow((s) => liveSessionSignatures(s.layouts)));
   const history = useWorkspaces((s) => s.history);
   const create = useWorkspaces((s) => s.create);
   const openWorkspace = useWorkspaces((s) => s.open);
-  const jumpToSession = useWorkspaces((s) => s.jumpToSession);
   const togglePin = useWorkspaces((s) => s.togglePin);
   const toggleMute = useWorkspaces((s) => s.toggleMute);
   const agentAvailability = useAgentAvailability((s) => s.availability);
@@ -321,7 +323,24 @@ export function CommandPaletteBody({
   }, [open, activeWorkspace, prefixMode, loadWorkspaceFiles, fileIndexEntry]);
 
   const liveIds = new Set(workspaces.map((w) => w.id));
-  const openWorkspaceIdSet = new Set(openWorkspaceIds);
+
+  // liveSignatures is not read in these bodies: it re-runs them when a pane
+  // field they read changes, since `layouts` is read without subscribing to it.
+  const sessions = useMemo(
+    () => commandPaletteSessions(workspaces, useWorkspaces.getState().layouts, mruEntries),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [workspaces, liveSignatures, mruEntries],
+  );
+  const workspaceStatus = useMemo(
+    () => {
+      const { layouts } = useWorkspaces.getState();
+      return new Map(
+        workspaces.map((w) => [w.id, aggregateStatus(collectLeaves(layouts[w.id]?.root ?? null).map((l) => l.session))]),
+      );
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [workspaces, liveSignatures],
+  );
 
   const nameMatchIndices = new Map<string, number[]>();
 
@@ -339,21 +358,18 @@ export function CommandPaletteBody({
       });
   }
 
-  // Sessions stay searchable once a query is present — fuzzy-matched against
-  // the session name and workspace name, and status-prefix-matched against
-  // the live session status (so typing "blocked" finds whatever needs you) —
-  // not just shown on an empty query. A session whose pane can no longer be
-  // found (background workspace, closed session) can't be status-matched:
-  // it only has the denormalized MRU snapshot, no live status to search.
+  // An empty query shows the recently focused sessions only. A query searches
+  // every session — fuzzy-matched against the session name and workspace name,
+  // and status-prefix-matched against the live session status (so typing
+  // "blocked" finds whatever needs you).
   // Gated on `showDefault` like every other mixed-view section — a "/"/"!"/etc.
   // prefix mode isolates its own category and hides sessions entirely.
+  const searching = effectiveQuery.trim() !== "";
   const mruScored = showDefault
     ? scoreByMatchers(
-        mruEntries.filter((e) => liveIds.has(e.workspaceId)).map((e) => ({
-          ...e,
-          status: sessionStatusMap[e.sessionId],
-          name: e.sessionName ?? sessionKindLabel(e.sessionKind),
-        })),
+        sessions
+          .filter((s) => searching || s.timestamp !== undefined)
+          .map((s) => ({ ...s, name: s.sessionName ?? sessionKindLabel(s.sessionKind) })),
         [
           (e) => fuzzyMatch(e.name, effectiveQuery),
           (e) => fuzzyMatch(e.workspaceName, effectiveQuery),
@@ -372,10 +388,10 @@ export function CommandPaletteBody({
   // guaranteed to be the row actually rendered at index 0.
   const mruRanked = mruScored
     .map((s) => ({ ...s, rank: Math.max(s.matchScores[0] ?? -Infinity, s.matchScores[2] ?? -Infinity) }))
-    .sort((a, b) => b.rank - a.rank || b.score - a.score || b.item.timestamp - a.item.timestamp);
+    .sort((a, b) => b.rank - a.rank || b.score - a.score || (b.item.timestamp ?? 0) - (a.item.timestamp ?? 0));
   const mruTopScore = mruRanked.length > 0 ? mruRanked[0].rank : -Infinity;
   const mruItems: Item[] = mruRanked
-    .slice(0, MRU_VISIBLE_LIMIT)
+    .slice(0, searching ? undefined : MRU_VISIBLE_LIMIT)
     .map(({ item: e, nameMatchIndices: indices }) => {
       nameMatchIndices.set(`mru:${e.workspaceId}:${e.sessionId}`, indices);
       return {
@@ -387,6 +403,7 @@ export function CommandPaletteBody({
         sessionKind: e.sessionKind,
         sessionName: e.sessionName,
         status: e.status,
+        exitCode: e.exitCode,
         timestamp: e.timestamp,
       };
     });
@@ -409,7 +426,7 @@ export function CommandPaletteBody({
       name: w.name,
       folder: w.folder,
       remoteHost: w.remoteHost,
-      running: openWorkspaceIdSet.has(w.id),
+      status: workspaceStatus.get(w.id) ?? "idle",
     };
   });
 
@@ -420,7 +437,7 @@ export function CommandPaletteBody({
   // above), while wsTopScore is the workspace's full name/folder score. A
   // session found only via its workspace's name should never outrank that
   // exact workspace.
-  const mruFirst = effectiveQuery.trim() === "" || mruTopScore >= wsTopScore;
+  const mruFirst = !searching || mruTopScore >= wsTopScore;
 
   // Ghost items: workbench history entries not currently in workspaces
   const ghostItems: Item[] = showDefault
@@ -666,7 +683,7 @@ export function CommandPaletteBody({
         item={mru}
         isActive={isActive}
         matchIndices={nameMatchIndices.get(`mru:${mru.workspaceId}:${mru.sessionId}`) ?? []}
-        onActivate={() => { jumpToSession(mru.workspaceId, mru.sessionId); onClose(); }}
+        onActivate={() => onSelectSession(mru.workspaceId, mru.sessionId)}
         onHover={() => handleHover(i)}
       />
     );
@@ -709,7 +726,7 @@ export function CommandPaletteBody({
 
   // Section order follows mruFirst so the flat keyboard-nav space (and its
   // Enter target) always matches what's rendered first on screen.
-  const mruSection: Section = { key: "mru", header: "Recent sessions", items: mruItems, renderItem: renderMru };
+  const mruSection: Section = { key: "mru", header: searching ? "Sessions" : "Recent sessions", items: mruItems, renderItem: renderMru };
   const wsSection: Section = { key: "workspaces", header: "Workspaces", items: wsItems, renderItem: renderWs };
   const sections: Section[] = [
     { key: "needs-you", header: "Needs you", items: needsYouItems, renderItem: renderAction },
@@ -727,7 +744,7 @@ export function CommandPaletteBody({
   const selectedItem = selected >= 0 ? items[selected] : undefined;
   const previewItem: CommandPreviewItem | undefined = selectedItem
     ? selectedItem.kind === "workspace"
-      ? { kind: "workspace", name: selectedItem.name, folder: selectedItem.folder, remoteHost: selectedItem.remoteHost, running: selectedItem.running }
+      ? { kind: "workspace", name: selectedItem.name, folder: selectedItem.folder, remoteHost: selectedItem.remoteHost, status: selectedItem.status }
       : selectedItem.kind === "mru"
         ? { kind: "mru", workspaceName: selectedItem.workspaceName, sessionName: selectedItem.sessionName, sessionKind: selectedItem.sessionKind, sessionId: selectedItem.sessionId, workspaceId: selectedItem.workspaceId }
         : selectedItem.kind === "ghost"
@@ -738,7 +755,7 @@ export function CommandPaletteBody({
   function activate(i: number) {
     const item = items[i];
     if (!item) return;
-    if (item.kind === "mru") { jumpToSession(item.workspaceId, item.sessionId); onClose(); }
+    if (item.kind === "mru") onSelectSession(item.workspaceId, item.sessionId);
     else if (item.kind === "workspace") { onSelectWorkspace(item.id); onClose(); }
     else if (item.kind === "ghost") void openGhost(item as GhostItem);
     else item.onSelect();

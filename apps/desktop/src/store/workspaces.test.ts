@@ -47,7 +47,6 @@ const {
   findOrCreateProjectByFolder,
   useSessionStatusMap,
   useSessionUnreadMap,
-  useOpenWorkspaceIds,
   useActiveSessionAccountId,
 } = await import("./workspaces");
 const { useProjects } = await import("./projects");
@@ -4627,31 +4626,5 @@ describe("derived selectors avoid over-invalidation (#493)", () => {
     expect(result.current).not.toBe(before);
     expect(result.current[sid]).toBe(false);
   });
-
-  it("useOpenWorkspaceIds keeps the same reference across a session status tick in an already-open workspace", () => {
-    const { wsId, sid } = seedWorkspaceWithSession();
-    const { result } = renderHook(() => useOpenWorkspaceIds());
-    const before = result.current;
-    expect(before).toEqual([wsId]);
-
-    act(() => { useWorkspaces.getState().applySessionEvent(wsId, sid, "blocked"); });
-    expect(result.current).toBe(before);
-  });
-
-  it("useOpenWorkspaceIds returns a new reference including the new id once another workspace is actually opened", () => {
-    const { wsId } = seedWorkspaceWithSession();
-    const ws2 = makeWs();
-    act(() => {
-      useWorkspaces.setState((s) => ({ workspaces: [...s.workspaces, ws2] }));
-    });
-    const { result } = renderHook(() => useOpenWorkspaceIds());
-    const before = result.current;
-    expect(before).toEqual([wsId]);
-
-    act(() => { useWorkspaces.getState().open(ws2.id); });
-    expect(result.current).not.toBe(before);
-    expect(result.current.sort()).toEqual([wsId, ws2.id].sort());
-  });
-
 });
 

@@ -2,25 +2,11 @@ import { sessionKindIcon, sessionKindLabel } from "@/lib/sessionKindIcon";
 import { formatRelativeTime } from "@/lib/time";
 import { StatusDot } from "@/components/atoms/StatusDot";
 import { highlightMatch } from "@/lib/highlightMatch";
-import type { Session } from "@/lib/workspaceTypes";
-import type { SessionStatus } from "@/lib/sessionStatus";
+import type { CommandPaletteSession } from "@/lib/commandPaletteSessions";
 import { cn } from "@/lib/utils";
 import { TruncatedText } from "@/components/atoms/TruncatedText";
 
-export type MruItem = {
-  kind: "mru";
-  id: string;
-  workspaceId: string;
-  sessionId: string;
-  workspaceName: string;
-  sessionKind: Session["kind"];
-  sessionName?: string;
-  // Undefined when the session's pane can no longer be found (background
-  // workspace, closed session) — only the denormalized MRU snapshot exists,
-  // so there's no live status to show or search.
-  status?: SessionStatus;
-  timestamp: number;
-};
+export type MruItem = CommandPaletteSession & { kind: "mru"; id: string };
 
 type Props = {
   item: MruItem;
@@ -44,7 +30,7 @@ export function CommandPaletteMruItem({ item, isActive, matchIndices, onActivate
         isActive ? "bg-muted/50" : "hover:bg-muted/20",
       )}
     >
-      {item.status && <StatusDot status={item.status} />}
+      {item.status && <StatusDot status={item.status} exitCode={item.exitCode} />}
       <Icon className="size-3 shrink-0 text-subtle-foreground" />
       <span className="min-w-0 flex-1">
         <span
@@ -56,9 +42,11 @@ export function CommandPaletteMruItem({ item, isActive, matchIndices, onActivate
         </span>
         <TruncatedText value={item.workspaceName} className="block font-mono text-xs text-muted-foreground" />
       </span>
-      <span className="shrink-0 font-mono text-xs text-subtle-foreground">
-        {formatRelativeTime(item.timestamp)}
-      </span>
+      {item.timestamp !== undefined && (
+        <span className="shrink-0 font-mono text-xs text-subtle-foreground">
+          {formatRelativeTime(item.timestamp)}
+        </span>
+      )}
     </button>
   );
 }

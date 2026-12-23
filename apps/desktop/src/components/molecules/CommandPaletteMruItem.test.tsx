@@ -45,6 +45,16 @@ describe("CommandPaletteMruItem", () => {
     expect(screen.getByText("just now")).toBeInTheDocument();
   });
 
+  it("shows no time for a session that was never focused", () => {
+    render(<CommandPaletteMruItem {...DEFAULT_PROPS} item={makeItem({ sessionName: "New", timestamp: undefined })} />);
+    expect(screen.getByRole("button")).toHaveTextContent(/^NewMy Project$/);
+  });
+
+  it("tells a clean exit from a failed one", () => {
+    render(<CommandPaletteMruItem {...DEFAULT_PROPS} item={makeItem({ status: "exited", exitCode: 0 })} />);
+    expect(screen.getByRole("img", { name: "exited" })).toHaveAttribute("data-clean-exit", "true");
+  });
+
   it("clicking calls onActivate", () => {
     const onActivate = vi.fn();
     render(<CommandPaletteMruItem {...DEFAULT_PROPS} onActivate={onActivate} />);

@@ -1,9 +1,11 @@
 import { Eyebrow } from "@/components/atoms/Eyebrow";
 import { StatusDot } from "@/components/atoms/StatusDot";
+import { LIVE_STATUS_LABEL } from "@/lib/liveSessions";
+import type { SessionStatus } from "@/lib/sessionStatus";
 import { cn } from "@/lib/utils";
 
 export type CommandPreviewItem =
-  | { kind: "workspace"; name: string; folder: string; remoteHost?: string; running?: boolean }
+  | { kind: "workspace"; name: string; folder: string; remoteHost?: string; status: SessionStatus }
   | { kind: "mru"; workspaceName: string; sessionName?: string; sessionKind?: string; sessionId: string; workspaceId: string }
   | { kind: "ghost"; name: string; folder: string; remoteHost?: string }
   | { kind: "action"; label: string; hint?: string };
@@ -21,14 +23,14 @@ export function CommandPalettePreview({ item, className }: Props) {
       ) : item.kind === "workspace" ? (
         <>
           <div className="flex items-center gap-2">
-            <StatusDot status={item.running ? "working" : "idle"} />
+            <StatusDot status={item.status} />
             <h3 className="min-w-0 truncate text-sm font-semibold">{item.name}</h3>
           </div>
           <Eyebrow tone="section">Workspace</Eyebrow>
           <dl className="flex flex-col gap-1.5 font-mono text-xs">
             <div className="flex gap-2"><dt className="w-12 shrink-0 text-subtle-foreground">Folder</dt><dd className="min-w-0 truncate text-foreground">{item.folder}</dd></div>
             <div className="flex gap-2"><dt className="w-12 shrink-0 text-subtle-foreground">Machine</dt><dd className="text-foreground">{item.remoteHost ?? "This machine"}</dd></div>
-            <div className="flex gap-2"><dt className="w-12 shrink-0 text-subtle-foreground">State</dt><dd className="text-foreground">{item.running ? "Running" : "Idle"}</dd></div>
+            <div className="flex gap-2"><dt className="w-12 shrink-0 text-subtle-foreground">State</dt><dd className="text-foreground">{item.status === "exited" ? "Exited" : LIVE_STATUS_LABEL[item.status]}</dd></div>
           </dl>
           <p className="mt-auto font-mono text-micro text-subtle-foreground">↵ open workspace</p>
         </>

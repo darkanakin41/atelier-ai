@@ -85,8 +85,3 @@ export function sessionUnreadMapOf(layouts: Record<string, WorkspaceLayout>): Re
 }
 
 export const useSessionUnreadMap = () => useWorkspaces(useShallow((s) => sessionUnreadMapOf(s.layouts)));
-
-// The ids of workspaces that currently have a layout entry (i.e. have been
-// opened this session) — #493: CommandPalette's `running` flag only needs
-// this presence check, not the layout content itself.
-export const useOpenWorkspaceIds = () => useWorkspaces(useShallow((s) => Object.keys(s.layouts)));
