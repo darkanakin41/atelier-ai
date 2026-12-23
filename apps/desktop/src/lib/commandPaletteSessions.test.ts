@@ -32,6 +32,16 @@ describe("commandPaletteSessions", () => {
     expect(rows[0]).toMatchObject({ sessionName: "new title", workspaceName: "name-a", status: "blocked", timestamp: 5 });
   });
 
+  it("labels unnamed sessions as their pane headers do", () => {
+    const leaves = [{ sessionId: "s1", kind: "agent" }, { sessionId: "s2", kind: "agent" }, { sessionId: "s3", kind: "terminal" }];
+    const root = {
+      id: "split", type: "split", direction: "horizontal", sizes: [],
+      children: leaves.map((session) => ({ id: session.sessionId, type: "leaf", session: { status: "idle", ...session } })),
+    } as unknown as WorkspaceLayout["root"];
+    const rows = commandPaletteSessions([workspace("a")], { a: { root, activeSessionId: "s1" } }, []);
+    expect(rows.map((row) => row.sessionName)).toEqual(["#01", "#02", "SHELL"]);
+  });
+
   it("keeps a recorded session that is not live, unless its workspace is gone", () => {
     const rows = commandPaletteSessions([workspace("a")], {}, [entry({}), entry({ workspaceId: "gone", sessionId: "s2" })]);
     expect(rows.map((row) => [row.sessionId, row.sessionName, row.status])).toEqual([["s1", "old title", undefined]]);
