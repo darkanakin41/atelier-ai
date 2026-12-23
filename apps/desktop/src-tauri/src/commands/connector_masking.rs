@@ -672,18 +672,24 @@ mod tests {
         assert_eq!(merged(vec![1..3, 3..5]), vec![1..3, 3..5]);
     }
 
-    /// Eight times the input takes about 8 times as long when the work is
-    /// linear, and up to 64 times when it is quadratic, on any machine. The
-    /// fastest run counts, which leaves out the pauses of a busy one.
+    /// The whole input takes about as long as eight runs of an eighth of it when
+    /// the work is linear, and up to 8 times as long when it is quadratic. Both
+    /// sides take turns and their fastest runs count, so a busy machine slows
+    /// both alike.
     fn assert_linear(repeats: usize, run: impl Fn(usize)) {
-        let timed = |repeats: usize| {
+        let timed = |runs: usize| {
             let start = std::time::Instant::now();
-            run(repeats);
+            (0..runs).for_each(|_| run(repeats / runs));
             start.elapsed()
         };
-        let short = (0..5).map(|_| timed(repeats / 8)).min().unwrap();
-        let fast_enough = (0..5).any(|_| timed(repeats) < short * 14);
-        assert!(fast_enough, "{:?} for all of the input, {short:?} for an eighth", timed(repeats));
+        let (mut parts, mut whole) = (timed(8), timed(1));
+        for _ in 0..20 {
+            if whole < parts * 2 {
+                return;
+            }
+            (parts, whole) = (parts.min(timed(8)), whole.min(timed(1)));
+        }
+        panic!("{whole:?} for the whole input, {parts:?} for its eighths");
     }
 
     #[test]
