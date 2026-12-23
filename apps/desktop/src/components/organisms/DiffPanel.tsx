@@ -46,6 +46,10 @@ const FILE_LIST_DEFAULT_WIDTH = 210;
 
 type Props = {
   workspaceId: string;
+  // Names the root on screen. Saved reviews are stored under it, so changing its
+  // format orphans them. It also remounts the commit box, so a message typed for
+  // one repo cannot be committed in another.
+  rootKey: string;
   files: FileDiff[] | null;
   status: SectionState<FileDiff[]>["status"];
   error: string | null;
@@ -66,10 +70,6 @@ type Props = {
   onDiscard?: (file: FileDiff) => void;
   hasStagedChanges?: boolean;
   onCommit?: (summary: string, body?: string) => Promise<void>;
-  // Remounts the commit box (clearing its draft summary/body) when the
-  // workspace root changes — otherwise a message typed for one repo would
-  // survive a switch to another and could be committed there instead.
-  commitBoxKey?: string;
   // Resolves once the brief has reached the agent session named by `reviewTarget`.
   onSendReview?: (brief: string) => Promise<void>;
   // Null when no agent session is running, which disables sending.
@@ -128,12 +128,11 @@ function buildReviewBrief(
   ].join("\n");
 }
 
-export function DiffPanel({ workspaceId, files, status, error, scope, onScopeChange, updatedAt, onRefresh, refreshing = false, onOpenFile, selectRequest, onToggleStage, onStageAll, onUnstageAll, onDiscard, hasStagedChanges = false, onCommit, commitBoxKey, onSendReview, reviewTarget = null, reviewMode = false, onToggleReview }: Props) {
+export function DiffPanel({ workspaceId, rootKey, files, status, error, scope, onScopeChange, updatedAt, onRefresh, refreshing = false, onOpenFile, selectRequest, onToggleStage, onStageAll, onUnstageAll, onDiscard, hasStagedChanges = false, onCommit, onSendReview, reviewTarget = null, reviewMode = false, onToggleReview }: Props) {
   const { confirm, confirmDialogJsx } = useConfirm();
   const list = useMemo(() => files ?? [], [files]);
   const [selectedPath, setSelectedPath] = useState<string | null>(list[0]?.path ?? null);
-  const root = commitBoxKey ?? "";
-  const review = useDiffReviews((s) => s.reviews[workspaceId]?.[root]) ?? EMPTY_REVIEW;
+  const review = useDiffReviews((s) => s.reviews[workspaceId]?.[rootKey]) ?? EMPTY_REVIEW;
   const updateReview = useDiffReviews((s) => s.update);
   const { notes, comments } = review;
   const reviewed = useMemo(
@@ -162,7 +161,7 @@ export function DiffPanel({ workspaceId, files, status, error, scope, onScopeCha
     }
   }, [list, selectedPath]);
 
-  const reviewKey = `${workspaceId}:${root}`;
+  const reviewKey = `${workspaceId}:${rootKey}`;
   const previousReviewKey = useRef(reviewKey);
   useEffect(() => {
     if (previousReviewKey.current === reviewKey) return;
@@ -298,10 +297,12 @@ export function DiffPanel({ workspaceId, files, status, error, scope, onScopeCha
   };
 
   const toggleReviewed = (file: FileDiff) => {
-    updateReview(workspaceId, root, (current) => ({
+    const fingerprint = fingerprintDiff(file);
+    if (fingerprint === null) return;
+    updateReview(workspaceId, rootKey, (current) => ({
       reviewed: reviewed.has(file.path)
         ? omitKey(current.reviewed, file.path)
-        : { ...current.reviewed, [file.path]: fingerprintDiff(file) },
+        : { ...current.reviewed, [file.path]: fingerprint },
     }));
   };
 
@@ -350,20 +351,20 @@ export function DiffPanel({ workspaceId, files, status, error, scope, onScopeCha
     if (!commentTarget) return;
     const text = commentDraft.trim();
     if (!text) return;
-    updateReview(workspaceId, root, (current) => ({
+    updateReview(workspaceId, rootKey, (current) => ({
       comments: [...current.comments, { ...commentTarget, id: crypto.randomUUID(), text }],
     }));
     cancelComment();
   };
 
   const removeComment = (id: string) => {
-    updateReview(workspaceId, root, (current) => ({
+    updateReview(workspaceId, rootKey, (current) => ({
       comments: current.comments.filter((comment) => comment.id !== id),
     }));
   };
 
   const clearComments = () => {
-    updateReview(workspaceId, root, () => ({ comments: [] }));
+    updateReview(workspaceId, rootKey, () => ({ comments: [] }));
     cancelComment();
   };
 
@@ -643,7 +644,7 @@ export function DiffPanel({ workspaceId, files, status, error, scope, onScopeCha
                         // path would delete it while leaving the old one deleted too.
                         onDiscard={onDiscard && file.status !== "R" ? () => void handleDiscard(file) : undefined}
                         reviewed={reviewed.has(file.path)}
-                        onToggleReviewed={() => toggleReviewed(file)}
+                        onToggleReviewed={file.hunks.length > 0 ? () => toggleReviewed(file) : undefined}
                       />
                     ))}
                   </div>
@@ -674,7 +675,7 @@ export function DiffPanel({ workspaceId, files, status, error, scope, onScopeCha
               </ConsoleCardHeader>
               {selected.hunks.length === 0 ? (
                 <div className="flex-1 overflow-y-auto">
-                  <p className="px-4 py-3 font-mono text-xs text-subtle-foreground">No hunks (rename only).</p>
+                  <p className="px-4 py-3 font-mono text-xs text-subtle-foreground">No hunks (rename, binary or mode change only), so this file can't be marked as reviewed.</p>
                 </div>
               ) : (
                 <DiffHunkList
@@ -701,14 +702,16 @@ export function DiffPanel({ workspaceId, files, status, error, scope, onScopeCha
                   {selected.staged ? "Unstage" : "Stage"}
                 </button>
               )}
-              <button
-                type="button"
-                onClick={() => toggleReviewed(selected)}
-                aria-pressed={reviewed.has(selected.path)}
-                className="rounded-sm border border-border px-1.5 py-0.5 text-muted-foreground transition-colors hover:bg-surface-2 hover:text-foreground focus-ring"
-              >
-                {reviewed.has(selected.path) ? "Reviewed" : "Mark reviewed"}
-              </button>
+              {selected.hunks.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => toggleReviewed(selected)}
+                  aria-pressed={reviewed.has(selected.path)}
+                  className="rounded-sm border border-border px-1.5 py-0.5 text-muted-foreground transition-colors hover:bg-surface-2 hover:text-foreground focus-ring"
+                >
+                  {reviewed.has(selected.path) ? "Reviewed" : "Mark reviewed"}
+                </button>
+              )}
               {onOpenFile && (
                 <button
                   type="button"
@@ -740,7 +743,7 @@ export function DiffPanel({ workspaceId, files, status, error, scope, onScopeCha
             id="diff-review-notes"
             aria-label="Review notes"
             value={notes}
-            onChange={(e) => updateReview(workspaceId, root, () => ({ notes: e.target.value }))}
+            onChange={(e) => updateReview(workspaceId, rootKey, () => ({ notes: e.target.value }))}
             rows={2}
             placeholder="Add context for the agent — what to fix, what to keep."
             className="w-full resize-none rounded-md border border-border bg-background px-2 py-1.5 font-mono text-xs text-foreground outline-none placeholder:text-subtle-foreground focus-ring"
@@ -749,7 +752,7 @@ export function DiffPanel({ workspaceId, files, status, error, scope, onScopeCha
       )}
       {onCommit && (list.length > 0 || hasStagedChanges) && (
         <div className="sticky bottom-0 z-10 shrink-0 bg-card/95 backdrop-blur">
-          <CommitBox key={commitBoxKey} disabled={!hasStagedChanges} onCommit={onCommit} />
+          <CommitBox key={rootKey} disabled={!hasStagedChanges} onCommit={onCommit} />
         </div>
       )}
       {confirmDialogJsx}

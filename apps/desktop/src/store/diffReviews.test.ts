@@ -28,6 +28,8 @@ afterEach(() => {
 });
 
 describe("load", () => {
+  beforeEach(() => useDiffReviews.setState({ loaded: false }));
+
   it("restores the saved reviews", async () => {
     mockGet.mockResolvedValue({ ws1: { "/p:": review("Saved.") } });
     await store().load();
@@ -37,10 +39,37 @@ describe("load", () => {
 
   it("starts empty when nothing valid is saved", async () => {
     for (const saved of [null, "corrupt"]) {
+      useDiffReviews.setState({ loaded: false });
       mockGet.mockResolvedValue(saved);
       await store().load();
       expect(store().reviews).toEqual({});
     }
+  });
+
+  it("keeps edits made before it resolves on top of the saved reviews, and saves them", async () => {
+    let resolveGet!: (saved: unknown) => void;
+    mockGet.mockReturnValue(new Promise((resolve) => { resolveGet = resolve; }));
+    const loading = store().load();
+    store().update("ws1", "/p:", () => ({ notes: "early" }));
+    store().clear("ws2");
+    await vi.runAllTimersAsync();
+    expect(mockSet).not.toHaveBeenCalled();
+
+    const kept = { ...review("old"), reviewed: { "a.ts": "1:x" } };
+    resolveGet({ ws1: { "/p:": kept, "/q:": review("q") }, ws2: { "/p:": review("gone") } });
+    await loading;
+    const expected = { ws1: { "/p:": { ...kept, notes: "early" }, "/q:": review("q") } };
+    expect(store().reviews).toEqual(expected);
+    await vi.runAllTimersAsync();
+    expect(mockSet).toHaveBeenCalledExactlyOnceWith("reviews", expected);
+  });
+
+  it("does not undo later edits when it runs twice", async () => {
+    mockGet.mockResolvedValue({});
+    await store().load();
+    store().update("ws1", "/p:", () => ({ notes: "typed" }));
+    await store().load();
+    expect(store().reviews).toEqual({ ws1: { "/p:": review("typed") } });
   });
 });
 
@@ -64,12 +93,44 @@ describe("update", () => {
     expect(mockSet).toHaveBeenCalledExactlyOnceWith("reviews", { ws1: { "/p:": review("ab") } });
     expect(mockSave).toHaveBeenCalledOnce();
   });
+});
 
-  it("never writes over saved reviews that were not read yet", async () => {
-    useDiffReviews.setState({ loaded: false });
-    store().update("ws1", "/p:", () => ({ notes: "early" }));
+describe("flush", () => {
+  it("writes a pending change at once, and only once", async () => {
+    store().update("ws1", "/p:", () => ({ notes: "last words" }));
+    await store().flush();
+    expect(mockSet).toHaveBeenCalledExactlyOnceWith("reviews", { ws1: { "/p:": review("last words") } });
+    expect(mockSave).toHaveBeenCalledOnce();
     await vi.runAllTimersAsync();
+    expect(mockSet).toHaveBeenCalledOnce();
+  });
+
+  it("writes nothing when nothing is pending", async () => {
+    await store().flush();
     expect(mockSet).not.toHaveBeenCalled();
+  });
+
+  it("waits for a write that already started", async () => {
+    let finishSave!: () => void;
+    mockSave.mockReturnValue(new Promise<void>((resolve) => { finishSave = resolve; }));
+    store().update("ws1", "/p:", () => ({ notes: "a" }));
+    await vi.runAllTimersAsync();
+    const done = vi.fn();
+    const flushed = store().flush().then(done);
+    await vi.runAllTimersAsync();
+    expect(done).not.toHaveBeenCalled();
+    finishSave();
+    await flushed;
+    expect(done).toHaveBeenCalledOnce();
+  });
+
+  it("logs a failed write instead of blocking the quit", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    mockSet.mockRejectedValue(new Error("disk full"));
+    store().update("ws1", "/p:", () => ({ notes: "a" }));
+    await expect(store().flush()).resolves.toBeUndefined();
+    expect(error).toHaveBeenCalled();
+    error.mockRestore();
   });
 });
 

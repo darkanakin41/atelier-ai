@@ -26,13 +26,14 @@ describe("anchorAt", () => {
       code: "target",
       before: ["three", "two", "one"],
       after: ["five", "six", "seven"],
+      repeated: false,
     });
   });
 
   it("skips removed lines", () => {
     const hunk = hunkOf(["a", "b"]);
     hunk.lines.splice(1, 0, { origin: "-", content: "gone", oldLineno: 1, newLineno: null });
-    expect(anchorAt(fileOf(hunk), 2)).toEqual({ code: "b", before: ["a"], after: [] });
+    expect(anchorAt(fileOf(hunk), 2)).toEqual({ code: "b", before: ["a"], after: [], repeated: false });
   });
 
   it("returns null for a line outside the diff", () => {
@@ -62,10 +63,27 @@ describe("placeComment", () => {
     });
   });
 
-  it("prefers the copy with the most matching neighbours, then the nearest one", () => {
-    expect(place(comment, ["target", "five", "six", "seven", ...CODE])).toMatchObject({ line: 8 });
-    expect(place(comment, [...CODE, ...CODE, ...CODE])).toMatchObject({ line: 4 });
-    expect(place({ ...comment, line: 17 }, [...CODE, ...CODE, ...CODE])).toMatchObject({ line: 18 });
+  it("stays on its line among copies, but does not pick one elsewhere", () => {
+    const twice = [...CODE, ...CODE];
+    expect(place(commentOn(twice, 4), twice)).toMatchObject({ line: 4, drift: null });
+    expect(place(commentOn(twice, 11), twice)).toMatchObject({ line: 11, drift: null });
+    expect(place(commentOn(twice, 4), ["new top", ...twice])).toMatchObject({ line: 4, drift: "code changed" });
+  });
+
+  it("does not stay on its line when another copy matches better", () => {
+    expect(place(comment, ["one", "two", "X", "target", "five", "six", "seven", ...CODE])).toMatchObject({
+      drift: "code changed",
+    });
+  });
+
+  it("does not take the one copy left for a deleted line", () => {
+    const twice = [...CODE, ...CODE];
+    expect(place(commentOn(twice, 4), twice.filter((_, i) => i !== 3))).toMatchObject({ line: 4, drift: "code changed" });
+  });
+
+  it("does not choose between copies when nothing around the line tells them apart", () => {
+    const files = [fileOf(hunkOf(["only"]), hunkOf(["only"], 9))];
+    expect(placeComment(commentOn(["only"], 1), files, "all").drift).toBe("code changed");
   });
 
   it("matches a line that has no neighbours on its text alone", () => {
@@ -96,13 +114,22 @@ describe("fingerprintDiff", () => {
       fileOf(hunkOf(edited(0))),
       fileOf(removed),
       fileOf(hunkOf(CODE.slice(0, 3)), hunkOf(CODE.slice(3), 20)),
-      fileOf(),
     ];
-    expect(new Set([file, ...others].map(fingerprintDiff)).size).toBe(5);
+    expect(new Set([file, ...others].map(fingerprintDiff)).size).toBe(4);
+  });
+
+  it("is null without text hunks, where a change would not show", () => {
+    expect(fingerprintDiff(fileOf())).toBeNull();
   });
 });
 
 describe("parseDiffReviews", () => {
+  it("accepts a comment saved without the repeated flag", () => {
+    const { repeated: _repeated, ...comment } = commentOn(CODE, 4);
+    const saved = { ws: { "/p:": { notes: "", comments: [comment], reviewed: {} } } };
+    expect(parseDiffReviews(saved)).toEqual(saved);
+  });
+
   const valid = { notes: "Fine.", comments: [commentOn(CODE, 4)], reviewed: { "a.ts": "1:x" } };
 
   it("returns valid reviews unchanged", () => {

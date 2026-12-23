@@ -6,7 +6,7 @@ const mocks = vi.hoisted(() => ({
   confirm: vi.fn(),
   openUrl: vi.fn(),
   install: vi.fn(),
-  flushLayoutPersist: vi.fn(),
+  flushPendingWrites: vi.fn(),
   hasRunningAgents: vi.fn(),
   status: { kind: "idle" } as UpdateStatus,
 }));
@@ -16,9 +16,7 @@ vi.mock("@/lib/runningAgents", () => ({ hasRunningAgents: mocks.hasRunningAgents
 vi.mock("@/store/updates", () => ({
   useUpdates: { getState: () => ({ status: mocks.status, install: mocks.install }) },
 }));
-vi.mock("@/store/settings", () => ({
-  useSettings: { getState: () => ({ flushLayoutPersist: mocks.flushLayoutPersist }) },
-}));
+vi.mock("@/lib/flushPendingWrites", () => ({ flushPendingWrites: mocks.flushPendingWrites }));
 vi.mock("@/store/workspaces", () => ({ useWorkspaces: { getState: () => ({ layouts: {} }) } }));
 
 import { useInstallUpdate } from "./useInstallUpdate";
@@ -51,13 +49,13 @@ describe("useInstallUpdate", () => {
     expect(mocks.install).not.toHaveBeenCalled();
   });
 
-  it("installs once confirmed, after saving the layout", async () => {
+  it("installs once confirmed, after saving pending writes", async () => {
     mocks.status = available(true);
     mocks.confirm.mockResolvedValue(true);
     await request();
     expect(mocks.confirm).toHaveBeenCalledWith(expect.objectContaining({ title: "Install Atelier 9.0.0?", destructive: false }));
-    expect(mocks.flushLayoutPersist).toHaveBeenCalled();
     expect(mocks.install).toHaveBeenCalled();
+    expect(mocks.flushPendingWrites.mock.invocationCallOrder[0]).toBeLessThan(mocks.install.mock.invocationCallOrder[0]);
   });
 
   it("warns that running agents terminate", async () => {

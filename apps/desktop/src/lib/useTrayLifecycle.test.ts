@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { renderHook } from "@testing-library/react";
 import { useTrayLifecycle } from "@/lib/useTrayLifecycle";
+import { useDiffReviews } from "@/store/diffReviews";
 import { useSettings } from "@/store/settings";
 import type { WorkspaceLayout } from "@/store/workspaces";
 
@@ -44,13 +45,14 @@ describe("useTrayLifecycle", () => {
     expect(unlisten).toHaveBeenCalledOnce();
   });
 
-  it("flushes a pending debounced layout write before destroying the window on quit", async () => {
+  it("flushes pending layout and review writes before destroying the window on quit", async () => {
     let quitHandler!: () => void | Promise<void>;
     eventApi.listen.mockImplementation((_event: string, cb: () => void | Promise<void>) => {
       quitHandler = cb;
       return Promise.resolve(() => {});
     });
     const flushSpy = vi.spyOn(useSettings.getState(), "flushLayoutPersist").mockResolvedValue(undefined);
+    const reviewsSpy = vi.spyOn(useDiffReviews.getState(), "flush").mockResolvedValue(undefined);
 
     renderHook(() => useTrayLifecycle({} as Record<string, WorkspaceLayout>, vi.fn()));
     await Promise.resolve();
@@ -59,6 +61,8 @@ describe("useTrayLifecycle", () => {
     expect(flushSpy).toHaveBeenCalled();
     expect(windowApi.destroy).toHaveBeenCalled();
     expect(flushSpy.mock.invocationCallOrder[0]).toBeLessThan(windowApi.destroy.mock.invocationCallOrder[0]);
+    expect(reviewsSpy.mock.invocationCallOrder[0]).toBeLessThan(windowApi.destroy.mock.invocationCallOrder[0]);
     flushSpy.mockRestore();
+    reviewsSpy.mockRestore();
   });
 });

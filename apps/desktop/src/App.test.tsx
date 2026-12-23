@@ -203,9 +203,11 @@ vi.mock("@/store/recentFiles", () => ({
   useRecentFiles: (sel: (s: typeof mockRecentFiles) => unknown) => sel(mockRecentFiles),
 }));
 
-const mockDiffReviews = vi.hoisted(() => ({ load: vi.fn() }));
+const mockDiffReviews = vi.hoisted(() => ({ load: vi.fn(), flush: async () => {} }));
 vi.mock("@/store/diffReviews", () => ({
-  useDiffReviews: (sel: (s: typeof mockDiffReviews) => unknown) => sel(mockDiffReviews),
+  useDiffReviews: Object.assign((sel: (s: typeof mockDiffReviews) => unknown) => sel(mockDiffReviews), {
+    getState: () => mockDiffReviews,
+  }),
 }));
 
 const mockSshHosts = vi.hoisted(() => ({ load: vi.fn(), hosts: [] as unknown[] }));
