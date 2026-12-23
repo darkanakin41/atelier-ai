@@ -1,3 +1,43 @@
+## [2.48.0](https://github.com/darkanakin41/atelier-ai/compare/v2.47.0...v2.48.0) (2026-12-23)
+
+### Features
+
+* **desktop:** identify the whole content of each changed file ([2fcf8b3](https://github.com/darkanakin41/atelier-ai/commit/2fcf8b3e4aab65009df64db56b65b05e38a07bc9))
+
+### Bug Fixes
+
+* **desktop:** compare file content and open the code from Compare ([d4f30e6](https://github.com/darkanakin41/atelier-ai/commit/d4f30e6321cf4b1801eaf89e9faf9ecc837e3232))
+* **desktop:** make checkout and cherry-pick deliberate while agents work ([8372f73](https://github.com/darkanakin41/atelier-ai/commit/8372f739225879555d18be992e1f2170c252c388)), closes [#40](https://github.com/darkanakin41/atelier-ai/issues/40)
+* **desktop:** mask remote URL credentials in git and ssh errors ([8c7fdf6](https://github.com/darkanakin41/atelier-ai/commit/8c7fdf6009251cc178e4c9963d422569d06ab53a)), closes [#36](https://github.com/darkanakin41/atelier-ai/issues/36)
+* **desktop:** offer a worktree only for a branch without one ([6b736b7](https://github.com/darkanakin41/atelier-ai/commit/6b736b7600557c089695df7b137d7643fdd1c905))
+* **desktop:** pace terminal output and never block on terminal input ([8e94e1b](https://github.com/darkanakin41/atelier-ai/commit/8e94e1b462f7904c57f87e43b1fbfbac6ac81af4)), closes [#32](https://github.com/darkanakin41/atelier-ai/issues/32)
+* **desktop:** read a branch that tracks a URL as having no upstream ([737873b](https://github.com/darkanakin41/atelier-ai/commit/737873bf681b6e76fde5bdfed95b93aea99debf4))
+* **desktop:** read remote diffs the same whatever the host's git config ([8cbaf50](https://github.com/darkanakin41/atelier-ai/commit/8cbaf505ace718af43f6eced2547efc437b98c1c))
+* **desktop:** read unusual names, links and recreated files like git does ([59101d5](https://github.com/darkanakin41/atelier-ai/commit/59101d52c74547cc2ad96f9a80a54838d846a98b))
+* **desktop:** report failed git reads instead of empty results ([716a6c0](https://github.com/darkanakin41/atelier-ai/commit/716a6c0dc7a17954ea2c96c152f62f3925f6a487)), closes [#36](https://github.com/darkanakin41/atelier-ai/issues/36)
+* **desktop:** show git errors where the panels looked clean ([9ac0b5e](https://github.com/darkanakin41/atelier-ai/commit/9ac0b5ead7f608bffc4b8f0f5f4fd1477bebd594)), closes [#36](https://github.com/darkanakin41/atelier-ai/issues/36)
+* **desktop:** show merge and root commits whatever the host's git config ([2c47284](https://github.com/darkanakin41/atelier-ai/commit/2c47284de90f013ed2d3c257864559be4375221e))
+* **desktop:** show the stage state on the stage button ([b2803fc](https://github.com/darkanakin41/atelier-ai/commit/b2803fc640289deeacfec6e4fd94030fe6a6ec3d))
+* **desktop:** slow a hidden window's programs later and print the exit last ([4abd4e5](https://github.com/darkanakin41/atelier-ai/commit/4abd4e53e713073423e95e5c85da4f39a7e5c18f))
+* **desktop:** tell partly staged files apart from staged ones ([5886c0c](https://github.com/darkanakin41/atelier-ai/commit/5886c0cc4ae23cdb3bd34e946dc9a84621f93f76)), closes [#40](https://github.com/darkanakin41/atelier-ai/issues/40)
+
+### Documentation
+
+* **architecture:** correct the stage state and worktree offer ([6af030b](https://github.com/darkanakin41/atelier-ai/commit/6af030b93b69e9f55ae630499c8059bb8449fc10))
+* **architecture:** say that Compare checks remote folders too ([f13c654](https://github.com/darkanakin41/atelier-ai/commit/f13c6540b1d4d223204bd5e1feaf5905c79816ab))
+* **changelog:** sync v2.47.0 [skip ci] ([ebfe977](https://github.com/darkanakin41/atelier-ai/commit/ebfe977e0010590ad8bfb9d6f5da9aa7fbc69a01))
+
+### Code Refactors
+
+* **desktop:** load a commit's diff through one hook ([ba20644](https://github.com/darkanakin41/atelier-ai/commit/ba2064432dd170b21293fe8305d2d8dc75b629b2))
+
+### Tests
+
+* **connectors:** compare equal amounts of masking work ([046e7a6](https://github.com/darkanakin41/atelier-ai/commit/046e7a6333e9a80553bd5c7b103ca8bf23e371e0))
+* **connectors:** compare masking times instead of using a time limit ([ca4d83d](https://github.com/darkanakin41/atelier-ai/commit/ca4d83d6cb08b2d4f429d3b7e2c967048f8887b2))
+* **desktop:** cover the remote status read of an unreachable host ([0994a28](https://github.com/darkanakin41/atelier-ai/commit/0994a287a1666b23e54c402a71e33d32c35383ad))
+* **desktop:** cover the stage toggle, stage all and late stash lists ([ff54c47](https://github.com/darkanakin41/atelier-ai/commit/ff54c4781e4dd05c4f6755643a6aed68e7fe866e))
+
 ## [2.47.0](https://github.com/darkanakin41/atelier-ai/compare/v2.46.9...v2.47.0) (2026-12-23)
 
 ### Features
