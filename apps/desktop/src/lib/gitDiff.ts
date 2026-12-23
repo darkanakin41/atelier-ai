@@ -11,7 +11,14 @@ export type DiffLine = {
 
 export type DiffHunk = { header: string; lines: DiffLine[] };
 
-export type FileDiff = { path: string; status: string; hunks: DiffHunk[]; staged: boolean };
+export type FileDiff = {
+  path: string;
+  status: string;
+  hunks: DiffHunk[];
+  staged: boolean;
+  /** Git blob id of the whole file, all zeros once deleted. Null when the backend did not read it in full. */
+  contentId?: string | null;
+};
 
 export type DiffScope = "staged" | "unstaged" | "all";
 

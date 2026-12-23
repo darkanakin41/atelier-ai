@@ -5,7 +5,16 @@ export type CompareFile = {
   status: string;
   added: number;
   removed: number;
+  contentId: string | null;
 };
+
+export type DiffLoad =
+  | { status: "idle" | "loading"; files: FileDiff[]; error: null }
+  | { status: "ready"; files: FileDiff[]; error: null }
+  | { status: "error"; files: FileDiff[]; error: unknown };
+
+/** "unknown" when either side's whole content was not read, so nothing is proven. */
+export type CompareMatch = "identical" | "different" | "unknown";
 
 export type CompareDelta = { added: number; removed: number };
 
@@ -14,6 +23,8 @@ export type ComparedFile = {
   left: CompareFile | null;
   right: CompareFile | null;
   delta: CompareDelta;
+  /** Null when only one side changed the file. */
+  match: CompareMatch | null;
 };
 
 export type WorkspaceComparison = {
@@ -28,18 +39,23 @@ export type CompareSummary = {
   left: CompareTotals;
   right: CompareTotals;
   shared: number;
-  changed: number;
+  identical: number;
+  different: number;
+  unknown: number;
 };
 
 export function summarizeDiffFile(file: FileDiff): CompareFile {
   const { added, removed } = computeDiffStat(file);
-  return { path: file.path, status: file.status, added, removed };
+  return { path: file.path, status: file.status, added, removed, contentId: file.contentId ?? null };
 }
 
-function indexByPath(files: FileDiff[]): Map<string, CompareFile> {
-  const index = new Map<string, CompareFile>();
-  for (const file of files) index.set(file.path, summarizeDiffFile(file));
-  return index;
+function indexByPath(files: CompareFile[]): Map<string, CompareFile> {
+  return new Map(files.map((file) => [file.path, file]));
+}
+
+function matchOf(left: CompareFile, right: CompareFile): CompareMatch {
+  if (left.contentId === null || right.contentId === null) return "unknown";
+  return left.contentId === right.contentId ? "identical" : "different";
 }
 
 function deltaBetween(left: CompareFile | null, right: CompareFile | null): CompareDelta {
@@ -49,7 +65,7 @@ function deltaBetween(left: CompareFile | null, right: CompareFile | null): Comp
   };
 }
 
-export function compareWorkspaceFiles(left: FileDiff[], right: FileDiff[]): WorkspaceComparison {
+export function compareWorkspaceFiles(left: CompareFile[], right: CompareFile[]): WorkspaceComparison {
   const leftIndex = indexByPath(left);
   const rightIndex = indexByPath(right);
   const both: ComparedFile[] = [];
@@ -65,6 +81,7 @@ export function compareWorkspaceFiles(left: FileDiff[], right: FileDiff[]): Work
       left: leftFile,
       right: rightFile,
       delta: deltaBetween(leftFile, rightFile),
+      match: leftFile && rightFile ? matchOf(leftFile, rightFile) : null,
     };
     if (leftFile && rightFile) both.push(entry);
     else if (leftFile) leftOnly.push(entry);
@@ -94,10 +111,13 @@ function totalsFor(entries: ComparedFile[], side: "left" | "right"): CompareTota
 }
 
 export function compareSummary(comparison: WorkspaceComparison): CompareSummary {
+  const count = (match: CompareMatch) => comparison.both.filter((file) => file.match === match).length;
   return {
     left: totalsFor([...comparison.both, ...comparison.leftOnly], "left"),
     right: totalsFor([...comparison.both, ...comparison.rightOnly], "right"),
     shared: comparison.both.length,
-    changed: comparison.both.filter(hasStatsDelta).length,
+    identical: count("identical"),
+    different: count("different"),
+    unknown: count("unknown"),
   };
 }

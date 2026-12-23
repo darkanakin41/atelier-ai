@@ -5,14 +5,22 @@ import { renderWithTooltip as render } from "@/test/renderWithProviders";
 import type { DiffLine, FileDiff } from "@/lib/gitDiff";
 import type { Workspace } from "@/store/workspaces";
 
-const { mockReadGitDiff, mockReadRemoteGitDiff } = vi.hoisted(() => ({
+const { mockReadGitDiff, mockReadRemoteGitDiff, mockReadGitRepoInfo } = vi.hoisted(() => ({
   mockReadGitDiff: vi.fn(),
   mockReadRemoteGitDiff: vi.fn(),
+  mockReadGitRepoInfo: vi.fn(),
 }));
 
 vi.mock("@/lib/gitDiff", async () => {
   const actual = await vi.importActual<typeof import("@/lib/gitDiff")>("@/lib/gitDiff");
   return { ...actual, readGitDiff: mockReadGitDiff, readRemoteGitDiff: mockReadRemoteGitDiff };
+});
+
+vi.mock("@/lib/gitRepoInfo", () => ({ readGitRepoInfo: mockReadGitRepoInfo }));
+
+vi.mock("@tanstack/react-virtual", async () => {
+  const { mockUseVirtualizer } = await import("@/test/mockReactVirtual");
+  return { useVirtualizer: mockUseVirtualizer };
 });
 
 const mockStore = vi.hoisted(() => ({
@@ -34,7 +42,7 @@ function workspace(id: string, name: string, folder: string, remoteHost?: string
   return { id, name, folder, remoteHost, projectId: "p1", agentId: "claude", type: "workbench", createdAt: 0, sessionCount: 0 };
 }
 
-function file(path: string, status: string, added: number, removed: number): FileDiff {
+function file(path: string, status: string, added: number, removed: number, contentId?: string | null): FileDiff {
   const lines: DiffLine[] = [
     ...Array.from({ length: added }, (_, i) => ({
       origin: "+" as const,
@@ -53,12 +61,13 @@ function file(path: string, status: string, added: number, removed: number): Fil
     path,
     status,
     staged: false,
+    contentId,
     hunks: lines.length > 0 ? [{ header: "@@ -1 +1 @@", lines }] : [],
   };
 }
 
-const LEFT_FILES = [file("src/shared.ts", "M", 1, 2), file("src/left.ts", "M", 3, 0)];
-const RIGHT_FILES = [file("src/shared.ts", "M", 3, 0), file("src/right.ts", "A", 2, 0)];
+const LEFT_FILES = [file("src/shared.ts", "M", 1, 2, "aaa"), file("src/left.ts", "M", 3, 0)];
+const RIGHT_FILES = [file("src/shared.ts", "M", 3, 0, "bbb"), file("src/right.ts", "A", 2, 0)];
 
 const PROPS = {
   leftWorkspaceId: "w1",
@@ -78,7 +87,20 @@ beforeEach(() => {
   mockStore.projects = [{ id: "p1", name: "Atelier" }];
   mockReadGitDiff.mockResolvedValue([]);
   mockReadRemoteGitDiff.mockResolvedValue([]);
+  mockReadGitRepoInfo.mockResolvedValue({ isRepo: true });
 });
+
+function mockSides(left: FileDiff[], right: FileDiff[]) {
+  mockReadGitDiff.mockImplementation((folder: string) => Promise.resolve(folder === "/repo-left" ? left : right));
+}
+
+async function openRow(side: "Left" | "Right", path: string) {
+  const list = await screen.findByRole("list", { name: `${side} workspace files` });
+  const row = within(list).getByRole("button", { name: new RegExp(path) });
+  row.focus();
+  await userEvent.keyboard("{Enter}");
+  return { row, dialog: await screen.findByRole("dialog", { name: path }) };
+}
 
 describe("WorkspaceCompare", () => {
   it("renders both workspaces' file lists and marks files present on only one side", async () => {
@@ -119,7 +141,7 @@ describe("WorkspaceCompare", () => {
     expect(delta).toHaveTextContent("± +2 / -2");
     expect(screen.getByTestId("compare-left-stat-src/shared.ts")).toHaveTextContent("+1 -2");
     expect(screen.getByTestId("compare-right-stat-src/shared.ts")).toHaveTextContent("+3 -0");
-    expect(screen.getByTestId("compare-shared-count")).toHaveTextContent("1 shared · 1 changed");
+    expect(screen.getByTestId("compare-shared-count")).toHaveTextContent("1 shared · 0 identical · 1 different");
   });
 
   it("calls onPickLeft and onPickRight with the selected workspace id", async () => {
@@ -181,5 +203,91 @@ describe("WorkspaceCompare", () => {
     expect(await screen.findByText("Workspace not found.")).toBeInTheDocument();
     expect(mockReadGitDiff).toHaveBeenCalledTimes(1);
     expect(mockReadGitDiff).toHaveBeenCalledWith("/repo-right", "all");
+  });
+
+  it("lists a shared file with equal line counts but other content as different", async () => {
+    mockSides([file("a.ts", "M", 12, 4, "aaa")], [file("a.ts", "M", 12, 4, "bbb")]);
+    render(<WorkspaceCompare {...PROPS} />);
+
+    expect(await screen.findByTestId("compare-delta-a.ts")).toHaveTextContent("same line counts");
+    expect(screen.getByTestId("compare-shared-count")).toHaveTextContent("1 shared · 0 identical · 1 different");
+    expect(screen.getAllByText("different")).toHaveLength(2);
+  });
+
+  it("calls files identical only when their content is", async () => {
+    mockSides(
+      [file("a.ts", "M", 1, 0, "aaa"), file("logo.png", "M", 0, 0, null)],
+      [file("a.ts", "M", 5, 2, "aaa"), file("logo.png", "M", 0, 0, null)],
+    );
+    render(<WorkspaceCompare {...PROPS} />);
+
+    expect(await screen.findByTestId("compare-delta-logo.png")).toHaveTextContent("not compared");
+    expect(screen.queryByTestId("compare-delta-a.ts")).not.toBeInTheDocument();
+    expect(screen.getByTestId("compare-shared-count")).toHaveTextContent(
+      "1 identical · 0 different · 1 not compared",
+    );
+    expect(screen.getAllByText("identical")).toHaveLength(2);
+  });
+
+  it("opens both sides' code from the keyboard and returns to the row on Escape", async () => {
+    mockSides(LEFT_FILES, RIGHT_FILES);
+    render(<WorkspaceCompare {...PROPS} />);
+
+    const { row, dialog } = await openRow("Left", "src/shared.ts");
+    expect(dialog).toHaveAccessibleDescription(/^Different:/);
+    const left = within(dialog).getByRole("region", { name: "Left · Left repo changes" });
+    const right = within(dialog).getByRole("region", { name: "Right · Right repo changes" });
+    expect(within(left).getAllByTestId("diff-line-unified")).toHaveLength(3);
+    expect(within(right).getAllByText(/^added/)).toHaveLength(3);
+    expect(left).toHaveFocus();
+
+    await userEvent.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    await waitFor(() => expect(row).toHaveFocus());
+    expect(PROPS.onClose).not.toHaveBeenCalled();
+  });
+
+  it("opens a file that only one side changed", async () => {
+    mockSides(LEFT_FILES, RIGHT_FILES);
+    render(<WorkspaceCompare {...PROPS} />);
+
+    const { dialog } = await openRow("Right", "src/right.ts");
+    expect(dialog).toHaveAccessibleDescription(/^Changed only in the right workspace\./);
+    expect(within(dialog).getByText("This workspace has no change to this file.")).toBeInTheDocument();
+    expect(within(dialog).getAllByTestId("diff-line-unified")).toHaveLength(2);
+  });
+
+  it("says so when a file has no text changes to show", async () => {
+    mockSides([file("logo.png", "M", 0, 0)], [file("logo.png", "M", 0, 0)]);
+    render(<WorkspaceCompare {...PROPS} />);
+
+    const { dialog } = await openRow("Left", "logo.png");
+    expect(dialog).toHaveAccessibleDescription(/^Not compared:/);
+    expect(within(dialog).getAllByText(/No text changes to show/)).toHaveLength(2);
+  });
+
+  it("compares nothing when a side failed to load", async () => {
+    mockReadGitDiff.mockImplementation((folder: string) =>
+      folder === "/repo-left" ? Promise.reject(new Error("boom")) : Promise.resolve(RIGHT_FILES),
+    );
+    render(<WorkspaceCompare {...PROPS} />);
+
+    const { dialog } = await openRow("Right", "src/shared.ts");
+    expect(dialog).toHaveAccessibleDescription(/^Nothing compared: the left diff could not load\./);
+    expect(within(dialog).getByText(/Couldn't load diff — boom/)).toBeInTheDocument();
+    expect(within(dialog).queryByText(/no change to this file/)).not.toBeInTheDocument();
+
+    await userEvent.keyboard("{Escape}{Escape}");
+    expect(screen.getByTestId("compare-summary")).toHaveTextContent("Nothing compared: the left diff could not load.");
+    expect(screen.getByTestId("compare-shared-count")).toHaveTextContent("Nothing compared");
+    expect(screen.queryByText("only right")).not.toBeInTheDocument();
+  });
+
+  it("reports a folder that is not a repository as an error, not as unchanged", async () => {
+    mockReadGitRepoInfo.mockImplementation((folder: string) => Promise.resolve({ isRepo: folder !== "/repo-left" }));
+    render(<WorkspaceCompare {...PROPS} />);
+
+    expect(await screen.findByText(/Couldn't load diff — Not a git repository/)).toBeInTheDocument();
+    expect(screen.getAllByText("No changes in this workspace.")).toHaveLength(1);
   });
 });
