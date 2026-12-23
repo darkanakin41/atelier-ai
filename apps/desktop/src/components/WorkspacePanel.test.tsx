@@ -980,6 +980,35 @@ describe("WorkspacePanel diff <-> file jump (issue 280)", () => {
       expect(screen.queryByPlaceholderText(/^summary$/i)).not.toBeInTheDocument();
     });
 
+    it("re-checks the index after Stage all from the 'unstaged' view, as it can undo the only staged change", async () => {
+      mockReadGitDiff.mockResolvedValue([{ path: "gone.rs", status: "A", hunks: [], staged: true, partlyStaged: true }]);
+      await openDiff();
+      mockReadGitDiff.mockResolvedValue([{ path: "gone.rs", status: "D", hunks: [], staged: false, partlyStaged: true }]);
+      fireEvent.click(screen.getByRole("button", { name: "Unstaged" }));
+      await flush();
+      expect(screen.getByPlaceholderText(/^summary$/i)).not.toBeDisabled();
+      mockReadGitDiff.mockResolvedValue([]);
+
+      fireEvent.click(screen.getByRole("button", { name: "Stage all" }));
+      await flush();
+
+      expect(mockReadGitDiff).toHaveBeenCalledWith("/home/user/project", "staged");
+      expect(screen.queryByPlaceholderText(/^summary$/i)).not.toBeInTheDocument();
+    });
+
+    it("unstages a partly staged file from the 'staged' view", async () => {
+      mockReadGitDiff.mockResolvedValue([{ path: "src/a.rs", status: "M", hunks: [], staged: true, partlyStaged: true }]);
+      await openDiff();
+      fireEvent.click(screen.getByRole("button", { name: "Staged" }));
+      await flush();
+
+      fireEvent.click(screen.getByRole("button", { name: "Unstage src/a.rs" }));
+      await flush();
+
+      expect(mockUnstageGitFile).toHaveBeenCalledWith("/home/user/project", "src/a.rs");
+      expect(mockStageGitFile).not.toHaveBeenCalled();
+    });
+
     it("shows a toast and does not refresh when a working-tree action fails", async () => {
       mockReadGitDiff.mockResolvedValue([{ path: "src/a.rs", status: "M", hunks: [], staged: false }]);
       mockDiscardGitFile.mockRejectedValue({ code: "git_error", message: "src/a.rs has no changes to discard" });

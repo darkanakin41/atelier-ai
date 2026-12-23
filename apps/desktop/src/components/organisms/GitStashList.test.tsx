@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import { renderWithTooltip } from "@/test/renderWithProviders";
 import userEvent from "@testing-library/user-event";
 
@@ -37,6 +37,21 @@ describe("GitStashList", () => {
     mockInvoke.mockResolvedValue([]);
     render(<GitStashList folder="/repo" />);
     await waitFor(() => expect(screen.getByText("Nothing here yet.")).toBeInTheDocument());
+  });
+
+  it("never shows a previous folder's stashes once their load settles late", async () => {
+    let settleOld: (stashes: unknown) => void = () => {};
+    mockInvoke.mockImplementation((_cmd: string, { folder }: { folder: string }) =>
+      folder === "/repo-a" ? new Promise((resolve) => (settleOld = resolve)) : Promise.resolve([{ index: 0, message: "On main: from b" }]),
+    );
+    const { rerender } = render(<GitStashList folder="/repo-a" />);
+    rerender(<GitStashList folder="/repo-b" />);
+    await waitFor(() => expect(screen.getByText("On main: from b")).toBeInTheDocument());
+
+    await act(async () => settleOld(STASHES));
+
+    expect(screen.getByText("On main: from b")).toBeInTheDocument();
+    expect(screen.queryByText("On main: wip work")).not.toBeInTheDocument();
   });
 
   it("creates a stash via create_git_stash, then refreshes the list", async () => {
