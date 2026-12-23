@@ -20,7 +20,7 @@ type Props = GitCheckout & {
 };
 
 export function GitBranchList({ workspaceId, onChanged, ...checkout }: Props) {
-  const { folder, remoteHost, repoPrefix } = checkout;
+  const { folder, remoteHost, repoPrefix, worktrees } = checkout;
   const [selected, setSelected] = useState<string | null>(null);
   const [checkingOut, setCheckingOut] = useState<string | null>(null);
 
@@ -48,13 +48,14 @@ export function GitBranchList({ workspaceId, onChanged, ...checkout }: Props) {
     if (branch.isCurrent || checkingOut) return;
     const repoRoot = repoRootOf(folder, repoPrefix);
     const worktreePath = deriveWorktreePath(repoRoot, branch.name);
+    const hasWorktree = worktrees.some((w) => w.branch === branch.name);
     const ok = await confirmIfAgentsWork({
       title: `Check out ${branch.name}?`,
       description: "Switching branches changes the files under them.",
       confirmLabel: "Check out anyway",
       // The worktree flow only knows local branches: it would start a remote one from HEAD.
       alternative:
-        branch.isRemote || !worktreePath
+        branch.isRemote || hasWorktree || !worktreePath
           ? undefined
           : { label: "Open in a worktree", onSelect: () => void openInWorktree(branch.name, repoRoot, worktreePath) },
     });

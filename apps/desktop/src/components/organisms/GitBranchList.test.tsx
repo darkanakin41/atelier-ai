@@ -20,6 +20,7 @@ vi.mock("@/store/workspaces", () => ({ useWorkspaces: { getState: () => mockWork
 vi.mock("@/store/projects", () => ({ useProjects: { getState: () => ({ projects: [], addFolder: mockAddFolder }) } }));
 
 import { GitBranchList } from "./GitBranchList";
+import type { GitWorktreeInfo } from "@/lib/gitRepoInfo";
 
 const BRANCHES = [
   { name: "main", isRemote: false, isCurrent: true },
@@ -128,14 +129,15 @@ describe("GitBranchList", () => {
     );
   });
 
-  it("does not trigger a checkout when clicking the current branch", async () => {
+  it("cannot select or check out the current branch", async () => {
     mockInvoke.mockResolvedValue(BRANCHES);
     render(<GitBranchList workspaceId="ws-1" repoPrefix="" worktrees={[]} folder="/repo" />);
     await waitFor(() => expect(screen.getByText(/main/)).toBeInTheDocument());
 
     await userEvent.click(screen.getByText(/main/));
 
-    expect(mockInvoke).not.toHaveBeenCalledWith("checkout_git_branch", expect.anything());
+    expect(screen.getByRole("button", { name: "* main" })).toBeDisabled();
+    expect(screen.queryByRole("button", { name: "Check out" })).not.toBeInTheDocument();
   });
 
   it("surfaces a rejected checkout as a toast error instead of failing silently", async () => {
@@ -184,9 +186,9 @@ describe("GitBranchList", () => {
       mockInvoke.mockImplementation((cmd: string) => Promise.resolve(cmd === "list_git_branches" ? BRANCHES : undefined));
     });
 
-    async function askToCheckOut(name: string) {
+    async function askToCheckOut(name: string, worktrees: GitWorktreeInfo[] = []) {
       const onChanged = vi.fn();
-      render(<GitBranchList workspaceId="ws-1" repoPrefix="web/" worktrees={[]} folder="/repo/web" onChanged={onChanged} />);
+      render(<GitBranchList workspaceId="ws-1" repoPrefix="web/" worktrees={worktrees} folder="/repo/web" onChanged={onChanged} />);
       await waitFor(() => expect(screen.getByText(name)).toBeInTheDocument());
       await checkOut(name);
       expect(await screen.findByRole("alertdialog")).toHaveTextContent("1 agent is working in this folder (api).");
@@ -218,6 +220,27 @@ describe("GitBranchList", () => {
       );
       expect(onChanged).toHaveBeenCalled();
       expect(mockInvoke).not.toHaveBeenCalledWith("checkout_git_branch", expect.anything());
+    });
+
+    it("shows why the worktree could not be created, and lets the user try again", async () => {
+      mockInvoke.mockImplementation((cmd: string) =>
+        cmd === "create_git_worktree"
+          ? Promise.reject({ code: "git_error", message: "'/repo-feature-x' already exists" })
+          : Promise.resolve(BRANCHES),
+      );
+      const onChanged = await askToCheckOut("feature-x");
+      await userEvent.click(screen.getByRole("button", { name: "Open in a worktree" }));
+
+      await waitFor(() => expect(mockToastError).toHaveBeenCalledWith("'/repo-feature-x' already exists"));
+      expect(mockWorkspacesState.open).not.toHaveBeenCalled();
+      expect(onChanged).toHaveBeenCalled();
+      expect(screen.getByRole("button", { name: "Check out" })).toBeEnabled();
+    });
+
+    it("still asks, but offers no worktree, for a branch that already has one", async () => {
+      await askToCheckOut("feature-x", [{ path: "/repo-feature-x", branch: "feature-x", isMain: false }]);
+      expect(screen.getByRole("button", { name: "Check out anyway" })).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Open in a worktree" })).not.toBeInTheDocument();
     });
 
     it("offers no worktree for a remote branch", async () => {
