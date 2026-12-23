@@ -1,4 +1,6 @@
 import { collectLeaves } from "@/lib/paneTree";
+import { sessionKindLabel } from "@/lib/sessionKindIcon";
+import { sessionLabel } from "@/lib/sessionLabel";
 import type { SessionStatus } from "@/lib/sessionStatus";
 import type { Session } from "@/lib/workspaceTypes";
 import type { SessionMruEntry } from "@/store/sessionMru";
@@ -10,6 +12,8 @@ export type CommandPaletteSession = {
   workspaceName: string;
   sessionKind: Session["kind"];
   sessionName?: string;
+  // Lets an unnamed session, shown as SHELL or #01, be found by what it is.
+  searchAlias?: string;
   // Undefined when the session has no pane (a workspace not opened yet, a
   // closed session): only its recorded MRU entry exists.
   status?: SessionStatus;
@@ -26,12 +30,13 @@ export function commandPaletteSessions(
 ): CommandPaletteSession[] {
   const focusedAt = new Map(mruEntries.map((entry) => [entry.sessionId, entry.timestamp]));
   const live = workspaces.flatMap((workspace) =>
-    collectLeaves(layouts[workspace.id]?.root ?? null).map(({ session }) => ({
+    collectLeaves(layouts[workspace.id]?.root ?? null).map(({ session }, index) => ({
       workspaceId: workspace.id,
       sessionId: session.sessionId,
       workspaceName: workspace.name,
       sessionKind: session.kind,
-      sessionName: session.name,
+      sessionName: sessionLabel(session, index),
+      searchAlias: session.name ? undefined : sessionKindLabel(session.kind),
       status: session.status,
       exitCode: session.exitCode,
       timestamp: focusedAt.get(session.sessionId),

@@ -1,6 +1,5 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
-import { useShallow } from "zustand/react/shallow";
 import {
   Search,
   Settings,
@@ -49,7 +48,7 @@ import { revealWorkspacePanelTab } from "@/lib/workspacePanelTab";
 import { sessionKindLabel } from "@/lib/sessionKindIcon";
 import { aggregateStatus, type SessionStatus } from "@/lib/sessionStatus";
 import { collectLeaves } from "@/lib/paneTree";
-import { liveSessionSignatures } from "@/lib/liveSessions";
+import { useLiveLayouts } from "@/lib/useLiveLayouts";
 import { commandPaletteSessions } from "@/lib/commandPaletteSessions";
 import { fetchNpmScripts, fetchRunConfig, type NpmScriptsData, type RunConfig } from "@/lib/npmScripts";
 import { buildScriptInvocation } from "@/lib/buildScriptInvocation";
@@ -203,9 +202,7 @@ export function CommandPaletteBody({
   onRunConfigLoaded,
 }: CommandPaletteBodyProps) {
   const workspaces = useWorkspaces((s) => s.workspaces);
-  // Instead of the raw layouts tree (#493): a session's liveCwd or shellReady
-  // must not re-render the whole palette.
-  const liveSignatures = useWorkspaces(useShallow((s) => liveSessionSignatures(s.layouts)));
+  const layouts = useLiveLayouts();
   const history = useWorkspaces((s) => s.history);
   const create = useWorkspaces((s) => s.create);
   const openWorkspace = useWorkspaces((s) => s.open);
@@ -324,22 +321,16 @@ export function CommandPaletteBody({
 
   const liveIds = new Set(workspaces.map((w) => w.id));
 
-  // liveSignatures is not read in these bodies: it re-runs them when a pane
-  // field they read changes, since `layouts` is read without subscribing to it.
   const sessions = useMemo(
-    () => commandPaletteSessions(workspaces, useWorkspaces.getState().layouts, mruEntries),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [workspaces, liveSignatures, mruEntries],
+    () => commandPaletteSessions(workspaces, layouts, mruEntries),
+    [workspaces, layouts, mruEntries],
   );
   const workspaceStatus = useMemo(
-    () => {
-      const { layouts } = useWorkspaces.getState();
-      return new Map(
+    () =>
+      new Map(
         workspaces.map((w) => [w.id, aggregateStatus(collectLeaves(layouts[w.id]?.root ?? null).map((l) => l.session))]),
-      );
-    },
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [workspaces, liveSignatures],
+      ),
+    [workspaces, layouts],
   );
 
   const nameMatchIndices = new Map<string, number[]>();
@@ -374,6 +365,7 @@ export function CommandPaletteBody({
           (e) => fuzzyMatch(e.name, effectiveQuery),
           (e) => fuzzyMatch(e.workspaceName, effectiveQuery),
           (e) => (e.status && statusPrefixMatch(e.status, effectiveQuery) ? { score: STATUS_MATCH_SCORE, indices: [] } : null),
+          (e) => (e.searchAlias ? fuzzyMatch(e.searchAlias, effectiveQuery) : null),
         ],
       )
     : [];
@@ -387,7 +379,7 @@ export function CommandPaletteBody({
   // workspace-name matcher), the row that wins the cross-group comparison is
   // guaranteed to be the row actually rendered at index 0.
   const mruRanked = mruScored
-    .map((s) => ({ ...s, rank: Math.max(s.matchScores[0] ?? -Infinity, s.matchScores[2] ?? -Infinity) }))
+    .map((s) => ({ ...s, rank: Math.max(...[0, 2, 3].map((i) => s.matchScores[i] ?? -Infinity)) }))
     .sort((a, b) => b.rank - a.rank || b.score - a.score || (b.item.timestamp ?? 0) - (a.item.timestamp ?? 0));
   const mruTopScore = mruRanked.length > 0 ? mruRanked[0].rank : -Infinity;
   const mruItems: Item[] = mruRanked
