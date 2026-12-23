@@ -35,6 +35,7 @@ pub mod rate_limits;
 pub mod rebase;
 pub mod remote_file;
 pub mod remote_process_tree;
+pub mod remote_watch;
 pub mod scrollback;
 pub mod session_stats;
 pub mod session_title;
