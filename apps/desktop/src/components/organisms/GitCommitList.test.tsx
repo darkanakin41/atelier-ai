@@ -14,8 +14,12 @@ vi.mock("@/lib/highlight", async () => {
   return { ...actual, getHljs: mockGetHljs };
 });
 
-const { mockInvoke } = vi.hoisted(() => ({ mockInvoke: vi.fn() }));
+const { mockInvoke, mockWorkspacesState } = vi.hoisted(() => ({
+  mockInvoke: vi.fn(),
+  mockWorkspacesState: { workspaces: [] as unknown[], layouts: {} as Record<string, unknown> },
+}));
 vi.mock("@tauri-apps/api/core", () => ({ invoke: mockInvoke }));
+vi.mock("@/store/workspaces", () => ({ useWorkspaces: { getState: () => mockWorkspacesState } }));
 
 import { GitCommitList } from "./GitCommitList";
 import { COMMIT_LOG_PAGE_SIZE } from "@/lib/gitCommits";
@@ -39,12 +43,14 @@ function mockInvokeByCommand(handlers: Record<string, unknown>) {
 
 beforeEach(() => {
   mockInvoke.mockReset();
+  mockWorkspacesState.workspaces = [];
+  mockWorkspacesState.layouts = {};
 });
 
 describe("GitCommitList", () => {
   it("renders each commit's short hash, author, and message", async () => {
     mockInvokeByCommand({ read_git_commit_log: COMMITS });
-    renderWithTooltip(<GitCommitList folder="/repo" />);
+    renderWithTooltip(<GitCommitList repoPrefix="" worktrees={[]} folder="/repo" />);
 
     await waitFor(() => expect(screen.getByText("fix the bug")).toBeInTheDocument());
     expect(screen.getByText("aaaaaaa")).toBeInTheDocument();
@@ -54,7 +60,7 @@ describe("GitCommitList", () => {
 
   it("renders a placeholder when there is no history", async () => {
     mockInvokeByCommand({ read_git_commit_log: [] });
-    renderWithTooltip(<GitCommitList folder="/repo" />);
+    renderWithTooltip(<GitCommitList repoPrefix="" worktrees={[]} folder="/repo" />);
     await waitFor(() => expect(screen.getByText("Nothing here yet.")).toBeInTheDocument());
   });
 
@@ -63,7 +69,7 @@ describe("GitCommitList", () => {
       if (cmd === "git_cherry_pick_state") return Promise.resolve({ inProgress: false, conflicted: false });
       return Promise.reject(new Error("ssh timed out"));
     });
-    renderWithTooltip(<GitCommitList folder="/repo" />);
+    renderWithTooltip(<GitCommitList repoPrefix="" worktrees={[]} folder="/repo" />);
     await waitFor(() => expect(screen.getByText(/Couldn't load/)).toBeInTheDocument());
     expect(screen.queryByText("Nothing here yet.")).not.toBeInTheDocument();
   });
@@ -78,7 +84,7 @@ describe("GitCommitList", () => {
       }
       return Promise.resolve([]);
     });
-    renderWithTooltip(<GitCommitList folder="/repo" />);
+    renderWithTooltip(<GitCommitList repoPrefix="" worktrees={[]} folder="/repo" />);
     await waitFor(() => expect(screen.getByText(/Couldn't load/)).toBeInTheDocument());
 
     await userEvent.click(screen.getByRole("button", { name: "Retry" }));
@@ -88,7 +94,7 @@ describe("GitCommitList", () => {
 
   it("passes the host through for a remote workspace", async () => {
     mockInvokeByCommand({ read_remote_git_commit_log: COMMITS });
-    renderWithTooltip(<GitCommitList folder="/repo" remoteHost="dev.example.com" />);
+    renderWithTooltip(<GitCommitList repoPrefix="" worktrees={[]} folder="/repo" remoteHost="dev.example.com" />);
     await waitFor(() =>
       expect(mockInvoke).toHaveBeenCalledWith("read_remote_git_commit_log", {
         folder: "/repo",
@@ -107,7 +113,7 @@ describe("GitCommitList", () => {
       message: `commit number ${i}`,
     }));
     mockInvokeByCommand({ read_git_commit_log: fullPage });
-    const { container } = renderWithTooltip(<GitCommitList folder="/repo" />);
+    const { container } = renderWithTooltip(<GitCommitList repoPrefix="" worktrees={[]} folder="/repo" />);
     await waitFor(() => expect(screen.getByText("commit number 0")).toBeInTheDocument());
     mockInvoke.mockClear();
     mockInvokeByCommand({ read_git_commit_log: [] });
@@ -129,7 +135,7 @@ describe("GitCommitList", () => {
 
   it("clicking a commit fetches and displays its diff via the shared diff-hunk renderer", async () => {
     mockInvokeByCommand({ read_git_commit_log: COMMITS, read_git_commit_diff: DIFF });
-    renderWithTooltip(<GitCommitList folder="/repo" />);
+    renderWithTooltip(<GitCommitList repoPrefix="" worktrees={[]} folder="/repo" />);
     await waitFor(() => expect(screen.getByText("fix the bug")).toBeInTheDocument());
 
     await userEvent.click(screen.getByText("fix the bug"));
@@ -146,7 +152,7 @@ describe("GitCommitList", () => {
 
   it("returns to the commit log when back is clicked", async () => {
     mockInvokeByCommand({ read_git_commit_log: COMMITS, read_git_commit_diff: DIFF });
-    renderWithTooltip(<GitCommitList folder="/repo" />);
+    renderWithTooltip(<GitCommitList repoPrefix="" worktrees={[]} folder="/repo" />);
     await waitFor(() => expect(screen.getByText("fix the bug")).toBeInTheDocument());
     await userEvent.click(screen.getByText("fix the bug"));
     await waitFor(() => expect(screen.getByText("src/a.rs")).toBeInTheDocument());
@@ -162,7 +168,7 @@ describe("GitCommitList", () => {
       if (cmd === "read_git_commit_diff") return Promise.reject(new Error("boom"));
       return Promise.resolve([]);
     });
-    renderWithTooltip(<GitCommitList folder="/repo" />);
+    renderWithTooltip(<GitCommitList repoPrefix="" worktrees={[]} folder="/repo" />);
     await waitFor(() => expect(screen.getByText("fix the bug")).toBeInTheDocument());
 
     await userEvent.click(screen.getByText("fix the bug"));
@@ -183,7 +189,7 @@ describe("GitCommitList", () => {
       if (cmd === "read_git_commit_diff" && args?.hash === COMMITS[1].hash) return Promise.resolve(secondDiff);
       return Promise.resolve([]);
     });
-    renderWithTooltip(<GitCommitList folder="/repo" />);
+    renderWithTooltip(<GitCommitList repoPrefix="" worktrees={[]} folder="/repo" />);
     await waitFor(() => expect(screen.getByText("fix the bug")).toBeInTheDocument());
 
     // Select the first commit (its diff fetch is left pending), back out to
@@ -214,8 +220,8 @@ describe("GitCommitList", () => {
       if (args?.folder === "/repo-a") return oldPage;
       return Promise.resolve(newFolderCommits);
     });
-    const { rerender } = renderWithTooltip(<GitCommitList folder="/repo-a" />);
-    rerender(<GitCommitList folder="/repo-b" />);
+    const { rerender } = renderWithTooltip(<GitCommitList repoPrefix="" worktrees={[]} folder="/repo-a" />);
+    rerender(<GitCommitList repoPrefix="" worktrees={[]} folder="/repo-b" />);
     await waitFor(() => expect(screen.getByText("new repo commit")).toBeInTheDocument());
 
     resolveOldPage(COMMITS);
@@ -233,7 +239,7 @@ describe("GitCommitList", () => {
       if (cmd === "cherry_pick_git_commit") return Promise.resolve({ inProgress: false, conflicted: false });
       return Promise.resolve([]);
     });
-    renderWithTooltip(<GitCommitList folder="/repo" onChanged={onChanged} />);
+    renderWithTooltip(<GitCommitList repoPrefix="" worktrees={[]} folder="/repo" onChanged={onChanged} />);
     await waitFor(() => expect(screen.getByText("fix the bug")).toBeInTheDocument());
 
     await userEvent.click(screen.getAllByRole("button", { name: /Cherry-pick/ })[0]);
@@ -244,6 +250,29 @@ describe("GitCommitList", () => {
     await waitFor(() => expect(onChanged).toHaveBeenCalled());
   });
 
+  it("asks before cherry-picking under a working agent, and only picks once confirmed", async () => {
+    mockWorkspacesState.workspaces = [{ id: "ws-2", name: "api", folder: "/repo/api" }];
+    mockWorkspacesState.layouts = { "ws-2": { root: { type: "leaf", session: { kind: "agent", status: "working" } } } };
+    mockInvokeByCommand({
+      read_git_commit_log: COMMITS,
+      git_cherry_pick_state: { inProgress: false, conflicted: false },
+      cherry_pick_git_commit: { inProgress: false, conflicted: false },
+    });
+    renderWithTooltip(<GitCommitList repoPrefix="" worktrees={[]} folder="/repo" />);
+    await waitFor(() => expect(screen.getByText("fix the bug")).toBeInTheDocument());
+
+    await userEvent.click(screen.getAllByRole("button", { name: "Cherry-pick" })[0]);
+    expect(await screen.findByRole("alertdialog")).toHaveTextContent("1 agent is working in this folder (api).");
+    await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(mockInvoke).not.toHaveBeenCalledWith("cherry_pick_git_commit", expect.anything());
+
+    await userEvent.click(screen.getAllByRole("button", { name: "Cherry-pick" })[0]);
+    await userEvent.click(await screen.findByRole("button", { name: "Cherry-pick anyway" }));
+    await waitFor(() =>
+      expect(mockInvoke).toHaveBeenCalledWith("cherry_pick_git_commit", { folder: "/repo", commitId: COMMITS[0].hash }),
+    );
+  });
+
   it("passes the host through when cherry-picking in a remote workspace", async () => {
     mockInvoke.mockImplementation((cmd: string) => {
       if (cmd === "read_remote_git_commit_log") return Promise.resolve(COMMITS);
@@ -251,7 +280,7 @@ describe("GitCommitList", () => {
       if (cmd === "cherry_pick_remote_git_commit") return Promise.resolve({ inProgress: false, conflicted: false });
       return Promise.resolve([]);
     });
-    renderWithTooltip(<GitCommitList folder="/repo" remoteHost="dev.example.com" />);
+    renderWithTooltip(<GitCommitList repoPrefix="" worktrees={[]} folder="/repo" remoteHost="dev.example.com" />);
     await waitFor(() => expect(screen.getByText("fix the bug")).toBeInTheDocument());
 
     await userEvent.click(screen.getAllByRole("button", { name: /Cherry-pick/ })[0]);
@@ -277,7 +306,7 @@ describe("GitCommitList", () => {
       }
       return Promise.resolve([]);
     });
-    renderWithTooltip(<GitCommitList folder="/repo" />);
+    renderWithTooltip(<GitCommitList repoPrefix="" worktrees={[]} folder="/repo" />);
     await waitFor(() => expect(screen.getByText("fix the bug")).toBeInTheDocument());
 
     await userEvent.click(screen.getAllByRole("button", { name: /Cherry-pick/ })[0]);
@@ -294,7 +323,7 @@ describe("GitCommitList", () => {
       if (cmd === "abort_git_cherry_pick") return Promise.resolve(undefined);
       return Promise.resolve([]);
     });
-    renderWithTooltip(<GitCommitList folder="/repo" onChanged={onChanged} />);
+    renderWithTooltip(<GitCommitList repoPrefix="" worktrees={[]} folder="/repo" onChanged={onChanged} />);
 
     await waitFor(() => expect(screen.getByText("Cherry-pick in progress.")).toBeInTheDocument());
 
@@ -316,7 +345,7 @@ describe("GitCommitList", () => {
       if (cmd === "cherry_pick_git_commit") return Promise.resolve({ inProgress: false, conflicted: false });
       return Promise.resolve([]);
     });
-    renderWithTooltip(<GitCommitList folder="/repo" />);
+    renderWithTooltip(<GitCommitList repoPrefix="" worktrees={[]} folder="/repo" />);
     await waitFor(() => expect(screen.getByText("fix the bug")).toBeInTheDocument());
 
     await userEvent.click(screen.getAllByRole("button", { name: /Cherry-pick/ })[0]);
@@ -336,7 +365,7 @@ describe("GitCommitList", () => {
       if (cmd === "abort_remote_git_cherry_pick") return Promise.resolve(undefined);
       return Promise.resolve([]);
     });
-    renderWithTooltip(<GitCommitList folder="/repo" remoteHost="dev.example.com" />);
+    renderWithTooltip(<GitCommitList repoPrefix="" worktrees={[]} folder="/repo" remoteHost="dev.example.com" />);
     await waitFor(() => expect(screen.getByText("fix the bug")).toBeInTheDocument());
 
     await userEvent.click(screen.getAllByRole("button", { name: /Cherry-pick/ })[0]);
@@ -359,7 +388,7 @@ describe("GitCommitList", () => {
       if (cmd === "continue_git_cherry_pick") return Promise.resolve({ inProgress: false, conflicted: false });
       return Promise.resolve([]);
     });
-    renderWithTooltip(<GitCommitList folder="/repo" onChanged={onChanged} />);
+    renderWithTooltip(<GitCommitList repoPrefix="" worktrees={[]} folder="/repo" onChanged={onChanged} />);
 
     await waitFor(() => expect(screen.getByText("Cherry-pick in progress.")).toBeInTheDocument());
 
@@ -376,7 +405,7 @@ describe("GitCommitList", () => {
       if (cmd === "git_cherry_pick_state") return Promise.reject(new Error("ssh timed out"));
       return Promise.resolve([]);
     });
-    renderWithTooltip(<GitCommitList folder="/repo" />);
+    renderWithTooltip(<GitCommitList repoPrefix="" worktrees={[]} folder="/repo" />);
 
     await waitFor(() => expect(screen.getByText("Couldn’t determine cherry-pick state.")).toBeInTheDocument());
     expect(screen.queryByText("fix the bug")).not.toBeInTheDocument();

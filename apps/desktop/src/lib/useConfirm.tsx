@@ -18,6 +18,8 @@ export type ConfirmOptions = {
   confirmLabel?: string;
   cancelLabel?: string;
   destructive?: boolean;
+  /** A third way out: runs `onSelect`, and the confirmation itself counts as cancelled. */
+  alternative?: { label: string; onSelect: () => void };
 };
 
 type UseConfirmReturn = {
@@ -54,6 +56,11 @@ export function useConfirm(paneShown = true): UseConfirmReturn {
     setOpen(false);
   }
 
+  function handleAlternative() {
+    handleCancel();
+    options.alternative?.onSelect();
+  }
+
   // Radix returns focus only to an AlertDialogTrigger, which these dialogs do
   // not have. Reading relatedTarget on every focus-in, not only the first, also
   // covers a dialog opened from a menu: the closing menu gives focus back to its
@@ -85,6 +92,11 @@ export function useConfirm(paneShown = true): UseConfirmReturn {
         </AlertDialogHeader>
         <AlertDialogFooter>
           <AlertDialogCancel>{options.cancelLabel ?? "Cancel"}</AlertDialogCancel>
+          {options.alternative && (
+            <AlertDialogAction className={buttonVariants({ variant: "outline" })} onClick={handleAlternative}>
+              {options.alternative.label}
+            </AlertDialogAction>
+          )}
           <AlertDialogAction
             className={options.destructive ? buttonVariants({ variant: "destructive" }) : undefined}
             onClick={handleConfirm}
