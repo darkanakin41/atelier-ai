@@ -11,13 +11,11 @@ import { buildDiffRows, type DiffRow } from "@/lib/diffRows";
 import { LineNumberGutter } from "@/components/atoms/LineNumberGutter";
 import { IconButton } from "@/components/atoms/IconButton";
 
-export type ReviewComment = { id: string; path: string; line: number; text: string };
-
 type Props = {
   hunks: DiffHunk[];
   layout: "unified" | "split";
   path?: string;
-  comments?: ReviewComment[];
+  comments?: { line: number }[];
   onCommentRequest?: (line: number) => void;
   selectedHunks?: Set<number>;
   onToggleHunk?: (index: number) => void;

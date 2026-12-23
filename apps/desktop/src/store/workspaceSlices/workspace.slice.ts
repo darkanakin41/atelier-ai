@@ -3,6 +3,7 @@ import { omitKey } from "@/lib/omitKey";
 import { parseError } from "@/lib/error";
 import { getPersisted } from "@/lib/lazyStorePersist";
 import { addAndPersist } from "@/lib/addAndPersist";
+import { useDiffReviews } from "../diffReviews";
 import { useRecentFiles } from "../recentFiles";
 import { useSettings } from "../settings";
 import { collectLeaves, findLeaf, replaceSession } from "@/lib/paneTree";
@@ -198,6 +199,7 @@ export function createWorkspaceSlice(
       // otherwise sit in recentFiles (and its persisted store) for the rest of
       // the app's lifetime, re-copied on every add() for any other live workspace.
       useRecentFiles.getState().clear(id);
+      useDiffReviews.getState().clear(id);
       void useSettings.getState().clearWorkspaceLayout(id);
       // A removed workspace may not be the active one — App.tsx only mounts
       // the active workspace's pane tree, so no Terminal is mounted for any

@@ -605,6 +605,7 @@ export function WorkspacePanel({
         className={cn("flex min-h-0 flex-1 flex-col overflow-hidden", activeTab !== "diff" && "hidden")}
       >
         <DiffPanel
+          workspaceId={workspaceId}
           files={diffSection.data}
           status={diffSection.status}
           error={diffSection.error}

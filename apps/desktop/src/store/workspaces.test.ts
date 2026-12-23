@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { renderHook, act } from "@testing-library/react";
 import { collectLeaves, findLeaf, makeLeaf } from "@/lib/paneTree";
 import { ptyIdFor, type PaneNode, type LeafNode, type SplitNode, type Session, type SessionAttention } from "@/lib/workspaceTypes";
+import { useDiffReviews } from "./diffReviews";
 import { useRecentFiles } from "./recentFiles";
 import { useSettings } from "./settings";
 import * as backgroundShellDetector from "@/lib/backgroundShellDetector";
@@ -1693,6 +1694,14 @@ describe("tree layout actions", () => {
 
       await useWorkspaces.getState().remove(id);
       expect(Object.prototype.hasOwnProperty.call(useRecentFiles.getState().files, id)).toBe(false);
+    });
+
+    it("removing a workspace clears its diff reviews", async () => {
+      const id = seedActiveWorkspace();
+      useDiffReviews.getState().update(id, "/project:", () => ({ notes: "Check this." }));
+
+      await useWorkspaces.getState().remove(id);
+      expect(useDiffReviews.getState().reviews).not.toHaveProperty(id);
     });
 
     it("open seeds the tracker from a terminal-kind active session", () => {
