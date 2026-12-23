@@ -50,9 +50,10 @@ pub async fn read_git_commit_diff(folder: String, hash: String) -> Result<Vec<Fi
 
 // What `parse_git_diff_text` expects, whatever the host's git config says.
 const DIFF_TEXT_ARGS: &str =
-    "--no-color --no-ext-diff --no-textconv --submodule=short --src-prefix=a/ --dst-prefix=b/ -U3";
+    "--no-color --no-ext-diff --no-textconv --submodule=short --src-prefix=a/ --dst-prefix=b/ -M -U3";
 // Settings with no option, or only one that git before 2.28 rejects.
-const DIFF_CONFIG: &str = "-c diff.relative=false -c diff.suppressBlankEmpty=false";
+const DIFF_CONFIG: &str = "-c diff.relative=false -c diff.suppressBlankEmpty=false \
+     -c log.diffMerges=separate -c log.showRoot=true";
 
 // `-m --first-parent` matches the local git2 path's `commit.parent(0)`: without
 // it, plain `git show` prints no diff at all for a merge commit, so a merge
@@ -1760,8 +1761,13 @@ rename to new_name.txt
         let commit = ["-c", "user.name=T", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", "c"];
         run_git(&sub, &commit);
         run_git(&dir, &["-c", "advice.addEmbeddedRepo=false", "add", "app/sub"]);
-        commit_test_files(&dir, &[("app/f.txt", "one\n\nthree\n"), ("app/doc.bin", "a\n"), ("app/gone.txt", "g\n"), (".gitattributes", "*.bin diff=conv\n")]);
+        commit_test_files(&dir, &[("app/f.txt", "one\n\nthree\n"), ("app/doc.bin", "a\n"), ("app/gone.txt", "g\n"), ("app/old.txt", "a\nb\nc\nd\n"), (".gitattributes", "*.bin diff=conv\n")]);
+        run_git(&dir, &["checkout", "-q", "-b", "side"]);
+        commit_test_files(&dir, &[("app/side.txt", "side\n")]);
+        run_git(&dir, &["checkout", "-q", "-"]);
+        run_git(&dir, &["-c", "user.name=T", "-c", "user.email=t@example.com", "merge", "-q", "--no-ff", "-m", "m", "side"]);
         run_git(&sub, &commit);
+        run_git(&dir, &["mv", "app/old.txt", "app/moved.txt"]);
         std::fs::write(dir.join("app/f.txt"), "one\n\n3\n").unwrap();
         std::fs::write(dir.join("app/doc.bin"), "b\n").unwrap();
         run_git(&dir, &["rm", "-q", "--cached", "app/gone.txt"]);
@@ -1770,12 +1776,15 @@ rename to new_name.txt
         let app = dir.join("app");
         let read = || {
             let status = read_as_remote(&app, &build_remote_diff_and_status_command(app.to_str().unwrap(), "all")).unwrap();
-            let commit = read_as_remote(&app, &build_remote_commit_diff_command(app.to_str().unwrap(), "HEAD")).unwrap();
-            (build_remote_file_diffs(&status, vec![], "all"), parse_git_diff_text(&commit))
+            let commits = ["HEAD", "HEAD^", "HEAD^{/^init}"].map(|commit| {
+                parse_git_diff_text(&read_as_remote(&app, &build_remote_commit_diff_command(app.to_str().unwrap(), commit)).unwrap())
+            });
+            (build_remote_file_diffs(&status, vec![], "all"), commits)
         };
         let expected = read();
         let paths: Vec<_> = expected.0.iter().map(|f| f.path.as_str()).collect();
-        assert_eq!(paths, ["app/doc.bin", "app/f.txt", "app/gone.txt", "app/sub"]);
+        assert_eq!(paths, ["app/doc.bin", "app/f.txt", "app/gone.txt", "app/moved.txt", "app/sub"]);
+        assert!(expected.1.iter().all(|files| !files.is_empty()));
         assert_eq!(content_id_of(&expected.0, "app/gone.txt"), None);
         let configs = [
             ("diff.external", "true"),
@@ -1785,6 +1794,10 @@ rename to new_name.txt
             ("diff.submodule", "diff"),
             ("diff.relative", "true"),
             ("diff.suppressBlankEmpty", "true"),
+            ("diff.renames", "false"),
+            ("log.diffMerges", "off"),
+            ("log.diffMerges", "cc"),
+            ("log.showRoot", "false"),
         ];
         for (key, value) in configs {
             run_git(&dir, &["config", key, value]);
