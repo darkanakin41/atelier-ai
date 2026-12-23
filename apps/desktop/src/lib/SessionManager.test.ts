@@ -14,6 +14,7 @@ const { mockListen } = vi.hoisted(() => ({ mockListen: vi.fn() }));
 vi.mock("@tauri-apps/api/event", () => ({ listen: mockListen }));
 
 const { default: transport } = await import("./SessionManager");
+const { ACK_EVERY_BYTES } = await import("./outputAck");
 
 describe("TauriPtyTransport", () => {
   beforeEach(() => {
@@ -91,6 +92,32 @@ describe("TauriPtyTransport", () => {
       channel.onmessage(new Uint8Array([0xe2, 0x9d, 0xaf]).buffer);
       expect(handler).toHaveBeenCalledTimes(1);
       expect(Array.from(handler.mock.calls[0][0] as Uint8Array)).toEqual([0xe2, 0x9d, 0xaf]);
+    });
+  });
+
+  describe("acknowledging output", () => {
+    it("names the channel it counts, and counts from zero on each one", async () => {
+      mockInvoke.mockResolvedValue(3);
+      const parse = (_bytes: Uint8Array, onParsed: () => void) => onParsed();
+      await transport.attach("s1", parse);
+      await transport.attach("s1", parse);
+      const channels = mockInvoke.mock.calls.map(([, payload]) => payload.onData);
+      for (const channel of channels) {
+        channel.onmessage(new ArrayBuffer(ACK_EVERY_BYTES));
+        const totals = { received: ACK_EVERY_BYTES, parsed: ACK_EVERY_BYTES };
+        expect(mockInvoke).toHaveBeenLastCalledWith("pty_ack", { id: "s1", channelId: channel.id, ...totals });
+      }
+    });
+
+    it("answers an empty message without passing it on", async () => {
+      mockInvoke.mockResolvedValue(3);
+      const handler = vi.fn();
+      await transport.attach("s1", handler);
+      const channel = mockInvoke.mock.calls[0][1].onData;
+      channel.onmessage(new Uint8Array([1, 2]).buffer);
+      channel.onmessage(new ArrayBuffer(0));
+      expect(handler).toHaveBeenCalledTimes(1);
+      expect(mockInvoke).toHaveBeenLastCalledWith("pty_ack", { id: "s1", channelId: channel.id, received: 2, parsed: 0 });
     });
   });
 

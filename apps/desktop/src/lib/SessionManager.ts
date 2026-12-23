@@ -1,5 +1,6 @@
 import { invoke, Channel } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import { createOutputAck } from "./outputAck";
 
 export type SessionStartParams = {
   id: string;
@@ -13,9 +14,12 @@ export type SessionStartParams = {
   scrollbackId?: string;
 };
 
+/** `onParsed` must be called once the bytes are parsed: Rust stops reading the session while too much is not. */
+export type OutputHandler = (bytes: Uint8Array, onParsed: () => void) => void;
+
 export interface PtyTransport {
   /** Start a session; raw output bytes are delivered to `onData` over a per-session channel. */
-  start(params: SessionStartParams, onData: (bytes: Uint8Array) => void): Promise<void>;
+  start(params: SessionStartParams, onData: OutputHandler): Promise<void>;
   /**
    * Attach a fresh channel to an already-running session, without spawning a
    * new child. Resolves the absolute scrollback offset published at the moment
@@ -23,7 +27,7 @@ export interface PtyTransport {
    * anything the channel delivers as live. Resolves `null` if no live session
    * for `id` exists (the caller should fall back to `start`).
    */
-  attach(id: string, onData: (bytes: Uint8Array) => void): Promise<number | null>;
+  attach(id: string, onData: OutputHandler): Promise<number | null>;
   /** Stop delivering this session's output. The session goes on, and its output is still persisted. */
   detach(id: string): void;
   write(id: string, data: string): void;
@@ -80,18 +84,25 @@ const subscribeReady = createFanoutSubscriber<PtyReadyPayload>("pty-ready");
 class TauriPtyTransport implements PtyTransport {
   private readonly channelIds = new Map<string, number>();
 
-  private openChannel(id: string, onData: (bytes: Uint8Array) => void): Channel<ArrayBuffer> {
+  private openChannel(id: string, onData: OutputHandler): Channel<ArrayBuffer> {
     const channel = new Channel<ArrayBuffer>();
-    channel.onmessage = (message) => onData(new Uint8Array(message));
+    const ack = createOutputAck((received, parsed) => {
+      invoke("pty_ack", { id, channelId: channel.id, received, parsed }).catch(() => {});
+    });
+    channel.onmessage = (message) => {
+      const bytes = new Uint8Array(message);
+      ack.onReceived(bytes.length);
+      if (bytes.length > 0) onData(bytes, () => ack.onParsed(bytes.length));
+    };
     this.channelIds.set(id, channel.id);
     return channel;
   }
 
-  async start(params: SessionStartParams, onData: (bytes: Uint8Array) => void): Promise<void> {
+  async start(params: SessionStartParams, onData: OutputHandler): Promise<void> {
     await invoke("pty_start", { args: params, onData: this.openChannel(params.id, onData) });
   }
 
-  async attach(id: string, onData: (bytes: Uint8Array) => void): Promise<number | null> {
+  async attach(id: string, onData: OutputHandler): Promise<number | null> {
     return invoke<number | null>("pty_attach", { id, onData: this.openChannel(id, onData) });
   }
 
