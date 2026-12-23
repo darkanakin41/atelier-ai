@@ -2,13 +2,15 @@ import { useRef } from "react";
 import type { LucideIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Chip } from "@/components/atoms/Chip";
+import { UnknownCountChip } from "@/components/atoms/UnknownCountChip";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 
 export type PaneTab = {
   id: string;
   label: string;
   icon: LucideIcon;
-  badge?: number;
+  /** `"unknown"` when the count could not be read. */
+  badge?: number | "unknown";
 };
 
 export const TAB_RAIL_COLLAPSE_WIDTH = 340;
@@ -68,7 +70,12 @@ export function PaneTabRail({ tabs, activeTab, onSelect, collapsed }: Props) {
       {tabs.map((tab) => {
         const active = tab.id === activeTab;
         const Icon = tab.icon;
-        const collapsedLabel = tab.badge ? `${tab.label}, ${tab.badge} changed` : tab.label;
+        const unknown = tab.badge === "unknown";
+        const collapsedLabel = unknown
+          ? `${tab.label}, couldn't read changes`
+          : tab.badge
+            ? `${tab.label}, ${tab.badge} changed`
+            : tab.label;
         const button = (
           <button
             key={tab.id}
@@ -96,7 +103,8 @@ export function PaneTabRail({ tabs, activeTab, onSelect, collapsed }: Props) {
               style={active ? { color: "var(--primary)" } : undefined}
             />
             {!collapsed && <span className="truncate">{tab.label}</span>}
-            {!!tab.badge && (
+            {unknown && <UnknownCountChip label="Couldn't read changes" />}
+            {!!tab.badge && !unknown && (
               <Chip
                 data-testid="pane-tab-badge"
                 tone="neutral"

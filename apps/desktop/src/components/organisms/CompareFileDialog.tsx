@@ -1,6 +1,7 @@
 import { ConsoleCard } from "@/components/atoms/ConsoleCard";
 import { ConsoleCardHeader } from "@/components/atoms/ConsoleCardHeader";
 import { DiffStatCounts } from "@/components/atoms/DiffStatCounts";
+import { AsyncStatusIndicator } from "@/components/molecules/AsyncStatusIndicator";
 import { CompareSideStatus } from "@/components/molecules/CompareSideStatus";
 import { DiffHunkList } from "@/components/molecules/DiffHunkList";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -47,7 +48,9 @@ export function CompareFileDialog({ path, verdict, sides, onClose, onRestoreFocu
                   {file && <DiffStatCounts {...computeDiffStat(file)} />}
                 </ConsoleCardHeader>
                 <CompareSideStatus hasWorkspace={side.hasWorkspace} diff={side.diff} onRetry={side.onRetry}>
-                  {!file ? (
+                  {!file && side.diff.files.untrackedError ? (
+                    <AsyncStatusIndicator status="error" error={side.diff.files.untrackedError} subject="untracked files" onRetry={side.onRetry} />
+                  ) : !file ? (
                     <p className="px-3 py-2 font-mono text-xs text-subtle-foreground">This workspace has no change to this file.</p>
                   ) : file.hunks.length === 0 ? (
                     <p className="px-3 py-2 font-mono text-xs text-subtle-foreground">

@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen, waitFor, within } from "@testing-library/react";
+import { renderWithTooltip } from "@/test/renderWithProviders";
 import userEvent from "@testing-library/user-event";
 
 const { mockInvoke, mockToastError } = vi.hoisted(() => ({
@@ -260,5 +261,27 @@ describe("GitStashList", () => {
     await userEvent.click(within(dialog).getByRole("button", { name: "Drop" }));
 
     await waitFor(() => expect(mockToastError).toHaveBeenCalledWith("unable to drop stash"));
+  });
+
+  it("shows an error with a retry, not the empty placeholder, when the list can't be read", async () => {
+    mockInvoke.mockRejectedValueOnce(new Error("host gone")).mockResolvedValue(STASHES);
+    renderWithTooltip(<GitStashList folder="/repo" />);
+    await waitFor(() => expect(screen.getByText("Couldn't load — host gone")).toBeInTheDocument());
+    expect(screen.queryByText("Nothing here yet.")).not.toBeInTheDocument();
+    expect(mockToastError).not.toHaveBeenCalled();
+
+    await userEvent.click(screen.getByRole("button", { name: "Retry" }));
+    await waitFor(() => expect(screen.getByText("On main: wip work")).toBeInTheDocument());
+  });
+
+  it("replaces the list with the error when the refresh after an apply fails", async () => {
+    mockInvoke.mockResolvedValueOnce(STASHES).mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error("host gone"));
+    renderWithTooltip(<GitStashList folder="/repo" />);
+    await waitFor(() => expect(screen.getByText("On main: wip work")).toBeInTheDocument());
+
+    await userEvent.click(screen.getAllByRole("button", { name: "Apply" })[0]);
+
+    await waitFor(() => expect(screen.getByText("Couldn't load — host gone")).toBeInTheDocument());
+    expect(screen.queryByText("On main: wip work")).not.toBeInTheDocument();
   });
 });

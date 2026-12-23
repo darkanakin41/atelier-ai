@@ -1,4 +1,4 @@
-use crate::commands::git_backend::{run_backend, GitBackend, LocalGit, RemoteGit};
+use crate::commands::git_backend::{read_remote_git, run_backend, GitBackend, LocalGit, RemoteGit};
 use crate::commands::git_status::is_repo_not_found;
 use crate::commands::ssh::{check_ssh_output, remote_path_arg, shell_quote, ssh_exec};
 use crate::AppError;
@@ -81,8 +81,8 @@ fn build_remote_branches_command(folder: &str) -> String {
     // parse_for_each_ref's NUL split sees one record per branch rather than
     // the newline-joined blob for-each-ref would otherwise print.
     format!(
-        "git -C {f} for-each-ref --format='local%09%(refname:short)%00' refs/heads/ 2>/dev/null; \
-         git -C {f} for-each-ref --format='remote%09%(refname:short)%00' refs/remotes/ 2>/dev/null; \
+        "git -C {f} for-each-ref --format='local%09%(refname:short)%00' refs/heads/ && \
+         git -C {f} for-each-ref --format='remote%09%(refname:short)%00' refs/remotes/ && \
          printf '\\nCURRENT=%s\\n' \"$(git -C {f} branch --show-current 2>/dev/null)\""
     )
 }
@@ -105,11 +105,7 @@ fn parse_remote_git_branches(text: &str) -> Vec<GitBranchInfo> {
 }
 
 pub(crate) fn list_remote_git_branches_inner(host: &str, folder: &str) -> Result<Vec<GitBranchInfo>, AppError> {
-    let output = ssh_exec(host, &build_remote_branches_command(folder))
-        .output()
-        .map_err(AppError::io)?;
-    check_ssh_output(&output).map_err(AppError::ssh)?;
-    Ok(parse_remote_git_branches(&String::from_utf8_lossy(&output.stdout)))
+    Ok(parse_remote_git_branches(&read_remote_git(host, folder, &build_remote_branches_command(folder))?))
 }
 
 #[tauri::command]
@@ -541,5 +537,16 @@ mod tests {
     fn checkout_remote_git_branch_inner_returns_err_for_unreachable_host() {
         let result = checkout_remote_git_branch_inner("nonexistent-host-for-test", "/tmp", "main");
         assert!(result.is_err());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn remote_branch_listing_fails_when_the_first_of_its_reads_does() {
+        use crate::commands::git_test_support::{diff_test_repo, read_as_remote};
+        let dir = diff_test_repo("remote-branches");
+        let command = build_remote_branches_command(dir.to_str().unwrap());
+        assert_eq!(parse_remote_git_branches(&read_as_remote(&dir, &command).unwrap()).len(), 1);
+        assert!(read_as_remote(&dir, &command.replacen("refname:short", "nonsense", 1)).is_err());
+        std::fs::remove_dir_all(&dir).ok();
     }
 }

@@ -290,4 +290,32 @@ describe("WorkspaceCompare", () => {
     expect(await screen.findByText(/Couldn't load diff — Not a git repository/)).toBeInTheDocument();
     expect(screen.getAllByText("No changes in this workspace.")).toHaveLength(1);
   });
+
+  it("says that a side's untracked files are missing instead of calling it unchanged", async () => {
+    mockReadGitDiff.mockImplementation((folder: string) =>
+      Promise.resolve(folder === "/repo-left" ? Object.assign([], { untrackedError: "bash: not found" }) : RIGHT_FILES),
+    );
+    render(<WorkspaceCompare {...PROPS} />);
+
+    expect(await screen.findByText("Couldn't load untracked files — bash: not found")).toBeInTheDocument();
+    expect(await screen.findByText("src/right.ts")).toBeInTheDocument();
+    expect(screen.queryByText("No changes in this workspace.")).not.toBeInTheDocument();
+    expect(screen.queryByText("only right")).not.toBeInTheDocument();
+    expect(screen.getByText(/some untracked files could not be read/)).toBeInTheDocument();
+
+    const { dialog } = await openRow("Right", "src/right.ts");
+    expect(dialog).toHaveAccessibleDescription(/^Not compared:/);
+    expect(within(dialog).getByText("Couldn't load untracked files — bash: not found")).toBeInTheDocument();
+    expect(within(dialog).queryByText(/no change to this file/)).not.toBeInTheDocument();
+  });
+
+  it("reports a remote folder that is not a repository as an error too", async () => {
+    mockReadRemoteGitDiff.mockResolvedValue([]);
+    mockReadGitRepoInfo.mockImplementation((_folder: string, host?: string) => Promise.resolve({ isRepo: !host }));
+    mockStore.workspaces[1] = workspace("w2", "Right repo", "/repo-right", "devbox");
+    mockReadGitDiff.mockResolvedValue(LEFT_FILES);
+    render(<WorkspaceCompare {...PROPS} />);
+
+    expect(await screen.findByText(/Couldn't load diff — Not a git repository/)).toBeInTheDocument();
+  });
 });

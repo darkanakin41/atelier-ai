@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { CheckCheck, ClipboardCheck, ClipboardCopy, GitCompare, ListMinus, ListPlus, ListX, Maximize2, MessageSquare, Minimize2, RefreshCw, Send, Trash2, X } from "lucide-react";
 import { toast } from "sonner";
-import { computeDiffStat, STAGE_ACTION_LABEL, STAGE_STATE_LABEL, stageActionOf, stageStateOf, type DiffScope, type FileDiff } from "@/lib/gitDiff";
+import { computeDiffStat, STAGE_ACTION_LABEL, STAGE_STATE_LABEL, stageActionOf, stageStateOf, type DiffScope, type FileDiff, type GitDiff } from "@/lib/gitDiff";
 import {
   anchorAt,
   EMPTY_REVIEW,
@@ -50,7 +50,7 @@ type Props = {
   // format orphans them. It also remounts the commit box, so a message typed for
   // one repo cannot be committed in another.
   rootKey: string;
-  files: FileDiff[] | null;
+  files: GitDiff | null;
   status: SectionState<FileDiff[]>["status"];
   error: string | null;
   scope: DiffScope;
@@ -562,6 +562,9 @@ export function DiffPanel({ workspaceId, rootKey, files, status, error, scope, o
           ))}
         </ul>
       )}
+      {files?.untrackedError && (
+        <AsyncStatusIndicator status="error" error={files.untrackedError} onRetry={onRefresh} retryDisabled={refreshing} subject="untracked files" />
+      )}
       {isLoading ? (
         <div className="flex min-h-0 flex-1 gap-1" role="status" aria-label="Loading diff">
           <span className="sr-only">Loading diff…</span>
@@ -576,7 +579,7 @@ export function DiffPanel({ workspaceId, rootKey, files, status, error, scope, o
         </div>
       ) : hasError ? (
         <AsyncStatusIndicator status="error" error={error} onRetry={onRefresh} retryDisabled={refreshing} subject="diff" />
-      ) : list.length === 0 ? (
+      ) : list.length === 0 ? files?.untrackedError ? null : (
         <EmptyState
           icon={GitCompare}
           title="No changes."

@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { parseError } from "@/lib/error";
 import { listGitConflicts, resolveGitConflictHunk, type ConflictFile, type ConflictSide } from "@/lib/gitConflicts";
+import { AsyncStatusIndicator } from "@/components/molecules/AsyncStatusIndicator";
 import { ConflictHunkRow } from "@/components/molecules/ConflictHunkRow";
 import { Button } from "@/components/ui/button";
 
@@ -31,32 +32,34 @@ type Props = {
 export function ConflictResolutionPanel({ folder, remoteHost, onResolved, onAbort }: Props) {
   const [files, setFiles] = useState<ConflictFile[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<unknown>(null);
+  const [reloadToken, setReloadToken] = useState(0);
   const [busy, setBusy] = useState(false);
 
   // Does NOT swallow errors: a failed re-fetch after applying a hunk must not
   // be mistaken for "no conflicts left" (which would wrongly fire onResolved
-  // while conflicts still exist) — callers that need a fallback-to-empty on
-  // failure (the initial mount) opt into that explicitly.
+  // while conflicts still exist).
   const load = () => listGitConflicts(folder, remoteHost).then(setFiles);
 
   useEffect(() => {
     setLoading(true);
     setFiles([]);
+    setLoadError(null);
     load()
-      .catch(() => setFiles([]))
+      .catch(setLoadError)
       .finally(() => setLoading(false));
     // load intentionally omitted: it's redefined every render but only
     // depends on folder/remoteHost, which are already deps here.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [folder, remoteHost]);
+  }, [folder, remoteHost, reloadToken]);
 
   useEffect(() => {
     // Fires as soon as a load reports zero conflicts — including the very
     // first load, so a caller that opens this panel after an operation that
     // turned out not to land any real conflicts (e.g. a clean merge) still
     // gets told there's nothing to resolve, rather than being left stuck.
-    if (!loading && files.length === 0) onResolved?.();
-  }, [files, loading, onResolved]);
+    if (!loading && loadError === null && files.length === 0) onResolved?.();
+  }, [files, loading, loadError, onResolved]);
 
   const handlePick = async (path: string, hunkId: string, side: ConflictSide) => {
     if (busy) return;
@@ -72,6 +75,10 @@ export function ConflictResolutionPanel({ folder, remoteHost, onResolved, onAbor
   };
 
   if (loading) return null;
+
+  if (loadError !== null) {
+    return <AsyncStatusIndicator status="error" error={loadError} onRetry={() => setReloadToken((t) => t + 1)} subject="conflicts" className="p-0" />;
+  }
 
   const unresolvable = files.filter((f) => !f.resolvable);
   const resolvable = files.filter((f) => f.resolvable);

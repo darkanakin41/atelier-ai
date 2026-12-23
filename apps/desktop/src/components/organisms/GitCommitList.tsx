@@ -38,6 +38,8 @@ export function GitCommitList({ onChanged, ...checkout }: Props) {
   // (now stale) result onto the list, or leave the newly-created commit
   // missing — is recognized as stale and discarded/reloaded.
   const loadGenerationRef = useRef(0);
+  const [diffError, setDiffError] = useState<unknown>(null);
+  const [loadMoreError, setLoadMoreError] = useState<unknown>(null);
   const [reloadToken, setReloadToken] = useState(0);
   // Tracks which commit's diff is currently wanted, so an out-of-order
   // response (e.g. clicking commit A then B, with A's fetch resolving last)
@@ -122,6 +124,7 @@ export function GitCommitList({ onChanged, ...checkout }: Props) {
     setDiffFiles(null);
 
     setLoadError(null);
+    setLoadMoreError(null);
     readGitCommitLog(folder, 0, remoteHost)
       .then((result) => {
         if (generation !== loadGenerationRef.current) return;
@@ -140,6 +143,7 @@ export function GitCommitList({ onChanged, ...checkout }: Props) {
     if (loadingMoreRef.current || !hasMore) return;
     loadingMoreRef.current = true;
     setLoadingMore(true);
+    setLoadMoreError(null);
     const generation = loadGenerationRef.current;
     const nextPage = page + 1;
     readGitCommitLog(folder, nextPage, remoteHost)
@@ -149,8 +153,8 @@ export function GitCommitList({ onChanged, ...checkout }: Props) {
         setPage(nextPage);
         setHasMore(result.length === COMMIT_LOG_PAGE_SIZE);
       })
-      .catch(() => {
-        if (generation === loadGenerationRef.current) setHasMore(false);
+      .catch((e) => {
+        if (generation === loadGenerationRef.current) setLoadMoreError(e);
       })
       .finally(() => {
         if (generation === loadGenerationRef.current) {
@@ -161,19 +165,20 @@ export function GitCommitList({ onChanged, ...checkout }: Props) {
   };
 
   const handleScroll = (e: UIEvent<HTMLDivElement>) => {
-    if (isScrolledNearBottom(e.currentTarget)) loadMore();
+    if (loadMoreError === null && isScrolledNearBottom(e.currentTarget)) loadMore();
   };
 
   const handleSelect = (hash: string) => {
     setSelectedHash(hash);
     setDiffFiles(null);
+    setDiffError(null);
     diffRequestRef.current = hash;
     readGitCommitDiff(folder, hash, remoteHost)
       .then((files) => {
         if (diffRequestRef.current === hash) setDiffFiles(files);
       })
-      .catch(() => {
-        if (diffRequestRef.current === hash) setDiffFiles([]);
+      .catch((e) => {
+        if (diffRequestRef.current === hash) setDiffError(e);
       });
   };
 
@@ -229,6 +234,8 @@ export function GitCommitList({ onChanged, ...checkout }: Props) {
     return (
       <CommitDiffView
         files={diffFiles}
+        error={diffError}
+        onRetry={() => handleSelect(selectedHash)}
         onBack={() => {
           diffRequestRef.current = null;
           setSelectedHash(null);
@@ -273,6 +280,9 @@ export function GitCommitList({ onChanged, ...checkout }: Props) {
         </div>
       ))}
       {loadingMore && <p className="px-1 py-1 font-mono text-xs text-subtle-foreground">Loading…</p>}
+      {loadMoreError !== null && (
+        <AsyncStatusIndicator status="error" error={loadMoreError} onRetry={loadMore} subject="older commits" className="px-1 py-1" />
+      )}
       {confirmDialogJsx}
     </div>
   );

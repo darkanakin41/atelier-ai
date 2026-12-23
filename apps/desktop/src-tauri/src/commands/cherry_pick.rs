@@ -10,6 +10,7 @@
 // `continue_git_cherry_pick` once resolved.
 use crate::commands::ssh::{check_ssh_output, remote_path_arg, shell_quote, ssh_exec};
 use crate::commands::git_commit_ops::git_error_message;
+use crate::commands::git_backend::discover_repo;
 use crate::commands::git_sync::{
     dirty_working_tree, folder_git_command, index_has_conflicts, remote_working_tree_dirty, run_local_git,
     GitPauseState,
@@ -40,26 +41,26 @@ fn reject_option_like_commit_id(commit_id: &str) -> Result<(), AppError> {
 /// Reads git's OWN on-disk cherry-pick state — `<gitdir>/CHERRY_PICK_HEAD` —
 /// rather than any state Atelier persists itself, matching
 /// `rebase_state_from_repo`.
-fn cherry_pick_state_from_repo(folder: &str) -> CherryPickState {
-    let Ok(repo) = git2::Repository::discover(folder) else { return CherryPickState::default() };
+fn cherry_pick_state_from_repo(folder: &str) -> Result<CherryPickState, AppError> {
+    let Some(repo) = discover_repo(folder)? else { return Ok(CherryPickState::default()) };
     let in_progress = repo.path().join("CHERRY_PICK_HEAD").is_file();
-    CherryPickState { in_progress, conflicted: index_has_conflicts(&repo) }
+    Ok(CherryPickState { in_progress, conflicted: index_has_conflicts(&repo)? })
 }
 
-fn git_cherry_pick_state_blocking(folder: &str) -> CherryPickState {
+fn git_cherry_pick_state_blocking(folder: &str) -> Result<CherryPickState, AppError> {
     cherry_pick_state_from_repo(folder)
 }
 
 #[tauri::command]
-pub async fn git_cherry_pick_state(folder: String) -> CherryPickState {
-    tauri::async_runtime::spawn_blocking(move || git_cherry_pick_state_blocking(&folder)).await.unwrap_or_default()
+pub async fn git_cherry_pick_state(folder: String) -> Result<CherryPickState, AppError> {
+    tauri::async_runtime::spawn_blocking(move || git_cherry_pick_state_blocking(&folder)).await.map_err(AppError::io)?
 }
 
 fn cherry_pick_git_commit_blocking(folder: &str, commit_id: &str) -> Result<CherryPickState, AppError> {
     reject_option_like_commit_id(commit_id)?;
     let repo = git2::Repository::discover(folder)?;
 
-    if cherry_pick_state_from_repo(folder).in_progress {
+    if cherry_pick_state_from_repo(folder)?.in_progress {
         return Err(AppError::new("cherry_pick_in_progress", "A cherry-pick is already in progress — continue or abort it first."));
     }
     if dirty_working_tree(&repo)? {
@@ -74,7 +75,7 @@ fn cherry_pick_git_commit_blocking(folder: &str, commit_id: &str) -> Result<Cher
         .output()
         .map_err(AppError::io)?;
 
-    let state = cherry_pick_state_from_repo(folder);
+    let state = cherry_pick_state_from_repo(folder)?;
     if !output.status.success() && !state.conflicted {
         // A non-zero exit that left the cherry-pick in progress but *not* on a
         // plain conflict (an empty pick, a failing hook, ...) still needs its
@@ -94,7 +95,7 @@ pub async fn cherry_pick_git_commit(folder: String, commit_id: String) -> Result
 }
 
 fn continue_git_cherry_pick_blocking(folder: &str) -> Result<CherryPickState, AppError> {
-    let existing = cherry_pick_state_from_repo(folder);
+    let existing = cherry_pick_state_from_repo(folder)?;
     if !existing.in_progress {
         return Err(AppError::new("no_cherry_pick_in_progress", "No cherry-pick is in progress."));
     }
@@ -105,7 +106,7 @@ fn continue_git_cherry_pick_blocking(folder: &str) -> Result<CherryPickState, Ap
     let output =
         folder_git_command(folder, &["cherry-pick", "--continue"]).env("GIT_EDITOR", "true").output().map_err(AppError::io)?;
 
-    let state = cherry_pick_state_from_repo(folder);
+    let state = cherry_pick_state_from_repo(folder)?;
     if !output.status.success() && !state.conflicted {
         let stdout = String::from_utf8_lossy(&output.stdout);
         let stderr = String::from_utf8_lossy(&output.stderr);
@@ -349,7 +350,7 @@ mod tests {
         let dir = test_repo_dir("state-idle");
         let repo = git2::Repository::init(&dir).unwrap();
         commit_file(&repo, &dir, "f.txt", "a\n", "base");
-        assert_eq!(git_cherry_pick_state_blocking(dir.to_str().unwrap()), CherryPickState::default());
+        assert_eq!(git_cherry_pick_state_blocking(dir.to_str().unwrap()).unwrap(), CherryPickState::default());
         std::fs::remove_dir_all(&dir).ok();
     }
 
@@ -422,11 +423,11 @@ mod tests {
 
         // A fresh read (simulating a new Atelier process after a restart) must
         // see the same state purely from disk.
-        let resumed = git_cherry_pick_state_blocking(folder);
+        let resumed = git_cherry_pick_state_blocking(folder).unwrap();
         assert_eq!(resumed, state);
 
         abort_git_cherry_pick_blocking(folder).unwrap();
-        let after_abort = git_cherry_pick_state_blocking(folder);
+        let after_abort = git_cherry_pick_state_blocking(folder).unwrap();
         assert!(!after_abort.in_progress);
         assert!(!after_abort.conflicted);
 
@@ -641,5 +642,12 @@ mod tests {
     #[test]
     fn abort_remote_git_cherry_pick_inner_returns_err_for_unreachable_host() {
         assert!(abort_remote_git_cherry_pick_inner(UNREACHABLE_HOST, "/tmp").is_err());
+    }
+
+    #[test]
+    fn git_cherry_pick_state_reports_a_broken_repository() {
+        let dir = crate::commands::git_test_support::broken_repo("cherry_pick-state-broken");
+        assert!(git_cherry_pick_state_blocking(dir.to_str().unwrap()).is_err());
+        std::fs::remove_dir_all(&dir).ok();
     }
 }

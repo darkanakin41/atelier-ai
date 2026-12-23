@@ -7,6 +7,7 @@ import { readGitSyncStatus, type GitSyncStatus } from "@/lib/gitSync";
 // since-switched folder (or an older, slower one) can't overwrite newer counts.
 export function useGitSyncStatus(folder: string, remoteHost?: string) {
   const [status, setStatus] = useState<GitSyncStatus | null>(null);
+  const [error, setError] = useState<unknown>(null);
   const key = `${folder}\u0000${remoteHost ?? ""}`;
   const keyRef = useRef(key);
   const requestIdRef = useRef(0);
@@ -17,18 +18,23 @@ export function useGitSyncStatus(folder: string, remoteHost?: string) {
     const isCurrent = () => requestIdRef.current === requestId && keyRef.current === key;
     return readGitSyncStatus(folder, remoteHost)
       .then((result) => {
-        if (isCurrent()) setStatus(result);
+        if (!isCurrent()) return;
+        setStatus(result);
+        setError(null);
       })
-      .catch(() => {
-        if (isCurrent()) setStatus(null);
+      .catch((e) => {
+        if (!isCurrent()) return;
+        setStatus(null);
+        setError(e);
       });
   }, [folder, remoteHost, key]);
 
   useEffect(() => {
     keyRef.current = key;
     setStatus(null);
+    setError(null);
     void reload();
   }, [key, reload]);
 
-  return { status, reload };
+  return { status, error, reload };
 }

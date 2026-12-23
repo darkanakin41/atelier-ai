@@ -6,11 +6,12 @@ import { DiffStatCounts } from "@/components/atoms/DiffStatCounts";
 import { EmptyState } from "@/components/atoms/EmptyState";
 import { CompareFileRow } from "@/components/molecules/CompareFileRow";
 import { CompareSideStatus } from "@/components/molecules/CompareSideStatus";
+import { AsyncStatusIndicator } from "@/components/molecules/AsyncStatusIndicator";
 import { PageHeader } from "@/components/molecules/PageHeader";
 import { CompareFileDialog } from "@/components/organisms/CompareFileDialog";
 import { Button } from "@/components/ui/button";
 import { SCROLLABLE_LIST } from "@/lib/consoleStyles";
-import { readGitDiff, readRemoteGitDiff, type FileDiff } from "@/lib/gitDiff";
+import { readGitDiff, readRemoteGitDiff, type GitDiff } from "@/lib/gitDiff";
 import { readGitRepoInfo } from "@/lib/gitRepoInfo";
 import { cn } from "@/lib/utils";
 import {
@@ -47,10 +48,12 @@ const MATCH_VERDICT: Record<CompareMatch, string> = {
   unknown: "Not compared: the whole content could not be read on both sides.",
 };
 
-// The local diff is empty, not an error, for a folder that is missing or not a repository.
-async function readLocalDiff(folder: string): Promise<FileDiff[]> {
-  const files = await readGitDiff(folder, "all");
-  if (files.length === 0 && !(await readGitRepoInfo(folder)).isRepo) throw new Error("Not a git repository.");
+// A diff is empty, not an error, for a folder that is missing or not a repository.
+async function readComparedDiff(folder: string, host: string | undefined): Promise<GitDiff> {
+  const files = await (host ? readRemoteGitDiff(host, folder, "all") : readGitDiff(folder, "all"));
+  if (files.length === 0 && !files.untrackedError && !(await readGitRepoInfo(folder, host)).isRepo) {
+    throw new Error("Not a git repository.");
+  }
   return files;
 }
 
@@ -68,8 +71,7 @@ function useWorkspaceDiff(workspace: Workspace | undefined, reloadToken: number)
     let cancelled = false;
     setLoad({ status: "loading", files: [], error: null });
 
-    const request = host ? readRemoteGitDiff(host, folder, "all") : readLocalDiff(folder);
-    request
+    readComparedDiff(folder, host)
       .then((files) => {
         if (!cancelled) setLoad({ status: "ready", files, error: null });
       })
@@ -114,6 +116,8 @@ export function WorkspaceCompare({ leftWorkspaceId, rightWorkspaceId, onClose, o
   const rightDiff = useWorkspaceDiff(rightWorkspace, rightReload);
 
   const bothReady = leftDiff.status === "ready" && rightDiff.status === "ready";
+  // An untracked file missing from one side would read as "only" on the other.
+  const bothComplete = bothReady && !leftDiff.files.untrackedError && !rightDiff.files.untrackedError;
   const leftRows = useMemo(() => leftDiff.files.map(summarizeDiffFile), [leftDiff.files]);
   const rightRows = useMemo(() => rightDiff.files.map(summarizeDiffFile), [rightDiff.files]);
   const comparison = useMemo(() => compareWorkspaceFiles(leftRows, rightRows), [leftRows, rightRows]);
@@ -187,13 +191,15 @@ export function WorkspaceCompare({ leftWorkspaceId, rightWorkspaceId, onClose, o
 
   function labelFor(path: string, onlyLabel: string): string {
     const match = matchByPath.get(path);
-    return match ? MATCH_LABEL[match] : onlyLabel;
+    if (match) return MATCH_LABEL[match];
+    return bothComplete ? onlyLabel : MATCH_LABEL.unknown;
   }
 
   function verdictFor(path: string): string {
     if (!bothReady) return pendingText;
     const match = matchByPath.get(path);
     if (match) return MATCH_VERDICT[match];
+    if (!bothComplete) return MATCH_VERDICT.unknown;
     return `Changed only in the ${leftRows.some((file) => file.path === path) ? "left" : "right"} workspace.`;
   }
 
@@ -279,9 +285,12 @@ export function WorkspaceCompare({ leftWorkspaceId, rightWorkspaceId, onClose, o
                 <DiffStatCounts added={totals.added} removed={totals.removed} />
               </ConsoleCardHeader>
               <div className="min-h-0 flex-1 overflow-y-auto">
+                {side.diff.files.untrackedError && (
+                  <AsyncStatusIndicator status="error" error={side.diff.files.untrackedError} subject="untracked files" onRetry={side.onRetry} />
+                )}
                 <CompareSideStatus hasWorkspace={!!side.workspace} diff={side.diff} onRetry={side.onRetry}>
                   {side.rows.length === 0 ? (
-                    <EmptyState title="No changes in this workspace." />
+                    !side.diff.files.untrackedError && <EmptyState title="No changes in this workspace." />
                   ) : (
                     <ul aria-label={`${side.label} workspace files`} className="flex flex-col">
                       {side.rows.map((file) => (
@@ -317,7 +326,11 @@ export function WorkspaceCompare({ leftWorkspaceId, rightWorkspaceId, onClose, o
         </ConsoleCardHeader>
         {bothReady && sharedNotIdentical.length === 0 ? (
           <p className="px-3 py-2 font-mono text-xs text-subtle-foreground">
-            {summary.shared === 0 ? "No file is changed on both sides." : "Every shared file is identical."}
+            {summary.shared > 0
+              ? "Every shared file is identical."
+              : bothComplete
+                ? "No file is changed on both sides."
+                : "No shared file found, but some untracked files could not be read."}
           </p>
         ) : sharedNotIdentical.length > 0 ? (
           <ul aria-label="Shared files that are not identical" className={cn("flex flex-col", SCROLLABLE_LIST)}>

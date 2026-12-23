@@ -1,4 +1,4 @@
-import { computeDiffStat, type FileDiff } from "@/lib/gitDiff";
+import { computeDiffStat, type FileDiff, type GitDiff } from "@/lib/gitDiff";
 
 export type CompareFile = {
   path: string;
@@ -9,9 +9,9 @@ export type CompareFile = {
 };
 
 export type DiffLoad =
-  | { status: "idle" | "loading"; files: FileDiff[]; error: null }
-  | { status: "ready"; files: FileDiff[]; error: null }
-  | { status: "error"; files: FileDiff[]; error: unknown };
+  | { status: "idle" | "loading"; files: GitDiff; error: null }
+  | { status: "ready"; files: GitDiff; error: null }
+  | { status: "error"; files: GitDiff; error: unknown };
 
 /** "unknown" when either side's whole content was not read, so nothing is proven. */
 export type CompareMatch = "identical" | "different" | "unknown";
