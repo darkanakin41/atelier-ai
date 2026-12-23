@@ -171,12 +171,13 @@ fn local_date(ts: &str) -> String {
 /// last one seen per id winning; lines without an id count individually.
 /// This dedupes within one file only: which file owns an id that several
 /// transcripts share is decided in `merge`.
-#[derive(Default)]
+#[derive(Default, Clone)]
 pub(crate) struct DayBuckets {
     buckets: HashMap<(String, String), FileDay>,
     by_message: HashMap<String, MessageUsage>,
 }
 
+#[derive(Clone)]
 struct MessageUsage {
     key: (String, String),
     session: String,
@@ -653,6 +654,10 @@ pub async fn read_local_usage(
 }
 
 pub(crate) fn ssh_capture(host: &str, remote_cmd: &str, stdin_data: Option<&str>) -> Result<String, String> {
+    Ok(String::from_utf8_lossy(&ssh_capture_bytes(host, remote_cmd, stdin_data)?).into_owned())
+}
+
+pub(crate) fn ssh_capture_bytes(host: &str, remote_cmd: &str, stdin_data: Option<&str>) -> Result<Vec<u8>, String> {
     // `-C` compresses the stream.
     let mut cmd = ssh_exec_opts(host, remote_cmd, &[&["-C"], SERVER_ALIVE_OPTS.as_slice()].concat());
     if stdin_data.is_some() {
@@ -670,7 +675,7 @@ pub(crate) fn ssh_capture(host: &str, remote_cmd: &str, stdin_data: Option<&str>
     }
     let out = child.wait_with_output().map_err(|e| e.to_string())?;
     check_ssh_output(&out)?;
-    Ok(String::from_utf8_lossy(&out.stdout).into_owned())
+    Ok(out.stdout)
 }
 
 /// One `find` over every projects dir; a missing one only fails `find`'s exit
