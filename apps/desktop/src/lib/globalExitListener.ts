@@ -3,10 +3,9 @@ import { useWorkspaces } from "@/store/workspaces";
 import { findLeafByPtyId } from "@/lib/paneTree";
 import tauriTransport from "@/lib/SessionManager";
 
-// Mirrors globalStatusListener.ts: a workspace's pane tree (and with it every
-// SessionPane/usePtySession subscription) is fully unmounted the moment it's
-// backgrounded (see App.tsx), so a session that exits while its workspace
-// isn't active would otherwise never reach applySessionEvent — the store's
+// Mirrors globalStatusListener.ts: only recent workspaces keep their pane
+// tree (and with it every SessionPane/usePtySession subscription) mounted (see
+// App.tsx), so a session that exits in an older workspace would otherwise never reach applySessionEvent — the store's
 // status would stay stale and diffTransitions would never see the "exited"
 // transition. Mounted once from App.tsx, independent of which workspace is
 // active, so exit status is always recorded — additive to (not a replacement

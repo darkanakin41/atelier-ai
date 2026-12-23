@@ -132,11 +132,12 @@ mod tests {
         // The watch itself already confines events to target's parent directory
         // (non-recursive), so matching by file name alone still can't cross into
         // an unrelated file — but it does mean a differently-normalized parent
-        // (e.g. a `\\?\`-prefixed or symlink-resolved path on Windows) still matches.
+        // (e.g. a `\\?\`-prefixed path on Windows or a symlink-resolved one on macOS) still matches.
         let target = Path::new("/repo/foo.rs");
+        let reported = if cfg!(windows) { r"\\?\C:\repo\foo.rs" } else { "/private/repo/foo.rs" };
         assert!(is_relevant(
             EventKind::Modify(notify::event::ModifyKind::Any),
-            &[PathBuf::from(r"\\?\C:\repo\foo.rs")],
+            &[PathBuf::from(reported)],
             target,
         ));
     }

@@ -46,6 +46,7 @@ const toastMock = vi.hoisted(() => Object.assign(vi.fn(), { error: vi.fn() }));
 vi.mock("sonner", () => ({ toast: toastMock }));
 
 const mockWorkspacesStore = vi.hoisted(() => ({
+  activeId: "ws1",
   addTerminalSession: vi.fn(),
   splitPane: vi.fn(),
   closeSession: vi.fn(),
@@ -63,7 +64,10 @@ const mockWorkspacesStore = vi.hoisted(() => ({
   markAgentSessionStarted: vi.fn(),
 }));
 vi.mock("@/store/workspaces", () => ({
-  useWorkspaces: (sel: (s: typeof mockWorkspacesStore) => unknown) => sel(mockWorkspacesStore),
+  useWorkspaces: Object.assign(
+    (sel: (s: typeof mockWorkspacesStore) => unknown) => sel(mockWorkspacesStore),
+    { getState: () => mockWorkspacesStore },
+  ),
 }));
 vi.mock("@/store/claudeAccounts", () => ({
   useHostProfiles: () => [{ id: "p-1", label: "Socios", configDir: "/home/u/.claude-socios" }],
@@ -124,12 +128,31 @@ beforeEach(() => {
   paneTreeProps.current = null;
   dndProps.current = null;
   mockBuildMultiRootContext.mockResolvedValue("");
+  mockWorkspacesStore.activeId = "ws1";
 });
 
 describe("WorkspacePaneLayer", () => {
   it("renders the pane tree for a workbench workspace", () => {
     const { getByTestId } = render(<WorkspacePaneLayer {...baseProps} />);
     expect(getByTestId("pane-tree")).toBeInTheDocument();
+  });
+
+  it("takes the keyboard away from a layer that becomes inactive", () => {
+    const { rerender, container } = render(<WorkspacePaneLayer {...baseProps} />);
+    const button = container.querySelector("button")!;
+    button.focus();
+    expect(button).toHaveFocus();
+    rerender(<WorkspacePaneLayer {...baseProps} isActiveWs={false} />);
+    expect(button).not.toHaveFocus();
+  });
+
+  it("leaves focus elsewhere alone when a layer becomes inactive", () => {
+    const { rerender } = render(<WorkspacePaneLayer {...baseProps} />);
+    const outside = document.body.appendChild(document.createElement("button"));
+    outside.focus();
+    rerender(<WorkspacePaneLayer {...baseProps} isActiveWs={false} />);
+    expect(outside).toHaveFocus();
+    outside.remove();
   });
 
   it("exposes the workspace name as an h1", () => {
@@ -177,6 +200,12 @@ describe("WorkspacePaneLayer", () => {
       expect(el.props.isActive).toBe(true);
     });
 
+    it.each([true, false])("tells its panes whether they are on screen (active: %s)", (isActiveWs) => {
+      const el = renderLeafClosure({ isActiveWs })(leaf);
+      expect(el.props.visible).toBe(isActiveWs);
+      expect(el.props.inActiveWorkspace).toBe(isActiveWs);
+    });
+
     it("does not fetch multi-root context and args are unchanged for a single-folder workspace", async () => {
       const el = renderLeafClosure()(leaf);
       const before = el.props.args[el.props.args.length - 1];
@@ -214,6 +243,15 @@ describe("WorkspacePaneLayer", () => {
         renderLeafClosure()(leaf).props.onExit(undefined, 20000);
         expect(mockWorkspacesStore.applySessionEvent).toHaveBeenCalledWith("ws1", "s1", "exited", undefined);
         expect(toastMock).toHaveBeenCalledWith(expect.stringContaining("exited (code unknown)"), expect.anything());
+      });
+
+      it.each([5000, 20000])("records a failed exit after %i ms but leaves the message to the notifications once another workspace is active", (elapsedMs) => {
+        const { onExit } = renderLeafClosure()(leaf).props;
+        mockWorkspacesStore.activeId = "ws2";
+        onExit(1, elapsedMs);
+        expect(mockWorkspacesStore.applySessionEvent).toHaveBeenCalledWith("ws1", "s1", "exited", 1);
+        expect(toastMock).not.toHaveBeenCalled();
+        expect(toastMock.error).not.toHaveBeenCalled();
       });
 
       it("does not toast on a clean (code 0) exit", () => {

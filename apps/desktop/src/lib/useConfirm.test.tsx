@@ -4,8 +4,8 @@ import { render, screen, fireEvent, act, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event";
 import { useConfirm, type ConfirmOptions } from "./useConfirm";
 
-function Fixture({ onResolve }: { onResolve: (v: boolean) => void }) {
-  const { confirm, confirmDialogJsx } = useConfirm();
+function Fixture({ onResolve, paneShown }: { onResolve: (v: boolean) => void; paneShown?: boolean }) {
+  const { confirm, confirmDialogJsx } = useConfirm(paneShown);
   return (
     <>
       <button
@@ -65,6 +65,17 @@ describe("useConfirm", () => {
     await Promise.resolve();
 
     expect(onResolve).toHaveBeenCalledWith(false);
+  });
+
+  it("closes and resolves false when its pane goes out of view", async () => {
+    const onResolve = vi.fn();
+    const { rerender } = render(<Fixture onResolve={onResolve} paneShown />);
+    fireEvent.click(screen.getByRole("button", { name: "Open" }));
+    await screen.findByRole("alertdialog");
+
+    rerender(<Fixture onResolve={onResolve} paneShown={false} />);
+    await waitFor(() => expect(onResolve).toHaveBeenCalledExactlyOnceWith(false));
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
   });
 
   it("uses custom labels when provided", async () => {

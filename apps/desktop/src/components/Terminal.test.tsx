@@ -13,6 +13,7 @@ type PtyOpts = {
   onFirstOutput?: () => void;
   onExit?: (code: number) => void;
   onEvent?: (event: SessionEvent) => void;
+  replayingRef: { current: boolean };
 };
 
 const h = vi.hoisted(() => {
@@ -216,6 +217,43 @@ describe("Terminal OSC 52 handler wiring", () => {
 
     expect(h.writeText).not.toHaveBeenCalled();
     expect(h.toast).not.toHaveBeenCalled();
+  });
+
+  it("does not write while recorded output is replayed", async () => {
+    h.writeText.mockResolvedValue(undefined);
+    render(<Terminal {...baseProps} />);
+    const { replayingRef } = h.usePtySession.mock.lastCall![2];
+
+    replayingRef.current = true;
+    expect(h.oscCallback!("c;aGVsbG8=")).toBe(true);
+    await flush();
+    expect(h.writeText).not.toHaveBeenCalled();
+
+    replayingRef.current = false;
+    h.oscCallback!("c;aGVsbG8=");
+    expect(h.writeText).toHaveBeenCalledWith("hello");
+  });
+
+  it("closes the context menu when the pane goes out of view", async () => {
+    const { container, rerender } = render(<Terminal {...baseProps} visible />);
+    fireEvent.contextMenu(container.querySelector("[data-slot=context-menu-trigger]")!);
+    await screen.findByRole("menu");
+    rerender(<Terminal {...baseProps} visible={false} />);
+    await waitFor(() => expect(screen.queryByRole("menu")).not.toBeInTheDocument());
+  });
+
+  it("does not write while the pane is hidden", async () => {
+    h.writeText.mockResolvedValue(undefined);
+    const { rerender } = render(<Terminal {...baseProps} visible />);
+    rerender(<Terminal {...baseProps} visible={false} />);
+
+    expect(h.oscCallback!("c;aGVsbG8=")).toBe(true);
+    await flush();
+    expect(h.writeText).not.toHaveBeenCalled();
+
+    rerender(<Terminal {...baseProps} visible />);
+    h.oscCallback!("c;aGVsbG8=");
+    expect(h.writeText).toHaveBeenCalledWith("hello");
   });
 
   it("swallows a clipboard write rejection without toasting", async () => {
@@ -634,6 +672,24 @@ describe("Terminal resize-driven fit() throttling", () => {
 
     runPendingFrame();
     expect(h.fit).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not fit while the pane has no layout box", () => {
+    const checkVisibility = vi.fn(() => false);
+    Object.defineProperty(HTMLElement.prototype, "checkVisibility", { configurable: true, value: checkVisibility });
+    try {
+      render(<Terminal {...baseProps} />);
+      h.resizeCallback!();
+      runPendingFrame();
+      expect(h.fit).not.toHaveBeenCalled();
+
+      checkVisibility.mockReturnValue(true);
+      h.resizeCallback!();
+      runPendingFrame();
+      expect(h.fit).toHaveBeenCalledTimes(1);
+    } finally {
+      Reflect.deleteProperty(HTMLElement.prototype, "checkVisibility");
+    }
   });
 
   it("schedules a new frame for the next batch of resize events after one runs", () => {

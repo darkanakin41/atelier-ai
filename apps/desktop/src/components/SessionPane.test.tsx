@@ -111,6 +111,7 @@ const baseProps = {
   isFullscreen: false,
   hidden: false,
   visible: true,
+  inActiveWorkspace: true,
 };
 
 describe("SessionPane status ring", () => {
@@ -1702,6 +1703,43 @@ describe("SessionPane session stats (#529)", () => {
   it("refreshes a remote pane's stats through its host", () => {
     render(<SessionPane {...baseProps} remoteHost="box" session={makeSession({ claudeSessionId: "cs-1" })} />);
     expect(mockStatsRefresh).toHaveBeenLastCalledWith("cs-1", "box", "working", undefined);
+  });
+
+  it("does not refresh while its workspace is only kept alive", () => {
+    const session = makeSession({ claudeSessionId: "cs-1" });
+    const { rerender } = render(<SessionPane {...baseProps} visible={false} session={session} />);
+    rerender(<SessionPane {...baseProps} visible={false} inActiveWorkspace={false} session={session} />);
+    expect(mockStatsRefresh).toHaveBeenLastCalledWith(undefined, undefined, "working", undefined);
+  });
+
+  describe("overlays of a pane whose workspace is left", () => {
+    const anyOverlay = () => document.querySelector("[role=alertdialog], [role=menu], [role=dialog]");
+    const leave = (view: ReturnType<typeof render>, session: Session) => {
+      view.rerender(<SessionPane {...baseProps} visible={false} inActiveWorkspace={false} session={session} />);
+      const whileAway = anyOverlay();
+      view.rerender(<SessionPane {...baseProps} session={session} />);
+      return whileAway;
+    };
+    const openers: [string, () => Promise<unknown>][] = [
+      ["reset question", async () => { openOverflow(); fireEvent.click(await screen.findByRole("menuitem", { name: "Reset session" })); await screen.findByRole("alertdialog"); }],
+      ["close question", async () => { fireEvent.click(screen.getByRole("button", { name: "Close session" })); await screen.findByRole("alertdialog"); }],
+      ["menu", async () => { openOverflow(); await screen.findByRole("menu"); }],
+      ["handoff note", async () => { openOverflow(); fireEvent.click(await screen.findByRole("menuitem", { name: "Add handoff note" })); await screen.findByRole("textbox", { name: "Handoff note" }); }],
+    ];
+
+    it.each(openers)("closes the %s and does nothing", async (_name, openOverlay) => {
+      baseProps.onReset.mockClear();
+      baseProps.onClose.mockClear();
+      const session = makeSession();
+      const view = render(<SessionPane {...baseProps} session={session} />);
+      await openOverlay();
+      expect(anyOverlay()).not.toBeNull();
+      expect(leave(view, session)).toBeNull();
+      await act(async () => {});
+      expect(anyOverlay()).toBeNull();
+      expect(baseProps.onReset).not.toHaveBeenCalled();
+      expect(baseProps.onClose).not.toHaveBeenCalled();
+    });
   });
 
   it("does not refresh for a non-Claude agent", () => {

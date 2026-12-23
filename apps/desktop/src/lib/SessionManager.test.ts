@@ -1,7 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const { mockInvoke, ChannelMock } = vi.hoisted(() => {
+  let nextChannelId = 0;
   class ChannelMock<T> {
+    id = nextChannelId++;
     onmessage: ((message: T) => void) | null = null;
   }
   return { mockInvoke: vi.fn(), ChannelMock };
@@ -89,6 +91,34 @@ describe("TauriPtyTransport", () => {
       channel.onmessage(new Uint8Array([0xe2, 0x9d, 0xaf]).buffer);
       expect(handler).toHaveBeenCalledTimes(1);
       expect(Array.from(handler.mock.calls[0][0] as Uint8Array)).toEqual([0xe2, 0x9d, 0xaf]);
+    });
+  });
+
+  describe("detach", () => {
+    it("names the channel opened last, so a late call can't cut off a newer pane", async () => {
+      mockInvoke.mockResolvedValue(3);
+      await transport.attach("s1", vi.fn());
+      await transport.attach("s1", vi.fn());
+      const channelId = mockInvoke.mock.calls[1][1].onData.id;
+      transport.detach("s1");
+      expect(mockInvoke).toHaveBeenLastCalledWith("pty_detach", { id: "s1", channelId });
+    });
+
+    it("covers the channel of a started session", async () => {
+      mockInvoke.mockResolvedValue(undefined);
+      await transport.start({ id: "s2", command: "claude", args: [], rows: 24, cols: 80 }, vi.fn());
+      const channelId = mockInvoke.mock.calls[0][1].onData.id;
+      transport.detach("s2");
+      expect(mockInvoke).toHaveBeenLastCalledWith("pty_detach", { id: "s2", channelId });
+    });
+
+    it("does nothing without an open channel", async () => {
+      mockInvoke.mockResolvedValue(3);
+      await transport.attach("s3", vi.fn());
+      transport.kill("s3");
+      mockInvoke.mockClear();
+      transport.detach("s3");
+      expect(mockInvoke).not.toHaveBeenCalled();
     });
   });
 

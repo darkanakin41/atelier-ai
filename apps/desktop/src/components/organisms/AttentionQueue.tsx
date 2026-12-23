@@ -140,6 +140,8 @@ export function AttentionQueue({
   }, [promptId]);
 
   const sendingRef = useRef(new Set<string>());
+  // The part of sendingRef sent since the user last chose an agent.
+  const sentFromHereRef = useRef(new Set<string>());
   const answeredAtRef = useRef(-Infinity);
   useLayoutEffect(() => {
     if (decided.size > 0) answeredAtRef.current = performance.now();
@@ -155,8 +157,10 @@ export function AttentionQueue({
     if (answer.kind === "deny" && !hasTimeToRead(promptShownAtRef.current)) return;
     setPendingApproval(null);
     sendingRef.current.add(promptId);
+    sentFromHereRef.current.add(promptId);
     const sent = await onAnswer(active, answer);
     sendingRef.current.delete(promptId);
+    sentFromHereRef.current.delete(promptId);
     if (sent) setDecided((previous) => new Set(previous).add(promptId));
   };
 
@@ -177,8 +181,13 @@ export function AttentionQueue({
     void send(pendingAnswer);
   };
 
-  const selectRow = (index: number) => {
+  const choose = (index: number) => {
+    sentFromHereRef.current.clear();
     onSelect(index);
+  };
+
+  const selectRow = (index: number) => {
+    choose(index);
     if (narrow) setDetailOpen(true);
   };
 
@@ -203,10 +212,17 @@ export function AttentionQueue({
         return;
       }
 
+      const onButton = !!target?.closest("button");
+      // The button keeps its focus from one agent to the next.
+      if (onButton && event.key === "Enter" && isHeldKeyRepeat(event)) {
+        event.preventDefault();
+        return;
+      }
+
       const action = attentionQueueKeyAction({
         key: event.key,
         hasModifier: event.metaKey || event.ctrlKey || event.altKey,
-        onButton: !!target?.closest("button"),
+        onButton,
         hasActive: !!active,
         detailHidden,
         awaitingConfirm,
@@ -228,7 +244,7 @@ export function AttentionQueue({
       const move = (delta: number) => {
         if (visibleRows.length === 0) return;
         const next = nextIndex(activeVisibleIndex, visibleRows.length, delta);
-        onSelect(visibleRows[next].index);
+        if (next !== activeVisibleIndex) choose(visibleRows[next].index);
       };
 
       switch (action.type) {
@@ -240,7 +256,9 @@ export function AttentionQueue({
           if (active) {
             event.preventDefault();
             // A second Enter meant for the answer must not open the next agent's pane.
-            const answering = !!promptId && sendingRef.current.has(promptId);
+            const answering =
+              (!!promptId && sendingRef.current.has(promptId)) ||
+              [...sentFromHereRef.current].some((sent) => !items.some((item) => item.promptId === sent));
             if (event.key === "Enter" && (answering || !hasTimeToRead(answeredAtRef.current))) break;
             onOpen(active);
           }
@@ -311,8 +329,7 @@ export function AttentionQueue({
   const decideActions: AttentionActionDescriptor[] = active
     ? [
         ...answers.map((answer) => ({
-          // A new button for each prompt, so that focus never stays on the next one's.
-          key: `${promptId}:${answer.keystroke}`,
+          key: answer.keystroke,
           label: answer.label,
           hint: answer === allow ? "A" : answer === denial ? "D" : undefined,
           meta: formatKeystroke(answer.keystroke),
@@ -325,7 +342,8 @@ export function AttentionQueue({
           ? [{ key: "review", label: "Review changes", hint: "V", icon: FileDiff, onClick: () => onReview(active) }]
           : []),
         { key: "reply", label: "Reply in pane", hint: "R", icon: MessageSquare, onClick: () => onOpen(active) },
-      ]
+        // A new button for each prompt, so that focus never stays on the next one's.
+      ].map((action) => ({ ...action, key: `${promptId ?? active.sessionId}:${action.key}` }))
     : [];
 
   const laterActions: AttentionActionDescriptor[] = active

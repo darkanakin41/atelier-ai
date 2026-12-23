@@ -8,7 +8,7 @@ test("app renders without crashing", async ({ page }) => {
   // The ATELIER wordmark is always visible in the title bar
   await expect(page.locator("header").getByText("ATELIER", { exact: true })).toBeVisible({ timeout: 10000 });
   // The projects sidebar
-  await expect(page.getByRole("complementary", { name: "Projects" })).toBeVisible();
+  await expect(page.getByRole("navigation", { name: "Projects" })).toBeVisible();
   // The first-run launcher rendered instead of a crash page
   await expect(firstRunOpenFolder(page)).toBeVisible();
 });

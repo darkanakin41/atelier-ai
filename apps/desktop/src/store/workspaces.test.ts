@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { renderHook, act } from "@testing-library/react";
 import { collectLeaves, findLeaf, makeLeaf } from "@/lib/paneTree";
 import { ptyIdFor, type PaneNode, type LeafNode, type SplitNode, type Session, type SessionAttention } from "@/lib/workspaceTypes";
+import { useDiffReviews } from "./diffReviews";
 import { useRecentFiles } from "./recentFiles";
 import { useSettings } from "./settings";
 import * as backgroundShellDetector from "@/lib/backgroundShellDetector";
@@ -47,7 +48,6 @@ const {
   findOrCreateProjectByFolder,
   useSessionStatusMap,
   useSessionUnreadMap,
-  useOpenWorkspaceIds,
   useActiveSessionAccountId,
 } = await import("./workspaces");
 const { useProjects } = await import("./projects");
@@ -1693,6 +1693,14 @@ describe("tree layout actions", () => {
 
       await useWorkspaces.getState().remove(id);
       expect(Object.prototype.hasOwnProperty.call(useRecentFiles.getState().files, id)).toBe(false);
+    });
+
+    it("removing a workspace clears its diff reviews", async () => {
+      const id = seedActiveWorkspace();
+      useDiffReviews.getState().update(id, "/project:", () => ({ notes: "Check this." }));
+
+      await useWorkspaces.getState().remove(id);
+      expect(useDiffReviews.getState().reviews).not.toHaveProperty(id);
     });
 
     it("open seeds the tracker from a terminal-kind active session", () => {
@@ -4627,31 +4635,5 @@ describe("derived selectors avoid over-invalidation (#493)", () => {
     expect(result.current).not.toBe(before);
     expect(result.current[sid]).toBe(false);
   });
-
-  it("useOpenWorkspaceIds keeps the same reference across a session status tick in an already-open workspace", () => {
-    const { wsId, sid } = seedWorkspaceWithSession();
-    const { result } = renderHook(() => useOpenWorkspaceIds());
-    const before = result.current;
-    expect(before).toEqual([wsId]);
-
-    act(() => { useWorkspaces.getState().applySessionEvent(wsId, sid, "blocked"); });
-    expect(result.current).toBe(before);
-  });
-
-  it("useOpenWorkspaceIds returns a new reference including the new id once another workspace is actually opened", () => {
-    const { wsId } = seedWorkspaceWithSession();
-    const ws2 = makeWs();
-    act(() => {
-      useWorkspaces.setState((s) => ({ workspaces: [...s.workspaces, ws2] }));
-    });
-    const { result } = renderHook(() => useOpenWorkspaceIds());
-    const before = result.current;
-    expect(before).toEqual([wsId]);
-
-    act(() => { useWorkspaces.getState().open(ws2.id); });
-    expect(result.current).not.toBe(before);
-    expect(result.current.sort()).toEqual([wsId, ws2.id].sort());
-  });
-
 });
 

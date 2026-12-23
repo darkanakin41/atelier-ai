@@ -1,10 +1,10 @@
 import { useEffect, useRef } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { listen } from "@tauri-apps/api/event";
+import { flushPendingWrites } from "@/lib/flushPendingWrites";
 import { hasRunningAgents } from "@/lib/runningAgents";
 import type { WorkspaceLayout } from "@/store/workspaces";
 import type { ConfirmOptions } from "@/lib/useConfirm";
-import { useSettings } from "@/store/settings";
 
 // Closing the window (the Rust side hides it to the tray instead of
 // quitting — see src-tauri/src/lib.rs) never terminates anything, so it no
@@ -34,10 +34,10 @@ export function useTrayLifecycle(
         });
         if (!ok) return;
       }
-      // A resize right before quitting could still have a debounced layout
-      // write pending — flush it now, since destroy() ends the process
-      // before the debounce timer would otherwise fire (#274).
-      await useSettings.getState().flushLayoutPersist();
+      // A resize or a review note right before quitting could still have a
+      // debounced write pending — flush it now, since destroy() ends the
+      // process before the debounce timer would otherwise fire (#274).
+      await flushPendingWrites();
       void getCurrentWindow().destroy();
     }).then((fn) => {
       unlisten = fn;

@@ -91,6 +91,7 @@ import { useHostProfiles } from "@/store/claudeAccounts";
 import { findProfile, hostKeyFor } from "@/lib/claudeProfiles";
 import { openFolderAsWorkspace, launchRemoteFolderAsWorkspace, NEW_WORKSPACE_ACTION, NEW_WORKSPACE_LABEL } from "@/lib/openFolderWorkspace";
 import { focusActivePane } from "@/lib/paneFocusRegistry";
+import { touchRecentWorkspace } from "@/lib/recentWorkspaces";
 import type { AgentId, LaunchOptions } from "@/lib/agents";
 import { WindowControls } from "@/components/molecules/WindowControls";
 
@@ -183,6 +184,10 @@ function App() {
   const activeLayout = useActiveLayout();
   const activeSessionId = activeLayout?.activeSessionId;
   const isWorkbenchSpace = !!activeWorkspace;
+  const [recentWorkspaceIds, setRecentWorkspaceIds] = useState<string[]>([]);
+  if (activeId && recentWorkspaceIds[0] !== activeId) {
+    setRecentWorkspaceIds(touchRecentWorkspace(recentWorkspaceIds.filter((id) => layouts[id]), activeId));
+  }
 
   // Position of the active session within the global blocked-session queue —
   // undefined unless the focused session is itself one of the blocked ones,
@@ -198,7 +203,12 @@ function App() {
   const usageWarning = useUsageWarning();
   useAppBootstrap();
   const { confirm: confirmQuit, confirmDialogJsx: quitConfirmDialogJsx } = useConfirm();
-  const { requestClose: requestClosePane, confirmDialogJsx: closePaneConfirmDialogJsx } = useConfirmedPaneClose();
+  const [closeAskedIn, setCloseAskedIn] = useState<string>();
+  const { requestClose, confirmDialogJsx: closePaneConfirmDialogJsx } = useConfirmedPaneClose(closeAskedIn === activeId);
+  const requestClosePane = useCallback<typeof requestClose>((status, onConfirmedClose) => {
+    setCloseAskedIn(activeId);
+    requestClose(status, onConfirmedClose);
+  }, [activeId, requestClose]);
   useUpdateChecks();
   const { requestInstall: requestUpdateInstall, confirmDialogJsx: updateConfirmDialogJsx } = useInstallUpdate();
   const whatsNew = useWhatsNew(CHANGELOG_ENTRIES);
@@ -303,6 +313,8 @@ function App() {
   // Two rows below 1200px so the wordmark, breadcrumb and window controls stop
   // fighting over the same pixels; measured on the header rather than the
   // window so it also degrades correctly when the sidebar takes its share.
+  // The header itself must have no padding: it would change the measured width
+  // with the layout, and the two would alternate for ever.
   const compactHeader = headerWidth !== null && headerWidth < 1200;
   const focusSidebar = useCallback(() => window.dispatchEvent(new Event("focus-sidebar")), []);
   const layout = useSettings((s) => s.layout);
@@ -911,10 +923,10 @@ function App() {
         data-tauri-drag-region
         className={cn(
           "shrink-0 border-b border-border bg-card/60",
-          compactHeader ? "flex flex-col" : "flex h-10 items-center gap-3 px-4",
+          compactHeader ? "flex flex-col" : "flex h-10 items-center gap-3",
         )}
       >
-        <div className={cn("flex min-w-0 items-center gap-3", compactHeader ? "h-10 px-4" : "flex-1")}>
+        <div className={cn("flex min-w-0 items-center gap-3", compactHeader ? "h-10 px-4" : "flex-1 pl-4")}>
           <div className="flex shrink-0 items-center gap-1.5">
             <Tooltip>
               <TooltipTrigger asChild>
@@ -1113,7 +1125,7 @@ function App() {
         </div>
 
         {!compactHeader && (
-          <div className="shrink-0 border-l border-border/60 pl-1">
+          <div className="mr-4 shrink-0 border-l border-border/60 pl-1">
             <WindowControls />
           </div>
         )}
@@ -1267,17 +1279,6 @@ function App() {
                   </div>
                 )}
 
-                {/*
-                 * Only the active workspace's pane tree is mounted — switching
-                 * to a different workspace fully unmounts SessionPane/Terminal
-                 * (xterm, WebGL, ResizeObserver, dnd-kit, Tauri listeners) for
-                 * every other workspace ever opened, rather than leaving them
-                 * alive forever behind visibility:hidden. The underlying Rust
-                 * PTY keeps running regardless (see usePtySession's
-                 * attach-not-respawn logic); switching back remounts and
-                 * reattaches to it, replaying scrollback into the fresh xterm
-                 * instance.
-                 */}
                 {resizeMode && activeLayout && isWorkspaceView && (
                   <div
                     className="pointer-events-none absolute left-3 top-3 z-[100] flex items-center gap-1.5 rounded-md bg-card/95 px-2 py-1 font-mono text-xs tracking-widest shadow-[var(--elevation-2)] backdrop-blur-sm"
@@ -1305,18 +1306,21 @@ function App() {
                  * transition itself.
                  */}
                 <div inert={!isWorkspaceView} data-testid="pane-tree-container">
-                  {activeId && layouts[activeId] && (() => {
-                    const wsId = activeId;
+                  {/* Only the most recent workspaces stay mounted, so terminals don't
+                      pile up in memory. The others keep their PTY and replay on
+                      return. Sorted, because moving a pane tree in the DOM would
+                      reset its scroll positions. */}
+                  {[...recentWorkspaceIds].sort().map((wsId) => {
                     const layout = layouts[wsId];
                     const ws = workspaces.find((w) => w.id === wsId);
-                    if (!ws) return null;
+                    if (!ws || !layout) return null;
                     return (
                       <WorkspacePaneLayer
                         key={wsId}
                         wsId={wsId}
                         ws={ws}
                         layout={layout}
-                        isActiveWs={true}
+                        isActiveWs={wsId === activeId}
                         fullscreenSessionId={fullscreenSessionId}
                         setFullscreenSessionId={setFullscreenSessionId}
                         sensors={sensors}
@@ -1326,7 +1330,7 @@ function App() {
                         onOpenAttentionQueue={openAttentionQueue}
                       />
                     );
-                  })()}
+                  })}
                 </div>
               </>
             )}

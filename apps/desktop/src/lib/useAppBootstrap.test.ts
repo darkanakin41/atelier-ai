@@ -28,6 +28,11 @@ vi.mock("@/store/recentFiles", () => ({
   useRecentFiles: (sel: (s: typeof mockRecentFiles) => unknown) => sel(mockRecentFiles),
 }));
 
+const mockDiffReviews = vi.hoisted(() => ({ load: vi.fn() }));
+vi.mock("@/store/diffReviews", () => ({
+  useDiffReviews: (sel: (s: typeof mockDiffReviews) => unknown) => sel(mockDiffReviews),
+}));
+
 const mockSessionMru = vi.hoisted(() => ({ load: vi.fn() }));
 vi.mock("@/store/sessionMru", () => ({
   useSessionMru: (sel: (s: typeof mockSessionMru) => unknown) => sel(mockSessionMru),
@@ -68,11 +73,12 @@ describe("useAppBootstrap", () => {
     expect(mockStore.load).toHaveBeenCalledOnce();
   });
 
-  it("loads settings, claude accounts, ssh hosts, machine profiles, recent files, and checks agent availability on mount", () => {
+  it("loads settings, claude accounts, ssh hosts, machine profiles, recent files, diff reviews, and checks agent availability on mount", () => {
     renderHook(() => useAppBootstrap());
     expect(mockSettings.load).toHaveBeenCalledOnce();
     expect(mockClaudeAccounts.load).toHaveBeenCalledOnce();
     expect(mockRecentFiles.load).toHaveBeenCalledOnce();
+    expect(mockDiffReviews.load).toHaveBeenCalledOnce();
     expect(mockSessionMru.load).toHaveBeenCalledOnce();
     expect(mockSshHosts.load).toHaveBeenCalledOnce();
     expect(mockMachineProfiles.load).toHaveBeenCalledOnce();

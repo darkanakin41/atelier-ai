@@ -411,8 +411,8 @@ describe("useNotificationWatcher", () => {
         message: "Workspace 2 — agent — Exited",
       }),
     );
-    // A backgrounded workspace has no WorkspacePaneLayer mounted, so no
-    // pane-level onExit toast exists to double up with — the generic toast
+    // A pane of a backgrounded workspace does not toast its own exit, so there
+    // is nothing to double up with — the generic toast
     // must fire here, otherwise this exact scenario (issue #238) goes silent
     // again while the window is focused.
     expect(toast).toHaveBeenCalledTimes(1);

@@ -151,6 +151,8 @@ export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
   const screenReaderMode = useSettings((s) => s.screenReaderMode);
   const terminalScrollback = useSettings((s) => s.terminalScrollback);
   const copyRef = useRef<CopyModeState>(INACTIVE);
+  const visibleRef = useRef(visible);
+  const replayingRef = useRef(false);
   const [copyMode, setCopyMode] = useState(false);
   // Remote (SSH) sessions can sit blank for up to ~30s (ConnectTimeout) before the
   // first PTY byte; show a placeholder until the first output or the process exits.
@@ -209,6 +211,7 @@ export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
   const searchOpenRef = useRef(false);
   const onShortcutRef = useRef(onShortcut);
 
+  useEffect(() => { visibleRef.current = visible; }, [visible]);
   useEffect(() => { searchOpenRef.current = searchOpen; }, [searchOpen]);
   useEffect(() => { onShortcutRef.current = onShortcut; }, [onShortcut]);
 
@@ -247,6 +250,14 @@ export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
     setPaneTooSmall(isBelow(READABLE_GRID));
     setSmallPaneSize(isBelow(COMFORTABLE_GRID) ? `${term.cols}×${term.rows}` : null);
   }, [kind]);
+
+  const fitToPane = useCallback(() => {
+    // Without a layout box (a sibling of the fullscreen pane) FitAddon reads the
+    // container's "100%" as 100 pixels, and the program redraws at 10 columns.
+    if (containerRef.current?.checkVisibility?.() === false) return;
+    fitRef.current?.fit();
+    checkPaneSize();
+  }, [checkPaneSize]);
 
   useEffect(() => {
     if (!containerRef.current) return;
@@ -408,8 +419,7 @@ export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
 
     term.open(containerRef.current);
     xtermRef.current = term;
-    fitAddon.fit();
-    checkPaneSize();
+    fitToPane();
 
     void WINDOWS_PTY
       .then((windowsPty) => {
@@ -431,8 +441,7 @@ export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
         const family = term.options.fontFamily;
         term.options.fontFamily = "";
         term.options.fontFamily = family;
-        fitAddon.fit();
-        checkPaneSize();
+        fitToPane();
         // This refit can change rows/cols after the PTY was already opened at
         // the pre-font-load size (see usePtySession's `rows: term.rows, cols:
         // term.cols` at spawn time). Unlike a user-driven resize, nothing else
@@ -452,9 +461,10 @@ export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
     // OS clipboard for ANY OSC 52 sequence in the PTY stream (not just user
     // gestures) — the toast is the only signal a hostile/prompt-injected
     // sequence overwrote the clipboard, so keep it even though it fires on
-    // legitimate copies too.
+    // legitimate copies too. A hidden pane never writes, nor does output that
+    // is replayed: the user can't have copied it just now.
     const osc52Handler = term.parser.registerOscHandler(52, (data) => {
-      const text = decodeOsc52(data);
+      const text = visibleRef.current && !replayingRef.current ? decodeOsc52(data) : null;
       if (text !== null) {
         void writeText(text)
           .then(() => { toast(formatOsc52ToastMessage(text)); })
@@ -596,8 +606,7 @@ export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
         if (fitTimer !== null) clearTimeout(fitTimer);
         fitFrame = null;
         fitTimer = null;
-        fitAddon.fit();
-        checkPaneSize();
+        fitToPane();
       };
       fitFrame = requestAnimationFrame(runFit);
       fitTimer = setTimeout(runFit, 32);
@@ -678,6 +687,7 @@ export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
     claudeConfigDir,
     agentSessionStarted,
     agentSession: kind === "agent",
+    replayingRef,
     onFirstOutput: () => setConnecting(false),
     onExit: (code) => {
       setConnecting(false);
@@ -735,9 +745,8 @@ export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
     const next = fontSize ?? DEFAULT_TERMINAL_FONT_SIZE;
     if (term.options.fontSize === next) return;
     term.options.fontSize = next;
-    fitRef.current?.fit();
-    checkPaneSize();
-  }, [fontSize, checkPaneSize]);
+    fitToPane();
+  }, [fontSize, fitToPane]);
 
   useEffect(() => {
     const term = xtermRef.current;
@@ -804,6 +813,7 @@ export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
           only after that, in place of the restore. */}
       <RowContextMenu
         actions={contextMenuActions}
+        shown={visible}
         onCloseAutoFocus={(e) => {
           if (!keepSearchFocusRef.current) return;
           keepSearchFocusRef.current = false;

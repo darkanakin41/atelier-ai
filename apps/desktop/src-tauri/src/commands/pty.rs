@@ -52,7 +52,8 @@ pub struct PtySession {
 /// One mutex covers both, which is what makes `pty_attach`'s reported mark and
 /// its channel swap atomic.
 pub struct Sink<C> {
-    channel: C,
+    // None while no pane is listening: output is still persisted, just not sent.
+    channel: Option<C>,
     scrollback_end: Option<u64>,
 }
 
@@ -91,7 +92,9 @@ fn publish_and_send<C: SinkChannel>(
     if scrollback_end.is_some() {
         sink.scrollback_end = scrollback_end;
     }
-    sink.channel.deliver(chunk);
+    if let Some(channel) = sink.channel.as_mut() {
+        channel.deliver(chunk);
+    }
 }
 
 /// Swap a fresh channel into the sink and report the scrollback offset published
@@ -100,8 +103,17 @@ fn publish_and_send<C: SinkChannel>(
 fn swap_channel<C>(sink: &Mutex<Sink<C>>, channel: C) -> Option<u64> {
     let mut sink = sink.lock().unwrap_or_else(|e| e.into_inner());
     let published = sink.scrollback_end;
-    sink.channel = channel;
+    sink.channel = Some(channel);
     published
+}
+
+/// Stop sending, unless another pane attached its own channel in the meantime.
+/// Dropping the channel also lets the frontend free what its handler holds.
+fn detach_channel<C>(sink: &Mutex<Sink<C>>, is_own: impl FnOnce(&C) -> bool) {
+    let mut sink = sink.lock().unwrap_or_else(|e| e.into_inner());
+    if sink.channel.as_ref().is_some_and(is_own) {
+        sink.channel = None;
+    }
 }
 
 #[derive(Default)]
@@ -309,7 +321,7 @@ pub fn pty_start(
         let locks = app.state::<ScrollbackLocks>();
         len_hint_blocking(&app, &locks, sb_id).ok()
     });
-    let channel = Arc::new(Mutex::new(Sink { channel: on_data, scrollback_end }));
+    let channel = Arc::new(Mutex::new(Sink { channel: Some(on_data), scrollback_end }));
     let reader_channel = channel.clone();
     let session = PtySession {
         writer: Arc::new(Mutex::new(writer)),
@@ -451,6 +463,16 @@ pub fn pty_attach(
         swap_channel(&session.channel, on_data)
     })
     .flatten())
+}
+
+// Stop streaming to a pane that was unmounted while its session goes on. The
+// reader thread keeps persisting, so a later `pty_attach` replays what was missed.
+#[tauri::command]
+pub fn pty_detach(state: State<'_, PtyMap>, id: String, channel_id: u32) {
+    let sink = state.lock().sessions.get(&id).map(|s| s.channel.clone());
+    if let Some(sink) = sink {
+        detach_channel(&sink, |channel| channel.id() == channel_id);
+    }
 }
 
 #[tauri::command]
@@ -596,11 +618,11 @@ mod tests {
     type TestSink = Mutex<Sink<Vec<Vec<u8>>>>;
 
     fn test_sink() -> TestSink {
-        Mutex::new(Sink { channel: Vec::new(), scrollback_end: None })
+        Mutex::new(Sink { channel: Some(Vec::new()), scrollback_end: None })
     }
 
     fn delivered(sink: &TestSink) -> Vec<Vec<u8>> {
-        sink.lock().unwrap().channel.clone()
+        sink.lock().unwrap().channel.clone().unwrap_or_default()
     }
 
     fn published(sink: &TestSink) -> Option<u64> {
@@ -697,6 +719,29 @@ mod tests {
         }
     }
 
+    #[test]
+    fn output_produced_while_detached_is_left_to_the_next_replay() {
+        let chunks: Vec<(&[u8], u64)> = vec![(b"aaa", 3), (b"bbb", 6), (b"ccc", 9)];
+        let sink = test_sink();
+        publish_and_send(&sink, Some(3), chunks[0].0.to_vec());
+
+        detach_channel(&sink, |_| true);
+        publish_and_send(&sink, Some(6), chunks[1].0.to_vec());
+        assert!(delivered(&sink).is_empty());
+
+        let mark = swap_channel(&sink, Vec::new());
+        assert_eq!(mark, Some(6));
+        publish_and_send(&sink, Some(9), chunks[2].0.to_vec());
+        assert_exact_partition(&chunks, mark, &delivered(&sink));
+    }
+
+    #[test]
+    fn a_late_detach_leaves_the_channel_of_a_newer_pane_in_place() {
+        let sink = test_sink();
+        detach_channel(&sink, |_| false);
+        publish_and_send(&sink, Some(3), b"aaa".to_vec());
+        assert_eq!(delivered(&sink), vec![b"aaa".to_vec()]);
+    }
 
     // pty_attach's `None` means "no live session for this id" and nothing else: a
     // live session must always report a mark, even one with no scrollback to

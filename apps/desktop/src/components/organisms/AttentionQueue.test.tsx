@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { AttentionQueue } from "./AttentionQueue";
-import type { AttentionQueueItem } from "@/lib/attentionQueue";
+import { selectAttentionAt, selectedAttentionIndex, type AttentionQueueItem, type AttentionSelection } from "@/lib/attentionQueue";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 
@@ -629,6 +629,90 @@ describe("AttentionQueue", () => {
     await act(async () => settle(false));
     await userEvent.keyboard("{Enter}");
     expect(onOpen).toHaveBeenCalledOnce();
+  });
+
+  describe("once an answered agent has left before its answer is confirmed", () => {
+    const onOpen = vi.fn();
+    const [p1, p2, p3] = ["p1", "p2", "p3"].map((id) => item({ sessionId: id, sessionName: id, options: ["Yes", "No"] }));
+    let settle = (_: boolean) => {};
+    const onAnswer = () => new Promise<boolean>((resolve) => { settle = resolve; });
+    function Queue({ items }: { items: AttentionQueueItem[] }) {
+      const [selection, setSelection] = useState<AttentionSelection | null>(null);
+      return (
+        <AttentionQueue
+          items={items}
+          selectedIndex={selectedAttentionIndex(items, selection)}
+          onSelect={(index) => setSelection((current) => selectAttentionAt(items, index, current))}
+          onOpen={onOpen} onClose={noop} onAnswer={onAnswer}
+        />
+      );
+    }
+    const answerFirst = async (remaining: AttentionQueueItem[], answer: () => Promise<unknown> = () => userEvent.keyboard("d")) => {
+      const { rerender } = render(<Queue items={[p1, ...remaining]} />);
+      await answer();
+      rerender(<Queue items={remaining} />);
+    };
+
+    afterEach(() => { onOpen.mockClear(); });
+
+    it("does not open the next agent with Enter until the answer settles", async () => {
+      await answerFirst([p2, p3]);
+      await userEvent.keyboard("{Enter}");
+      expect(onOpen).not.toHaveBeenCalled();
+      await act(async () => settle(false));
+      await userEvent.keyboard("{Enter}");
+      expect(onOpen).toHaveBeenCalledExactlyOnceWith(p2);
+    });
+
+    it("does not open it from a focused Open pane button either", async () => {
+      await answerFirst([p2, p3], async () => {
+        screen.getByRole("button", { name: /^Open pane/ }).focus();
+        await userEvent.keyboard("d");
+      });
+      await userEvent.keyboard("{Enter}");
+      expect(onOpen).not.toHaveBeenCalled();
+    });
+
+    it("opens an agent chosen with the keyboard", async () => {
+      await answerFirst([p2, p3]);
+      await userEvent.keyboard("j{Enter}");
+      expect(onOpen).toHaveBeenCalledExactlyOnceWith(p3);
+    });
+
+    it("opens an agent chosen with a click", async () => {
+      await answerFirst([p2, p3]);
+      await userEvent.click(queueRow(/p2/));
+      (document.activeElement as HTMLElement).blur();
+      await userEvent.keyboard("{Enter}");
+      expect(onOpen).toHaveBeenCalledExactlyOnceWith(p2);
+    });
+
+    it("opens an agent chosen before the answered one left", async () => {
+      await answerFirst([p2, p3], () => userEvent.keyboard("dj"));
+      await userEvent.keyboard("{Enter}");
+      expect(onOpen).toHaveBeenCalledExactlyOnceWith(p2);
+    });
+
+    it("takes no move for a choice when there is no other agent", async () => {
+      await answerFirst([p2]);
+      await userEvent.keyboard("j{Enter}");
+      expect(onOpen).not.toHaveBeenCalled();
+    });
+  });
+
+  it.each(["Snooze", "Flag", "Mute", "Handoff", "15 minutes"])("acts once for a held Enter on %s", async (name) => {
+    const run = vi.fn();
+    render(
+      <AttentionQueue
+        items={ITEMS} selectedIndex={0} onSelect={noop} onOpen={noop} onClose={noop}
+        onSnooze={run} onFlag={run} onMute={run} onHandoff={run}
+      />,
+    );
+    screen.getByRole("button", { name: new RegExp(`^${name}`) }).focus();
+    await userEvent.keyboard("{Enter>4/}");
+    expect(run).toHaveBeenCalledOnce();
+    await userEvent.keyboard("{Enter}");
+    expect(run).toHaveBeenCalledTimes(2);
   });
 
   it("ignores shortcuts while typing in an input", async () => {

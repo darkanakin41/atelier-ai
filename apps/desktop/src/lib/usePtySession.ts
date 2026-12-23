@@ -71,6 +71,8 @@ type Options = {
   sessionId?: string;
   /** Local scrollback persistence key — replayed on mount, appended to as output arrives. */
   scrollbackId?: string;
+  /** True while recorded output is parsed, so its side effects can be ignored. */
+  replayingRef?: RefObject<boolean>;
   agentId: AgentId;
   onExit?: (code: number | undefined) => void;
   onEvent?: (event: SessionEvent) => void;
@@ -459,7 +461,13 @@ export function usePtySession(
             // *live* startup query (Claude blocks on its initial DSR), so input
             // must be subscribed normally — and queued on pendingInput — as soon
             // as this resolves.
-            await new Promise<void>((resolve) => term.write(fromBase64(stored), () => resolve()));
+            const { replayingRef } = options;
+            if (replayingRef) replayingRef.current = true;
+            try {
+              await new Promise<void>((resolve) => term.write(fromBase64(stored), () => resolve()));
+            } finally {
+              if (replayingRef) replayingRef.current = false;
+            }
           }
         } catch {
           // best-effort
@@ -743,7 +751,9 @@ export function usePtySession(
         if (options.remoteHost) statusTransport.stopRemote(ptySessionId);
         else statusTransport.stopLocal(ptySessionId);
       }
-      if (!stillMounted) {
+      if (stillMounted) {
+        tauriTransport.detach(ptySessionId);
+      } else {
         // The session is genuinely gone — nothing hook-driven should still
         // be pending for it either (the classify-path timer was already
         // canceled above, unconditionally). Background-shell tracking is

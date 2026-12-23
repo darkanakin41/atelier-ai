@@ -16,6 +16,7 @@ import { __resetRemoteBackgroundShellTracking } from "@/lib/remoteBackgroundShel
 const mockTransport = vi.hoisted(() => ({
   start: vi.fn(),
   attach: vi.fn(),
+  detach: vi.fn(),
   write: vi.fn(),
   resize: vi.fn(),
   kill: vi.fn(),
@@ -218,6 +219,7 @@ describe("usePtySession", () => {
     );
     mockWorkspacesState.layouts = {};
     mockTransport.attach.mockReset().mockResolvedValue(null);
+    mockTransport.detach.mockReset();
     mockTransport.start.mockImplementation((params, onData) => { capturedStartId = params.id; capturedDataHandler = onData; return Promise.resolve(undefined); });
     mockTransport.onExit.mockImplementation((h) => { capturedExitHandler = h; return mockUnlistenExit; });
     mockTransport.onCwd.mockImplementation((h) => { capturedCwdHandler = h; return mockUnlistenCwd; });
@@ -775,6 +777,7 @@ describe("usePtySession", () => {
       await act(async () => {});
       unmount();
       expect(mockTransport.kill).not.toHaveBeenCalled();
+      expect(mockTransport.detach).toHaveBeenCalledWith("s1:0");
       // Everything else still tears down — only the underlying process survives.
       expect(mockUnlistenExit).toHaveBeenCalled();
     });
@@ -790,6 +793,7 @@ describe("usePtySession", () => {
       );
       await act(async () => {});
       unmount();
+      expect(mockTransport.detach).not.toHaveBeenCalled();
       expect(mockTransport.kill).toHaveBeenCalledWith("s1");
     });
 
@@ -2338,6 +2342,38 @@ describe("usePtySession", () => {
       // attaches the PTY after it fires (see "does not forward replies the
       // replay parse emits").
       expect(term.write).toHaveBeenNthCalledWith(1, REPLAY_BYTES, expect.any(Function));
+    });
+
+    it("marks the replay only while it is parsed", async () => {
+      readReturns(REPLAY_B64);
+      const term = makeFakeTerm();
+      const replayingRef = { current: false };
+      let duringParse: boolean | undefined;
+      term._onParse(() => { duringParse ??= replayingRef.current; });
+      renderHook(() =>
+        usePtySession("s1", { current: term } as any, { agentId: "claude", agentSession: true, command: "pwsh", args: [], scrollbackId: "sb-1", replayingRef }),
+      );
+      await act(async () => {});
+      await act(async () => {});
+      expect(duringParse).toBe(true);
+      expect(replayingRef.current).toBe(false);
+    });
+
+    it("ends the replay when writing it fails", async () => {
+      readReturns(REPLAY_B64);
+      const term = makeFakeTerm();
+      const replayingRef = { current: false };
+      let duringWrite: boolean | undefined;
+      term.write = vi.fn(() => {
+        duringWrite ??= replayingRef.current;
+        throw new Error("write data discarded");
+      });
+      renderHook(() =>
+        usePtySession("s1", { current: term } as any, { agentId: "claude", agentSession: true, command: "pwsh", args: [], scrollbackId: "sb-1", replayingRef }),
+      );
+      await act(async () => {});
+      expect(duringWrite).toBe(true);
+      expect(replayingRef.current).toBe(false);
     });
 
     // Regression (#16): the replayed bytes are the raw historical PTY stream,

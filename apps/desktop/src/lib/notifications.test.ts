@@ -99,7 +99,7 @@ describe("shouldNotify", () => {
   it("exited skips the generic toast only in the active workspace — its pane already toasts locally with exit-code awareness this path lacks", () => {
     expect(shouldNotify("exited", "s1", true, undefined, true, ALL_ON).toast).toBe(false);
   });
-  it("exited still toasts in a backgrounded workspace — no pane is mounted there to toast locally", () => {
+  it("exited still toasts in a backgrounded workspace — its pane does not toast there", () => {
     expect(shouldNotify("exited", "s1", false, undefined, true, ALL_ON).toast).toBe(true);
   });
   it("suppresses entirely when actively viewing (active workspace, focused pane, window focused)", () => {

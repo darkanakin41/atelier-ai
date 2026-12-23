@@ -1,10 +1,8 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen, fireEvent, act, within } from "@testing-library/react";
+import { render, screen, fireEvent, act, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { Workspace, WorkspaceSnapshot } from "@/store/workspaces";
-import { collectLeaves } from "@/lib/paneTree";
 import { LOGIN_SHELL_HANDOFF } from "@/test/loginShellHandoff";
-import type { PaneNode } from "@/lib/workspaceTypes";
 
 const toastError = vi.hoisted(() => vi.fn());
 vi.mock("sonner", () => ({ toast: { error: toastError } }));
@@ -32,17 +30,6 @@ vi.mock("@/store/workspaces", () => ({
     { getState: () => mockState },
   ),
   findOrCreateProjectByFolder: mockFindOrCreateProjectByFolder,
-  // Mirrors the real useSessionStatusMap (store/workspaces.ts) against this
-  // test's own mocked layouts, using the real collectLeaves (paneTree.ts
-  // isn't mocked in this file) so it can't drift from it.
-  useSessionStatusMap: () => {
-    const map: Record<string, string | undefined> = {};
-    for (const layout of Object.values(mockState.layouts) as { root?: PaneNode | null }[]) {
-      for (const leaf of collectLeaves(layout?.root ?? null)) map[leaf.session.sessionId] = leaf.session.status;
-    }
-    return map;
-  },
-  useOpenWorkspaceIds: () => Object.keys(mockState.layouts),
 }));
 
 type Project = { id: string; name: string; host?: string; env?: Record<string, string> };
@@ -100,6 +87,7 @@ vi.mock("@/lib/fuzzyMatch", async (importOriginal) => {
 });
 
 import { CommandPalette } from "./CommandPalette";
+import { registerPaneFocus } from "@/lib/paneFocusRegistry";
 import { useAgentAvailability } from "@/store/agentAvailability";
 
 const DEFAULT_PROPS = {
@@ -1166,7 +1154,7 @@ describe("CommandPalette", () => {
       mockState.workspaces = [makeWorkspace({ id: "ws-1", name: "My Project" })];
       mockState.layouts = {
         "ws-1": {
-          root: { id: "leaf-1", type: "leaf", session: { sessionId: "sess-1", kind: "agent", status: "blocked" } },
+          root: { id: "leaf-1", type: "leaf", session: { sessionId: "sess-1", kind: "agent", status: "blocked", name: "Fix the bug" } },
         },
       };
       mockMruState.entries = [makeEntry({ workspaceId: "ws-1", sessionId: "sess-1", sessionName: "Fix the bug" })];
@@ -1181,7 +1169,7 @@ describe("CommandPalette", () => {
       mockState.workspaces = [makeWorkspace({ id: "ws-1", name: "My Project" })];
       mockState.layouts = {
         "ws-1": {
-          root: { id: "leaf-1", type: "leaf", session: { sessionId: "sess-1", kind: "agent", status: "blocked" } },
+          root: { id: "leaf-1", type: "leaf", session: { sessionId: "sess-1", kind: "agent", status: "blocked", name: "Fix the bug" } },
         },
       };
       mockMruState.entries = [makeEntry({ workspaceId: "ws-1", sessionId: "sess-1", sessionName: "Fix the bug" })];
@@ -1250,6 +1238,82 @@ describe("CommandPalette", () => {
       mockMruState.entries = [];
       render(<CommandPalette {...DEFAULT_PROPS} />);
       expect(screen.queryByText("Recent sessions")).not.toBeInTheDocument();
+    });
+  });
+
+  describe("Live sessions", () => {
+    const search = (value: string) =>
+      fireEvent.change(screen.getByRole("combobox"), { target: { value } });
+    const leaf = (sessionId: string, name: string, status = "idle") => ({
+      root: { id: `leaf-${sessionId}`, type: "leaf", session: { sessionId, kind: "agent", status, name } },
+      activeSessionId: sessionId,
+    });
+
+    beforeEach(() => {
+      mockState.workspaces = [
+        makeWorkspace({ id: "ws-1", name: "Alpha" }),
+        makeWorkspace({ id: "ws-2", name: "Beta" }),
+        makeWorkspace({ id: "ws-3", name: "Gamma" }),
+      ];
+      mockState.layouts = {
+        "ws-1": leaf("s1", "Write the docs", "done"),
+        "ws-2": leaf("s2", "Fix flaky checkout e2e", "blocked"),
+      };
+    });
+
+    it("finds a session of another workspace by part of its title, with its status", () => {
+      render(<CommandPalette {...DEFAULT_PROPS} />);
+      search("flaky");
+      const options = screen.getAllByRole("option");
+      expect(options).toHaveLength(1);
+      expect(options[0]).toHaveTextContent("Fix flaky checkout e2e");
+      expect(within(options[0]).getByRole("img", { name: "blocked" })).toBeInTheDocument();
+      fireEvent.keyDown(screen.getByRole("combobox"), { key: "Enter" });
+      expect(mockState.jumpToSession).toHaveBeenCalledExactlyOnceWith("ws-2", "s2");
+      expect(DEFAULT_PROPS.onClose).toHaveBeenCalledOnce();
+    });
+
+    it("lists every match, past the limit of the recent sessions", () => {
+      mockState.layouts = Object.fromEntries(
+        Array.from({ length: 12 }, (_, i) => {
+          mockState.workspaces.push(makeWorkspace({ id: `many-${i}`, name: "Many" }));
+          return [`many-${i}`, leaf(`m${i}`, `flaky ${i}`)];
+        }),
+      );
+      render(<CommandPalette {...DEFAULT_PROPS} />);
+      search("flaky");
+      expect(screen.getAllByRole("option")).toHaveLength(12);
+      expect(screen.getByText("Sessions")).toBeInTheDocument();
+    });
+
+    it("keeps to the recent sessions until something is typed", () => {
+      render(<CommandPalette {...DEFAULT_PROPS} />);
+      expect(screen.queryByText("Recent sessions")).not.toBeInTheDocument();
+      expect(screen.queryByText("Fix flaky checkout e2e")).not.toBeInTheDocument();
+    });
+
+    it("gives each workspace the status of its sessions", () => {
+      render(<CommandPalette {...DEFAULT_PROPS} />);
+      const statusOf = (name: string) =>
+        within(screen.getByRole("option", { name: new RegExp(name) })).getByRole("img").getAttribute("data-status");
+      expect(["Alpha", "Beta", "Gamma"].map(statusOf)).toEqual(["done", "blocked", "idle"]);
+    });
+
+    it("focuses the pane of the chosen session once the palette has closed", async () => {
+      const focusPane = vi.fn();
+      const unregister = registerPaneFocus("s1", focusPane);
+      const { rerender } = render(<CommandPalette {...DEFAULT_PROPS} />);
+      search("write");
+      fireEvent.click(screen.getByRole("option").querySelector("button")!);
+      expect(focusPane).not.toHaveBeenCalled();
+      rerender(<CommandPalette {...DEFAULT_PROPS} open={false} />);
+      await waitFor(() => expect(focusPane).toHaveBeenCalledOnce());
+
+      rerender(<CommandPalette {...DEFAULT_PROPS} />);
+      rerender(<CommandPalette {...DEFAULT_PROPS} open={false} />);
+      await act(() => new Promise((resolve) => setTimeout(resolve, 10)));
+      expect(focusPane).toHaveBeenCalledOnce();
+      unregister();
     });
   });
 

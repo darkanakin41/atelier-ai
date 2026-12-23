@@ -12,7 +12,7 @@ vi.mock("@/lib/highlight", async () => {
   return { ...actual, getHljs: mockGetHljs };
 });
 
-import { DiffHunkList, type ReviewComment } from "./DiffHunkList";
+import { DiffHunkList } from "./DiffHunkList";
 import { measureElementMock } from "@/test/mockReactVirtual";
 import type { DiffHunk } from "@/lib/gitDiff";
 
@@ -291,11 +291,7 @@ describe("DiffHunkList", () => {
     });
 
     it("shows how many comments a line already has", () => {
-      const comments: ReviewComment[] = [
-        { id: "1", path: "main.rs", line: 2, text: "first" },
-        { id: "2", path: "main.rs", line: 2, text: "second" },
-      ];
-      render(<DiffHunkList hunks={[hunk]} layout="unified" comments={comments} onCommentRequest={vi.fn()} />);
+      render(<DiffHunkList hunks={[hunk]} layout="unified" comments={[{ line: 2 }, { line: 2 }]} onCommentRequest={vi.fn()} />);
       expect(screen.getByTestId("diff-comment-count-2")).toHaveTextContent("2");
     });
 

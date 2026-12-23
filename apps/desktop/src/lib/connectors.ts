@@ -3,6 +3,7 @@
 // is what runs.
 
 import { HEADER_NAME_PATTERN, maskArgs, maskCommand, maskUrl } from "@/lib/connectorMasking";
+import { isRecord } from "@/lib/isRecord";
 
 export type ConnectorTransport = "stdio" | "http" | "sse";
 
@@ -64,10 +65,6 @@ export const AUTH_LABELS: Record<ConnectorAuth, string> = { none: "None", secret
 
 export function emptyConnector(): ConnectorDefinition {
   return { name: "", transport: "stdio", command: "", args: [], url: "", envVars: [], headers: [], auth: "none" };
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 function strings(value: unknown): string[] {

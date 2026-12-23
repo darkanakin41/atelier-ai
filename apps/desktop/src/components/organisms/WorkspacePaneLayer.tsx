@@ -1,4 +1,4 @@
-import { memo, useMemo, type Dispatch, type SetStateAction } from "react";
+import { memo, useLayoutEffect, useMemo, useRef, type Dispatch, type SetStateAction } from "react";
 import { DndContext, closestCenter, type DragEndEvent } from "@dnd-kit/core";
 import { Plus, SquareTerminal } from "lucide-react";
 import { toast } from "sonner";
@@ -127,14 +127,26 @@ export const WorkspacePaneLayer = memo(function WorkspacePaneLayer({
     ? fullscreenSessionId
     : undefined;
 
+  // Not every webview moves focus off an element that becomes invisible, and the
+  // keys would go on to an agent nobody sees.
+  const layerRef = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const focused = document.activeElement;
+    if (!isActiveWs && focused instanceof HTMLElement && layerRef.current?.contains(focused)) focused.blur();
+  }, [isActiveWs]);
+
   return (
     <DndContext
       sensors={sensors}
       collisionDetection={closestCenter}
       onDragEnd={isActiveWs ? handleDragEnd : () => {}}
     >
+      {/* An inactive layer keeps its size, so its terminals follow a window resize.
+          It sits outside the clipped pane area because xterm stops drawing a
+          terminal that is out of view, but not one that is only invisible. */}
       <div
-        className={`absolute inset-0 gap-1 p-1 ${isActiveWs ? "flex flex-col" : "invisible pointer-events-none flex flex-col"}`}
+        ref={layerRef}
+        className={`absolute inset-0 flex flex-col gap-1 p-1 ${isActiveWs ? "" : "invisible pointer-events-none translate-x-full"}`}
         aria-hidden={!isActiveWs}
       >
         <Eyebrow as="h1" className="sr-only">{ws.name}</Eyebrow>
@@ -217,6 +229,7 @@ export const WorkspacePaneLayer = memo(function WorkspacePaneLayer({
                   fontSize={terminalFontSize}
                   isFullscreen={session.sessionId === fsId}
                   hidden={!!fsId && session.sessionId !== fsId}
+                  inActiveWorkspace={isActiveWs}
                   visible={isActiveWs && (!fsId || session.sessionId === fsId)}
                   onSplit={(direction) => splitPane(wsId, session.sessionId, direction, "agent")}
                   onToggleFullscreen={() =>
@@ -239,6 +252,10 @@ export const WorkspacePaneLayer = memo(function WorkspacePaneLayer({
                   }}
                   onExit={(code, elapsedMs) => {
                     applySessionEvent(wsId, session.sessionId, "exited", code);
+                    // useNotificationWatcher covers the other workspaces, with
+                    // the user's settings. Read now: the terminal keeps the
+                    // callback it was mounted with.
+                    if (useWorkspaces.getState().activeId !== wsId) return;
                     const label = sessionLabel(session, index);
                     // A clean (code 0) exit is expected — the inline
                     // "[process exited]" line is enough; skip the toast.

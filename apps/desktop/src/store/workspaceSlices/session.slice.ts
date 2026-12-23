@@ -302,9 +302,8 @@ export function createSessionSlice(
       let nextLayouts: Record<string, WorkspaceLayout> | undefined;
       let nextWorkspaces: State["workspaces"] | undefined;
       const scrollbackId = scrollbackIdOf(get().layouts, workspaceId, sessionId);
-      // The pane for this session may not be mounted (its workspace can be
-      // backgrounded — App.tsx only mounts the active workspace's pane
-      // tree), so usePtySession's unmount-cleanup teardown may never run.
+      // The pane for this session may not be mounted (App.tsx only
+      // mounts the pane trees of recent workspaces), so usePtySession's unmount-cleanup teardown may never run.
       // Tear down here too, at the point the session actually leaves the
       // layout. See ptySessionTeardown.ts's note on why this is safe to call
       // alongside a still-mounted pane's own cleanup. See #455.

@@ -4,11 +4,16 @@ import { CommandPalettePreview } from "./CommandPalettePreview";
 
 describe("CommandPalettePreview", () => {
   it("previews a workspace with folder and machine", () => {
-    render(<CommandPalettePreview item={{ kind: "workspace", name: "atelier-ai", folder: "/repo", remoteHost: "buildbox", running: true }} />);
+    render(<CommandPalettePreview item={{ kind: "workspace", name: "atelier-ai", folder: "/repo", remoteHost: "buildbox", status: "blocked" }} />);
     expect(screen.getByRole("heading", { name: "atelier-ai" })).toBeInTheDocument();
     expect(screen.getByText("/repo")).toBeInTheDocument();
     expect(screen.getByText("buildbox")).toBeInTheDocument();
-    expect(screen.getByText("Running")).toBeInTheDocument();
+    expect(screen.getByText("Needs you")).toBeInTheDocument();
+  });
+
+  it("says that every session of a workspace has exited", () => {
+    render(<CommandPalettePreview item={{ kind: "workspace", name: "atelier-ai", folder: "/repo", status: "exited" }} />);
+    expect(screen.getByText("Exited")).toBeInTheDocument();
   });
 
   it("previews a session", () => {

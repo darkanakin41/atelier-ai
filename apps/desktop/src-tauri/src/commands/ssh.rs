@@ -866,7 +866,7 @@ pub async fn remote_ls(host: String, path: String) -> Result<Vec<String>, String
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     #[test]
@@ -874,17 +874,17 @@ mod tests {
         assert_eq!(SERVER_ALIVE_OPTS, ["-o", "ServerAliveInterval=5", "-o", "ServerAliveCountMax=2"]);
     }
 
-    fn exit_status(code: i32) -> std::process::ExitStatus {
-        #[cfg(windows)]
-        {
-            use std::os::windows::process::ExitStatusExt;
-            std::process::ExitStatus::from_raw(code as u32)
-        }
-        #[cfg(unix)]
-        {
-            use std::os::unix::process::ExitStatusExt;
-            std::process::ExitStatus::from_raw(code)
-        }
+    #[cfg(windows)]
+    pub(crate) fn exit_status(code: i32) -> std::process::ExitStatus {
+        use std::os::windows::process::ExitStatusExt;
+        std::process::ExitStatus::from_raw(code as u32)
+    }
+
+    // A raw Unix wait status holds the exit code in its second byte. The low byte is the terminating signal.
+    #[cfg(unix)]
+    pub(crate) fn exit_status(code: i32) -> std::process::ExitStatus {
+        use std::os::unix::process::ExitStatusExt;
+        std::process::ExitStatus::from_raw(code << 8)
     }
 
     fn output(code: i32, stdout: &str, stderr: &str) -> Output {
