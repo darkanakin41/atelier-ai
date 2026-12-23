@@ -303,6 +303,8 @@ function App() {
   // Two rows below 1200px so the wordmark, breadcrumb and window controls stop
   // fighting over the same pixels; measured on the header rather than the
   // window so it also degrades correctly when the sidebar takes its share.
+  // The header itself must have no padding: it would change the measured width
+  // with the layout, and the two would alternate for ever.
   const compactHeader = headerWidth !== null && headerWidth < 1200;
   const focusSidebar = useCallback(() => window.dispatchEvent(new Event("focus-sidebar")), []);
   const layout = useSettings((s) => s.layout);
@@ -911,10 +913,10 @@ function App() {
         data-tauri-drag-region
         className={cn(
           "shrink-0 border-b border-border bg-card/60",
-          compactHeader ? "flex flex-col" : "flex h-10 items-center gap-3 px-4",
+          compactHeader ? "flex flex-col" : "flex h-10 items-center gap-3",
         )}
       >
-        <div className={cn("flex min-w-0 items-center gap-3", compactHeader ? "h-10 px-4" : "flex-1")}>
+        <div className={cn("flex min-w-0 items-center gap-3", compactHeader ? "h-10 px-4" : "flex-1 pl-4")}>
           <div className="flex shrink-0 items-center gap-1.5">
             <Tooltip>
               <TooltipTrigger asChild>
@@ -1113,7 +1115,7 @@ function App() {
         </div>
 
         {!compactHeader && (
-          <div className="shrink-0 border-l border-border/60 pl-1">
+          <div className="mr-4 shrink-0 border-l border-border/60 pl-1">
             <WindowControls />
           </div>
         )}
