@@ -653,7 +653,6 @@ pub(super) fn mask_command_into(command: &str, found: &mut Vec<String>, written:
 mod tests {
     use super::*;
     use serde_json::Value;
-    use std::time::Duration;
 
     #[test]
     fn a_header_name_holds_letters_digits_and_dashes_only() {
@@ -673,27 +672,38 @@ mod tests {
         assert_eq!(merged(vec![1..3, 3..5]), vec![1..3, 3..5]);
     }
 
+    /// Eight times the input takes about 8 times as long when the work is
+    /// linear, and up to 64 times when it is quadratic, on any machine. The
+    /// fastest run counts, which leaves out the pauses of a busy one.
+    fn assert_linear(repeats: usize, run: impl Fn(usize)) {
+        let timed = |repeats: usize| {
+            let start = std::time::Instant::now();
+            run(repeats);
+            start.elapsed()
+        };
+        let short = (0..5).map(|_| timed(repeats / 8)).min().unwrap();
+        let fast_enough = (0..5).any(|_| timed(repeats) < short * 14);
+        assert!(fast_enough, "{:?} for all of the input, {short:?} for an eighth", timed(repeats));
+    }
+
     #[test]
     fn masking_a_long_command_with_many_credentials_stays_linear() {
-        let command = format!("node https://h/?{}", "a=1&".repeat(30_000));
-        let start = std::time::Instant::now();
-        let masked = mask_command_into(&command, &mut Vec::new(), &mut Vec::new());
-        assert!(start.elapsed() < Duration::from_secs(1), "{:?}", start.elapsed());
-        assert_eq!(masked.matches(REDACTED).count(), 30_000);
+        assert_linear(30_000, |repeats| {
+            let command = format!("node https://h/?{}", "a=1&".repeat(repeats));
+            let masked = mask_command_into(&command, &mut Vec::new(), &mut Vec::new());
+            assert_eq!(masked.matches(REDACTED).count(), repeats);
+        });
     }
 
     #[test]
     fn finding_urls_inside_a_long_argument_stays_linear() {
-        for (text, masks) in [
-            (format!("x{}", "a:".repeat(60_000)), 0),
-            (format!("x{}", ",https://u:p@h".repeat(10_000)), 10_000),
-            (format!("x{}", "=a:b:c".repeat(20_000)), 0),
-            (format!("x{}", " https://u:p@h?a=1".repeat(10_000)), 20_000),
-        ] {
-            let start = std::time::Instant::now();
-            let masked = mask_args_into(&[text], &mut Vec::new());
-            assert!(start.elapsed() < Duration::from_secs(1), "{:?}", start.elapsed());
-            assert_eq!(masked[0].matches(REDACTED).count(), masks);
+        for (part, repeats, masks_per_part) in
+            [("a:", 60_000, 0), (",https://u:p@h", 10_000, 1), ("=a:b:c", 20_000, 0), (" https://u:p@h?a=1", 10_000, 2)]
+        {
+            assert_linear(repeats, |repeats| {
+                let masked = mask_args_into(&[format!("x{}", part.repeat(repeats))], &mut Vec::new());
+                assert_eq!(masked[0].matches(REDACTED).count(), repeats * masks_per_part);
+            });
         }
     }
 

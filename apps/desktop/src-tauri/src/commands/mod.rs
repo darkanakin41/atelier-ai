@@ -29,6 +29,8 @@ pub mod pending_registry;
 pub mod pi_session;
 pub mod process_tree;
 pub mod pty;
+pub mod pty_input;
+pub mod pty_output;
 pub mod rate_limits;
 pub mod rebase;
 pub mod remote_file;

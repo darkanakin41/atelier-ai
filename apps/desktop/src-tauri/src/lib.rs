@@ -69,6 +69,15 @@ pub fn run() {
         .plugin(tauri_plugin_http::init())
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
+        // A new page has none of the old one's panes: without this their sessions
+        // would wait for them.
+        .on_page_load(|webview, payload| {
+            if webview.label() == "main" && payload.event() == tauri::webview::PageLoadEvent::Started {
+                if let Some(ptys) = webview.try_state::<commands::pty::PtyMap>() {
+                    ptys.detach_all();
+                }
+            }
+        })
         .setup(|app| {
             // Sentry is opt-in (Settings → General → Privacy, @/store/settings.ts's
             // `telemetryEnabled`) — read the same settings.json the frontend
@@ -194,6 +203,7 @@ pub fn run() {
             commands::pty::pty_start,
             commands::pty::pty_attach,
             commands::pty::pty_detach,
+            commands::pty::pty_ack,
             commands::pty::pty_write,
             commands::pty::pty_resize,
             commands::pty::pty_kill,
