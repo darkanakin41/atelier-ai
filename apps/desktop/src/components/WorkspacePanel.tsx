@@ -622,7 +622,7 @@ export function WorkspacePanel({
           onDiscard={handleDiscard}
           hasStagedChanges={hasStagedChanges}
           onCommit={handleCommit}
-          commitBoxKey={`${activeRoot}:${remoteHost ?? ""}`}
+          rootKey={`${activeRoot}:${remoteHost ?? ""}`}
           onSendReview={sendReview}
           reviewTarget={agentTarget?.label ?? null}
           reviewMode={reviewMode}

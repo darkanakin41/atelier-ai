@@ -1,8 +1,11 @@
 import type { DiffScope, FileDiff } from "@/lib/gitDiff";
 import { isRecord } from "@/lib/isRecord";
 
-/** A line of the new file and its neighbours, nearest first. */
-export type CodeAnchor = { code: string; before: string[]; after: string[] };
+/**
+ * A line of the new file and its neighbours, nearest first. `repeated` tells
+ * that another line of the same diff looked alike when the anchor was taken.
+ */
+export type CodeAnchor = { code: string; before: string[]; after: string[]; repeated?: boolean };
 
 export type ReviewComment = CodeAnchor & { id: string; path: string; line: number; text: string };
 
@@ -25,7 +28,9 @@ export const EMPTY_REVIEW: DiffReview = { notes: "", comments: [], reviewed: {} 
 
 const CONTEXT_LINES = 3;
 
-function anchorsOf(file: FileDiff): (CodeAnchor & { line: number })[] {
+type LineAnchor = CodeAnchor & { line: number };
+
+function anchorsOf(file: FileDiff): LineAnchor[] {
   return file.hunks.flatMap((hunk) => {
     const lines = hunk.lines.filter((line) => line.newLineno !== null);
     return lines.map((line, i) => ({
@@ -37,30 +42,43 @@ function anchorsOf(file: FileDiff): (CodeAnchor & { line: number })[] {
   });
 }
 
-export function anchorAt(file: FileDiff, line: number): CodeAnchor | null {
-  const found = anchorsOf(file).find((anchor) => anchor.line === line);
-  return found ? { code: found.code, before: found.before, after: found.after } : null;
-}
-
 function sharedStart(a: string[], b: string[]): number {
   const end = a.findIndex((line, i) => line !== b[i]);
   return end === -1 ? a.length : end;
 }
 
-// The same text is not enough: a line such as `}` or `return null;` repeats, and
-// a comment must not jump to another copy once its own line is gone. So at least
-// half of the lines around it have to match too.
-function findLine(file: FileDiff, comment: ReviewComment): number | null {
-  const around = comment.before.length + comment.after.length;
-  const matches = anchorsOf(file)
-    .filter((anchor) => anchor.code === comment.code)
-    .map((anchor) => ({
-      line: anchor.line,
-      shared: sharedStart(comment.before, anchor.before) + sharedStart(comment.after, anchor.after),
+// The same text is not enough, as a line such as `}` or `return null;` repeats:
+// at least half of the lines around it have to match too. Best match first, then
+// the nearest to the anchor's own line.
+function matchesOf(anchors: LineAnchor[], anchor: LineAnchor): number[] {
+  const around = anchor.before.length + anchor.after.length;
+  return anchors
+    .filter(({ code }) => code === anchor.code)
+    .map(({ line, before, after }) => ({
+      line,
+      shared: sharedStart(anchor.before, before) + sharedStart(anchor.after, after),
     }))
     .filter(({ shared }) => shared * 2 >= around)
-    .sort((a, b) => b.shared - a.shared || Math.abs(a.line - comment.line) - Math.abs(b.line - comment.line));
-  return matches[0]?.line ?? null;
+    .sort((a, b) => b.shared - a.shared || Math.abs(a.line - anchor.line) - Math.abs(b.line - anchor.line))
+    .map(({ line }) => line);
+}
+
+export function anchorAt(file: FileDiff, line: number): CodeAnchor | null {
+  const anchors = anchorsOf(file);
+  const found = anchors.find((anchor) => anchor.line === line);
+  if (!found) return null;
+  const { code, before, after } = found;
+  return { code, before, after, repeated: matchesOf(anchors, found).length > 1 };
+}
+
+// Among look-alikes, a line that is not where it was may be another copy whose
+// original is gone, even when only one copy is left. So nothing is picked then.
+function findLine(file: FileDiff, comment: ReviewComment): number | null {
+  const matches = matchesOf(anchorsOf(file), comment);
+  if (matches.length === 0) return null;
+  if (matches.length === 1 && !comment.repeated) return matches[0];
+  const hasContext = comment.before.length + comment.after.length > 0;
+  return hasContext && matches[0] === comment.line ? comment.line : null;
 }
 
 export function placeComment(comment: ReviewComment, files: FileDiff[] | null, scope: DiffScope): PlacedComment {
@@ -73,8 +91,14 @@ export function placeComment(comment: ReviewComment, files: FileDiff[] | null, s
   return { comment, line: comment.line, drift };
 }
 
-/** Identifies the changed code of a file, whatever its stage state or line numbers. */
-export function fingerprintDiff(file: FileDiff): string {
+/**
+ * Identifies the changed code of a file, whatever its stage state or line numbers.
+ * Null without text hunks (binary, mode change, rename), where an edit would not show.
+ * shortcut: it sees only what the diff carries, so an edit past the 256 KB read of
+ * a remote untracked file is missed. Hash the content in Rust if that matters.
+ */
+export function fingerprintDiff(file: FileDiff): string | null {
+  if (file.hunks.length === 0) return null;
   const text = file.hunks.map((hunk) => hunk.lines.map((line) => `${line.origin}${line.content}`).join("\n")).join("\n@@\n");
   // FNV-1a
   let hash = 0x811c9dc5;
