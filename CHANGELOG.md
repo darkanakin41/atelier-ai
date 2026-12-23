@@ -1,3 +1,52 @@
+## [2.46.8](https://github.com/darkanakin41/atelier-ai/compare/v2.46.7...v2.46.8) (2026-12-23)
+
+### Bug Fixes
+
+* **attention:** act only on the request that is shown ([01829cc](https://github.com/darkanakin41/atelier-ai/commit/01829ccf797e4496ddf3bf7ccc65385f5c223199)), closes [#22](https://github.com/darkanakin41/atelier-ai/issues/22) [#25](https://github.com/darkanakin41/atelier-ai/issues/25)
+* **attention:** answer only the prompt that was fully read and shown ([29350b7](https://github.com/darkanakin41/atelier-ai/commit/29350b7f63bd064fe5c874bac536565b11c42797)), closes [#22](https://github.com/darkanakin41/atelier-ai/issues/22) [#23](https://github.com/darkanakin41/atelier-ai/issues/23)
+* **attention:** keep the queue selection on its session ([033fb1d](https://github.com/darkanakin41/atelier-ai/commit/033fb1dfbdcc01ed346ca49d5dccb45765a89f4a)), closes [#22](https://github.com/darkanakin41/atelier-ai/issues/22) [#23](https://github.com/darkanakin41/atelier-ai/issues/23)
+* **attention:** keep the queue selection steady with a filter on ([24cc9e5](https://github.com/darkanakin41/atelier-ai/commit/24cc9e5701b6bf98e9611910067c22eaf990e6fc)), closes [#22](https://github.com/darkanakin41/atelier-ai/issues/22) [#23](https://github.com/darkanakin41/atelier-ai/issues/23)
+* **attention:** let one press or click act on one request only ([699fc08](https://github.com/darkanakin41/atelier-ai/commit/699fc08572a73aa9eb2d78c38dd828bc5080a874)), closes [#22](https://github.com/darkanakin41/atelier-ai/issues/22) [#25](https://github.com/darkanakin41/atelier-ai/issues/25)
+* **attention:** offer answers only for a prompt read in full ([b1d1ffc](https://github.com/darkanakin41/atelier-ai/commit/b1d1ffceb32e11b27f47c81a6fc8593db68ce463)), closes [#22](https://github.com/darkanakin41/atelier-ai/issues/22) [#23](https://github.com/darkanakin41/atelier-ai/issues/23)
+* **confirm:** keep the keyboard inside confirm dialogs ([186301b](https://github.com/darkanakin41/atelier-ai/commit/186301b152da07905d571613fe05d90ff3aaa3e1)), closes [#21](https://github.com/darkanakin41/atelier-ai/issues/21)
+* **desktop:** open files of an unknown type as plain text ([5c7adbf](https://github.com/darkanakin41/atelier-ai/commit/5c7adbfd0e1746a6eafb23b90a232fd4f0115784)), closes [#28](https://github.com/darkanakin41/atelier-ai/issues/28)
+* **desktop:** return to the terminal on a second F6 ([5b990f0](https://github.com/darkanakin41/atelier-ai/commit/5b990f0c7c06a4b3ad622750f31f40c9ea5670c5)), closes [#29](https://github.com/darkanakin41/atelier-ai/issues/29)
+* **desktop:** show the review panel in a narrow window ([fd13d0d](https://github.com/darkanakin41/atelier-ai/commit/fd13d0d2ddfe1c9d966ad7d481fbefdaa84d9c84)), closes [#29](https://github.com/darkanakin41/atelier-ai/issues/29)
+* **desktop:** stop graph rows and usage chart labels from overlapping ([1cbe6cd](https://github.com/darkanakin41/atelier-ai/commit/1cbe6cdfc4d4729f57be858ddd3c162564bc0f19)), closes [#29](https://github.com/darkanakin41/atelier-ai/issues/29)
+* **desktop:** stop the closed command palette from searching ([f66bcfe](https://github.com/darkanakin41/atelier-ai/commit/f66bcfeed790f8c71ab256c6db63874b5f47aa5f)), closes [#28](https://github.com/darkanakin41/atelier-ai/issues/28)
+* **panes:** answer a permission prompt with alt+1 to 3 from the terminal ([8dda5ca](https://github.com/darkanakin41/atelier-ai/commit/8dda5ca3a0fc997312a9a0d6ecd9412d22e0ebc7)), closes [#25](https://github.com/darkanakin41/atelier-ai/issues/25)
+* **panes:** ignore alt+1 to 3 on a prompt that cannot be answered ([36f7447](https://github.com/darkanakin41/atelier-ai/commit/36f7447442a0a08efb1901f523f845b226f508ea)), closes [#22](https://github.com/darkanakin41/atelier-ai/issues/22) [#25](https://github.com/darkanakin41/atelier-ai/issues/25)
+* **preview:** normalize grabbed text before inserting it ([47e0241](https://github.com/darkanakin41/atelier-ai/commit/47e02418f7abde101ea2427a83a1e09e6f498311))
+* **pty:** report xterm-256color, truecolor and atelier to sessions ([5f4d3db](https://github.com/darkanakin41/atelier-ai/commit/5f4d3db2b86f0fc5cb4a8e0e9fc1d13e73decb8f)), closes [#26](https://github.com/darkanakin41/atelier-ai/issues/26)
+* **review:** send notes only to a named agent session ([6bb9110](https://github.com/darkanakin41/atelier-ai/commit/6bb91103e9861b33660adae84ecab289f473cccc)), closes [#24](https://github.com/darkanakin41/atelier-ai/issues/24)
+* **send-to-agent:** always mark inserted text as a paste ([e0005ca](https://github.com/darkanakin41/atelier-ai/commit/e0005cafd8b9828a8b2104ed73b775fc7cd6b9d7)), closes [#24](https://github.com/darkanakin41/atelier-ai/issues/24)
+* **send-to-agent:** insert text as one line, after reading the screen ([12ed3b8](https://github.com/darkanakin41/atelier-ai/commit/12ed3b880a7c9de6a26ca519f7561fdd85e5a513)), closes [#24](https://github.com/darkanakin41/atelier-ai/issues/24)
+* **send-to-agent:** mark inserted text as a paste where the pane allows it ([d9ccf7a](https://github.com/darkanakin41/atelier-ai/commit/d9ccf7a4e274aae1999583754739a4f9d5777037)), closes [#24](https://github.com/darkanakin41/atelier-ai/issues/24)
+* **status-hooks:** keep a settings file that cannot be parsed ([b72af73](https://github.com/darkanakin41/atelier-ai/commit/b72af73689ff8b94c88d09000df38a9eab6bb17a)), closes [#30](https://github.com/darkanakin41/atelier-ai/issues/30)
+* **terminal:** always show the full host of a link ([fdc0d35](https://github.com/darkanakin41/atelier-ai/commit/fdc0d35eced85e844edc7d2fe48a29d535a42be9))
+* **terminal:** check that an agent can take text when it is sent ([c985c3b](https://github.com/darkanakin41/atelier-ai/commit/c985c3be0c9d8f424c3be29256d0e197b1e044af)), closes [#24](https://github.com/darkanakin41/atelier-ai/issues/24)
+* **terminal:** give terminal text a 4.5:1 contrast floor ([9f03cb6](https://github.com/darkanakin41/atelier-ai/commit/9f03cb6f488bf33f8b9f211d21fec4f85ccafb8d)), closes [#25](https://github.com/darkanakin41/atelier-ai/issues/25)
+* **terminal:** keep small panes readable behind a size label ([55c816f](https://github.com/darkanakin41/atelier-ai/commit/55c816f8a453ad74f944cbeb50d7d6051630d436)), closes [#25](https://github.com/darkanakin41/atelier-ai/issues/25)
+* **terminal:** open embedded links with ctrl+click and show their address ([a3d2c57](https://github.com/darkanakin41/atelier-ai/commit/a3d2c5733f22da7b64db2aab349808bdc2f32126)), closes [#25](https://github.com/darkanakin41/atelier-ai/issues/25)
+* **watcher:** skip ignored folders and stop blocking the window ([052ff67](https://github.com/darkanakin41/atelier-ai/commit/052ff67b491c6c76b419dd93b17d8467ad2718c3)), closes [#27](https://github.com/darkanakin41/atelier-ai/issues/27)
+
+### Documentation
+
+* **changelog:** sync v2.46.7 [skip ci] ([4afa644](https://github.com/darkanakin41/atelier-ai/commit/4afa644a22b64fe07d5d5afe6cf8847af532fddc))
+
+### Miscellaneous Chores
+
+* merge fix/terminal-pane-fixes into the first batch ([e569315](https://github.com/darkanakin41/atelier-ai/commit/e56931542344205084bdbbcaf4f1cfcfe66dea82))
+
+### Tests
+
+* **attention:** cover a queue selection whose session leaves ([5b09883](https://github.com/darkanakin41/atelier-ai/commit/5b09883a63e708573cdba769b0fbcfe983b0399f))
+* **attention:** cover link tooltips and output above a prompt ([462c27e](https://github.com/darkanakin41/atelier-ai/commit/462c27e785210cba38d2ba497ab00a242a7dc2a0))
+* **connectors:** use a local folder that is absolute on windows ([94e8cff](https://github.com/darkanakin41/atelier-ai/commit/94e8cff2945256344117c666f957829434ad8748))
+* **palette:** expect the terminal variables in a remote script ([647344b](https://github.com/darkanakin41/atelier-ai/commit/647344bda37b47ffd121a2d49b4554ce0b0f3a8f)), closes [#26](https://github.com/darkanakin41/atelier-ai/issues/26)
+* **send-to-agent:** expect paste marks around grabbed text ([a0d3616](https://github.com/darkanakin41/atelier-ai/commit/a0d3616471fc785d25d6c95e2fc7b8cf7c010f74)), closes [#24](https://github.com/darkanakin41/atelier-ai/issues/24)
+* **watcher,status-hooks:** cover setup races and remote settings edits ([b927ba0](https://github.com/darkanakin41/atelier-ai/commit/b927ba0bb1da5e4ad8aefe72a00202827469f7a9)), closes [#27](https://github.com/darkanakin41/atelier-ai/issues/27) [#30](https://github.com/darkanakin41/atelier-ai/issues/30)
+
 ## [2.46.7](https://github.com/darkanakin41/atelier-ai/compare/v2.46.6...v2.46.7) (2026-12-14)
 
 ### Documentation
