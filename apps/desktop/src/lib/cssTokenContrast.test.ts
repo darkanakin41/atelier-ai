@@ -111,6 +111,14 @@ describe("index.css authored token contrast", () => {
     });
   }
 
+  // The palette's key hints are text-subtle-foreground, on the selected row too.
+  it.each([":root", ".dark"])("keeps %s text-subtle-foreground legible on every surface", (selector) => {
+    const subtle = tokenIn(blockOf(selector), "--subtle-foreground");
+    for (const [name, surface] of Object.entries(surfaces)) {
+      expect(contrast(subtle, surface), `on --${name}`).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+
   // Button fills read --primary-fill, so a variant that forgets to set it
   // silently inherits :root's crimson fill under its own accent.
   it("keeps dev mode's button fill on its own accent", () => {

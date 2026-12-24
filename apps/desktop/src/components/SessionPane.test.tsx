@@ -268,6 +268,8 @@ describe("SessionPane permission card", () => {
     expect(screen.getByRole("button", { name: /1\. Yes/ })).toHaveAttribute("aria-keyshortcuts", "Alt+1");
     expect(screen.getByRole("button", { name: /2\. No/ })).toHaveAttribute("aria-keyshortcuts", "Alt+2");
     expect(screen.getByRole("button", { name: /1\. Yes/ })).toHaveClass("bg-signal-amber/15");
+    // The amber or red of the option itself is too faint for a hint this small.
+    expect(screen.getByText("Alt+1")).toHaveClass("text-foreground");
   });
 
   describe("answer buttons", () => {

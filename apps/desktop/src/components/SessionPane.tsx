@@ -796,7 +796,7 @@ export const SessionPane = memo(function SessionPane({
                           "border-border text-muted-foreground hover:bg-surface-1 hover:text-foreground",
                       )}
                     >
-                      <span className="shrink-0 text-micro opacity-70">{shortcut ?? i + 1}</span>
+                      <span className="shrink-0 text-micro text-foreground">{shortcut ?? i + 1}</span>
                       <span className="min-w-0 break-words">{option}</span>
                     </button>
                   );
