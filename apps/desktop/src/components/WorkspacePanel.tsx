@@ -175,6 +175,10 @@ export const WorkspacePanel = memo(function WorkspacePanel({
   // that there is something to push.
   const [lastCommit, setLastCommit] = useState<{ rootKey: string; branch: string | null; summary: string } | null>(null);
   const shownCommit = lastCommit?.rootKey === rootKey && lastCommit.branch === syncBranch ? lastCommit : null;
+  const allPushed = !!sync.status?.hasUpstream && sync.status.ahead === 0;
+  useEffect(() => {
+    if (allPushed) setLastCommit((commit) => (commit?.rootKey === rootKey ? null : commit));
+  }, [allPushed, rootKey]);
   const unpushed = sync.status?.hasUpstream ? sync.status.ahead : shownCommit ? "unknown" : 0;
   // Diff paths and status keys are repo-root relative; mapping them waits for
   // this root's prefix (and `load`), and is dropped if the root changes first.
@@ -261,14 +265,12 @@ export const WorkspacePanel = memo(function WorkspacePanel({
   // A background fetch that finds nothing new renders nothing.
   const fetchGitDiff = useCallback(({ background = false } = {}) => {
     const requestId = ++diffRequestIdRef.current;
-    const applyIfCurrent = (fetched: GitDiff) => {
+    const applyIfCurrent = async (fetched: GitDiff) => {
       if (diffRequestIdRef.current === requestId) {
         const files = reuseUnchangedFiles(lastDiffRef.current, fetched);
         const unchanged = files === lastDiffRef.current;
         // The effect on `diffSection.status` does not see a fetch that leaves it at "done".
         if (background && lastDiffRef.current) retryFailedStatus();
-        // Nothing watches a remote repository, and reading its counts with every poll would cost SSH calls.
-        if (background && remoteHost && !unchanged) void reloadSyncStatus();
         lastDiffRef.current = files;
         setDiffSection((prev) => (prev.status === "done" && prev.data === files ? prev : { status: "done", data: files, error: null }));
         // "Updated ..." is only precise to the minute, so it stays right.
@@ -279,6 +281,9 @@ export const WorkspacePanel = memo(function WorkspacePanel({
         // it can't tell "nothing staged" apart from "staged files exist but
         // aren't shown here" — only trust "all"/"staged" fetches to update this.
         if (diffScope !== "unstaged") setHasStagedChanges(files.some((f) => f.staged));
+        // Nothing watches a remote repository, and reading its counts with every poll would cost SSH calls.
+        // Awaited by the poll, so that a slow host is not asked again meanwhile.
+        if (background && remoteHost && !unchanged) await reloadSyncStatus();
       }
     };
     const applyErrorIfCurrent = (e: unknown) => {
@@ -422,6 +427,9 @@ export const WorkspacePanel = memo(function WorkspacePanel({
     const where = workspaceRootLabel(workspaceId, activeRoot);
     const pushOfferedBranch = async () => {
       const branch = await readCurrentGitBranch(activeRoot, remoteHost);
+      if (branch && !syncBranch) {
+        throw new Error(`Nothing was pushed: the branch was not known. It is ${branch}: push again to go on.`);
+      }
       if (branch !== syncBranch) {
         throw new Error(`Nothing was pushed: ${branch ? `the branch is now ${branch}` : "no branch is checked out"}.`);
       }

@@ -2098,7 +2098,7 @@ describe("WorkspacePanel review over the whole window", () => {
 describe("WorkspacePanel push from the Diff tab", () => {
   let sync: { hasUpstream: boolean; ahead: number; behind: number };
   let pushError: Error | null;
-  let branch: string;
+  let branch: string | null;
   const pushCalls = () => mockInvoke.mock.calls.filter(([cmd]) => /push/.test(cmd as string));
 
   beforeEach(() => {
@@ -2109,7 +2109,7 @@ describe("WorkspacePanel push from the Diff tab", () => {
     gitChangedListener.current = null;
     mockInvoke.mockImplementation((cmd: string) => {
       if (/read_(remote_)?git_sync_status/.test(cmd)) return Promise.resolve({ ...sync });
-      if (/list_(remote_)?git_branches/.test(cmd)) return Promise.resolve([{ name: branch, isRemote: false, isCurrent: true }]);
+      if (/list_(remote_)?git_branches/.test(cmd)) return Promise.resolve(branch ? [{ name: branch, isRemote: false, isCurrent: true }] : []);
       if (/push/.test(cmd)) {
         if (pushError) return Promise.reject(pushError);
         sync = { hasUpstream: true, ahead: 0, behind: 0 };
@@ -2271,6 +2271,32 @@ describe("WorkspacePanel push from the Diff tab", () => {
     expect(pushCalls()).toHaveLength(0);
   });
 
+  it("says that the branch was not known, not that it changed, when it could not be read before", async () => {
+    sync = { ...sync, ahead: 2 };
+    branch = null;
+    renderPanel();
+    openDiffTab();
+    await screen.findByRole("button", { name: "Push 2 commits" });
+    branch = "main";
+    await clickPush("Push 2 commits");
+    await waitFor(() =>
+      expect(mockToastError).toHaveBeenCalledWith("Nothing was pushed: the branch was not known. It is main: push again to go on.", { description: "Billing" }),
+    );
+    expect(pushCalls()).toHaveLength(0);
+  });
+
+  it("forgets a commit that was pushed from elsewhere", async () => {
+    sync = { ...sync, ahead: 1 };
+    await commit();
+    expect(await screen.findByText("Committed: Fix bug")).toBeInTheDocument();
+    sync = { ...sync, ahead: 0 };
+    await changeGitOutside();
+    sync = { ...sync, ahead: 1 };
+    await changeGitOutside();
+    expect(screen.getByRole("button", { name: "Push 1 commit" })).toBeInTheDocument();
+    expect(screen.queryByText("Committed: Fix bug")).not.toBeInTheDocument();
+  });
+
   it("reads the counts of a remote workspace again when a poll finds another diff, and only then", async () => {
     mockReadRemoteGitDiff.mockResolvedValue(STAGED);
     renderPanel({ remoteHost: "myserver" });
@@ -2285,6 +2311,19 @@ describe("WorkspacePanel push from the Diff tab", () => {
     await act(() => vi.advanceTimersByTimeAsync(5000));
     expect(syncReads()).toBe(before + 1);
     expect(screen.getByRole("button", { name: "Push 1 commit" })).toBeInTheDocument();
+  });
+
+  it("does not poll a slow remote again before its counts have come back", async () => {
+    mockReadRemoteGitDiff.mockResolvedValue(STAGED);
+    renderPanel({ remoteHost: "myserver" });
+    openDiffTab();
+    await screen.findByRole("button", { name: "Commit" });
+    mockReadRemoteGitDiff.mockResolvedValue([]);
+    mockInvoke.mockImplementation(() => new Promise(() => {}));
+    await act(() => vi.advanceTimersByTimeAsync(5000));
+    const polls = mockReadRemoteGitDiff.mock.calls.length;
+    await act(() => vi.advanceTimersByTimeAsync(20_000));
+    expect(mockReadRemoteGitDiff.mock.calls.length).toBe(polls);
   });
 
   it("reads the counts once when it opens on the Diff tab, and again when that tab is opened later", async () => {
