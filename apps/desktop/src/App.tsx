@@ -19,7 +19,7 @@ import type { WorkspaceMenuAction } from "@/components/molecules/WorkspaceContex
 import { Sidebar } from "@/components/Sidebar";
 import { cn } from "@/lib/utils";
 import { ATTENTION_BUTTON_CLASSES } from "@/lib/attentionButtonClasses";
-import { WorkspacePanel, type FullWindowReview } from "@/components/WorkspacePanel";
+import { WorkspacePanel } from "@/components/WorkspacePanel";
 import { ResizeHandle } from "@/components/atoms/ResizeHandle";
 import { useThemeVars } from "@/lib/useThemeVars";
 import { collectLeaves, findLeaf, resolveActiveModel } from "@/lib/paneTree";
@@ -67,6 +67,7 @@ import { useGlobalShortcuts } from "@/lib/useGlobalShortcuts";
 import { buildAttentionQueueItems } from "@/lib/attentionQueueData";
 import { buildAttentionHandoffPrompt } from "@/lib/attentionHandoff";
 import { attentionKey, isSnoozeActive, DEFAULT_ATTENTION_SNOOZE_MINUTES, useAttentionSnooze } from "@/store/attentionSnooze";
+import type { FullWindowReview } from "@/lib/useReviewMode";
 import { jumpAndFocusSession } from "@/lib/jumpAndFocusSession";
 import { selectAttentionAt, selectedAttentionIndex, type AttentionQueueItem, type AttentionSelection } from "@/lib/attentionQueue";
 import { formatAdded } from "@/lib/gitDiff";
