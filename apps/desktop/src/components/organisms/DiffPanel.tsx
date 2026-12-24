@@ -27,6 +27,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { ConsoleCardHeader } from "@/components/atoms/ConsoleCardHeader";
 import { DiffStatCounts } from "@/components/atoms/DiffStatCounts";
 import { IconButton } from "@/components/atoms/IconButton";
+import { Kbd } from "@/components/atoms/Kbd";
 import { ResizeHandle } from "@/components/atoms/ResizeHandle";
 import { FilePath } from "@/components/atoms/FilePath";
 import { AsyncStatusIndicator } from "@/components/molecules/AsyncStatusIndicator";
@@ -82,9 +83,10 @@ type Props = {
   // Commits to push, "unknown" when they cannot be counted, 0 when there are none.
   unpushed?: number | "unknown";
   onPush?: () => Promise<void>;
-  // Review mode widens the whole panel; the toggle here is the explicit
-  // enter/exit affordance, so the width change is never a surprise.
+  // Review mode widens the whole panel, or covers the panes in a smaller window.
+  // The toggle here is the explicit enter/exit affordance, so the change is never a surprise.
   reviewMode?: boolean;
+  coversPanes?: boolean;
   onToggleReview?: () => void;
 };
 
@@ -127,7 +129,7 @@ function buildReviewBrief(
   ].join("\n");
 }
 
-export function DiffPanel({ workspaceId, rootKey, files, status, error, scope, onScopeChange, updatedAt, onRefresh, refreshing = false, onOpenFile, selectRequest, onToggleStage, onStageAll, onUnstageAll, onDiscard, hasStagedChanges = false, onCommit, onSendReview, reviewTarget = null, unpushed = 0, onPush, reviewMode = false, onToggleReview }: Props) {
+export function DiffPanel({ workspaceId, rootKey, files, status, error, scope, onScopeChange, updatedAt, onRefresh, refreshing = false, onOpenFile, selectRequest, onToggleStage, onStageAll, onUnstageAll, onDiscard, hasStagedChanges = false, onCommit, onSendReview, reviewTarget = null, unpushed = 0, onPush, reviewMode = false, coversPanes = false, onToggleReview }: Props) {
   const { confirm, confirmDialogJsx } = useConfirm();
   const list = useMemo(() => files ?? [], [files]);
   const [selectedPath, setSelectedPath] = useState<string | null>(list[0]?.path ?? null);
@@ -375,13 +377,14 @@ export function DiffPanel({ workspaceId, rootKey, files, status, error, scope, o
           <button
             type="button"
             onClick={onToggleReview}
-            aria-pressed={reviewMode}
+            aria-pressed={coversPanes ? undefined : reviewMode}
             className="flex h-6 items-center gap-1 rounded-sm border border-border px-1.5 font-mono text-xs text-subtle-foreground transition-colors hover:bg-surface-2 hover:text-foreground focus-ring"
           >
             {reviewMode ? <Minimize2 className="size-3" aria-hidden="true" /> : <Maximize2 className="size-3" aria-hidden="true" />}
-            {reviewMode ? "Exit review" : "Review"}
+            {reviewMode ? (coversPanes ? "Back to panes" : "Exit review") : "Review"}
           </button>
         )}
+        {coversPanes && <Kbd>Esc</Kbd>}
         {list.length > 0 && (
           <IconButton icon={ClipboardCopy} label="Copy review brief" size="sm" onClick={handleCopyBrief} />
         )}

@@ -5,6 +5,7 @@ import { useSettings } from "@/store/settings";
 import { useWorkspaceGitSummary } from "@/store/workspaceGitSummary";
 import React from "react";
 import { commitDrafts } from "@/lib/commitDrafts";
+import { revealWorkspacePanelTab, takeReviewRequest } from "@/lib/workspacePanelTab";
 import type { WorkspaceLayout } from "@/lib/workspaceTypes";
 
 // DiffPanel's file/hunk lists are virtualized (@tanstack/react-virtual), which
@@ -1307,6 +1308,16 @@ describe("WorkspacePanel diff tab", () => {
     await waitFor(() => expect(useSettings.getState().layout.panelWidth).toBe(430));
   });
 
+  it("does not make the panel smaller when little room is left", async () => {
+    Object.defineProperty(window, "innerWidth", { value: 1100, configurable: true });
+    useSettings.setState({ layout: { ...useSettings.getState().layout, panelWidth: 430 } });
+    renderPanel();
+    fireEvent.click(screen.getByRole("tab", { name: /^diff$/i }));
+    expect(screen.getByRole("button", { name: "Exit review" })).toBeInTheDocument();
+    await act(async () => {});
+    expect(useSettings.getState().layout.panelWidth).toBe(430);
+  });
+
   it("honours an explicit Exit review and does not re-widen on the next visit", async () => {
     Object.defineProperty(window, "innerWidth", { value: 1600, configurable: true });
     useSettings.setState({ layout: { ...useSettings.getState().layout, panelWidth: 430 } });
@@ -1901,6 +1912,156 @@ describe("WorkspacePanel git-changed watch", () => {
       await Promise.resolve();
     });
     expect(refreshButton).not.toBeDisabled();
+  });
+});
+
+describe("WorkspacePanel review over the whole window", () => {
+  const onHide = vi.fn();
+  const onFullWindowReviewChange = vi.fn();
+  const full = { fullWindowReview: true, onHide, onFullWindowReviewChange };
+  const width = () => useSettings.getState().layout.panelWidth;
+  const setLayout = (patch: Partial<ReturnType<typeof useSettings.getState>["layout"]>) =>
+    useSettings.setState({ layout: { ...useSettings.getState().layout, ...patch } });
+  const backButton = () => screen.queryByRole("button", { name: "Back to panes" });
+  const openDiffTab = () => fireEvent.click(screen.getByRole("tab", { name: /^diff$/i }));
+  const pressEscape = (init: KeyboardEventInit = {}) =>
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape", ...init });
+
+  beforeEach(() => {
+    window.localStorage.clear();
+    onHide.mockClear();
+    onFullWindowReviewChange.mockClear();
+    mockReadGitDiff.mockResolvedValue([{ path: "src/a.rs", status: "M", hunks: [], staged: true }]);
+    mockLayouts.current = { "ws-1": { root: null, activeSessionId: "s1" } };
+    setLayout({ panelWidth: 430, panelCollapsedByWorkspace: {} });
+  });
+  afterEach(() => {
+    window.localStorage.clear();
+    takeReviewRequest("ws-1");
+  });
+
+  it("covers the panes without touching the panel's width, and goes back to the docked panel", async () => {
+    renderPanel(full);
+    openDiffTab();
+    const panel = screen.getByRole("complementary", { name: "Workspace tools" });
+    expect(panel).toHaveClass("absolute", "inset-0");
+    expect(onFullWindowReviewChange).toHaveBeenLastCalledWith({ workspaceId: "ws-1", hidesPanel: false });
+    expect(width()).toBe(430);
+
+    fireEvent.click(backButton()!);
+    expect(panel).not.toHaveClass("absolute");
+    expect(panel.style.width).toBe("600px");
+    expect(onFullWindowReviewChange).toHaveBeenLastCalledWith(null);
+    expect(width()).toBe(430);
+    expect(onHide).not.toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: "Review" })).toBeInTheDocument();
+  });
+
+  it("shows the tab names, whatever the width of the docked panel", () => {
+    renderPanel({ ...full, width: 300 });
+    expect(screen.queryByText("Browser")).not.toBeInTheDocument();
+    openDiffTab();
+    expect(screen.getByText("Browser")).toBeInTheDocument();
+  });
+
+  it("hides the panel again when the review had opened it", async () => {
+    revealWorkspacePanelTab("ws-1", "diff");
+    renderPanel(full);
+    expect(onFullWindowReviewChange).toHaveBeenLastCalledWith({ workspaceId: "ws-1", hidesPanel: true });
+    fireEvent.click(backButton()!);
+    expect(onHide).toHaveBeenCalledTimes(1);
+  });
+
+  it("closes a panel that lies over the panes", async () => {
+    renderPanel({ ...full, overlay: true });
+    openDiffTab();
+    fireEvent.click(backButton()!);
+    expect(onHide).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not cover a workspace that is merely opened on its Diff tab", async () => {
+    setLayout({ panelActiveTabByWorkspace: { "ws-1": "diff", "ws-2": "diff" } });
+    const { rerender } = renderPanel(full);
+    expect(backButton()).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Review" }));
+    expect(backButton()).toBeInTheDocument();
+
+    rerender(<WorkspacePanel {...DEFAULT_PROPS} {...full} workspaceId="ws-2" />);
+    expect(backButton()).not.toBeInTheDocument();
+  });
+
+  it("goes back to the panes when another session is shown", async () => {
+    const { rerender } = renderPanel(full);
+    openDiffTab();
+    expect(backButton()).toBeInTheDocument();
+    mockLayouts.current = { "ws-1": { root: null, activeSessionId: "s2" } };
+    rerender(<WorkspacePanel {...DEFAULT_PROPS} {...full} width={601} />);
+    expect(backButton()).not.toBeInTheDocument();
+  });
+
+  it("takes the focus, so that no key reaches a hidden terminal", async () => {
+    renderPanel(full);
+    const terminal = document.createElement("textarea");
+    document.body.append(terminal);
+    terminal.focus();
+    openDiffTab();
+    expect(screen.getByRole("complementary", { name: "Workspace tools" })).toHaveFocus();
+    terminal.remove();
+  });
+
+  it("leaves on Escape, which nothing else sees", async () => {
+    const onWindowKeyDown = vi.fn();
+    window.addEventListener("keydown", onWindowKeyDown);
+    renderPanel(full);
+    openDiffTab();
+    pressEscape();
+    window.removeEventListener("keydown", onWindowKeyDown);
+    expect(backButton()).not.toBeInTheDocument();
+    expect(onWindowKeyDown).not.toHaveBeenCalled();
+  });
+
+  it("leaves a field first, and only leaves the review on the next press", async () => {
+    renderPanel(full);
+    openDiffTab();
+    const summary = await screen.findByLabelText("Commit summary");
+    fireEvent.change(summary, { target: { value: "Fix bug" } });
+    summary.focus();
+
+    pressEscape();
+    expect(summary).not.toHaveFocus();
+    expect(summary).toHaveValue("Fix bug");
+    pressEscape({ repeat: true });
+    expect(backButton()).toBeInTheDocument();
+    pressEscape();
+    expect(backButton()).not.toBeInTheDocument();
+  });
+
+  it("leaves Escape to an open dialog", async () => {
+    renderPanel(full);
+    openDiffTab();
+    const dialog = document.createElement("div");
+    dialog.setAttribute("role", "dialog");
+    document.body.append(dialog);
+    pressEscape();
+    dialog.remove();
+    expect(backButton()).toBeInTheDocument();
+  });
+
+  it("follows a window that crosses the limit during a review, then restores the width", async () => {
+    Object.defineProperty(window, "innerWidth", { value: 1600, configurable: true });
+    const { rerender } = renderPanel({ ...full, fullWindowReview: false });
+    openDiffTab();
+    expect(width()).toBe(780);
+
+    rerender(<WorkspacePanel {...DEFAULT_PROPS} {...full} />);
+    expect(backButton()).toBeInTheDocument();
+    expect(width()).toBe(430);
+
+    rerender(<WorkspacePanel {...DEFAULT_PROPS} {...full} fullWindowReview={false} />);
+    expect(width()).toBe(780);
+    fireEvent.click(screen.getByRole("button", { name: "Exit review" }));
+    expect(width()).toBe(430);
+    Object.defineProperty(window, "innerWidth", { value: 1024, configurable: true });
   });
 });
 

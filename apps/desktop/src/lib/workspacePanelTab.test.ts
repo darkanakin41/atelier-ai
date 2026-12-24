@@ -9,7 +9,7 @@ vi.mock("@/store/settings", () => ({
   useSettings: { getState: mockGetState },
 }));
 
-const { PANEL_REVEAL_EVENT, revealWorkspacePanelTab } = await import("./workspacePanelTab");
+const { PANEL_REVEAL_EVENT, revealWorkspacePanelTab, takeReviewRequest } = await import("./workspacePanelTab");
 
 beforeEach(() => {
   mockUpdateLayout.mockReset();
@@ -48,5 +48,28 @@ describe("revealWorkspacePanelTab", () => {
       panelActiveTabByWorkspace: { "ws-other": "diff", "ws-1": "files" },
       panelActiveRootByWorkspace: { "ws-other": "/other", "ws-1": "/repo" },
     });
+  });
+});
+
+describe("takeReviewRequest", () => {
+  it("hands out a reveal of the changes once, to its own workspace, with whether the panel was hidden", () => {
+    revealWorkspacePanelTab("ws-other", "diff");
+    expect(takeReviewRequest("ws-1")).toBeNull();
+    expect(takeReviewRequest("ws-other")).toEqual({ workspaceId: "ws-other", panelWasHidden: true });
+    expect(takeReviewRequest("ws-other")).toBeNull();
+  });
+
+  it("knows a panel that was already open", () => {
+    mockGetState.mockReturnValue({
+      layout: { panelCollapsedByWorkspace: { "ws-1": false }, panelActiveTabByWorkspace: {}, panelActiveRootByWorkspace: {} },
+      updateLayout: mockUpdateLayout,
+    });
+    revealWorkspacePanelTab("ws-1", "diff");
+    expect(takeReviewRequest("ws-1")).toEqual({ workspaceId: "ws-1", panelWasHidden: false });
+  });
+
+  it("is not made by another tab", () => {
+    revealWorkspacePanelTab("ws-1", "git");
+    expect(takeReviewRequest("ws-1")).toBeNull();
   });
 });

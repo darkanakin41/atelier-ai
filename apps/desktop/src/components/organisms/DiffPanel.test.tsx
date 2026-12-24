@@ -1106,6 +1106,16 @@ describe("DiffPanel", () => {
     });
   });
 
+  it("names the way back to the panes, with its key, while it covers them", () => {
+    const onToggleReview = vi.fn();
+    renderWithTooltip(
+      <DiffPanel workspaceId="ws-1" rootKey="root-a" files={files} status="done" error={null} scope="all" onScopeChange={vi.fn()} updatedAt={null} onRefresh={vi.fn()} reviewMode coversPanes onToggleReview={onToggleReview} />,
+    );
+    expect(screen.getByText("Esc")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Back to panes" }));
+    expect(onToggleReview).toHaveBeenCalledTimes(1);
+  });
+
   describe("narrow vs wide layout", () => {
     const renderPanel = (overrides: Partial<Parameters<typeof DiffPanel>[0]> = {}) =>
       renderWithTooltip(

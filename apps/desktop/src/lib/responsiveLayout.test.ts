@@ -4,6 +4,7 @@ import {
   MIN_PANE_AREA_WIDTH,
   SIDEBAR_AUTO_COLLAPSE_BELOW,
   SIDEBAR_WIDTH_MIN,
+  resolveFullWindowReview,
   resolveResponsiveLayout,
   type ResponsiveLayoutInput,
 } from "./responsiveLayout";
@@ -94,5 +95,34 @@ describe("resolveResponsiveLayout", () => {
     const fitsAt = COLLAPSED_SIDEBAR_WIDTH + base.panelWidth + MIN_PANE_AREA_WIDTH;
     expect(resolveResponsiveLayout({ ...base, containerWidth: fitsAt }).panelFits).toBe(true);
     expect(resolveResponsiveLayout({ ...base, containerWidth: fitsAt - 1 }).panelFits).toBe(false);
+  });
+});
+
+describe("resolveFullWindowReview", () => {
+  const review = (overrides: Partial<ResponsiveLayoutInput> = {}, hidesPanel = false) => {
+    const input = { ...base, containerWidth: 1440, ...overrides } as ResponsiveLayoutInput & { containerWidth: number };
+    return resolveFullWindowReview(input, resolveResponsiveLayout(input), hidesPanel);
+  };
+
+  it("reduces the sidebar to its rail, which can still be peeked", () => {
+    expect(review()).toMatchObject({ narrow: true, sidebarCollapsed: true, sidebarWidth: COLLAPSED_SIDEBAR_WIDTH });
+    expect(review({ sidebarPeek: true })).toMatchObject({ sidebarCollapsed: false, sidebarWidth: 320 });
+  });
+
+  it("keeps the covered panes at the width they get back", () => {
+    expect(review().paneAreaWidth).toBe(1440 - 320 - 12 - 320 - 12);
+    expect(review({ sidebarCollapsed: true }).paneAreaWidth).toBe(1440 - 48 - 320 - 12);
+  });
+
+  it("leaves the panel out of it when the panel was hidden before, or lies over the panes", () => {
+    expect(review({}, true).paneAreaWidth).toBe(1440 - 320 - 12);
+    const overlay = review({ containerWidth: 1100, panelWidth: 430, panelPeek: true });
+    expect(overlay.panelMode).toBe("overlay");
+    expect(overlay.paneAreaWidth).toBe(1100 - 320 - 12);
+  });
+
+  it("keeps an open panel that the window has become too small for, but not one that was closed", () => {
+    expect(review({ containerWidth: 1100, panelWidth: 780 }).panelMode).toBe("docked");
+    expect(review({ panelCollapsed: true }).panelMode).toBe("hidden");
   });
 });

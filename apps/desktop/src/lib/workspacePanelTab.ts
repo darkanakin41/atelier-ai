@@ -5,6 +5,18 @@ import { useSettings } from "@/store/settings";
 export const PANEL_REVEAL_EVENT = "workspace-panel-reveal";
 export type PanelRevealDetail = { workspaceId: string };
 
+type ReviewRequest = { workspaceId: string; panelWasHidden: boolean };
+let reviewRequest: ReviewRequest | null = null;
+
+// A review that covers the whole window only opens when asked for, so the panel
+// has to tell a reveal of the changes from a workspace that is merely shown again.
+export function takeReviewRequest(workspaceId: string): ReviewRequest | null {
+  if (reviewRequest?.workspaceId !== workspaceId) return null;
+  const request = reviewRequest;
+  reviewRequest = null;
+  return request;
+}
+
 // Un-collapses the workspace panel and jumps it straight to `tab`, in one
 // atomic settings write. Used by every "reveal the panel already showing a
 // specific tab" action (the preview/browser pane's Globe button, the
@@ -28,6 +40,9 @@ export type PanelRevealDetail = { workspaceId: string };
 // was last left on, which can be a different repo than the one being revealed.
 export function revealWorkspacePanelTab(workspaceId: string, tab: string, root?: string): void {
   const current = useSettings.getState().layout;
+  if (tab === "diff") {
+    reviewRequest = { workspaceId, panelWasHidden: current.panelCollapsedByWorkspace[workspaceId] ?? true };
+  }
   void useSettings.getState().updateLayout({
     panelCollapsedByWorkspace: { ...current.panelCollapsedByWorkspace, [workspaceId]: false },
     panelActiveTabByWorkspace: { ...current.panelActiveTabByWorkspace, [workspaceId]: tab },

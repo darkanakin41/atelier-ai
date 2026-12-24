@@ -7,6 +7,9 @@ import { parseError } from "@/lib/error";
 import { quotePathForShell } from "@/lib/terminalInput";
 import { pasteIntoSession } from "@/lib/sendToSession";
 import { focusActivePane } from "@/lib/paneFocusRegistry";
+import { isDismissableLayerOpen } from "@/lib/useEscapeToClose";
+import { isTypingTarget } from "@/lib/useGlobalShortcuts";
+import { takeReviewRequest } from "@/lib/workspacePanelTab";
 import { pushGitBranch } from "@/lib/gitSync";
 import { runGitSyncAction } from "@/lib/gitSyncAction";
 import { useGitSyncStatus } from "@/lib/useGitSyncStatus";
@@ -43,9 +46,8 @@ import { useAgentTarget, useWorkspaces, TERMINAL_PANE_KINDS } from "@/store/work
 import { useSettings } from "@/store/settings";
 import {
   PANEL_WIDTH_DEFAULT,
-  clampPanelWidth,
+  getReviewEntryWidth,
   getReviewPanelMax,
-  getReviewPanelWidth,
   readPanelReviewPreference,
   writePanelReviewPreference,
 } from "@/lib/panelWidth";
@@ -84,12 +86,21 @@ const TABS: PaneTab[] = [
   { id: "preview", label: "Browser", icon: Globe },
 ];
 
+/** A review that covers the panes. `hidesPanel` when the panel goes with it, as it was hidden before. */
+export type FullWindowReview = { workspaceId: string; hidesPanel: boolean };
+
 type Props = {
   workspaceId: string;
   folder: string;
   folders?: string[];
   remoteHost?: string;
   width: number;
+  /** The window is too small for a review beside the panes, so a review covers them. */
+  fullWindowReview?: boolean;
+  /** The panel is a temporary layer over the panes rather than docked beside them. */
+  overlay?: boolean;
+  onFullWindowReviewChange?: (review: FullWindowReview | null) => void;
+  onHide?: () => void;
 };
 
 export const WorkspacePanel = memo(function WorkspacePanel({
@@ -98,6 +109,10 @@ export const WorkspacePanel = memo(function WorkspacePanel({
   folders,
   remoteHost,
   width,
+  fullWindowReview = false,
+  overlay = false,
+  onFullWindowReviewChange,
+  onHide,
 }: Props) {
   // All roots of the workspace, primary first — Files/git status/git diff
   // below are scoped to whichever one is selected in the
@@ -127,16 +142,20 @@ export const WorkspacePanel = memo(function WorkspacePanel({
   const reviewRestoreWidthRef = useRef<number | null>(null);
   const reviewWidthPersistedRef = useRef<number | null>(null);
   const reviewWorkspaceRef = useRef(workspaceId);
+  const shownTabRef = useRef<Tab | null>(null);
+  const hideAfterReviewRef = useRef(false);
+  const fullWindowReviewRef = useRef(fullWindowReview);
+  useEffect(() => {
+    fullWindowReviewRef.current = fullWindowReview;
+  }, [fullWindowReview]);
 
   const setReviewMode = useCallback((next: boolean) => {
     reviewModeRef.current = next;
     setReviewModeState(next);
   }, []);
 
-  const enterReview = useCallback(() => {
+  const enterReview = useCallback((hideAfter = false) => {
     const current = useSettings.getState().layout.panelWidth;
-    const layoutSettings = useSettings.getState().layout;
-    const maxWidth = getReviewPanelMax(window.innerWidth, layoutSettings.sidebarWidth, layoutSettings.sidebarCollapsed);
     const preference = readPanelReviewPreference(workspaceId);
     // When the app relaunches with the Diff tab already active, the persisted
     // panelWidth is the review width from last session — use the saved
@@ -148,25 +167,20 @@ export const WorkspacePanel = memo(function WorkspacePanel({
     reviewRestoreWidthRef.current = restoreWidth;
     reviewWidthPersistedRef.current = null;
     writePanelReviewPreference(workspaceId, { autoEnter: true, restoreWidth });
-    const nextWidth = clampPanelWidth(
-      preference.reviewWidth ?? getReviewPanelWidth(window.innerWidth, maxWidth),
-      maxWidth,
-    );
+    hideAfterReviewRef.current = hideAfter;
     setReviewMode(true);
-    if (nextWidth !== current) void updateLayout({ panelWidth: nextWidth });
-  }, [workspaceId, updateLayout, setReviewMode]);
+  }, [workspaceId, setReviewMode]);
 
   const exitReview = useCallback(
-    (rememberExit: boolean) => {
-      const inReview = reviewModeRef.current;
-      if (inReview) {
-        writePanelReviewPreference(workspaceId, {
-          reviewWidth: useSettings.getState().layout.panelWidth,
-          ...(rememberExit ? { autoEnter: false } : {}),
-        });
-      }
-      const fallback = readPanelReviewPreference(workspaceId).restoreWidth ?? PANEL_WIDTH_DEFAULT;
-      const restoredWidth = clampPanelWidth(reviewRestoreWidthRef.current ?? fallback);
+    (reviewedWorkspaceId: string, rememberExit = false) => {
+      writePanelReviewPreference(reviewedWorkspaceId, {
+        ...(fullWindowReviewRef.current ? {} : { reviewWidth: useSettings.getState().layout.panelWidth }),
+        ...(rememberExit ? { autoEnter: false } : {}),
+      });
+      const restoredWidth =
+        reviewRestoreWidthRef.current
+        ?? readPanelReviewPreference(reviewedWorkspaceId).restoreWidth
+        ?? PANEL_WIDTH_DEFAULT;
       reviewRestoreWidthRef.current = null;
       reviewWidthPersistedRef.current = null;
       setReviewMode(false);
@@ -174,38 +188,47 @@ export const WorkspacePanel = memo(function WorkspacePanel({
         void updateLayout({ panelWidth: restoredWidth });
       }
     },
-    [workspaceId, updateLayout, setReviewMode],
+    [updateLayout, setReviewMode],
   );
 
   useEffect(() => {
+    let previousTab = shownTabRef.current;
+    shownTabRef.current = activeTab;
     if (reviewWorkspaceRef.current !== workspaceId) {
-      const previousWorkspace = reviewWorkspaceRef.current;
+      if (reviewModeRef.current) exitReview(reviewWorkspaceRef.current);
       reviewWorkspaceRef.current = workspaceId;
-      if (reviewModeRef.current) {
-        writePanelReviewPreference(previousWorkspace, {
-          reviewWidth: useSettings.getState().layout.panelWidth,
-        });
-        const restoredWidth = clampPanelWidth(
-          reviewRestoreWidthRef.current
-            ?? readPanelReviewPreference(previousWorkspace).restoreWidth
-            ?? PANEL_WIDTH_DEFAULT,
-        );
-        reviewRestoreWidthRef.current = null;
-        reviewWidthPersistedRef.current = null;
-        setReviewMode(false);
-        if (useSettings.getState().layout.panelWidth !== restoredWidth) {
-          void updateLayout({ panelWidth: restoredWidth });
-        }
-      }
+      previousTab = null;
     }
-    if (activeTab === "diff") {
-      if (!reviewModeRef.current && readPanelReviewPreference(workspaceId).autoEnter) enterReview();
+    if (activeTab !== "diff") {
+      if (reviewModeRef.current) exitReview(workspaceId);
       return;
     }
-    if (reviewModeRef.current) exitReview(false);
-  }, [activeTab, workspaceId, enterReview, exitReview, setReviewMode, updateLayout]);
+    const request = takeReviewRequest(workspaceId);
+    if (reviewModeRef.current || !readPanelReviewPreference(workspaceId).autoEnter) return;
+    // Opening a workspace has to show its panes, so covering them takes a choice.
+    const asked = request !== null || (previousTab !== null && previousTab !== "diff");
+    if (asked || !fullWindowReviewRef.current) enterReview(request?.panelWasHidden);
+  }, [activeTab, workspaceId, enterReview, exitReview]);
 
   useEffect(() => {
+    if (!reviewMode) return;
+    const { panelWidth, sidebarWidth, sidebarCollapsed } = useSettings.getState().layout;
+    const reviewWidth = fullWindowReview
+      ? reviewRestoreWidthRef.current ?? panelWidth
+      : getReviewEntryWidth(
+          panelWidth,
+          readPanelReviewPreference(workspaceId).reviewWidth,
+          window.innerWidth,
+          getReviewPanelMax(window.innerWidth, sidebarWidth, sidebarCollapsed),
+        );
+    if (reviewWidth !== panelWidth) void updateLayout({ panelWidth: reviewWidth });
+  }, [reviewMode, fullWindowReview, workspaceId, updateLayout]);
+
+  useEffect(() => {
+    if (reviewMode && fullWindowReview) {
+      reviewWidthPersistedRef.current = null;
+      return;
+    }
     if (reviewMode) {
       if (reviewWidthPersistedRef.current === null) {
         reviewWidthPersistedRef.current = width;
@@ -219,12 +242,58 @@ export const WorkspacePanel = memo(function WorkspacePanel({
     reviewWidthPersistedRef.current = null;
     const timer = setTimeout(() => writePanelReviewPreference(workspaceId, { restoreWidth: width }), 250);
     return () => clearTimeout(timer);
-  }, [reviewMode, width, workspaceId]);
+  }, [reviewMode, fullWindowReview, width, workspaceId]);
+
+  const coversPanes = reviewMode && fullWindowReview;
+  const leaveReview = useCallback((rememberExit: boolean) => {
+    if (fullWindowReviewRef.current && (overlay || hideAfterReviewRef.current)) onHide?.();
+    else exitReview(workspaceId, rememberExit);
+  }, [workspaceId, overlay, onHide, exitReview]);
 
   const toggleReview = useCallback(() => {
-    if (reviewModeRef.current) exitReview(true);
+    if (reviewModeRef.current) leaveReview(true);
     else enterReview();
-  }, [enterReview, exitReview]);
+  }, [enterReview, leaveReview]);
+
+  useEffect(() => {
+    if (!coversPanes) return;
+    onFullWindowReviewChange?.({ workspaceId, hidesPanel: hideAfterReviewRef.current });
+    return () => onFullWindowReviewChange?.(null);
+  }, [coversPanes, workspaceId, onFullWindowReviewChange]);
+
+  // Opening a session, or starting one, has to show it.
+  const paneTarget = useWorkspaces((s) => `${s.openRequest}:${s.layouts[workspaceId]?.activeSessionId}`);
+  const shownPaneTargetRef = useRef(paneTarget);
+  useEffect(() => {
+    if (shownPaneTargetRef.current === paneTarget) return;
+    shownPaneTargetRef.current = paneTarget;
+    if (reviewModeRef.current && fullWindowReviewRef.current) leaveReview(false);
+  }, [paneTarget, leaveReview]);
+
+  // The keyboard must not stay with a terminal that nobody sees.
+  const panelRef = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (coversPanes && !panelRef.current?.contains(document.activeElement)) panelRef.current?.focus();
+  }, [coversPanes]);
+
+  // Captured and stopped, so one press does one thing: it leaves a field, or the
+  // review, and never goes on to the shortcut that focuses the terminal.
+  useEffect(() => {
+    if (!coversPanes) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || e.isComposing || isDismissableLayerOpen()) return;
+      const typing = isTypingTarget(document.activeElement);
+      if (typing && !panelRef.current?.contains(document.activeElement)) return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (e.repeat) return;
+      if (typing) panelRef.current?.focus();
+      else leaveReview(true);
+    };
+    window.addEventListener("keydown", onKeyDown, true);
+    return () => window.removeEventListener("keydown", onKeyDown, true);
+  }, [coversPanes, leaveReview]);
+
   const recentFiles = useRecentFiles((s) => s.files[workspaceId]) ?? [];
   const addRecentFile = useRecentFiles((s) => s.add);
   const invalidateWorkspaceFiles = useWorkspaceFileIndex((s) => s.invalidate);
@@ -628,12 +697,21 @@ export const WorkspacePanel = memo(function WorkspacePanel({
   );
 
   return (
-    <aside aria-label="Workspace tools" className="flex h-full shrink-0 flex-col overflow-hidden bg-card/40" style={{ width }}>
+    <aside
+      ref={panelRef}
+      tabIndex={-1}
+      aria-label="Workspace tools"
+      className={cn(
+        "flex shrink-0 flex-col overflow-hidden outline-none",
+        coversPanes ? "absolute inset-0 z-30 bg-background" : "h-full bg-card/40",
+      )}
+      style={{ width: coversPanes ? undefined : width }}
+    >
       <PaneTabRail
         tabs={tabs}
         activeTab={activeTab}
         onSelect={(tab) => setActiveTab(tab as Tab)}
-        collapsed={shouldCollapseTabRail(width)}
+        collapsed={!coversPanes && shouldCollapseTabRail(width)}
       />
       {roots.length > 1 && (
         <RootSwitcher roots={roots} activeRoot={activeRoot} onSelect={setStoredRoot} />
@@ -707,6 +785,7 @@ export const WorkspacePanel = memo(function WorkspacePanel({
           onSendReview={sendReview}
           reviewTarget={agentTarget?.label ?? null}
           reviewMode={reviewMode}
+          coversPanes={coversPanes}
           onToggleReview={toggleReview}
         />
       </div>
