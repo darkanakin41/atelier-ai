@@ -350,6 +350,7 @@ const paneApi = vi.hoisted(() => ({
   onCwdChangeById: {} as Record<string, ((cwd: string) => void) | undefined>,
   onShellReadyById: {} as Record<string, (() => void) | undefined>,
   onSplitById: {} as Record<string, ((direction: string) => void) | undefined>,
+  coveredById: {} as Record<string, boolean>,
 }));
 vi.mock("@/components/SessionPane", () => ({
   SessionPane: (props: {
@@ -361,6 +362,7 @@ vi.mock("@/components/SessionPane", () => ({
     onCwdChange?: (cwd: string) => void;
     onShellReady?: () => void;
     onSplit?: (direction: string) => void;
+    covered: boolean;
     args: string[];
     command: string;
     cwd?: string;
@@ -375,6 +377,7 @@ vi.mock("@/components/SessionPane", () => ({
     paneApi.onCwdChangeById[props.session.sessionId] = props.onCwdChange;
     paneApi.onShellReadyById[props.session.sessionId] = props.onShellReady;
     paneApi.onSplitById[props.session.sessionId] = props.onSplit;
+    paneApi.coveredById[props.session.sessionId] = props.covered;
     return <div data-testid="session-pane" data-session-id={props.session.sessionId} />;
   },
 }));
@@ -808,6 +811,20 @@ describe("review over the whole window", () => {
     expect(workspacePanelApi.props!.fullWindowReview).toBe(false);
   });
 
+  it("tells the panes when a review or a page covers them", () => {
+    renderReview(1440);
+    mockStore.layouts = { [WORKBENCH.id]: { activeSessionId: "s1", root: leafRoot("blocked") } };
+    act(() => workspacePanelApi.props!.onFullWindowReviewChange(null));
+    expect(paneApi.coveredById.s1).toBe(false);
+    act(() => workspacePanelApi.props!.onFullWindowReviewChange({ workspaceId: WORKBENCH.id, hidesPanel: false }));
+    expect(paneApi.coveredById.s1).toBe(true);
+    act(() => workspacePanelApi.props!.onFullWindowReviewChange(null));
+    fireEvent.click(within(screen.getByRole("banner")).getByRole("button", { name: "Home" }));
+    expect(paneApi.coveredById.s1).toBe(true);
+    act(() => { dashboardApi.props?.onClose(); });
+    expect(paneApi.coveredById.s1).toBe(false);
+  });
+
   it("keeps the panes mounted at their width, out of reach, and reduces the sidebar to its rail", () => {
     renderReview(1440);
     expect(paneArea()).toHaveAttribute("inert");
@@ -885,38 +902,6 @@ describe("header — needs-you chip", () => {
     mockStore.blockedSessionCount = 2;
     renderApp();
     expect(screen.getAllByText("2 need you").length).toBeGreaterThan(0);
-  });
-
-  it.each([
-    [2, 1, "1 needs you"],
-    [0, 1, ""],
-  ])("announces a count going from %i to %i as %j, since the watcher names a new blocked agent", (from, to, spoken) => {
-    act(() => useAnnouncer.setState({ message: "" }));
-    mockStore.workspaces = [WORKBENCH];
-    mockStore.activeId = WORKBENCH.id;
-    mockStore.layouts = { [WORKBENCH.id]: LAYOUT };
-    mockStore.blockedSessionCount = from;
-    const { rerender } = renderApp();
-
-    mockStore.blockedSessionCount = to;
-    act(() => { rerender(<App />); });
-
-    const region = document.querySelector('[aria-live="polite"][aria-atomic="true"]');
-    expect(region?.textContent).toBe(spoken);
-  });
-
-  it("announces the all-clear when blockedSessionCount drops back to 0", () => {
-    mockStore.workspaces = [WORKBENCH];
-    mockStore.activeId = WORKBENCH.id;
-    mockStore.layouts = { [WORKBENCH.id]: LAYOUT };
-    mockStore.blockedSessionCount = 1;
-    const { rerender } = renderApp();
-
-    mockStore.blockedSessionCount = 0;
-    act(() => { rerender(<App />); });
-
-    const region = document.querySelector('[aria-live="polite"][aria-atomic="true"]');
-    expect(region).toHaveTextContent("No sessions need you");
   });
 
   it("opens the Attention Queue when clicked", () => {

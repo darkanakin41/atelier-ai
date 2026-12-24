@@ -220,7 +220,7 @@ describe("Sidebar (collapsed) rail overflow and state indicators", () => {
     render(<Sidebar {...DEFAULT_PROPS} />);
 
     expect(screen.getByTestId("rail-activity-chip")).toHaveTextContent("2");
-    expect(screen.getByTestId("rail-activity-chip")).toHaveAttribute("aria-label", "2 running");
+    expect(screen.getByTestId("rail-activity-chip")).toHaveAttribute("aria-label", "2 working");
   });
 
   it("leaves blocked workspaces to their own badge and the header pill", () => {
@@ -430,17 +430,17 @@ describe("Sidebar memoization", () => {
 });
 
 describe("Sidebar (expanded) activity rollup", () => {
-  it("counts running workspaces as plain text, never in amber", () => {
+  it("counts working workspaces as plain text, never in amber", () => {
     mockAggregateStatus.mockReturnValue("working");
     mockWorkspaces = [makeWorkspace({ id: "ws-1" })];
     leavesRef.value = [leaf(makeSession({ status: "working" }))];
 
     render(<Sidebar {...EXPANDED_PROPS} />);
 
-    const running = screen.getAllByText("1 running");
-    expect(running).toHaveLength(2);
-    for (const el of running) expect(el.closest('[class*="signal-amber"]')).toBeNull();
-    expect(screen.queryByRole("button", { name: "1 running" })).not.toBeInTheDocument();
+    const working = screen.getAllByText("1 working");
+    expect(working).toHaveLength(2);
+    for (const el of working) expect(el.closest('[class*="signal-amber"]')).toBeNull();
+    expect(screen.queryByRole("button", { name: "1 working" })).not.toBeInTheDocument();
   });
 
   it("hides the rollup when every workspace is quiet", () => {
@@ -449,7 +449,7 @@ describe("Sidebar (expanded) activity rollup", () => {
 
     render(<Sidebar {...EXPANDED_PROPS} />);
 
-    expect(screen.queryByText(/need|running|done/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/need|working|done/)).not.toBeInTheDocument();
   });
 
   it("does not repeat a blocked agent above its workspace row", () => {
@@ -460,6 +460,33 @@ describe("Sidebar (expanded) activity rollup", () => {
     render(<Sidebar {...EXPANDED_PROPS} />);
 
     expect(screen.queryByText(/needs? you/i)).not.toBeInTheDocument();
+  });
+});
+
+describe("Sidebar (expanded) needs-you count of a group", () => {
+  beforeEach(() => {
+    mockAggregateStatus.mockReturnValue("blocked");
+    leavesRef.value = [leaf(makeSession({ status: "blocked" }))];
+    mockWorkspaces = [
+      makeWorkspace({ id: "ws-1", name: "alpha" }),
+      makeWorkspace({ id: "ws-2", name: "beta" }),
+      makeWorkspace({ id: "ws-3", name: "gamma" }),
+    ];
+  });
+  const filterBy = (value: string) =>
+    fireEvent.change(screen.getByRole("textbox", { name: "Filter workspaces" }), { target: { value } });
+
+  it("counts, in an open group, only the ones that a filter hides", () => {
+    render(<Sidebar {...EXPANDED_PROPS} />);
+    expect(screen.queryByText(/needs? you/)).not.toBeInTheDocument();
+    filterBy("alpha");
+    expect(screen.getByText("2 need you")).toBeInTheDocument();
+  });
+
+  it("counts all of them in a collapsed group", () => {
+    render(<Sidebar {...EXPANDED_PROPS} />);
+    fireEvent.click(screen.getByRole("button", { name: /^Collapse / }));
+    expect(screen.getByText("3 need you")).toBeInTheDocument();
   });
 });
 
@@ -916,6 +943,14 @@ describe("Sidebar (expanded) session layer", () => {
 
     expect(screen.getByRole("button", { name: "Build, Needs you" })).toBeInTheDocument();
     expect(screen.getByText("Needs you")).toBeInTheDocument();
+  });
+
+  it("shows a finished session in the blue that Home uses", () => {
+    mockWorkspaces = [makeWorkspace({ id: "ws-1" })];
+    mockActiveId = "ws-1";
+    leavesRef.value = [leaf(makeSession({ sessionId: "s1", name: "Build", status: "done" }))];
+    render(<Sidebar {...EXPANDED_PROPS} />);
+    expect(screen.getByText("Done")).toHaveClass("text-sky");
   });
 
   it("gives the active session a subtle background", () => {

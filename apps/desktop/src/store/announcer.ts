@@ -11,6 +11,9 @@ type State = {
   announce: (text: string) => void;
 };
 
+const JOIN_WITHIN_MS = 500;
+let lastAnnouncedAt = -Infinity;
+
 // Backs the app-level aria-live region in App.tsx (see WCAG 4.1.3 Status
 // Messages). Kept separate from the notifications store: that one is a
 // persistent, user-facing log gated by mute/shouldNotify, while this is a
@@ -18,5 +21,12 @@ type State = {
 export const useAnnouncer = create<State>((set) => ({
   message: "",
   id: 0,
-  announce: (text) => set((s) => ({ message: text, id: s.id + 1 })),
+  // One event can have two messages ("Session closed", then the count that fell):
+  // the region holds one text, so the second would replace the first unheard.
+  announce: (text) => {
+    const now = performance.now();
+    const joins = now - lastAnnouncedAt < JOIN_WITHIN_MS;
+    lastAnnouncedAt = now;
+    set((s) => ({ message: joins && s.message ? `${s.message} · ${text}` : text, id: s.id + 1 }));
+  },
 }));

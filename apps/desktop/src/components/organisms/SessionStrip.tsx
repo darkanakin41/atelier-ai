@@ -7,6 +7,7 @@ import { FLAGGED_COLOR } from "@/lib/flagColors";
 import { statusDescription } from "@/lib/sessionStatus";
 import { nextSessionIndex, sessionStripMeta } from "@/lib/sessionStrip";
 import type { SessionStripItem } from "@/lib/sessionStrip";
+import { SUBTLE_ON_TINT_CLASS } from "@/lib/subtleOnTint";
 import { cn } from "@/lib/utils";
 import type { AgentId } from "@/lib/agents";
 
@@ -116,8 +117,7 @@ export function SessionStrip({
                 isActive
                   ? "bg-surface-2 text-foreground"
                   : "text-muted-foreground hover:bg-surface-1 hover:text-foreground",
-                // Subtle text falls under 4.5:1 on either of these backgrounds.
-                (isActive || item.status === "blocked") && "[--subtle-foreground:var(--muted-foreground)]",
+                (isActive || item.status === "blocked") && SUBTLE_ON_TINT_CLASS,
                 item.status === "blocked" &&
                   (isActive ? "text-signal-amber" : "bg-signal-amber-glow/60 text-signal-amber"),
               )}

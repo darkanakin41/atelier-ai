@@ -110,7 +110,7 @@ export function removeMachineDescription(name: string, workspaceNames: string[])
 }
 
 export function machineRowDetail(entry: Pick<MachineEntry, "running" | "workspaces">): string | undefined {
-  if (entry.running > 0) return `${entry.running} running`;
+  if (entry.running > 0) return `${entry.running} working`;
   if (entry.workspaces.length > 0) return plural(entry.workspaces.length, "workspace");
   return undefined;
 }

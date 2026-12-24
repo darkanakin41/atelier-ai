@@ -51,6 +51,7 @@ import { NewSessionSplitButton } from "@/components/molecules/NewSessionSplitBut
 import { Breadcrumb } from "@/components/molecules/Breadcrumb";
 import { UpdateNotice } from "@/components/molecules/UpdateNotice";
 import { useUsageWarning } from "@/lib/useUsageWarning";
+import { needsYouCountAfterFall } from "@/lib/notifications";
 import { useNotificationWatcher } from "@/lib/useNotificationWatcher";
 import { useGlobalStatusListener } from "@/lib/globalStatusListener";
 import { useGlobalExitListener } from "@/lib/globalExitListener";
@@ -167,15 +168,13 @@ function App() {
   // Only a falling count is spoken here: useNotificationWatcher already names
   // each agent that starts to need you. Routed through the app-level announcer
   // because the pill leaves the DOM with the last blocked session.
-  const prevBlockedSessionCountRef = useRef(blockedSessionCount);
+  const announcedForRef = useRef({ workspaces, layouts });
   useEffect(() => {
-    if (blockedSessionCount < prevBlockedSessionCountRef.current) {
-      useAnnouncer.getState().announce(
-        blockedSessionCount > 0 ? blockedSessionLabel(blockedSessionCount) : "No sessions need you",
-      );
-    }
-    prevBlockedSessionCountRef.current = blockedSessionCount;
-  }, [blockedSessionCount]);
+    const count = needsYouCountAfterFall(announcedForRef.current, { workspaces, layouts });
+    announcedForRef.current = { workspaces, layouts };
+    if (count === undefined) return;
+    useAnnouncer.getState().announce(count > 0 ? blockedSessionLabel(count) : "No sessions need you");
+  }, [workspaces, layouts]);
 
   const activeWorkspace = useActiveWorkspace();
   const activeLayout = useActiveLayout();
@@ -1333,6 +1332,7 @@ function App() {
                         ws={ws}
                         layout={layout}
                         isActiveWs={wsId === activeId}
+                        covered={panesCovered || !isWorkspaceView}
                         fullscreenSessionId={fullscreenSessionId}
                         setFullscreenSessionId={setFullscreenSessionId}
                         sensors={sensors}

@@ -1,21 +1,21 @@
 import { StatusDot } from "@/components/atoms/StatusDot";
 import { LiveSessionActivity } from "@/components/molecules/LiveSessionActivity";
+import { LiveSessionCommand } from "@/components/molecules/LiveSessionCommand";
 import { LiveSessionUsage } from "@/components/molecules/LiveSessionUsage";
 import { LiveSessionActions } from "@/components/molecules/LiveSessionActions";
 import { cn } from "@/lib/utils";
 import { fmtDuration } from "@/lib/sessionStats";
-import { LIVE_STATUS_LABEL, type LiveSession } from "@/lib/liveSessions";
+import { LIVE_STATUS_LABEL, LIVE_STATUS_TEXT_CLASS, type LiveSession } from "@/lib/liveSessions";
+import { SUBTLE_ON_TINT_CLASS } from "@/lib/subtleOnTint";
 import type { KeyboardEvent } from "react";
 
-const STATUS_TEXT: Record<LiveSession["status"], string> = {
-  blocked: "text-signal-amber",
-  working: "text-pulse",
-  done: "text-sky",
-  idle: "text-subtle-foreground",
-};
+// Shared by the two table rows of a blocked session, which read as one.
+const BLOCKED_ROW_CLASSES =
+  "bg-signal-amber/[0.07] hover:bg-signal-amber/[0.11] [&>td:first-child]:shadow-[inset_2px_0_0_var(--signal-amber)]";
 
 type Props = {
   session: LiveSession;
+  columns: number;
   compact?: boolean;
   muted?: boolean;
   onOpen: () => void;
@@ -25,7 +25,7 @@ type Props = {
 };
 
 /** One live session in the Live table: click or Enter focuses it, A / I / X act on it. */
-export function LiveSessionRow({ session, compact, muted, onOpen, onAnswer, onInterrupt, onKill }: Props) {
+export function LiveSessionRow({ session, columns, compact, muted, onOpen, onAnswer, onInterrupt, onKill }: Props) {
   const { status } = session;
   const quiet = muted || status === "idle";
 
@@ -52,7 +52,7 @@ export function LiveSessionRow({ session, compact, muted, onOpen, onAnswer, onIn
     </>
   );
 
-  const command = status === "blocked" ? session.attention?.command : undefined;
+  const attention = status === "blocked" ? session.attention : undefined;
 
   return (
     <>
@@ -66,13 +66,13 @@ export function LiveSessionRow({ session, compact, muted, onOpen, onAnswer, onIn
         className={cn(
           "group cursor-pointer border-t border-border/60 outline-none transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring",
           status === "blocked"
-            ? "[--subtle-foreground:var(--muted-foreground)] bg-signal-amber/[0.07] hover:bg-signal-amber/[0.11] [&>td:first-child]:shadow-[inset_2px_0_0_var(--signal-amber)]"
+            ? cn(SUBTLE_ON_TINT_CLASS, BLOCKED_ROW_CLASSES)
             : "hover:bg-accent focus-within:bg-accent",
         )}
       >
         {!compact && (
           <td className="px-3 py-2 align-middle">
-            <span className={cn("inline-flex items-center gap-2 font-mono text-xs whitespace-nowrap", STATUS_TEXT[status])}>
+            <span className={cn("inline-flex items-center gap-2 font-mono text-xs whitespace-nowrap", LIVE_STATUS_TEXT_CLASS[status])}>
               <StatusDot status={status} size="md" label={LIVE_STATUS_LABEL[status]} />
               {LIVE_STATUS_LABEL[status]}
             </span>
@@ -110,10 +110,16 @@ export function LiveSessionRow({ session, compact, muted, onOpen, onAnswer, onIn
           />
         </td>
       </tr>
-      {command && (
-        <tr className="bg-signal-amber/[0.07] [&>td:first-child]:shadow-[inset_2px_0_0_var(--signal-amber)]">
-          <td colSpan={compact ? 5 : 8} className={cn("px-3 pb-3", !compact && "pl-[7.5rem]")}>
-            <code className="line-clamp-6 font-mono text-xs break-all whitespace-pre-wrap text-foreground">{command}</code>
+      {attention && (attention.command || !attention.complete) && (
+        // The row above is the keyboard target for both.
+        <tr
+          onClick={() => {
+            if (!window.getSelection()?.toString()) onOpen();
+          }}
+          className={cn("cursor-pointer transition-colors", BLOCKED_ROW_CLASSES)}
+        >
+          <td colSpan={columns} className={cn("px-3 pb-3", !compact && "pl-[7.5rem]")}>
+            <LiveSessionCommand attention={attention} />
           </td>
         </tr>
       )}

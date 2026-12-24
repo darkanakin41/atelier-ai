@@ -42,7 +42,7 @@ import { FILE_DRAG_MIME, extractDroppedFilePath, quotePathForShell } from "@/lib
 import { useDragOverlay } from "@/lib/useDragOverlay";
 import { useState } from "react";
 import type { Session, SplitDirection } from "@/store/workspaces";
-import type { SessionEvent } from "@/lib/sessionStatus";
+import { statusSpokenWord, type SessionEvent } from "@/lib/sessionStatus";
 import { defaultSessionLabel } from "@/lib/sessionLabel";
 import type { AgentId } from "@/lib/agents";
 import { useWorkspaces } from "@/store/workspaces";
@@ -77,6 +77,8 @@ type Props = {
   isFullscreen: boolean;
   hidden: boolean;
   visible: boolean;
+  /** A review or a page is over the panes. */
+  covered: boolean;
   /** False while the pane is only kept alive for a quick return to its workspace. */
   inActiveWorkspace: boolean;
   onShortcut: (e: KeyboardEvent) => boolean;
@@ -117,6 +119,7 @@ export const SessionPane = memo(function SessionPane({
   isFullscreen,
   hidden,
   visible,
+  covered,
   inActiveWorkspace,
   onShortcut,
   onRename,
@@ -138,12 +141,16 @@ export const SessionPane = memo(function SessionPane({
   const HEADER_CONTROL_COUNT = 6;
   const MORE_ACTIONS_INDEX = 5;
   const headerControlRefs = useRef<(HTMLButtonElement | null)[]>([]);
+  const detachedFocusedControlRef = useRef<HTMLButtonElement | null>(null);
   const [rovingHeaderIndex, setRovingHeaderIndex] = useState(0);
   // Stable per-index setters (rather than a fresh closure per render) so React
   // doesn't detach/reattach every header control's ref on every re-render.
   const setHeaderControlRefs = useMemo(
     () =>
       Array.from({ length: HEADER_CONTROL_COUNT }, (_, i) => (el: HTMLButtonElement | null) => {
+        // React clears a ref just before it removes the element, which still has the focus then.
+        const previous = headerControlRefs.current[i];
+        if (!el && previous === document.activeElement) detachedFocusedControlRef.current = previous;
         headerControlRefs.current[i] = el;
       }),
     [],
@@ -261,6 +268,13 @@ export const SessionPane = memo(function SessionPane({
     suppressMoreTooltipRef.current = false;
   };
 
+  // A header that becomes narrow removes three buttons, one of which may have the focus.
+  useLayoutEffect(() => {
+    const detached = detachedFocusedControlRef.current;
+    detachedFocusedControlRef.current = null;
+    if (detached && !detached.isConnected) focusMoreActionsQuietly();
+  });
+
   const handleSaveNote = () => {
     onSetHandoffNote?.(noteDraft);
     setNoteOpen(false);
@@ -310,7 +324,7 @@ export const SessionPane = memo(function SessionPane({
   const promptShownAtRef = useRef(0);
   useLayoutEffect(() => {
     promptShownAtRef.current = performance.now();
-  }, [promptId]);
+  }, [promptId, visible, covered]);
 
   const answerOption = useCallback(
     async (keystroke: string) => {
@@ -370,7 +384,7 @@ export const SessionPane = memo(function SessionPane({
       data-status-ring={statusRing ? session.status : undefined}
       data-attach-hover-target={isAttachHoverTarget ? "true" : undefined}
       role="group"
-      aria-label={`Pane ${label}, ${session.status === "blocked" ? NEEDS_YOU : session.status}`}
+      aria-label={`Pane ${label}, ${statusSpokenWord(session.status)}`}
       onClick={onFocus}
       onDragOver={handleFileDragOver}
       onDragEnter={handleFileDragEnter}
@@ -894,6 +908,7 @@ export const SessionPane = memo(function SessionPane({
   prev.isFullscreen === next.isFullscreen &&
   prev.hidden === next.hidden &&
   prev.visible === next.visible &&
+  prev.covered === next.covered &&
   prev.inActiveWorkspace === next.inActiveWorkspace &&
   prev.ptyId === next.ptyId &&
   prev.command === next.command &&

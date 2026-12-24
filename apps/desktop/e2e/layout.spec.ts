@@ -62,6 +62,18 @@ test("a narrow pane splits from its menu, which then gives the focus back", asyn
   await expect(page.getByRole("group", { name: /^Pane #03/ }).getByRole("button", { name: "More actions" })).toBeFocused();
 });
 
+test("a split from the keyboard that narrows the header moves the focus to its menu", async ({ page }) => {
+  await page.setViewportSize({ width: 900, height: 800 });
+  await openWorkspace(page);
+  await page.getByRole("button", { name: "Split right" }).click();
+  const second = page.getByRole("group", { name: /^Pane #02/ });
+  await second.getByRole("button", { name: "Split right" }).press("Enter");
+  await expect(page.locator("[data-pane-focus-wrapper]")).toHaveCount(3);
+  await expect(second.getByRole("button", { name: "Split right" })).toHaveCount(0);
+  await expect(second.getByRole("button", { name: "More actions" })).toBeFocused();
+  await expect(page.getByRole("tooltip")).toHaveCount(0);
+});
+
 test("every page title starts at the same left edge", async ({ page }) => {
   await openWorkspace(page);
   await launchAnotherWorkspace(page);
@@ -69,14 +81,16 @@ test("every page title starts at the same left edge", async ({ page }) => {
     await page.getByRole("button", { name: "More", exact: true }).click();
     await page.getByRole("menuitem", { name }).click();
   };
-  const pages: Record<string, () => Promise<void>> = {
-    Home: () => page.getByRole("button", { name: "Home", exact: true }).click(),
-    Settings: () => page.getByRole("button", { name: "Settings", exact: true }).click(),
-    Machines: openFromMenu("Machines"),
-    "Compare workspaces": openFromMenu("Compare workspaces"),
-  };
+  // Home's title is its status line, such as "1 needs you, 1 working".
+  const homeTitle = /^\d+ (needs? you|working|done|idle)(, |$)/;
+  const pages: [title: string | RegExp, open: () => Promise<void>][] = [
+    [homeTitle, () => page.getByRole("button", { name: "Home", exact: true }).click()],
+    ["Settings", () => page.getByRole("button", { name: "Settings", exact: true }).click()],
+    ["Machines", openFromMenu("Machines")],
+    ["Compare workspaces", openFromMenu("Compare workspaces")],
+  ];
   const edges: Record<number, number[]> = { 900: [], 1440: [], 2560: [] };
-  for (const [title, open] of Object.entries(pages)) {
+  for (const [title, open] of pages) {
     await page.setViewportSize({ width: 1440, height: 900 });
     await open();
     const heading = page.getByRole("main").getByRole("heading", { level: 1, name: title, exact: true });

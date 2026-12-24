@@ -132,6 +132,7 @@ describe("liveSessionSignatures", () => {
     expect(sig({ ...base, status: "blocked" })).not.toBe(before);
     expect(sig({ ...base, name: "other" })).not.toBe(before);
     expect(sig({ ...base, attention: { id: "prompt-1", complete: true, options: [], summary: "x", capturedAt: 2 } })).not.toBe(before);
+    expect(sig({ ...base, attention: { id: "prompt-1", complete: false, options: [], summary: "x", capturedAt: 1 } })).not.toBe(before);
     expect(sig({ ...base, attention: { id: "prompt-2", complete: true, options: [], summary: "y", capturedAt: 1 } })).not.toBe(before);
     expect(sig({ ...base, exitCode: 0 })).not.toBe(before);
     expect(sig({ ...base, agentId: "codex" })).not.toBe(before);

@@ -54,7 +54,7 @@ describe("activitySummary", () => {
     expect(activitySummary(workspaces, () => "idle")).toBe("");
   });
 
-  it("counts running and done workspaces, and leaves blocked to the header pill", () => {
+  it("counts working and done workspaces, and leaves blocked to the header pill", () => {
     const workspaces = [makeWs({ id: "a" }), makeWs({ id: "b" }), makeWs({ id: "c" }), makeWs({ id: "d" }), makeWs({ id: "e" })];
     const statusById: Record<string, SessionStatus> = {
       a: "blocked",
@@ -67,13 +67,13 @@ describe("activitySummary", () => {
       workspaces,
       (w) => statusById[w.id],
     );
-    expect(result).toBe("1 running · 1 done");
+    expect(result).toBe("1 working · 1 done");
   });
 
   it("omits statuses with zero count", () => {
     const workspaces = [makeWs({ id: "a" })];
     const result = activitySummary(workspaces, () => "working");
-    expect(result).toBe("1 running");
+    expect(result).toBe("1 working");
   });
 });
 
@@ -92,7 +92,7 @@ describe("activityTotal", () => {
     expect(activityTotal(workspaces, () => "working")).toBe(2);
   });
 
-  it("sums running and done, and leaves blocked to the header pill", () => {
+  it("sums working and done, and leaves blocked to the header pill", () => {
     const workspaces = [makeWs({ id: "a" }), makeWs({ id: "b" }), makeWs({ id: "c" }), makeWs({ id: "d" })];
     const statusById: Record<string, SessionStatus> = {
       a: "blocked",

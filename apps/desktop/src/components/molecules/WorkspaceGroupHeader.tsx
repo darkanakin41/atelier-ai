@@ -12,6 +12,7 @@ type Props = {
   count: number;
   collapsed: boolean;
   onToggle: () => void;
+  // Only the sessions that no visible workspace row already shows.
   blockedCount?: number;
   workingCount?: number;
   // The host the project's workspaces run on — undefined means the local
@@ -45,11 +46,10 @@ export function WorkspaceGroupHeader({ label, count, collapsed, onToggle, blocke
         {label}
       </Eyebrow>
       <span className="ml-auto flex shrink-0 items-center gap-2">
-        {/* An open group shows this on its workspace rows. */}
-        {collapsed && blockedCount > 0 && (
+        {blockedCount > 0 && (
           <Eyebrow className="font-medium text-signal-amber">{blockedSessionLabel(blockedCount)}</Eyebrow>
         )}
-        {workingCount > 0 && <Eyebrow className="font-medium text-pulse">{workingCount} running</Eyebrow>}
+        {workingCount > 0 && <Eyebrow className="font-medium text-pulse">{workingCount} working</Eyebrow>}
         <Eyebrow className="font-medium">{count}</Eyebrow>
       </span>
     </button>

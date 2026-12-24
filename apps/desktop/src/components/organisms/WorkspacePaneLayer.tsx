@@ -37,6 +37,7 @@ type Props = {
   ws: Workspace;
   layout: WorkspaceLayout;
   isActiveWs: boolean;
+  covered: boolean;
   fullscreenSessionId: string | undefined;
   setFullscreenSessionId: Dispatch<SetStateAction<string | undefined>>;
   sensors: Parameters<typeof DndContext>[0]["sensors"];
@@ -56,6 +57,7 @@ export const WorkspacePaneLayer = memo(function WorkspacePaneLayer({
   ws,
   layout,
   isActiveWs,
+  covered,
   fullscreenSessionId,
   setFullscreenSessionId,
   sensors,
@@ -225,6 +227,7 @@ export const WorkspacePaneLayer = memo(function WorkspacePaneLayer({
                   isFullscreen={session.sessionId === fsId}
                   hidden={!!fsId && session.sessionId !== fsId}
                   inActiveWorkspace={isActiveWs}
+                  covered={covered}
                   visible={isActiveWs && (!fsId || session.sessionId === fsId)}
                   onSplit={(direction) => splitPane(wsId, session.sessionId, direction, "agent")}
                   onToggleFullscreen={() =>

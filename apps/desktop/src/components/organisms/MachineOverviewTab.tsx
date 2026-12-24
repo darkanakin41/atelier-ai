@@ -63,7 +63,7 @@ export function MachineOverviewTab({
     },
     {
       label: "Sessions",
-      value: entry.running > 0 ? `${entry.running} running` : "None running",
+      value: entry.running > 0 ? `${entry.running} working` : "None working",
       detail: plural(entry.workspaces.length, "workspace"),
     },
   ];
