@@ -1,5 +1,6 @@
 import type { AriaRole, ReactNode } from "react";
 import { X } from "lucide-react";
+import { IconButton } from "@/components/atoms/IconButton";
 import { cn } from "@/lib/utils";
 
 export type InlineBannerTone = "danger" | "info" | "success" | "attention" | "neutral";
@@ -39,14 +40,7 @@ export function InlineBanner({
     >
       {children}
       {onDismiss && (
-        <button
-          type="button"
-          onClick={onDismiss}
-          aria-label={dismissLabel}
-          className="shrink-0 font-mono text-xs text-subtle-foreground transition-colors hover:text-foreground"
-        >
-          <X className="size-3" />
-        </button>
+        <IconButton icon={X} label={dismissLabel} size="sm" onClick={onDismiss} className="-my-1" />
       )}
     </div>
   );

@@ -62,7 +62,7 @@ export function DiffFileListItem({ path, status, selected, onSelect, onOpenFile,
           label={reviewed ? `Mark ${path} unreviewed` : `Mark ${path} reviewed`}
           pressed={reviewed}
           size="sm"
-          className="mr-1.5 shrink-0"
+          className="last:mr-1.5"
           onClick={onToggleReviewed}
         />
       )}
@@ -72,7 +72,7 @@ export function DiffFileListItem({ path, status, selected, onSelect, onOpenFile,
           label={`${STAGE_ACTION_LABEL[stageAction]} ${stageAction === "stage-rest" ? "of " : ""}${path}`}
           aria-description={STAGE_STATE_LABEL[stageState]}
           size="sm"
-          className={cn("mr-1.5 shrink-0", stageState === "partly-staged" && "text-signal-amber")}
+          className={cn("last:mr-1.5", stageState === "partly-staged" && "text-signal-amber")}
           onClick={onToggleStage}
         />
       )}
@@ -81,7 +81,7 @@ export function DiffFileListItem({ path, status, selected, onSelect, onOpenFile,
           icon={Undo2}
           label={`Discard changes to ${path}`}
           size="sm"
-          className="mr-1.5 shrink-0"
+          className="last:mr-1.5"
           onClick={onDiscard}
         />
       )}

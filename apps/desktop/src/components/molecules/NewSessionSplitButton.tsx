@@ -26,7 +26,7 @@ export function NewSessionSplitButton({ defaultAgentId, onNewSession, size = "md
             icon={ChevronDown}
             label="Choose the agent for a new session"
             size={size}
-            className="w-4 rounded-l-none"
+            className="w-6 rounded-l-none"
           />
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end">

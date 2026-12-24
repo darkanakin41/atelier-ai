@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { FormRow, formRowLabelId } from "@/components/molecules/FormRow";
 import { AgentPicker } from "@/components/molecules/AgentPicker";
+import { PageFrame } from "@/components/molecules/PageFrame";
 import { PageHeader } from "@/components/molecules/PageHeader";
 import { ButtonWithReason } from "@/components/molecules/ButtonWithReason";
 import { LiveSessions } from "@/components/organisms/LiveSessions";
@@ -32,7 +33,6 @@ import { useFiveHourWindows } from "@/lib/useFiveHourWindows";
 import { useMachineReachability } from "@/lib/useMachineReachability";
 import { sendToSession } from "@/lib/sendToSession";
 import { findLeaf } from "@/lib/paneTree";
-import { cn } from "@/lib/utils";
 import {
   accountTargetsOf,
   collectLiveSessionTargets,
@@ -264,9 +264,9 @@ export function Dashboard({ onClose, onOpenProject, onOpenFolder, onOpenRemoteFo
   );
 
   return (
-    <div ref={rootRef} className="relative flex h-full w-full flex-col overflow-y-auto">
+    <PageFrame ref={rootRef}>
       {confirmDialogJsx}
-      <div className={cn("mx-auto flex w-full flex-col gap-8 px-6 py-10 md:px-12", wide ? "max-w-[100rem]" : "max-w-[72rem]")}>
+      <div className="flex flex-col gap-8">
       <div className="flex flex-col gap-6">
       <PageHeader
         className={compact ? "flex-col" : undefined}
@@ -354,6 +354,6 @@ export function Dashboard({ onClose, onOpenProject, onOpenFolder, onOpenRemoteFo
         </>
       )}
       </div>
-    </div>
+    </PageFrame>
   );
 }

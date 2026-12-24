@@ -570,7 +570,7 @@ export function FileExplorer({
               icon={showIgnored ? EyeOff : Eye}
               onClick={() => setShowIgnored((v) => !v)}
               label={showIgnored ? "Hide ignored files" : "Show ignored files"}
-              className="ml-auto"
+              className="-my-1 ml-auto"
             />
           </TooltipTrigger>
           <TooltipContent>{showIgnored ? "Hide ignored files" : "Show ignored files"}</TooltipContent>

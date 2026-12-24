@@ -35,6 +35,7 @@ import { useSessionStatsRefresh } from "@/lib/useSessionStatsRefresh";
 import { useSessionStats } from "@/store/sessionStats";
 import { useConfirm } from "@/lib/useConfirm";
 import { useConfirmedPaneClose } from "@/lib/useConfirmedPaneClose";
+import { useElementWidth } from "@/lib/useElementWidth";
 import { useOverlayOpen } from "@/lib/useOverlayOpen";
 import { computeDropZone } from "@/lib/dropZone";
 import { FILE_DRAG_MIME, extractDroppedFilePath, quotePathForShell } from "@/lib/terminalInput";
@@ -46,6 +47,9 @@ import { defaultSessionLabel } from "@/lib/sessionLabel";
 import type { AgentId } from "@/lib/agents";
 import { useWorkspaces } from "@/store/workspaces";
 import { resolveWikilinkPath } from "@/lib/wikilinks";
+
+// Below this, 24px buttons for every action would leave the title less than about 70px.
+const NARROW_HEADER_PX = 240;
 
 type Props = {
   session: Session;
@@ -125,6 +129,8 @@ export const SessionPane = memo(function SessionPane({
   onShellReady,
   onFirstSubmit,
 }: Props) {
+  const [headerRef, headerWidth] = useElementWidth<HTMLDivElement>();
+  const narrow = headerWidth !== null && headerWidth < NARROW_HEADER_PX;
   // Roving tabindex across the header's 6 controls (drag handle, split right,
   // split down, fullscreen, close, more actions) so Tab reaches the header as
   // a single stop while Left/Right arrow keys move within it — the header
@@ -148,15 +154,19 @@ export const SessionPane = memo(function SessionPane({
     // don't also steal it to move the roving tab stop when a header control has focus.
     if (e.ctrlKey || e.altKey || e.metaKey) return;
     e.preventDefault();
-    const next = e.key === "ArrowRight" ? (i + 1) % HEADER_CONTROL_COUNT : (i - 1 + HEADER_CONTROL_COUNT) % HEADER_CONTROL_COUNT;
+    const step = e.key === "ArrowRight" ? 1 : HEADER_CONTROL_COUNT - 1;
+    let next = (i + step) % HEADER_CONTROL_COUNT;
+    while (!headerControlRefs.current[next]) next = (next + step) % HEADER_CONTROL_COUNT;
     setRovingHeaderIndex(next);
     headerControlRefs.current[next]?.focus();
   };
+  // A narrow header moves controls 1 to 3 into its menu, so they can't hold the tab stop.
+  const tabStop = narrow && rovingHeaderIndex >= 1 && rovingHeaderIndex <= 3 ? 0 : rovingHeaderIndex;
   // Shared prop triple every header control needs to participate in the
   // roving-tabindex group — spread onto each IconButton.
   const rovingTabProps = (i: number) => ({
     ref: setHeaderControlRefs[i],
-    tabIndex: rovingHeaderIndex === i ? 0 : -1,
+    tabIndex: tabStop === i ? 0 : -1,
     onFocus: () => setRovingHeaderIndex(i),
     onKeyDown: handleHeaderControlKeyDown(i),
   });
@@ -402,8 +412,9 @@ export const SessionPane = memo(function SessionPane({
 
       {/* Header */}
       <div
+        ref={headerRef}
         className={cn(
-          "@container flex h-7 shrink-0 items-center gap-1 px-1.5",
+          "@container flex h-7 shrink-0 items-center gap-1 pr-1 pl-0.5",
           isActive ? "bg-muted/50" : "bg-muted/15",
         )}
         style={{
@@ -419,7 +430,7 @@ export const SessionPane = memo(function SessionPane({
           label="Drag to reorder pane"
           size="sm"
           className={cn(
-            "touch-none p-0 hover:bg-transparent after:-inset-2",
+            "touch-none hover:bg-transparent",
             isFullscreen ? "cursor-default" : "cursor-grab active:cursor-grabbing",
           )}
           {...(!isFullscreen ? attributes : {})}
@@ -470,7 +481,7 @@ export const SessionPane = memo(function SessionPane({
             <TooltipTrigger asChild>
               <button
                 type="button"
-                className="group flex items-center select-none font-mono text-xs font-medium tracking-wider cursor-text"
+                className="group flex min-w-0 items-center select-none font-mono text-xs font-medium tracking-wider cursor-text"
                 style={{ color: isActive ? "var(--primary)" : undefined }}
                 onDoubleClick={() => { setDraft(label); setEditing(true); }}
                 onKeyDown={(e) => {
@@ -487,192 +498,216 @@ export const SessionPane = memo(function SessionPane({
                   }
                 }}
               >
-                {label}
-                <Pencil className="size-2.5 ml-0.5 opacity-0 group-hover:opacity-40" />
+                <span className="truncate">{label}</span>
+                {!narrow && <Pencil className="size-2.5 ml-0.5 shrink-0 opacity-0 group-hover:opacity-40" />}
               </button>
             </TooltipTrigger>
-            <TooltipContent>Double-click (or Enter) to rename</TooltipContent>
+            <TooltipContent className="flex-col items-start gap-0.5">
+              <span className="font-medium break-words">{label}</span>
+              <span>Double-click (or Enter) to rename</span>
+            </TooltipContent>
           </Tooltip>
         )}
 
         {stats && <SessionStatsChip stats={stats} working={session.status === "working"} className="hidden @md:inline-flex" />}
 
-        {/* Split right and split down are the same action in a different
-            direction, so both stay always-visible at the same interaction
-            level; only the less-frequent actions live in the overflow menu
-            below so the always-visible cluster stays small as a pane resizes. */}
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <IconButton
-              icon={SplitSquareHorizontal}
-              label="Split right"
-              size="sm"
-              onClick={(e) => { e.stopPropagation(); onSplit("horizontal"); }}
-              className="ml-auto"
-              {...rovingTabProps(1)}
-            />
-          </TooltipTrigger>
-          <TooltipContent>{withShortcut("Split right", "split-right")}</TooltipContent>
-        </Tooltip>
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <IconButton
-              icon={SplitSquareVertical}
-              label="Split down"
-              size="sm"
-              onClick={(e) => { e.stopPropagation(); onSplit("vertical"); }}
-              {...rovingTabProps(2)}
-            />
-          </TooltipTrigger>
-          <TooltipContent>{withShortcut("Split down", "split-down")}</TooltipContent>
-        </Tooltip>
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <IconButton
-              icon={isFullscreen ? Minimize2 : Maximize2}
-              label={isFullscreen ? "Exit fullscreen" : "Fullscreen"}
-              size="sm"
-              onClick={(e) => { e.stopPropagation(); onToggleFullscreen(); }}
-              {...rovingTabProps(3)}
-            />
-          </TooltipTrigger>
-          <TooltipContent>{withShortcut(isFullscreen ? "Exit fullscreen" : "Fullscreen", "fullscreen-pane")}</TooltipContent>
-        </Tooltip>
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <IconButton
-              icon={X}
-              label="Close session"
-              size="sm"
-              onClick={(e) => { e.stopPropagation(); requestClose(session.status, onClose); }}
-              className="hover:bg-destructive/15 hover:text-destructive"
-              {...rovingTabProps(4)}
-            />
-          </TooltipTrigger>
-          <TooltipContent>{withShortcut("Close session", "close-pane")}</TooltipContent>
-        </Tooltip>
-        <div className="w-px h-3 bg-border/40 mx-0.5 shrink-0" />
-
-        <Popover open={noteOpen} onOpenChange={setNoteOpen}>
-          <DropdownMenu open={moreOpen} onOpenChange={setMoreOpen}>
-            <Tooltip
-              open={moreTooltipOpen}
-              onOpenChange={(open) => setMoreTooltipOpen(open && !suppressMoreTooltipRef.current)}
-            >
-              <PopoverAnchor asChild>
+        <div className={cn("ml-auto flex shrink-0 items-center", narrow && editing && "hidden")}>
+          {/* Split right and split down are the same action in a different
+              direction, so both stay at the same interaction level: buttons, or
+              menu items in a header too narrow for them. Only the less-frequent
+              actions always live in the overflow menu below. */}
+          {!narrow && (
+            <>
+              <Tooltip>
                 <TooltipTrigger asChild>
-                  <DropdownMenuTrigger asChild>
-                    <IconButton
-                      icon={MoreHorizontal}
-                      label="More actions"
-                      size="sm"
-                      onClick={(e) => e.stopPropagation()}
-                      {...rovingTabProps(MORE_ACTIONS_INDEX)}
-                    />
-                  </DropdownMenuTrigger>
+                  <IconButton
+                    icon={SplitSquareHorizontal}
+                    label="Split right"
+                    size="sm"
+                    onClick={(e) => { e.stopPropagation(); onSplit("horizontal"); }}
+                    {...rovingTabProps(1)}
+                  />
                 </TooltipTrigger>
-              </PopoverAnchor>
-              <TooltipContent>More actions</TooltipContent>
-            </Tooltip>
-            <DropdownMenuContent
+                <TooltipContent>{withShortcut("Split right", "split-right")}</TooltipContent>
+              </Tooltip>
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <IconButton
+                    icon={SplitSquareVertical}
+                    label="Split down"
+                    size="sm"
+                    onClick={(e) => { e.stopPropagation(); onSplit("vertical"); }}
+                    {...rovingTabProps(2)}
+                  />
+                </TooltipTrigger>
+                <TooltipContent>{withShortcut("Split down", "split-down")}</TooltipContent>
+              </Tooltip>
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <IconButton
+                    icon={isFullscreen ? Minimize2 : Maximize2}
+                    label={isFullscreen ? "Exit fullscreen" : "Fullscreen"}
+                    size="sm"
+                    onClick={(e) => { e.stopPropagation(); onToggleFullscreen(); }}
+                    {...rovingTabProps(3)}
+                  />
+                </TooltipTrigger>
+                <TooltipContent>{withShortcut(isFullscreen ? "Exit fullscreen" : "Fullscreen", "fullscreen-pane")}</TooltipContent>
+              </Tooltip>
+            </>
+          )}
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <IconButton
+                icon={X}
+                label="Close session"
+                size="sm"
+                onClick={(e) => { e.stopPropagation(); requestClose(session.status, onClose); }}
+                className="hover:bg-destructive/15 hover:text-destructive"
+                {...rovingTabProps(4)}
+              />
+            </TooltipTrigger>
+            <TooltipContent>{withShortcut("Close session", "close-pane")}</TooltipContent>
+          </Tooltip>
+          {!narrow && <div className="w-px h-3 bg-border/40 mx-0.5 shrink-0" />}
+
+          <Popover open={noteOpen} onOpenChange={setNoteOpen}>
+            <DropdownMenu open={moreOpen} onOpenChange={setMoreOpen}>
+              <Tooltip
+                open={moreTooltipOpen}
+                onOpenChange={(open) => setMoreTooltipOpen(open && !suppressMoreTooltipRef.current)}
+              >
+                <PopoverAnchor asChild>
+                  <TooltipTrigger asChild>
+                    <DropdownMenuTrigger asChild>
+                      <IconButton
+                        icon={MoreHorizontal}
+                        label="More actions"
+                        size="sm"
+                        onClick={(e) => e.stopPropagation()}
+                        {...rovingTabProps(MORE_ACTIONS_INDEX)}
+                      />
+                    </DropdownMenuTrigger>
+                  </TooltipTrigger>
+                </PopoverAnchor>
+                <TooltipContent>More actions</TooltipContent>
+              </Tooltip>
+              <DropdownMenuContent
+                onClick={(e) => e.stopPropagation()}
+                // The handoff-note popover anchors to the trigger; returning
+                // focus there after the menu closes would count as a focus-outside
+                // and dismiss the popover the instant it opens.
+                // Mirrors Radix's own guard (which preventDefault disables): the
+                // modal menu blocks outside left-clicks, but a right/ctrl-click
+                // opens another context menu that should keep focus.
+                onInteractOutside={(e) => {
+                  const original = e.detail.originalEvent;
+                  if ("button" in original && (original.button === 2 || (original.button === 0 && original.ctrlKey))) {
+                    menuInteractedOutsideRef.current = true;
+                  }
+                }}
+                onCloseAutoFocus={(e) => {
+                  e.preventDefault();
+                  if (!noteRequestedRef.current && !menuInteractedOutsideRef.current) focusMoreActionsQuietly();
+                  noteRequestedRef.current = false;
+                  menuInteractedOutsideRef.current = false;
+                }}
+                className="w-44"
+                align="end"
+              >
+                {narrow && (
+                  <>
+                    <DropdownMenuItem onSelect={() => onSplit("horizontal")}>
+                      <SplitSquareHorizontal className="size-3" />
+                      Split right
+                    </DropdownMenuItem>
+                    <DropdownMenuItem onSelect={() => onSplit("vertical")}>
+                      <SplitSquareVertical className="size-3" />
+                      Split down
+                    </DropdownMenuItem>
+                    <DropdownMenuItem onSelect={onToggleFullscreen}>
+                      {isFullscreen ? <Minimize2 className="size-3" /> : <Maximize2 className="size-3" />}
+                      {isFullscreen ? "Exit fullscreen" : "Fullscreen"}
+                    </DropdownMenuItem>
+                  </>
+                )}
+                {session.kind !== "file" && (
+                  <>
+                    <DropdownMenuItem
+                      onSelect={() => void confirmReset({ title: "Reset session?", description: "The running process will be killed and the pane cleared.", confirmLabel: "Reset", destructive: true }).then((ok) => { if (ok) onReset(); })}
+                    >
+                      <RotateCcw className="size-3" />
+                      Reset session
+                    </DropdownMenuItem>
+                    <DropdownMenuItem onSelect={() => void handleExport()}>
+                      <Download className="size-3" />
+                      Export transcript
+                    </DropdownMenuItem>
+                  </>
+                )}
+                <DropdownMenuItem
+                  className={cn(session.flagged && FLAGGED_COLOR)}
+                  onSelect={() => onFlag?.(!session.flagged)}
+                >
+                  {session.flagged ? <BookmarkCheck className="size-3" /> : <Bookmark className="size-3" />}
+                  {session.flagged ? "Clear follow-up flag" : "Flag for follow-up"}
+                </DropdownMenuItem>
+                <DropdownMenuItem
+                  className={cn(session.muted && FLAGGED_COLOR)}
+                  onSelect={() => onMute?.(!session.muted)}
+                >
+                  {session.muted ? <Bell className="size-3" /> : <BellOff className="size-3" />}
+                  {session.muted ? "Unmute notifications" : "Mute notifications"}
+                </DropdownMenuItem>
+                <DropdownMenuItem
+                  className={cn(session.handoffNote && FLAGGED_COLOR)}
+                  onSelect={() => {
+                    noteRequestedRef.current = true;
+                    setNoteDraft(session.handoffNote ?? "");
+                    setNoteOpen(true);
+                  }}
+                >
+                  <StickyNote className="size-3" />
+                  {session.handoffNote ? "Edit handoff note" : "Add handoff note"}
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+            <PopoverContent
               onClick={(e) => e.stopPropagation()}
-              // The handoff-note popover anchors to the trigger; returning
-              // focus there after the menu closes would count as a focus-outside
-              // and dismiss the popover the instant it opens.
-              // Mirrors Radix's own guard (which preventDefault disables): the
-              // modal menu blocks outside left-clicks, but a right/ctrl-click
-              // opens another context menu that should keep focus.
-              onInteractOutside={(e) => {
-                const original = e.detail.originalEvent;
-                if ("button" in original && (original.button === 2 || (original.button === 0 && original.ctrlKey))) {
-                  menuInteractedOutsideRef.current = true;
-                }
-              }}
+              onInteractOutside={() => { noteInteractedOutsideRef.current = true; }}
               onCloseAutoFocus={(e) => {
                 e.preventDefault();
-                if (!noteRequestedRef.current && !menuInteractedOutsideRef.current) focusMoreActionsQuietly();
-                noteRequestedRef.current = false;
-                menuInteractedOutsideRef.current = false;
+                if (!noteInteractedOutsideRef.current) focusMoreActionsQuietly();
+                noteInteractedOutsideRef.current = false;
               }}
-              className="w-44"
+              className="w-64"
               align="end"
             >
-              {session.kind !== "file" && (
-                <>
-                  <DropdownMenuItem
-                    onSelect={() => void confirmReset({ title: "Reset session?", description: "The running process will be killed and the pane cleared.", confirmLabel: "Reset", destructive: true }).then((ok) => { if (ok) onReset(); })}
-                  >
-                    <RotateCcw className="size-3" />
-                    Reset session
-                  </DropdownMenuItem>
-                  <DropdownMenuItem onSelect={() => void handleExport()}>
-                    <Download className="size-3" />
-                    Export transcript
-                  </DropdownMenuItem>
-                </>
-              )}
-              <DropdownMenuItem
-                className={cn(session.flagged && FLAGGED_COLOR)}
-                onSelect={() => onFlag?.(!session.flagged)}
+              <label
+                htmlFor={`handoff-note-${session.sessionId}`}
+                className="font-mono text-xs tracking-wider text-muted-foreground uppercase"
               >
-                {session.flagged ? <BookmarkCheck className="size-3" /> : <Bookmark className="size-3" />}
-                {session.flagged ? "Clear follow-up flag" : "Flag for follow-up"}
-              </DropdownMenuItem>
-              <DropdownMenuItem
-                className={cn(session.muted && FLAGGED_COLOR)}
-                onSelect={() => onMute?.(!session.muted)}
+                Handoff note
+              </label>
+              {/* eslint-disable-next-line jsx-a11y/control-has-associated-label -- labelled via the sibling <label htmlFor>/id pair above; the rule only recognizes nested/aria-label associations */}
+              <textarea
+                id={`handoff-note-${session.sessionId}`}
+                value={noteDraft}
+                onChange={(e) => setNoteDraft(e.target.value)}
+                rows={3}
+                placeholder="What's left, what to watch for…"
+                className="w-full resize-none rounded-md border border-border/40 bg-background p-1.5 text-xs focus-ring"
+              />
+              <button
+                type="button"
+                onClick={handleSaveNote}
+                className="self-end rounded-md border border-border/40 px-2 py-0.5 text-xs font-medium transition-colors hover:bg-surface-1"
               >
-                {session.muted ? <Bell className="size-3" /> : <BellOff className="size-3" />}
-                {session.muted ? "Unmute notifications" : "Mute notifications"}
-              </DropdownMenuItem>
-              <DropdownMenuItem
-                className={cn(session.handoffNote && FLAGGED_COLOR)}
-                onSelect={() => {
-                  noteRequestedRef.current = true;
-                  setNoteDraft(session.handoffNote ?? "");
-                  setNoteOpen(true);
-                }}
-              >
-                <StickyNote className="size-3" />
-                {session.handoffNote ? "Edit handoff note" : "Add handoff note"}
-              </DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
-          <PopoverContent
-            onClick={(e) => e.stopPropagation()}
-            onInteractOutside={() => { noteInteractedOutsideRef.current = true; }}
-            onCloseAutoFocus={(e) => {
-              e.preventDefault();
-              if (!noteInteractedOutsideRef.current) focusMoreActionsQuietly();
-              noteInteractedOutsideRef.current = false;
-            }}
-            className="w-64"
-            align="end"
-          >
-            <label
-              htmlFor={`handoff-note-${session.sessionId}`}
-              className="font-mono text-xs tracking-wider text-muted-foreground uppercase"
-            >
-              Handoff note
-            </label>
-            {/* eslint-disable-next-line jsx-a11y/control-has-associated-label -- labelled via the sibling <label htmlFor>/id pair above; the rule only recognizes nested/aria-label associations */}
-            <textarea
-              id={`handoff-note-${session.sessionId}`}
-              value={noteDraft}
-              onChange={(e) => setNoteDraft(e.target.value)}
-              rows={3}
-              placeholder="What's left, what to watch for…"
-              className="w-full resize-none rounded-md border border-border/40 bg-background p-1.5 text-xs focus-ring"
-            />
-            <button
-              type="button"
-              onClick={handleSaveNote}
-              className="self-end rounded-md border border-border/40 px-2 py-0.5 text-xs font-medium transition-colors hover:bg-surface-1"
-            >
-              Save
-            </button>
-          </PopoverContent>
-        </Popover>
+                Save
+              </button>
+            </PopoverContent>
+          </Popover>
+        </div>
       </div>
 
       <HandoffNoteBanner
@@ -704,17 +739,16 @@ export const SessionPane = memo(function SessionPane({
               <span className="min-w-0 flex-1 truncate text-xs text-foreground" title={attention.summary}>
                 {attention.summary}
               </span>
-              <button
-                type="button"
-                aria-label="Dismiss permission details"
+              <IconButton
+                icon={X}
+                label="Dismiss permission details"
+                size="sm"
                 onClick={(e) => {
                   e.stopPropagation();
                   setCardDismissed(true);
                 }}
-                className="shrink-0 text-subtle-foreground transition-colors hover:text-foreground"
-              >
-                <X className="size-3" />
-              </button>
+                className="-my-1 -mr-1"
+              />
             </div>
             {attentionCommand && (
               <div
@@ -763,7 +797,7 @@ export const SessionPane = memo(function SessionPane({
                           "border-border text-muted-foreground hover:bg-surface-1 hover:text-foreground",
                       )}
                     >
-                      <span className="shrink-0 text-micro opacity-70">{shortcut ?? i + 1}</span>
+                      <span className="shrink-0 text-micro text-foreground">{shortcut ?? i + 1}</span>
                       <span className="min-w-0 break-words">{option}</span>
                     </button>
                   );

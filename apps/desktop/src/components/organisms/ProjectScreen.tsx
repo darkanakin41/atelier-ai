@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { IconButton } from "@/components/atoms/IconButton";
 import { Eyebrow } from "@/components/atoms/Eyebrow";
-import { BackLink } from "@/components/atoms/BackLink";
+import { PageFrame } from "@/components/molecules/PageFrame";
 import { TruncatedText } from "@/components/atoms/TruncatedText";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -319,15 +319,13 @@ export function ProjectScreen({ projectId, onClose, onOpenWorkspace, onLaunchWor
   }
 
   return (
-    <div className="flex h-full w-full flex-col overflow-y-auto px-6 py-10 md:px-12">
+    <PageFrame onBack={onClose}>
       {confirmDialogJsx}
       <SshHostDialog
         open={editingRemoteHost}
         onOpenChange={setEditingRemoteHost}
         host={sshHosts.find((h) => h.alias === remoteHost)}
       />
-      <BackLink onClick={onClose} />
-
       <div className="flex flex-wrap items-center gap-2">
         {editingName ? (
           <Input
@@ -659,6 +657,6 @@ export function ProjectScreen({ projectId, onClose, onOpenWorkspace, onLaunchWor
       </ConsoleCard>
       </div>
       )}
-    </div>
+    </PageFrame>
   );
 }

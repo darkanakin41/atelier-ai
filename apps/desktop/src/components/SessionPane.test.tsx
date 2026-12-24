@@ -83,6 +83,9 @@ vi.mock("@/store/workspaces", () => ({
     }),
 }));
 
+const headerWidth = vi.hoisted(() => ({ current: 600 }));
+vi.mock("@/lib/useElementWidth", () => ({ useElementWidth: () => [() => {}, headerWidth.current] }));
+
 function makeSession(overrides?: Partial<Session>): Session {
   return { sessionId: "s1", kind: "agent", status: "working", ...overrides };
 }
@@ -265,6 +268,8 @@ describe("SessionPane permission card", () => {
     expect(screen.getByRole("button", { name: /1\. Yes/ })).toHaveAttribute("aria-keyshortcuts", "Alt+1");
     expect(screen.getByRole("button", { name: /2\. No/ })).toHaveAttribute("aria-keyshortcuts", "Alt+2");
     expect(screen.getByRole("button", { name: /1\. Yes/ })).toHaveClass("bg-signal-amber/15");
+    // The amber or red of the option itself is too faint for a hint this small.
+    expect(screen.getByText("Alt+1")).toHaveClass("text-foreground");
   });
 
   describe("answer buttons", () => {
@@ -730,6 +735,16 @@ describe("SessionPane drag grip", () => {
     expect(grip).not.toBeNull();
     expect(grip).not.toHaveAttribute("data-dnd-attributes");
     expect(grip).not.toHaveAttribute("data-dnd-listeners");
+  });
+});
+
+describe("SessionPane title", () => {
+  it("is cut with an ellipsis and shown whole in its tooltip", async () => {
+    render(<SessionPane {...baseProps} session={makeSession({ name: "A title too long for its pane" })} />);
+    const title = screen.getByText("A title too long for its pane");
+    expect(title).toHaveClass("truncate");
+    fireEvent.focus(title.closest("button")!);
+    expect(await screen.findByRole("tooltip")).toHaveTextContent("A title too long for its pane");
   });
 });
 
@@ -1304,6 +1319,54 @@ describe("SessionPane drop-zone overlay", () => {
     mockDndContext.over = { id: "s1", rect: { left: 0, top: 0, width: 100, height: 100 } };
     const { queryByTestId } = render(<SessionPane {...baseProps} session={makeSession({ sessionId: "s1" })} />);
     expect(queryByTestId("pane-drop-zone")).not.toBeInTheDocument();
+  });
+});
+
+describe("SessionPane narrow header", () => {
+  beforeEach(() => { headerWidth.current = 180; });
+  afterEach(() => { headerWidth.current = 600; });
+
+  it("moves split and fullscreen from the header into the menu", () => {
+    const onSplit = vi.fn();
+    const onToggleFullscreen = vi.fn();
+    render(<SessionPane {...baseProps} onSplit={onSplit} onToggleFullscreen={onToggleFullscreen} session={makeSession()} />);
+    for (const name of ["Split right", "Split down", "Fullscreen"]) {
+      expect(screen.queryByRole("button", { name })).toBeNull();
+    }
+    openOverflow();
+    fireEvent.click(screen.getByRole("menuitem", { name: "Split right" }));
+    openOverflow();
+    fireEvent.click(screen.getByRole("menuitem", { name: "Split down" }));
+    expect(onSplit.mock.calls).toEqual([["horizontal"], ["vertical"]]);
+    openOverflow();
+    fireEvent.click(screen.getByRole("menuitem", { name: "Fullscreen" }));
+    expect(onToggleFullscreen).toHaveBeenCalledOnce();
+  });
+
+  it("skips the missing buttons with the arrow keys", () => {
+    render(<SessionPane {...baseProps} session={makeSession()} />);
+    const grip = screen.getByRole("button", { name: "Drag to reorder pane" });
+    const close = screen.getByRole("button", { name: "Close session" });
+    grip.focus();
+    fireEvent.keyDown(grip, { key: "ArrowRight" });
+    expect(close).toHaveFocus();
+    fireEvent.keyDown(close, { key: "ArrowLeft" });
+    expect(grip).toHaveFocus();
+  });
+
+  it("keeps a tab stop when the button that held it leaves the header", () => {
+    headerWidth.current = 600;
+    const { rerender } = render(<SessionPane {...baseProps} session={makeSession()} />);
+    fireEvent.focus(screen.getByRole("button", { name: "Fullscreen" }));
+    headerWidth.current = 180;
+    rerender(<SessionPane {...baseProps} session={makeSession({ name: "resized" })} />);
+    expect(screen.getByRole("button", { name: "Drag to reorder pane" })).toHaveAttribute("tabIndex", "0");
+  });
+
+  it("gives the rename field the room of the buttons", () => {
+    render(<SessionPane {...baseProps} session={makeSession({ name: "CUSTOM" })} />);
+    fireEvent.doubleClick(screen.getByText("CUSTOM"));
+    expect(screen.getByRole("button", { name: "Close session" }).parentElement).toHaveClass("hidden");
   });
 });
 
