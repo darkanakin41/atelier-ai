@@ -309,11 +309,24 @@ export const WorkspacePanel = memo(function WorkspacePanel({
         setGitStatusFailed(false);
       },
       () => {
-        setGitStatus({});
+        setGitStatus((prev) => (Object.keys(prev).length === 0 ? prev : {}));
         setGitStatusFailed(true);
       },
     );
   }, [activeRoot, remoteHost, withRepoPrefix]);
+
+  const gitStatusFailedRef = useRef(gitStatusFailed);
+  useEffect(() => {
+    gitStatusFailedRef.current = gitStatusFailed;
+  }, [gitStatusFailed]);
+
+  // Nothing else re-reads a failed status on a remote workspace, so a diff that
+  // loads (the host is back) does. The prefix may have failed along with it.
+  const retryFailedStatus = useCallback(() => {
+    if (!gitStatusFailedRef.current) return;
+    loadRepoPrefix();
+    fetchGitStatus();
+  }, [loadRepoPrefix, fetchGitStatus]);
 
   // Guards against an in-flight fetch from a since-superseded folder/scope
   // (e.g. rapid scope toggling, or a workspace switch mid-request) landing
@@ -327,6 +340,8 @@ export const WorkspacePanel = memo(function WorkspacePanel({
       if (diffRequestIdRef.current === requestId) {
         const files = reuseUnchangedFiles(lastDiffRef.current, fetched);
         const unchanged = files === lastDiffRef.current;
+        // The effect on `diffSection.status` does not see a fetch that leaves it at "done".
+        if (background && lastDiffRef.current) retryFailedStatus();
         lastDiffRef.current = files;
         setDiffSection((prev) => (prev.status === "done" && prev.data === files ? prev : { status: "done", data: files, error: null }));
         // "Updated ..." is only precise to the minute, so it stays right.
@@ -358,7 +373,7 @@ export const WorkspacePanel = memo(function WorkspacePanel({
       ? readRemoteGitDiff(remoteHost, activeRoot, diffScope)
       : readGitDiff(activeRoot, diffScope);
     return fetcher.then(applyIfCurrent).catch(applyErrorIfCurrent);
-  }, [activeRoot, remoteHost, diffScope, workspaceId]);
+  }, [activeRoot, remoteHost, diffScope, workspaceId, retryFailedStatus]);
   // Scope toggling changes fetchGitDiff's identity on every click; keep the
   // git-watch effect below off that churn (it would otherwise tear down and
   // recreate the OS file watcher on each scope switch) by reading the latest
@@ -497,13 +512,9 @@ export const WorkspacePanel = memo(function WorkspacePanel({
     }
   }, [activeTab, fetchGitDiff]);
 
-  // Nothing else re-reads a failed status on a remote workspace, so a diff that
-  // loads (the host is back) does. The prefix may have failed along with it.
   useEffect(() => {
-    if (!gitStatusFailed || diffSection.status !== "done") return;
-    loadRepoPrefix();
-    fetchGitStatus();
-  }, [gitStatusFailed, diffSection.status, diffUpdatedAt, loadRepoPrefix, fetchGitStatus]);
+    if (gitStatusFailed && diffSection.status === "done") retryFailedStatus();
+  }, [gitStatusFailed, diffSection.status, retryFailedStatus]);
 
   // Watch local filesystem for changes and refresh git data automatically
   useEffect(() => {

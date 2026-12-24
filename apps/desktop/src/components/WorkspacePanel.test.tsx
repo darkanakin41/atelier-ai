@@ -1127,20 +1127,31 @@ describe("WorkspacePanel Files tab navigation", () => {
     expect(screen.getByLabelText("2 changed")).toBeInTheDocument();
   });
 
-  it("reads a failed status again while the diff loads but does not change", async () => {
+  it("reads a failed status again with every poll, rendering nothing until it works", async () => {
     vi.useFakeTimers();
     let statusWorks = false;
     mockInvoke.mockImplementation((cmd: string) => {
       if (cmd === "read_remote_git_status") return statusWorks ? Promise.resolve({ "a.rs": "M" }) : Promise.reject(new Error("busy"));
       return Promise.resolve(null);
     });
-    renderPanel({ remoteHost: "box" });
+    const onRender = vi.fn();
+    render(
+      <React.Profiler id="panel" onRender={onRender}>
+        <WorkspacePanel {...DEFAULT_PROPS} remoteHost="box" />
+      </React.Profiler>,
+    );
     fireEvent.click(screen.getByText("Diff"));
     await act(() => vi.advanceTimersByTimeAsync(10000));
     expect(screen.getByRole("img", { name: "Couldn't read changes" })).toBeInTheDocument();
+    const reads = () => mockInvoke.mock.calls.filter(([cmd]) => cmd === "read_remote_git_status").length;
+    const before = reads();
+    onRender.mockClear();
+    await act(() => vi.advanceTimersByTimeAsync(10000));
+    expect(reads()).toBe(before + 2);
+    expect(onRender).not.toHaveBeenCalled();
 
     statusWorks = true;
-    await act(() => vi.advanceTimersByTimeAsync(35000));
+    await act(() => vi.advanceTimersByTimeAsync(5000));
     expect(screen.getByLabelText("1 changed")).toBeInTheDocument();
   });
 
