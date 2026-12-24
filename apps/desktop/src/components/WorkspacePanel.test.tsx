@@ -4,6 +4,7 @@ import { renderWithTooltip as render } from "@/test/renderWithProviders";
 import { useSettings } from "@/store/settings";
 import { useWorkspaceGitSummary } from "@/store/workspaceGitSummary";
 import React from "react";
+import { commitDrafts } from "@/lib/commitDrafts";
 import type { WorkspaceLayout } from "@/lib/workspaceTypes";
 
 // DiffPanel's file/hunk lists are virtualized (@tanstack/react-virtual), which
@@ -214,6 +215,7 @@ beforeEach(() => {
     m.mockReset();
     m.mockResolvedValue(undefined);
   }
+  commitDrafts.clear();
   mockToastError.mockClear();
   mockOpenPreviewPane.mockClear();
   mockPreviewUrls.current = {};
@@ -721,7 +723,7 @@ describe("WorkspacePanel diff <-> file jump (issue 280)", () => {
       await Promise.resolve();
     });
 
-    const summaryInput = screen.getByPlaceholderText(/^summary$/i);
+    const summaryInput = screen.getByLabelText("Commit summary");
     expect(summaryInput).not.toBeDisabled();
     fireEvent.change(summaryInput, { target: { value: "Fix bug" } });
     fireEvent.click(screen.getByRole("button", { name: /^commit$/i }));
@@ -754,7 +756,7 @@ describe("WorkspacePanel diff <-> file jump (issue 280)", () => {
       await Promise.resolve();
     });
 
-    fireEvent.change(screen.getByPlaceholderText(/^summary$/i), { target: { value: "Fix bug" } });
+    fireEvent.change(screen.getByLabelText("Commit summary"), { target: { value: "Fix bug" } });
     fireEvent.click(screen.getByRole("button", { name: /^commit$/i }));
     await act(async () => {
       await Promise.resolve();
@@ -774,7 +776,7 @@ describe("WorkspacePanel diff <-> file jump (issue 280)", () => {
       await Promise.resolve();
     });
 
-    const summaryInput = screen.getByPlaceholderText(/^summary$/i) as HTMLInputElement;
+    const summaryInput = screen.getByLabelText("Commit summary") as HTMLInputElement;
     fireEvent.change(summaryInput, { target: { value: "Fix bug" } });
     fireEvent.click(screen.getByRole("button", { name: /^commit$/i }));
     await act(async () => {
@@ -793,7 +795,7 @@ describe("WorkspacePanel diff <-> file jump (issue 280)", () => {
     await act(async () => {
       await Promise.resolve();
     });
-    expect(screen.getByPlaceholderText(/^summary$/i)).not.toBeDisabled();
+    expect(screen.getByLabelText("Commit summary")).not.toBeDisabled();
 
     // The "unstaged" scope forces every row's `staged` flag to false — a naive
     // recompute from this fetch's result would wrongly disable the box even
@@ -804,7 +806,7 @@ describe("WorkspacePanel diff <-> file jump (issue 280)", () => {
       await Promise.resolve();
     });
 
-    expect(screen.getByPlaceholderText(/^summary$/i)).not.toBeDisabled();
+    expect(screen.getByLabelText("Commit summary")).not.toBeDisabled();
   });
 
   it("enables the commit box immediately after staging a file from the 'unstaged' scope", async () => {
@@ -826,7 +828,7 @@ describe("WorkspacePanel diff <-> file jump (issue 280)", () => {
       await Promise.resolve();
     });
 
-    expect(screen.getByPlaceholderText(/^summary$/i)).not.toBeDisabled();
+    expect(screen.getByLabelText("Commit summary")).not.toBeDisabled();
   });
 
   describe("working-tree actions", () => {
@@ -861,7 +863,7 @@ describe("WorkspacePanel diff <-> file jump (issue 280)", () => {
       await flush();
 
       expect(mockStageAllGitChanges).toHaveBeenCalledWith("/home/user/project", undefined);
-      expect(screen.getByPlaceholderText(/^summary$/i)).not.toBeDisabled();
+      expect(screen.getByLabelText("Commit summary")).not.toBeDisabled();
       expect(mockReadGitDiff).toHaveBeenCalledWith("/home/user/project", "unstaged");
       expect(mockInvoke).toHaveBeenCalledWith("read_git_status", { folder: "/home/user/project" });
     });
@@ -879,7 +881,7 @@ describe("WorkspacePanel diff <-> file jump (issue 280)", () => {
     it("unstages everything via Unstage all and disables the commit box", async () => {
       mockReadGitDiff.mockResolvedValueOnce([{ path: "src/a.rs", status: "M", hunks: [], staged: true }]);
       await openDiff();
-      expect(screen.getByPlaceholderText(/^summary$/i)).not.toBeDisabled();
+      expect(screen.getByLabelText("Commit summary")).not.toBeDisabled();
       mockReadGitDiff.mockClear();
       mockReadGitDiff.mockReturnValue(new Promise(() => {}));
 
@@ -929,7 +931,7 @@ describe("WorkspacePanel diff <-> file jump (issue 280)", () => {
       mockReadGitDiff.mockResolvedValue([{ path: "src/a.rs", status: "M", hunks: [], staged: false }]);
       fireEvent.click(screen.getByRole("button", { name: "Unstaged" }));
       await flush();
-      expect(screen.getByPlaceholderText(/^summary$/i)).not.toBeDisabled();
+      expect(screen.getByLabelText("Commit summary")).not.toBeDisabled();
       mockReadGitDiff.mockImplementation((_folder: string, scope: string) =>
         Promise.resolve(scope === "staged" ? [] : [{ path: "src/a.rs", status: "M", hunks: [], staged: false }]),
       );
@@ -955,11 +957,11 @@ describe("WorkspacePanel diff <-> file jump (issue 280)", () => {
       await confirmDiscard("src/a.rs");
       fireEvent.click(screen.getByRole("button", { name: "Stage src/a.rs" }));
       await flush();
-      expect(screen.getByPlaceholderText(/^summary$/i)).not.toBeDisabled();
+      expect(screen.getByLabelText("Commit summary")).not.toBeDisabled();
       settleStagedCheck([]);
       await flush();
 
-      expect(screen.getByPlaceholderText(/^summary$/i)).not.toBeDisabled();
+      expect(screen.getByLabelText("Commit summary")).not.toBeDisabled();
     });
 
     it("stages the rest of a partly staged file, then re-checks whether anything is still staged", async () => {
@@ -968,7 +970,7 @@ describe("WorkspacePanel diff <-> file jump (issue 280)", () => {
       mockReadGitDiff.mockResolvedValue([{ path: "gone.rs", status: "D", hunks: [], staged: false, partlyStaged: true }]);
       fireEvent.click(screen.getByRole("button", { name: "Unstaged" }));
       await flush();
-      expect(screen.getByPlaceholderText(/^summary$/i)).not.toBeDisabled();
+      expect(screen.getByLabelText("Commit summary")).not.toBeDisabled();
       mockReadGitDiff.mockResolvedValue([]);
 
       fireEvent.click(screen.getByRole("button", { name: "Stage the rest of gone.rs" }));
@@ -986,7 +988,7 @@ describe("WorkspacePanel diff <-> file jump (issue 280)", () => {
       mockReadGitDiff.mockResolvedValue([{ path: "gone.rs", status: "D", hunks: [], staged: false, partlyStaged: true }]);
       fireEvent.click(screen.getByRole("button", { name: "Unstaged" }));
       await flush();
-      expect(screen.getByPlaceholderText(/^summary$/i)).not.toBeDisabled();
+      expect(screen.getByLabelText("Commit summary")).not.toBeDisabled();
       mockReadGitDiff.mockResolvedValue([]);
 
       fireEvent.click(screen.getByRole("button", { name: "Stage all" }));
@@ -1899,6 +1901,77 @@ describe("WorkspacePanel git-changed watch", () => {
       await Promise.resolve();
     });
     expect(refreshButton).not.toBeDisabled();
+  });
+});
+
+describe("WorkspacePanel push from the Diff tab", () => {
+  let sync: { hasUpstream: boolean; ahead: number; behind: number };
+  let pushError: Error | null;
+  const pushCalls = () => mockInvoke.mock.calls.filter(([cmd]) => /push/.test(cmd as string));
+
+  beforeEach(() => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    sync = { hasUpstream: true, ahead: 0, behind: 0 };
+    pushError = null;
+    mockInvoke.mockImplementation((cmd: string) => {
+      if (/read_(remote_)?git_sync_status/.test(cmd)) return Promise.resolve({ ...sync });
+      if (/push/.test(cmd)) {
+        if (pushError) return Promise.reject(pushError);
+        sync = { hasUpstream: true, ahead: 0, behind: 0 };
+        return Promise.resolve(null);
+      }
+      return Promise.resolve(null);
+    });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    window.localStorage.clear();
+  });
+
+  async function commit(remoteHost?: string) {
+    const staged = [{ path: "src/a.rs", status: "M", hunks: [], staged: true }];
+    const [read, write] = remoteHost
+      ? [mockReadRemoteGitDiff, mockCommitRemoteGitChanges]
+      : [mockReadGitDiff, mockCommitGitChanges];
+    read.mockResolvedValue(staged);
+    write.mockImplementation(async () => {
+      read.mockResolvedValue([]);
+      if (sync.hasUpstream) sync = { ...sync, ahead: sync.ahead + 1 };
+    });
+    renderPanel({ remoteHost });
+    fireEvent.click(screen.getByRole("tab", { name: /^diff$/i }));
+    fireEvent.change(await screen.findByLabelText("Commit summary"), { target: { value: "Fix bug" } });
+    fireEvent.click(screen.getByRole("button", { name: "Commit" }));
+  }
+
+  it.each([
+    [undefined, "push_git_branch", { folder: "/home/user/project" }],
+    ["myserver", "push_remote_git_branch", { host: "myserver", folder: "/home/user/project" }],
+  ])("offers the push after a commit and runs it on a click only (host: %s)", async (host, command, args) => {
+    await commit(host);
+    const push = await screen.findByRole("button", { name: "Push 1 commit" });
+    expect(pushCalls()).toHaveLength(0);
+    await waitFor(() => expect(push).toBeEnabled(), { timeout: 3000 });
+
+    fireEvent.click(push);
+    await waitFor(() => expect(screen.queryByRole("button", { name: /^push/i })).not.toBeInTheDocument());
+    expect(pushCalls()).toEqual([[command, args]]);
+  });
+
+  it("offers an uncounted push after a commit on a branch without an upstream", async () => {
+    sync = { hasUpstream: false, ahead: 0, behind: 0 };
+    await commit();
+    expect(await screen.findByRole("button", { name: "Push" })).toBeInTheDocument();
+  });
+
+  it("says why a push failed and keeps offering it", async () => {
+    pushError = new Error("rejected");
+    sync = { hasUpstream: true, ahead: 2, behind: 0 };
+    renderPanel();
+    fireEvent.click(screen.getByRole("tab", { name: /^diff$/i }));
+    fireEvent.click(await screen.findByRole("button", { name: "Push 2 commits" }));
+    await waitFor(() => expect(mockToastError).toHaveBeenCalledWith("rejected"));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Push 2 commits" })).toBeEnabled());
   });
 });
 

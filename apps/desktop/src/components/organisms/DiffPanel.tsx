@@ -79,6 +79,9 @@ type Props = {
   onSendReview?: (brief: string) => Promise<void>;
   // Null when no agent session is running, which disables sending.
   reviewTarget?: string | null;
+  // Commits to push, "unknown" when they cannot be counted, 0 when there are none.
+  unpushed?: number | "unknown";
+  onPush?: () => Promise<void>;
   // Review mode widens the whole panel; the toggle here is the explicit
   // enter/exit affordance, so the width change is never a surprise.
   reviewMode?: boolean;
@@ -124,7 +127,7 @@ function buildReviewBrief(
   ].join("\n");
 }
 
-export function DiffPanel({ workspaceId, rootKey, files, status, error, scope, onScopeChange, updatedAt, onRefresh, refreshing = false, onOpenFile, selectRequest, onToggleStage, onStageAll, onUnstageAll, onDiscard, hasStagedChanges = false, onCommit, onSendReview, reviewTarget = null, reviewMode = false, onToggleReview }: Props) {
+export function DiffPanel({ workspaceId, rootKey, files, status, error, scope, onScopeChange, updatedAt, onRefresh, refreshing = false, onOpenFile, selectRequest, onToggleStage, onStageAll, onUnstageAll, onDiscard, hasStagedChanges = false, onCommit, onSendReview, reviewTarget = null, unpushed = 0, onPush, reviewMode = false, onToggleReview }: Props) {
   const { confirm, confirmDialogJsx } = useConfirm();
   const list = useMemo(() => files ?? [], [files]);
   const [selectedPath, setSelectedPath] = useState<string | null>(list[0]?.path ?? null);
@@ -683,9 +686,17 @@ export function DiffPanel({ workspaceId, rootKey, files, status, error, scope, o
           />
         </div>
       )}
-      {onCommit && (list.length > 0 || hasStagedChanges) && (
+      {onCommit && (list.length > 0 || hasStagedChanges || unpushed !== 0) && (
         <div className="sticky bottom-0 z-10 shrink-0 bg-card/95 backdrop-blur">
-          <CommitBox key={rootKey} disabled={!hasStagedChanges} partlyStaged={partlyStaged} onCommit={onCommit} />
+          <CommitBox
+            key={reviewKey}
+            draftKey={reviewKey}
+            disabled={!hasStagedChanges}
+            partlyStaged={partlyStaged}
+            onCommit={onCommit}
+            unpushed={unpushed}
+            onPush={onPush}
+          />
         </div>
       )}
       {confirmDialogJsx}

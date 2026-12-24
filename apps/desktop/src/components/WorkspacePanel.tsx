@@ -7,6 +7,9 @@ import { parseError } from "@/lib/error";
 import { quotePathForShell } from "@/lib/terminalInput";
 import { pasteIntoSession } from "@/lib/sendToSession";
 import { focusActivePane } from "@/lib/paneFocusRegistry";
+import { pushGitBranch } from "@/lib/gitSync";
+import { runGitSyncAction } from "@/lib/gitSyncAction";
+import { useGitSyncStatus } from "@/lib/useGitSyncStatus";
 import { startGitWatch, stopGitWatch } from "@/lib/gitWatch";
 import { readGitRepoInfo, readGitStatus, diffPathToFilePath, folderRelativeStatus } from "@/lib/gitRepoInfo";
 import {
@@ -251,6 +254,17 @@ export const WorkspacePanel = memo(function WorkspacePanel({
   const [diffSelectRequest, setDiffSelectRequest] = useState<{ path: string; token: number } | null>(null);
   const [hasStagedChanges, setHasStagedChanges] = useState(false);
   const [gitPanelRefreshToken, setGitPanelRefreshToken] = useState(0);
+  const rootKey = `${activeRoot}:${remoteHost ?? ""}`;
+  const rootKeyRef = useRef(rootKey);
+  useEffect(() => {
+    rootKeyRef.current = rootKey;
+  }, [rootKey]);
+  const sync = useGitSyncStatus(activeRoot, remoteHost);
+  const reloadSyncStatus = sync.reload;
+  // A branch without an upstream has no count, so only a commit made here tells
+  // that there is something to push.
+  const [committedRoot, setCommittedRoot] = useState<string | null>(null);
+  const unpushed = sync.status?.hasUpstream ? sync.status.ahead : committedRoot === rootKey ? "unknown" : 0;
   // Diff paths and status keys are repo-root relative; mapping them waits for
   // this root's prefix (and `load`), and is dropped if the root changes first.
   const repoPrefixRef = useRef<Promise<string>>(Promise.resolve(""));
@@ -392,8 +406,9 @@ export const WorkspacePanel = memo(function WorkspacePanel({
   const [manualDiffRefreshing, setManualDiffRefreshing] = useState(false);
   const handleManualDiffRefresh = useCallback(() => {
     setManualDiffRefreshing(true);
+    void reloadSyncStatus();
     void fetchGitDiff().finally(() => setManualDiffRefreshing(false));
-  }, [fetchGitDiff]);
+  }, [fetchGitDiff, reloadSyncStatus]);
 
   const runWorkingTreeAction = useCallback(
     (action: Promise<void>, onSuccess?: () => void) => {
@@ -472,7 +487,11 @@ export const WorkspacePanel = memo(function WorkspacePanel({
         ? commitRemoteGitChanges(remoteHost, activeRoot, summary, body)
         : commitGitChanges(activeRoot, summary, body);
       return action
-        .then(() => {
+        .then(async () => {
+          // Before the bar turns into Push, so that it opens with the right count.
+          await reloadSyncStatus();
+          setCommittedRoot(rootKey);
+          if (rootKeyRef.current !== rootKey) return;
           setHasStagedChanges(false);
           setGitPanelRefreshToken((t) => t + 1);
           fetchGitStatus();
@@ -483,8 +502,15 @@ export const WorkspacePanel = memo(function WorkspacePanel({
           throw e;
         });
     },
-    [activeRoot, remoteHost, fetchGitStatus, fetchGitDiff],
+    [activeRoot, remoteHost, rootKey, reloadSyncStatus, fetchGitStatus, fetchGitDiff],
   );
+
+  const handlePush = useCallback(async () => {
+    if (!(await runGitSyncAction(() => pushGitBranch(activeRoot, remoteHost), reloadSyncStatus))) return;
+    setCommittedRoot((root) => (root === rootKey ? null : root));
+    setGitPanelRefreshToken((t) => t + 1);
+    toast.success("Pushed");
+  }, [activeRoot, remoteHost, rootKey, reloadSyncStatus]);
 
   // On workspace change: reset everything
   useEffect(() => {
@@ -513,6 +539,10 @@ export const WorkspacePanel = memo(function WorkspacePanel({
   }, [activeTab, fetchGitDiff]);
 
   useEffect(() => {
+    if (activeTab === "diff") void reloadSyncStatus();
+  }, [activeTab, reloadSyncStatus]);
+
+  useEffect(() => {
     if (gitStatusFailed && diffSection.status === "done") retryFailedStatus();
   }, [gitStatusFailed, diffSection.status, retryFailedStatus]);
 
@@ -526,6 +556,7 @@ export const WorkspacePanel = memo(function WorkspacePanel({
       if (debounce) clearTimeout(debounce);
       debounce = setTimeout(() => {
         fetchGitStatus();
+        void reloadSyncStatus();
         invalidateWorkspaceFiles(workspaceId);
         if (activeTabRef.current === "diff") fetchGitDiffRef.current({ background: true });
       }, 500);
@@ -535,7 +566,7 @@ export const WorkspacePanel = memo(function WorkspacePanel({
       stopGitWatch(activeRoot).catch(() => {});
       unlistenPromise.then((fn) => fn());
     };
-  }, [activeRoot, remoteHost, fetchGitStatus, workspaceId, invalidateWorkspaceFiles]);
+  }, [activeRoot, remoteHost, fetchGitStatus, reloadSyncStatus, workspaceId, invalidateWorkspaceFiles]);
 
   // Remote workspaces have no filesystem watcher (SSH can't push change
   // events), so poll the diff instead — only while the diff tab is the one
@@ -616,7 +647,7 @@ export const WorkspacePanel = memo(function WorkspacePanel({
         <PanelHeader title="Explorer" />
         <ErrorBoundary label="Explorer error">
           <FileExplorer
-            key={`${activeRoot}:${remoteHost ?? ""}`}
+            key={rootKey}
             folder={activeRoot}
             remoteHost={remoteHost}
             onFileSelect={(f) => {
@@ -638,10 +669,11 @@ export const WorkspacePanel = memo(function WorkspacePanel({
       >
         <ErrorBoundary label="Git panel error">
           <GitPanel
-            key={`${activeRoot}:${remoteHost ?? ""}`}
+            key={rootKey}
             folder={activeRoot}
             remoteHost={remoteHost}
             workspaceId={workspaceId}
+            sync={sync}
             refreshToken={gitPanelRefreshToken}
           />
         </ErrorBoundary>
@@ -669,7 +701,9 @@ export const WorkspacePanel = memo(function WorkspacePanel({
           onDiscard={handleDiscard}
           hasStagedChanges={hasStagedChanges}
           onCommit={handleCommit}
-          rootKey={`${activeRoot}:${remoteHost ?? ""}`}
+          unpushed={unpushed}
+          onPush={handlePush}
+          rootKey={rootKey}
           onSendReview={sendReview}
           reviewTarget={agentTarget?.label ?? null}
           reviewMode={reviewMode}

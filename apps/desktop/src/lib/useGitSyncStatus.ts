@@ -1,11 +1,17 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { readGitSyncStatus, type GitSyncStatus } from "@/lib/gitSync";
 
-// Owned by GitPanel (not the Sync section) so the header's ahead/behind chips
-// load and refresh even while the Sync section is collapsed and unmounted.
+export type GitSyncState = { status: GitSyncStatus | null; error: unknown; reload: () => Promise<void> };
+
+function isSameStatus(a: GitSyncStatus | null, b: GitSyncStatus | null): boolean {
+  return a?.hasUpstream === b?.hasUpstream && a?.ahead === b?.ahead && a?.behind === b?.behind;
+}
+
+// Owned by WorkspacePanel, so the Git tab's chips and Sync section and the Diff
+// tab's commit bar show the same counts.
 // Only the latest reload for the current folder may land, so a reload from a
 // since-switched folder (or an older, slower one) can't overwrite newer counts.
-export function useGitSyncStatus(folder: string, remoteHost?: string) {
+export function useGitSyncStatus(folder: string, remoteHost?: string): GitSyncState {
   const [status, setStatus] = useState<GitSyncStatus | null>(null);
   const [error, setError] = useState<unknown>(null);
   const key = `${folder}\u0000${remoteHost ?? ""}`;
@@ -19,7 +25,7 @@ export function useGitSyncStatus(folder: string, remoteHost?: string) {
     return readGitSyncStatus(folder, remoteHost)
       .then((result) => {
         if (!isCurrent()) return;
-        setStatus(result);
+        setStatus((prev) => (isSameStatus(prev, result) ? prev : result));
         setError(null);
       })
       .catch((e) => {

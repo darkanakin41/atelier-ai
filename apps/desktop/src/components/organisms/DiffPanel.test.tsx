@@ -3,6 +3,7 @@ import { renderWithTooltip } from "@/test/renderWithProviders";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { DiffPanel } from "./DiffPanel";
 import type { FileDiff } from "@/lib/gitDiff";
+import { commitDrafts } from "@/lib/commitDrafts";
 import { useDiffReviews } from "@/store/diffReviews";
 
 vi.mock("@tauri-apps/plugin-store", () => ({
@@ -52,6 +53,7 @@ function reportContentWidth(width: number) {
 
 beforeEach(() => {
   useDiffReviews.setState({ reviews: {}, loaded: true });
+  commitDrafts.clear();
   mockGetHljs.mockClear();
   mockCopyText.mockClear();
   mockToastSuccess.mockClear();
@@ -538,20 +540,20 @@ describe("DiffPanel", () => {
     renderWithTooltip(
       <DiffPanel workspaceId="ws-1" rootKey="root-a" files={files} status="done" error={null} scope="all" onScopeChange={vi.fn()} updatedAt={null} onRefresh={vi.fn()} onCommit={vi.fn()} hasStagedChanges />,
     );
-    expect(screen.getByPlaceholderText(/^summary$/i)).not.toBeDisabled();
+    expect(screen.getByLabelText("Commit summary")).not.toBeDisabled();
   });
 
   it("clears the commit box's draft when rootKey changes (e.g. a workspace switch)", () => {
     const { rerender } = renderWithTooltip(
       <DiffPanel workspaceId="ws-1" files={files} status="done" error={null} scope="all" onScopeChange={vi.fn()} updatedAt={null} onRefresh={vi.fn()} onCommit={vi.fn()} hasStagedChanges rootKey="root-a" />,
     );
-    fireEvent.change(screen.getByPlaceholderText(/^summary$/i), { target: { value: "Fix bug in A" } });
-    expect(screen.getByPlaceholderText(/^summary$/i)).toHaveValue("Fix bug in A");
+    fireEvent.change(screen.getByLabelText("Commit summary"), { target: { value: "Fix bug in A" } });
+    expect(screen.getByLabelText("Commit summary")).toHaveValue("Fix bug in A");
 
     rerender(
       <DiffPanel workspaceId="ws-1" files={files} status="done" error={null} scope="all" onScopeChange={vi.fn()} updatedAt={null} onRefresh={vi.fn()} onCommit={vi.fn()} hasStagedChanges rootKey="root-b" />,
     );
-    expect(screen.getByPlaceholderText(/^summary$/i)).toHaveValue("");
+    expect(screen.getByLabelText("Commit summary")).toHaveValue("");
   });
 
   it("hides the commit box when there are no changes and nothing staged", () => {
@@ -565,7 +567,14 @@ describe("DiffPanel", () => {
     renderWithTooltip(
       <DiffPanel workspaceId="ws-1" rootKey="root-a" files={[]} status="done" error={null} scope="unstaged" onScopeChange={vi.fn()} updatedAt={null} onRefresh={vi.fn()} onCommit={vi.fn()} hasStagedChanges />,
     );
-    expect(screen.getByPlaceholderText(/^summary$/i)).toBeInTheDocument();
+    expect(screen.getByLabelText("Commit summary")).toBeInTheDocument();
+  });
+
+  it("keeps the commit bar on a clean tree while there are commits to push", () => {
+    renderWithTooltip(
+      <DiffPanel workspaceId="ws-1" rootKey="root-a" files={[]} status="done" error={null} scope="all" onScopeChange={vi.fn()} updatedAt={null} onRefresh={vi.fn()} onCommit={vi.fn()} unpushed={2} onPush={vi.fn()} />,
+    );
+    expect(screen.getByRole("button", { name: "Push 2 commits" })).toBeInTheDocument();
   });
 
   it("offers no control on a hunk, and names the file on screen", () => {
