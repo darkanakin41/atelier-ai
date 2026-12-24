@@ -146,7 +146,7 @@ describe("GitCommitList", () => {
         hash: COMMITS[0].hash,
       }),
     );
-    await waitFor(() => expect(screen.getByText("src/a.rs")).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByRole("button", { name: /a\.rs.*src/ })).toBeInTheDocument());
     expect(screen.getByLabelText("Back to commit log")).toBeInTheDocument();
   });
 
@@ -155,7 +155,7 @@ describe("GitCommitList", () => {
     renderWithTooltip(<GitCommitList repoPrefix="" worktrees={[]} folder="/repo" />);
     await waitFor(() => expect(screen.getByText("fix the bug")).toBeInTheDocument());
     await userEvent.click(screen.getByText("fix the bug"));
-    await waitFor(() => expect(screen.getByText("src/a.rs")).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByRole("button", { name: /a\.rs.*src/ })).toBeInTheDocument());
 
     await userEvent.click(screen.getByLabelText("Back to commit log"));
 
@@ -178,7 +178,7 @@ describe("GitCommitList", () => {
     expect(screen.queryByText("No changes in this commit.")).not.toBeInTheDocument();
 
     await userEvent.click(screen.getByRole("button", { name: "Retry" }));
-    await waitFor(() => expect(screen.getByText("src/a.rs")).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByRole("button", { name: /a\.rs.*src/ })).toBeInTheDocument());
   });
 
   it("says that older commits could not be loaded, and loads them on retry", async () => {
@@ -225,13 +225,13 @@ describe("GitCommitList", () => {
     await userEvent.click(screen.getByText("fix the bug"));
     await userEvent.click(screen.getByLabelText("Back to commit log"));
     await userEvent.click(screen.getByText("initial commit"));
-    await waitFor(() => expect(screen.getByText("src/b.rs")).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByRole("button", { name: /b\.rs.*src/ })).toBeInTheDocument());
 
     resolveFirst(DIFF);
     await new Promise((r) => setTimeout(r, 0));
 
-    expect(screen.getByText("src/b.rs")).toBeInTheDocument();
-    expect(screen.queryByText("src/a.rs")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /b\.rs.*src/ })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /a\.rs.*src/ })).not.toBeInTheDocument();
   });
 
   it("discards an in-flight page fetch from the previous workspace when the folder changes", async () => {
