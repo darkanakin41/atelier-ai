@@ -1,5 +1,5 @@
 use crate::commands::git_branches::GitBranchInfo;
-use crate::commands::ssh::{check_ssh_output, remote_path_arg, shell_quote, ssh_exec_opts, SERVER_ALIVE_OPTS};
+use crate::commands::ssh::{check_ssh_output, remote_path_arg, shell_quote, ssh_exec_shared, SERVER_ALIVE_OPTS};
 use crate::AppError;
 use std::process::Output;
 
@@ -29,7 +29,7 @@ pub(crate) fn build_remote_git_read(folder: &str, command: &str) -> String {
 }
 
 pub(crate) fn remote_git_output(host: &str, folder: &str, command: &str) -> Result<Output, AppError> {
-    ssh_exec_opts(host, &build_remote_git_read(folder, command), &SERVER_ALIVE_OPTS).output().map_err(AppError::io)
+    ssh_exec_shared(host, &build_remote_git_read(folder, command), &SERVER_ALIVE_OPTS).output().map_err(AppError::io)
 }
 
 // The remote twin of `if_exists`: no repository, or one without commits, reads

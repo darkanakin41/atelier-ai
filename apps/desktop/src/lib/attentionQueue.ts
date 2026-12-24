@@ -1,3 +1,5 @@
+import type { DiffStat } from "@/lib/gitDiff";
+
 export type AttentionQueueItem = {
   workspaceId: string;
   sessionId: string;
@@ -17,11 +19,11 @@ export type AttentionQueueItem = {
   detail?: string;
   options?: string[];
   branch?: string;
-  diff?: { files: number; added: number; removed: number };
+  diff?: DiffStat & { files: number };
   contextPercent?: number;
   cost?: string;
   transcript?: string[];
-  files?: { status: string; path: string; added: number; removed: number }[];
+  files?: (DiffStat & { status: string; path: string })[];
   flagged?: boolean;
   muted?: boolean;
 };

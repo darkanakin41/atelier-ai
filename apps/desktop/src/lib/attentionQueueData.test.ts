@@ -208,14 +208,14 @@ describe("buildAttentionQueueItems extras", () => {
       {
         statsById: { "claude-1": stats },
         gitByWorkspace: {
-          w1: { files: 1, added: 8, removed: 2, entries: [{ path: "src/a.ts", status: "M", added: 8, removed: 2 }] },
+          w1: { files: 1, added: 8, removed: 2, atLeast: true, entries: [{ path: "src/a.ts", status: "M", added: 8, removed: 2, atLeast: true }] },
         },
         transcriptFor: (sessionId) => [`transcript for ${sessionId}`],
       },
     )[0];
     expect(item.contextPercent).toBe(60);
-    expect(item.diff).toEqual({ files: 1, added: 8, removed: 2 });
-    expect(item.files).toEqual([{ path: "src/a.ts", status: "M", added: 8, removed: 2 }]);
+    expect(item.diff).toEqual({ files: 1, added: 8, removed: 2, atLeast: true });
+    expect(item.files).toEqual([{ path: "src/a.ts", status: "M", added: 8, removed: 2, atLeast: true }]);
     expect(item.transcript).toEqual(["transcript for s1"]);
   });
 });

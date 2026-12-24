@@ -249,8 +249,7 @@ pub(crate) fn run_streaming(
     cmd.stdin(if stdin.is_some() { Stdio::piped() } else { Stdio::null() })
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
-    #[cfg(unix)]
-    std::os::unix::process::CommandExt::process_group(&mut cmd, 0);
+    lead_process_group(&mut cmd);
     let mut child = cmd.spawn().map_err(|e| format!("Couldn't start the command: {e}"))?;
     if let (Some(bytes), Some(mut pipe)) = (stdin, child.stdin.take()) {
         thread::spawn(move || {
@@ -301,11 +300,17 @@ pub(crate) fn run_streaming(
     Ok(StreamOutcome { exit_code: if timed_out { None } else { status.code() }, timed_out, tail: tail.into() })
 }
 
+/// Lets `kill_tree` reach the command's own children on Unix.
+pub(crate) fn lead_process_group(_cmd: &mut Command) {
+    #[cfg(unix)]
+    std::os::unix::process::CommandExt::process_group(_cmd, 0);
+}
+
 /// An installer's own children would outlive the shell and keep the output
-/// pipes open. On Unix the child leads its own process group (see
-/// `run_streaming`); on Windows `taskkill /T` walks the tree while the parent
+/// pipes open. On Unix only a child that leads its own process group takes
+/// them along (see `lead_process_group`); on Windows `taskkill /T` walks the tree while the parent
 /// is still alive to find it.
-fn kill_tree(child: &mut Child) {
+pub(crate) fn kill_tree(child: &mut Child) {
     #[cfg(unix)]
     if let Ok(pgid) = libc::pid_t::try_from(child.id()) {
         // SAFETY: kill(2) only takes plain integers; a negative pid signals the group the child leads.

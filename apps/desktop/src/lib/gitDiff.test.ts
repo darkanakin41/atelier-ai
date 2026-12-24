@@ -5,8 +5,11 @@ vi.mock("@tauri-apps/api/core", () => ({ invoke: mocks.invoke }));
 
 import {
   computeDiffStat,
+  formatAdded,
+  sumDiffStats,
   readGitDiff,
   readRemoteGitDiff,
+  reuseUnchangedFiles,
   stageGitFile,
   unstageGitFile,
   stageRemoteGitFile,
@@ -19,6 +22,7 @@ import {
   stageStateOf,
   stageActionOf,
   type FileDiff,
+  type GitDiff,
 } from "./gitDiff";
 
 describe("gitDiff", () => {
@@ -212,5 +216,55 @@ describe("stage state and action", () => {
     expect(stageActionOf(file(true, true), "staged")).toBe("unstage");
     expect(stageActionOf(file(true, true), "all")).toBe("stage-rest");
     expect(stageActionOf(file(false, true), "unstaged")).toBe("stage-rest");
+  });
+});
+
+describe("computeDiffStat of a file shown in part", () => {
+  it("counts every line of the file", () => {
+    const line = { origin: "+" as const, content: "a", oldLineno: null, newLineno: 1 };
+    const file: FileDiff = { path: "big.txt", status: "?", staged: false, truncatedFrom: 9000, hunks: [{ header: "@@ -0,0 +1,1 @@", lines: [line] }] };
+    expect(computeDiffStat(file)).toEqual({ added: 9000, removed: 0 });
+    expect(computeDiffStat({ ...file, truncatedFromAtLeast: true })).toEqual({ added: 9000, removed: 0, atLeast: true });
+  });
+
+  it("keeps a total open when one of its files was not counted", () => {
+    const exact = { added: 1, removed: 2 };
+    expect(formatAdded(sumDiffStats([exact, exact]))).toBe("+2");
+    const open = sumDiffStats([exact, { added: 5, removed: 0, atLeast: true }]);
+    expect(open).toEqual({ added: 6, removed: 2, atLeast: true });
+    expect(formatAdded(open)).toBe("+6 or more");
+  });
+});
+
+describe("reuseUnchangedFiles", () => {
+  const file = (path: string, version?: string): FileDiff => ({ path, status: "M", staged: false, hunks: [], version });
+  const previous: GitDiff = [file("a", "a1"), file("b", "b1")];
+
+  it("returns the previous diff when nothing changed", () => {
+    expect(reuseUnchangedFiles(previous, [file("a", "a1"), file("b", "b1")])).toBe(previous);
+  });
+
+  it("replaces only the file that changed", () => {
+    const next = reuseUnchangedFiles(previous, [file("a", "a2"), file("b", "b1")]);
+    expect(next).not.toBe(previous);
+    expect(next[0].version).toBe("a2");
+    expect(next[1]).toBe(previous[1]);
+  });
+
+  it.each([
+    ["a file less", [file("a", "a1")]],
+    ["another order", [file("b", "b1"), file("a", "a1")]],
+    ["an error on the untracked files", Object.assign([file("a", "a1"), file("b", "b1")], { untrackedError: "locked" })],
+  ])("returns a new diff for %s", (_, next: GitDiff) => {
+    const result = reuseUnchangedFiles(previous, next);
+    expect(result).not.toBe(previous);
+    expect(result).toHaveLength(next.length);
+    expect(result.untrackedError).toBe(next.untrackedError);
+  });
+
+  it("never reuses a file without a version", () => {
+    const [next] = reuseUnchangedFiles([file("a")], [file("a")]);
+    const again = [file("a")];
+    expect(reuseUnchangedFiles([next], again)[0]).toBe(again[0]);
   });
 });

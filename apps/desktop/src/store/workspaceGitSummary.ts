@@ -1,24 +1,17 @@
 import { create } from "zustand";
-import { computeDiffStat, type FileDiff } from "@/lib/gitDiff";
+import { computeDiffStat, sumDiffStats, type DiffStat, type FileDiff } from "@/lib/gitDiff";
 
-export type WorkspaceGitFile = { path: string; status: string; added: number; removed: number };
-export type WorkspaceGitSummary = { files: number; added: number; removed: number; entries: WorkspaceGitFile[] };
+export type WorkspaceGitFile = DiffStat & { path: string; status: string };
+export type WorkspaceGitSummary = DiffStat & { files: number; entries: WorkspaceGitFile[] };
 
-export function summarizeFileDiff(files: Pick<FileDiff, "path" | "status" | "hunks">[]): WorkspaceGitSummary {
-  let added = 0;
-  let removed = 0;
-  const entries = files.map((file) => {
-    const stat = computeDiffStat(file as FileDiff);
-    added += stat.added;
-    removed += stat.removed;
-    return { path: file.path, status: file.status, added: stat.added, removed: stat.removed };
-  });
-  return { files: files.length, added, removed, entries };
+export function summarizeFileDiff(files: FileDiff[]): WorkspaceGitSummary {
+  const entries = files.map((file) => ({ path: file.path, status: file.status, ...computeDiffStat(file) }));
+  return { files: files.length, ...sumDiffStats(entries), entries };
 }
 
 type State = {
   byWorkspace: Record<string, WorkspaceGitSummary>;
-  setSummary: (workspaceId: string, files: Pick<FileDiff, "path" | "status" | "hunks">[]) => void;
+  setSummary: (workspaceId: string, files: FileDiff[]) => void;
   clear: (workspaceId: string) => void;
 };
 
@@ -37,7 +30,7 @@ export const useWorkspaceGitSummary = create<State>((set) => ({
         prev.added === summary.added &&
         prev.removed === summary.removed &&
         prev.entries.length === summary.entries.length &&
-        prev.entries.every((entry, i) => entry.path === summary.entries[i].path && entry.status === summary.entries[i].status && entry.added === summary.entries[i].added && entry.removed === summary.entries[i].removed)
+        prev.entries.every((entry, i) => entry.path === summary.entries[i].path && entry.status === summary.entries[i].status && entry.added === summary.entries[i].added && entry.removed === summary.entries[i].removed && entry.atLeast === summary.entries[i].atLeast)
       ) {
         return s;
       }

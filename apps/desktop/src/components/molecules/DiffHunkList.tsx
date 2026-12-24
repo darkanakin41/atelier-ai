@@ -5,7 +5,7 @@ import { cn } from "@/lib/utils";
 import type { DiffHunk, DiffLine } from "@/lib/gitDiff";
 import { getHljs, type Hljs } from "@/lib/highlight";
 import { detectLanguage } from "@/lib/highlightLanguage";
-import { computeDiffRanges, type CharRange } from "@/lib/diffLineDiff";
+import { changedRanges, pairChangedLines } from "@/lib/diffLineDiff";
 import { buildLineHtml } from "@/lib/diffLineHtml";
 import { buildDiffRows, type DiffRow } from "@/lib/diffRows";
 import { LineNumberGutter } from "@/components/atoms/LineNumberGutter";
@@ -17,6 +17,8 @@ type Props = {
   /** Names the code and makes it a tab stop, for a view with nothing else to focus in it. */
   label?: string;
   path?: string;
+  /** Shown above the lines, e.g. when they are not the whole file. */
+  note?: string;
   comments?: { line: number }[];
   onCommentRequest?: (line: number) => void;
   selectedHunks?: Set<number>;
@@ -40,13 +42,15 @@ const MARK_CLASS: Record<"+" | "-", string> = {
   "-": "rounded-[1px] bg-destructive/30 text-inherit",
 };
 
+const EMPTY_HTML = { __html: "" };
+
 // Only initial-paint guesses — actual heights are measured per row via
 // measureElement, since diff lines wrap (unlike CodeViewer's non-wrapping
 // whitespace-pre rows, where a fixed height is exact).
 const LINE_ROW_HEIGHT = 14;
 const HUNK_HEADER_ROW_HEIGHT = 24;
 
-export function DiffHunkList({ hunks, layout, label, path, comments, onCommentRequest, selectedHunks, onToggleHunk }: Props) {
+export function DiffHunkList({ hunks, layout, label, path, note, comments, onCommentRequest, selectedHunks, onToggleHunk }: Props) {
   const [hljs, setHljs] = useState<Hljs | null>(null);
   const language = useMemo(() => (path ? detectLanguage(path) : undefined), [path]);
   const parentRef = useRef<HTMLDivElement>(null);
@@ -66,13 +70,21 @@ export function DiffHunkList({ hunks, layout, label, path, comments, onCommentRe
     return () => { cancelled = true; };
   }, [language]);
 
-  const lineRanges = useMemo(() => {
-    const ranges = new Map<DiffLine, CharRange[]>();
-    for (const hunk of hunks) {
-      for (const [line, range] of computeDiffRanges(hunk.lines)) ranges.set(line, range);
-    }
-    return ranges;
-  }, [hunks]);
+  // Compares and highlights a line the first time it is on screen, then keeps
+  // the result for as long as the diff stays the same. It keeps the object too:
+  // React writes the HTML to the page again for a new one, equal or not.
+  const lineHtml = useMemo(() => {
+    const pairs = new Map(hunks.flatMap((hunk) => [...pairChangedLines(hunk.lines)]));
+    const htmlByLine = new Map<DiffLine, { __html: string }>();
+    return (line: DiffLine) => {
+      const known = htmlByLine.get(line);
+      if (known) return known;
+      const markClass = line.origin === "-" ? MARK_CLASS["-"] : MARK_CLASS["+"];
+      const html = { __html: buildLineHtml(hljs, language, line.content, changedRanges(line, pairs.get(line)), markClass) };
+      htmlByLine.set(line, html);
+      return html;
+    };
+  }, [hunks, hljs, language]);
 
   const rows = useMemo(() => buildDiffRows(hunks, layout), [hunks, layout]);
 
@@ -89,12 +101,6 @@ export function DiffHunkList({ hunks, layout, label, path, comments, onCommentRe
     estimateSize: (i) => (rows[i].kind === "hunk-header" ? HUNK_HEADER_ROW_HEIGHT : LINE_ROW_HEIGHT),
     overscan: 16,
   });
-
-  function lineHtml(line: DiffLine): string {
-    const ranges: CharRange[] = lineRanges.get(line) ?? [];
-    const markClass = line.origin === "-" ? MARK_CLASS["-"] : MARK_CLASS["+"];
-    return buildLineHtml(hljs, language, line.content, ranges, markClass);
-  }
 
   function renderCommentControl(line: DiffLine) {
     if (!onCommentRequest || line.newLineno == null) return null;
@@ -152,7 +158,7 @@ export function DiffHunkList({ hunks, layout, label, path, comments, onCommentRe
           <span data-testid="diff-origin-glyph" className="w-4 shrink-0 select-none text-subtle-foreground">
             {line.origin}
           </span>
-          <span className="min-w-0 flex-1 whitespace-pre-wrap" dangerouslySetInnerHTML={{ __html: lineHtml(line) }} />
+          <span className="min-w-0 flex-1 whitespace-pre-wrap" dangerouslySetInnerHTML={lineHtml(line)} />
           {renderCommentControl(line)}
         </div>
       );
@@ -179,7 +185,7 @@ export function DiffHunkList({ hunks, layout, label, path, comments, onCommentRe
         </span>
         <span
           className="min-w-0 flex-1 whitespace-pre-wrap"
-          dangerouslySetInnerHTML={{ __html: line ? lineHtml(line) : "" }}
+          dangerouslySetInnerHTML={line ? lineHtml(line) : EMPTY_HTML}
         />
         {withCommentControl && line && renderCommentControl(line)}
       </div>
@@ -187,23 +193,26 @@ export function DiffHunkList({ hunks, layout, label, path, comments, onCommentRe
   }
 
   return (
-    <div
-      ref={parentRef}
-      {...(label && { role: "region", "aria-label": label, tabIndex: 0 })}
-      className={cn("flex-1 overflow-y-auto", label && "focus-ring")}
-    >
-      <div style={{ height: virtualizer.getTotalSize(), position: "relative" }}>
-        {virtualizer.getVirtualItems().map((vItem) => (
-          <div
-            key={vItem.key}
-            ref={virtualizer.measureElement}
-            data-index={vItem.index}
-            style={{ position: "absolute", top: 0, left: 0, right: 0, transform: `translateY(${vItem.start}px)` }}
-          >
-            {renderRow(rows[vItem.index], rowHunkIndexes[vItem.index])}
-          </div>
-        ))}
+    <>
+      {note && <p className="shrink-0 border-b border-border px-3 py-1.5 font-mono text-xs text-signal-amber">{note}</p>}
+      <div
+        ref={parentRef}
+        {...(label && { role: "region", "aria-label": label, tabIndex: 0 })}
+        className={cn("flex-1 overflow-y-auto", label && "focus-ring")}
+      >
+        <div style={{ height: virtualizer.getTotalSize(), position: "relative" }}>
+          {virtualizer.getVirtualItems().map((vItem) => (
+            <div
+              key={vItem.key}
+              ref={virtualizer.measureElement}
+              data-index={vItem.index}
+              style={{ position: "absolute", top: 0, left: 0, right: 0, transform: `translateY(${vItem.start}px)` }}
+            >
+              {renderRow(rows[vItem.index], rowHunkIndexes[vItem.index])}
+            </div>
+          ))}
+        </div>
       </div>
-    </div>
+    </>
   );
 }

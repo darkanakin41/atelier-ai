@@ -4,7 +4,9 @@
 use crate::commands::fs::rel_escapes;
 use crate::commands::git_diff::head_tree;
 use crate::commands::git_status::{folder_scope, repo_prefix};
-use crate::commands::ssh::{check_ssh_output, remote_path_arg, shell_quote, ssh_exec};
+use crate::commands::ssh::{
+    check_ssh_output, remote_path_arg, shell_quote, ssh_exec, without_connection_sharing_notes,
+};
 use crate::AppError;
 use std::path::Path;
 
@@ -543,6 +545,7 @@ fn build_remote_commit_command(folder: &str, summary: &str, body: Option<&str>) 
 // remote path's error as clear as the local path's dedicated checks. `op`
 // names the subcommand for the final fallback only (e.g. "commit", "stash apply").
 pub(crate) fn git_error_message(op: &str, stdout: &str, stderr: &str, status: impl std::fmt::Display) -> String {
+    let stderr = without_connection_sharing_notes(stderr);
     let stderr = stderr.trim();
     if !stderr.is_empty() {
         return stderr.to_string();
@@ -1364,6 +1367,12 @@ mod tests {
             git_error_message("commit", "nothing to commit, working tree clean\n", "", 1),
             "nothing to commit, working tree clean",
         );
+    }
+
+    #[test]
+    fn git_error_message_reads_stdout_when_stderr_only_holds_connection_sharing_notes() {
+        let notes = "ControlSocket /run/user/1000/atelier-ssh-1.sock already exists, disabling multiplexing\r\n";
+        assert_eq!(git_error_message("commit", "nothing to commit\n", notes, 1), "nothing to commit");
     }
 
     #[test]

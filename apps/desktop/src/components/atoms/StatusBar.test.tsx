@@ -142,6 +142,12 @@ describe("StatusBar context", () => {
     expect(onOpenAttention).toHaveBeenCalledTimes(1);
   });
 
+  it("says when some added lines were not counted", () => {
+    render(<StatusBar sessionCount={0} changes={{ files: 1, added: 4000, removed: 0, atLeast: true }} />);
+    expect(screen.getByText("+4000 or more")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /1 change/ })).toHaveAttribute("title", "1 change · +4000 or more −0");
+  });
+
   it("renders the quota badge when a usage indicator is provided", () => {
     renderWithTooltip(
       <StatusBar

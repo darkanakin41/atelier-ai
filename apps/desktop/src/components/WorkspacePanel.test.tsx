@@ -1127,6 +1127,34 @@ describe("WorkspacePanel Files tab navigation", () => {
     expect(screen.getByLabelText("2 changed")).toBeInTheDocument();
   });
 
+  it("reads a failed status again with every poll, rendering nothing until it works", async () => {
+    vi.useFakeTimers();
+    let statusWorks = false;
+    mockInvoke.mockImplementation((cmd: string) => {
+      if (cmd === "read_remote_git_status") return statusWorks ? Promise.resolve({ "a.rs": "M" }) : Promise.reject(new Error("busy"));
+      return Promise.resolve(null);
+    });
+    const onRender = vi.fn();
+    render(
+      <React.Profiler id="panel" onRender={onRender}>
+        <WorkspacePanel {...DEFAULT_PROPS} remoteHost="box" />
+      </React.Profiler>,
+    );
+    fireEvent.click(screen.getByText("Diff"));
+    await act(() => vi.advanceTimersByTimeAsync(10000));
+    expect(screen.getByRole("img", { name: "Couldn't read changes" })).toBeInTheDocument();
+    const reads = () => mockInvoke.mock.calls.filter(([cmd]) => cmd === "read_remote_git_status").length;
+    const before = reads();
+    onRender.mockClear();
+    await act(() => vi.advanceTimersByTimeAsync(10000));
+    expect(reads()).toBe(before + 2);
+    expect(onRender).not.toHaveBeenCalled();
+
+    statusWorks = true;
+    await act(() => vi.advanceTimersByTimeAsync(5000));
+    expect(screen.getByLabelText("1 changed")).toBeInTheDocument();
+  });
+
   it("shows the changed-file count as a badge on the diff tab", async () => {
     vi.useFakeTimers();
     mockInvoke.mockImplementation((cmd: string) => {
@@ -1745,6 +1773,33 @@ describe("WorkspacePanel git-changed watch", () => {
     });
 
     expect(mockReadRemoteGitDiff).not.toHaveBeenCalled();
+  });
+
+  it("renders nothing when a poll finds no change, and still shows a change of stage state alone", async () => {
+    const poll = async (file: object) => {
+      mockReadRemoteGitDiff.mockResolvedValue([{ path: "a.txt", status: "M", hunks: [], staged: false, ...file }]);
+      await act(() => vi.advanceTimersByTimeAsync(5000));
+    };
+    const onRender = vi.fn();
+    render(
+      <React.Profiler id="panel" onRender={onRender}>
+        <WorkspacePanel {...DEFAULT_PROPS} remoteHost="myserver" />
+      </React.Profiler>,
+    );
+    fireEvent.click(screen.getByText("Diff"));
+    await poll({ version: "v1" });
+    onRender.mockClear();
+
+    await poll({ version: "v1" });
+    await poll({ version: "v1" });
+    expect(onRender).not.toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: "Stage a.txt" })).toBeInTheDocument();
+
+    await poll({ version: "v2", staged: true });
+    expect(screen.getByRole("button", { name: "Unstage a.txt" })).toBeInTheDocument();
+
+    for (let i = 0; i < 20; i += 1) await poll({ version: "v2", staged: true });
+    expect(screen.getByText("Updated just now")).toBeInTheDocument();
   });
 
   it("does not poll a local (non-remote) diff", async () => {

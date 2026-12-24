@@ -22,6 +22,7 @@ import { StatusDot } from "@/components/atoms/StatusDot";
 import { TruncatedText } from "@/components/atoms/TruncatedText";
 import { AttentionDecideRail } from "@/components/molecules/AttentionDecideRail";
 import { AttentionLaterTray, type SnoozedAttentionEntry } from "@/components/molecules/AttentionLaterTray";
+import { formatAdded } from "@/lib/gitDiff";
 import { formatKeystroke, type AttentionActionDescriptor } from "@/lib/attentionActions";
 import { attentionQueueKeyAction } from "@/lib/attentionKeyAction";
 import { cn } from "@/lib/utils";
@@ -551,7 +552,7 @@ export function AttentionQueue({
                       {active.diff && (
                         <Chip className="gap-1">
                           <span>{active.diff.files}f</span>
-                          <span className="text-pulse">+{active.diff.added}</span>
+                          <span className="text-pulse">{formatAdded(active.diff)}</span>
                           <span className="text-destructive">-{active.diff.removed}</span>
                         </Chip>
                       )}
@@ -641,7 +642,7 @@ export function AttentionQueue({
                         <Eyebrow tone="console">Changes</Eyebrow>
                         {active.diff && (
                           <span className="font-mono text-micro text-subtle-foreground">
-                            {active.diff.files} files · <span className="text-pulse">+{active.diff.added}</span>{" "}
+                            {active.diff.files} files · <span className="text-pulse">{formatAdded(active.diff)}</span>{" "}
                             <span className="text-destructive">-{active.diff.removed}</span>
                           </span>
                         )}
@@ -654,7 +655,7 @@ export function AttentionQueue({
                             <div key={file.path} className="flex min-w-0 items-center gap-2">
                               <span className="w-5 shrink-0 text-subtle-foreground">{file.status}</span>
                               <TruncatedText value={file.path} className="min-w-0 flex-1 text-muted-foreground" />
-                              <span className="shrink-0 text-pulse">+{file.added}</span>
+                              <span className="shrink-0 text-pulse">{formatAdded(file)}</span>
                               <span className="w-6 shrink-0 text-right text-destructive">-{file.removed}</span>
                             </div>
                           ))}

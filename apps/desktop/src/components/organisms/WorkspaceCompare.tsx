@@ -11,7 +11,7 @@ import { PageHeader } from "@/components/molecules/PageHeader";
 import { CompareFileDialog } from "@/components/organisms/CompareFileDialog";
 import { Button } from "@/components/ui/button";
 import { SCROLLABLE_LIST } from "@/lib/consoleStyles";
-import { readGitDiff, readRemoteGitDiff, type GitDiff } from "@/lib/gitDiff";
+import { formatAdded, readGitDiff, readRemoteGitDiff, sumDiffStats, type GitDiff } from "@/lib/gitDiff";
 import { readGitRepoInfo } from "@/lib/gitRepoInfo";
 import { cn } from "@/lib/utils";
 import {
@@ -89,16 +89,6 @@ function useWorkspaceDiff(workspace: Workspace | undefined, reloadToken: number)
 
 function signed(value: number): string {
   return value > 0 ? `+${value}` : `${value}`;
-}
-
-function totalOf(files: CompareFile[]) {
-  return files.reduce(
-    (acc, file) => ({
-      added: acc.added + file.added,
-      removed: acc.removed + file.removed,
-    }),
-    { added: 0, removed: 0 },
-  );
 }
 
 export function WorkspaceCompare({ leftWorkspaceId, rightWorkspaceId, onClose, onPickLeft, onPickRight }: Props) {
@@ -257,14 +247,14 @@ export function WorkspaceCompare({ leftWorkspaceId, rightWorkspaceId, onClose, o
             <div data-testid="compare-summary-left" className="flex items-center gap-2 font-mono text-xs">
               <span className="text-subtle-foreground">Left</span>
               <span className="text-foreground">{summary.left.files} files</span>
-              <span className="text-pulse">+{summary.left.added}</span>
+              <span className="text-pulse">{formatAdded(summary.left)}</span>
               <span className="text-destructive">-{summary.left.removed}</span>
             </div>
             <span className="font-mono text-micro uppercase tracking-[0.14em] text-faint-foreground">vs</span>
             <div data-testid="compare-summary-right" className="flex items-center gap-2 font-mono text-xs">
               <span className="text-subtle-foreground">Right</span>
               <span className="text-foreground">{summary.right.files} files</span>
-              <span className="text-pulse">+{summary.right.added}</span>
+              <span className="text-pulse">{formatAdded(summary.right)}</span>
               <span className="text-destructive">-{summary.right.removed}</span>
             </div>
             <span data-testid="compare-summary-shared" className="font-mono text-xs text-subtle-foreground">
@@ -278,11 +268,11 @@ export function WorkspaceCompare({ leftWorkspaceId, rightWorkspaceId, onClose, o
 
       <div className="grid min-h-0 flex-1 gap-3 min-[1000px]:grid-cols-2">
         {sides.map((side) => {
-          const totals = totalOf(side.rows);
+          const totals = sumDiffStats(side.rows);
           return (
             <ConsoleCard key={side.key} className="flex min-h-0 flex-col">
               <ConsoleCardHeader label={`${side.label} · ${side.workspace?.name ?? "No workspace"}`} className="flex shrink-0 items-center justify-between">
-                <DiffStatCounts added={totals.added} removed={totals.removed} />
+                <DiffStatCounts {...totals} />
               </ConsoleCardHeader>
               <div className="min-h-0 flex-1 overflow-y-auto">
                 {side.diff.files.untrackedError && (
@@ -301,7 +291,7 @@ export function WorkspaceCompare({ leftWorkspaceId, rightWorkspaceId, onClose, o
                           onOpen={(row) => openFile(file.path, row)}
                           className="grid-cols-[1.25rem_minmax(0,1fr)_auto_auto]"
                         >
-                          <DiffStatCounts added={file.added} removed={file.removed} className="shrink-0" />
+                          <DiffStatCounts added={file.added} removed={file.removed} atLeast={file.atLeast} className="shrink-0" />
                           {bothReady && (
                             <span className="col-start-4 shrink-0 font-mono text-micro uppercase tracking-[0.14em] text-faint-foreground">
                               {labelFor(file.path, side.onlyLabel)}
@@ -346,10 +336,10 @@ export function WorkspaceCompare({ leftWorkspaceId, rightWorkspaceId, onClose, o
                   className="grid-cols-[1.25rem_minmax(0,1fr)_auto_auto_auto]"
                 >
                   <span className="font-mono text-xs text-subtle-foreground" data-testid={`compare-left-stat-${file.path}`}>
-                    +{left.added} -{left.removed}
+                    {formatAdded(left)} -{left.removed}
                   </span>
                   <span className="font-mono text-xs text-subtle-foreground" data-testid={`compare-right-stat-${file.path}`}>
-                    +{right.added} -{right.removed}
+                    {formatAdded(right)} -{right.removed}
                   </span>
                   <span className="font-mono text-xs text-foreground" data-testid={`compare-delta-${file.path}`}>
                     {file.match === "unknown"

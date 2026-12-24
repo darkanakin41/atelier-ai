@@ -5,7 +5,7 @@ import { AsyncStatusIndicator } from "@/components/molecules/AsyncStatusIndicato
 import { CompareSideStatus } from "@/components/molecules/CompareSideStatus";
 import { DiffHunkList } from "@/components/molecules/DiffHunkList";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { computeDiffStat } from "@/lib/gitDiff";
+import { computeDiffStat, TRUNCATED_NOTE } from "@/lib/gitDiff";
 import type { DiffLoad } from "@/lib/workspaceCompare";
 
 type CompareFileSide = {
@@ -57,7 +57,13 @@ export function CompareFileDialog({ path, verdict, sides, onClose, onRestoreFocu
                       No text changes to show (rename, binary, empty file or mode change).
                     </p>
                   ) : (
-                    <DiffHunkList hunks={file.hunks} layout="unified" path={path} label={`${side.title} changes`} />
+                    <DiffHunkList
+                      hunks={file.hunks}
+                      layout="unified"
+                      path={path}
+                      label={`${side.title} changes`}
+                      note={file.truncatedFrom != null ? TRUNCATED_NOTE : undefined}
+                    />
                   )}
                 </CompareSideStatus>
               </ConsoleCard>

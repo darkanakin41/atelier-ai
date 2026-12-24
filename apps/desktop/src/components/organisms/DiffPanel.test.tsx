@@ -408,6 +408,18 @@ describe("DiffPanel", () => {
     expect(screen.queryByText("MISSING")).not.toBeInTheDocument();
   });
 
+  it("gives up on a request whose own fetch finds nothing new, which keeps the same list", () => {
+    const props = { workspaceId: "ws-1", rootKey: "root-a", error: null, scope: "all" as const, onScopeChange: vi.fn(), updatedAt: null, onRefresh: vi.fn(), selectRequest: { path: "src/missing.rs", token: 1 } };
+    const { rerender } = renderWithTooltip(<DiffPanel {...props} files={files} status="done" />);
+    rerender(<DiffPanel {...props} files={files} status="loading" />);
+    rerender(<DiffPanel {...props} files={files} status="done" />);
+
+    const missing: FileDiff = { path: "src/missing.rs", status: "M", staged: false, hunks: [{ header: "@@", lines: [{ origin: "+", content: "MISSING", oldLineno: null, newLineno: 1 }] }] };
+    rerender(<DiffPanel {...props} files={[...files, missing]} status="done" />);
+    expect(screen.getByText("old")).toBeInTheDocument();
+    expect(screen.queryByText("MISSING")).not.toBeInTheDocument();
+  });
+
   it("still applies a selectRequest once the diff data arrives, even though it was set before the data loaded (same token throughout)", () => {
     // Regression: the caller sets activeTab="diff" and the selectRequest in the
     // same tick, but the diff fetch for a workspace's first visit to the tab is
@@ -674,6 +686,27 @@ describe("DiffPanel", () => {
       rerender(withB({ ...files[1], hunks: [{ header: "@@ -0,0 +1,1 @@", lines: [{ origin: "+", content: "edited", oldLineno: null, newLineno: 1 }] }] }));
       expect(screen.getByTestId("diff-reviewed-count")).toHaveTextContent("0 of 2 reviewed");
       expect(screen.getByRole("button", { name: "Mark src/b.rs reviewed" })).toBeInTheDocument();
+    });
+
+    it("says that a file is shown in part, and offers no reviewed mark for it", () => {
+      const cut: FileDiff = { ...files[1], path: "big.txt", status: "?", truncatedFrom: 9000 };
+      renderPanel({ files: [cut, files[0]] });
+      expect(screen.getByText(/^Only the first 256 KB of this new file is shown\./)).toBeInTheDocument();
+      expect(screen.getByTestId("diff-reviewed-count")).toHaveTextContent("0 of 1 reviewed");
+      expect(screen.queryByRole("button", { name: /Mark big.txt/ })).not.toBeInTheDocument();
+      fireEvent.click(screen.getByText("src/a.rs"));
+      expect(screen.queryByText(/^Only the first/)).not.toBeInTheDocument();
+    });
+
+    it("never shows the lines of a file too large to count as its total", () => {
+      const cut: FileDiff = { ...files[1], path: "big.txt", status: "?", truncatedFrom: 4000, truncatedFromAtLeast: true };
+      renderPanel({ files: [cut, files[1]] });
+      expect(screen.getByText("+4000 or more")).toBeInTheDocument();
+      expect(screen.getByTestId("diff-total-stat")).toHaveTextContent("+4001 or more");
+      fireEvent.click(screen.getByRole("button", { name: "Copy review brief" }));
+      expect(mockCopyText).toHaveBeenCalledWith(expect.stringMatching(/2 files, \+4001 or more -0[^]*big\.txt \+4000 or more -0/));
+      reportContentWidth(400);
+      expect(screen.getByRole("option", { name: "big.txt (+4000 or more −0)" })).toBeInTheDocument();
     });
 
     it("offers no reviewed mark for a file without text hunks, and ignores a saved one", () => {
@@ -1055,6 +1088,15 @@ describe("DiffPanel", () => {
       );
       expect(mockToastSuccess).toHaveBeenCalledWith("Selected hunks copied");
       expect(mockToastError).not.toHaveBeenCalled();
+    });
+
+    it("says in the patch that a file is not whole", () => {
+      renderPanel({ files: [{ ...multiHunkFiles[0], truncatedFrom: 9000 }] });
+      fireEvent.click(screen.getByRole("button", { name: "Include hunk 1 in review" }));
+      fireEvent.click(screen.getByRole("button", { name: "Copy selected hunks" }));
+      expect(mockCopyText).toHaveBeenCalledWith(
+        expect.stringMatching(/^src\/multi\.rs: Only the first 256 KB of this new file is shown\.\n--- a\/src/),
+      );
     });
 
     it("hides the copy selected hunks control until a hunk is selected", () => {

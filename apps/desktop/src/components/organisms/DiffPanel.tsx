@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { CheckCheck, ClipboardCheck, ClipboardCopy, GitCompare, ListMinus, ListPlus, ListX, Maximize2, MessageSquare, Minimize2, RefreshCw, Send, Trash2, X } from "lucide-react";
 import { toast } from "sonner";
-import { computeDiffStat, STAGE_ACTION_LABEL, STAGE_STATE_LABEL, stageActionOf, stageStateOf, type DiffScope, type FileDiff, type GitDiff } from "@/lib/gitDiff";
+import { computeDiffStat, formatAdded, STAGE_ACTION_LABEL, STAGE_STATE_LABEL, stageActionOf, stageStateOf, sumDiffStats, TRUNCATED_NOTE, type DiffScope, type DiffStat, type FileDiff, type GitDiff } from "@/lib/gitDiff";
 import {
   anchorAt,
   EMPTY_REVIEW,
   fingerprintDiff,
+  isReviewable,
   placeComment,
   type CodeAnchor,
   type PlacedComment,
@@ -83,7 +84,7 @@ type Props = {
 const SCOPE_OPTIONS = ["all", "staged", "unstaged"] as const;
 const SCOPE_LABELS: Record<DiffScope, string> = { all: "All", staged: "Staged", unstaged: "Unstaged" };
 
-type ReviewRow = { path: string; status: string; added: number; removed: number; reviewable: boolean };
+type ReviewRow = DiffStat & { path: string; status: string; reviewable: boolean };
 
 const hunkKey = (path: string, index: number) => `${path}:${index}`;
 
@@ -94,6 +95,7 @@ function buildSelectedHunksPatch(files: FileDiff[], selected: Set<string>): stri
     if (hunks.length === 0) continue;
     blocks.push(
       [
+        ...(file.truncatedFrom != null ? [`${file.path}: ${TRUNCATED_NOTE}`] : []),
         `--- a/${file.path}`,
         `+++ b/${file.path}`,
         ...hunks.flatMap((hunk) => [hunk.header, ...hunk.lines.map((line) => `${line.origin}${line.content}`)]),
@@ -115,8 +117,7 @@ function buildReviewBrief(
   notes: string,
   comments: PlacedComment[],
 ): string {
-  const added = rows.reduce((n, row) => n + row.added, 0);
-  const removed = rows.reduce((n, row) => n + row.removed, 0);
+  const total = sumDiffStats(rows);
   const fileWord = rows.length === 1 ? "file" : "files";
   const trimmedNotes = notes.trim();
   const briefComments = [...comments].sort((a, b) =>
@@ -124,9 +125,9 @@ function buildReviewBrief(
   );
   return [
     `Review brief (scope: ${scope})`,
-    `${rows.length} ${fileWord}, +${added} -${removed}, ${reviewedLabel(rows, reviewed)}`,
+    `${rows.length} ${fileWord}, ${formatAdded(total)} -${total.removed}, ${reviewedLabel(rows, reviewed)}`,
     "",
-    ...rows.map((row) => `${row.status} ${row.path} +${row.added} -${row.removed}${reviewed.has(row.path) ? " [reviewed]" : ""}`),
+    ...rows.map((row) => `${row.status} ${row.path} ${formatAdded(row)} -${row.removed}${reviewed.has(row.path) ? " [reviewed]" : ""}`),
     ...(briefComments.length ? ["", "Comments:", ...briefComments.map(({ comment, line, drift }) => `L${line} ${comment.path}${drift ? ` (${drift})` : ""}: ${comment.text}`)] : []),
     ...(trimmedNotes ? ["", "Notes:", trimmedNotes] : []),
   ].join("\n");
@@ -208,8 +209,9 @@ export function DiffPanel({ workspaceId, rootKey, files, status, error, scope, o
   //     array by reference while a refetch is in flight — see
   //     WorkspacePanel's `data: prev.data` — so a fresh identity means a
   //     fetch actually completed since this request arrived), or
-  //   - the fetch erroring *after* having been observed in flight (`status`
-  //     passing through "loading") since the request arrived — an error
+  //   - the fetch settling *after* having been observed in flight (`status`
+  //     passing through "loading") since the request arrived: it keeps the
+  //     same array when nothing changed, and an error
   //     already in progress when the request arrives is just as stale as an
   //     old file list and must wait for the request's own fetch, not the
   //     leftover one.
@@ -240,8 +242,8 @@ export function DiffPanel({ workspaceId, rootKey, files, status, error, scope, o
     }
 
     const freshFetchLanded = files !== null && files !== pendingSelect.current.seenFiles;
-    const freshFetchErrored = status === "error" && pendingSelect.current.sawLoading;
-    if (freshFetchLanded || freshFetchErrored) {
+    const freshFetchSettled = status !== "loading" && pendingSelect.current.sawLoading;
+    if (freshFetchLanded || freshFetchSettled) {
       resolvedToken.current = selectRequest.token;
       pendingSelect.current = null;
     }
@@ -268,18 +270,11 @@ export function DiffPanel({ workspaceId, rootKey, files, status, error, scope, o
   }, [selected, selectedHunks]);
   const stats = useMemo(() => list.map((file) => ({ file, stat: computeDiffStat(file) })), [list]);
   const reviewRows = useMemo(
-    () => stats.map(({ file, stat }) => ({ path: file.path, status: file.status, added: stat.added, removed: stat.removed, reviewable: file.hunks.length > 0 })),
+    () => stats.map(({ file, stat }) => ({ path: file.path, status: file.status, ...stat, reviewable: isReviewable(file) })),
     [stats],
   );
   const reviewedText = reviewedLabel(reviewRows, reviewed);
-  const totals = useMemo(
-    () =>
-      stats.reduce(
-        (acc, { stat }) => ({ added: acc.added + stat.added, removed: acc.removed + stat.removed }),
-        { added: 0, removed: 0 },
-      ),
-    [stats],
-  );
+  const totals = useMemo(() => sumDiffStats(stats.map(({ stat }) => stat)), [stats]);
   // Keyed off `error` rather than `status` so a repeat fetch (poll/manual refresh)
   // after a known error still shows the error — not the loading
   // skeleton — while `status` itself is free to go back to "loading" and disable
@@ -603,11 +598,11 @@ export function DiffPanel({ workspaceId, rootKey, files, status, error, scope, o
               >
                 {stats.map(({ file, stat }) => (
                   <option key={file.path} value={file.path}>
-                    {file.path} (+{stat.added} −{stat.removed})
+                    {file.path} ({formatAdded(stat)} −{stat.removed})
                   </option>
                 ))}
               </select>
-              <DiffStatCounts added={totals.added} removed={totals.removed} data-testid="diff-total-stat" />
+              <DiffStatCounts {...totals} data-testid="diff-total-stat" />
               {canStageAll && <IconButton icon={ListPlus} label="Stage all" size="sm" onClick={onStageAll} />}
               {canUnstageAll && <IconButton icon={ListMinus} label="Unstage all" size="sm" onClick={onUnstageAll} />}
             </div>
@@ -621,7 +616,7 @@ export function DiffPanel({ workspaceId, rootKey, files, status, error, scope, o
                       <span className="font-mono text-xs text-subtle-foreground" data-testid="diff-reviewed-count">
                         {reviewedText}
                       </span>
-                      <DiffStatCounts added={totals.added} removed={totals.removed} data-testid="diff-total-stat" />
+                      <DiffStatCounts {...totals} data-testid="diff-total-stat" />
                       {canStageAll && <IconButton icon={ListPlus} label="Stage all" size="sm" onClick={onStageAll} />}
                       {canUnstageAll && <IconButton icon={ListMinus} label="Unstage all" size="sm" onClick={onUnstageAll} />}
                     </div>
@@ -648,8 +643,7 @@ export function DiffPanel({ workspaceId, rootKey, files, status, error, scope, o
                         selected={file.path === selected.path}
                         onSelect={() => setSelectedPath(file.path)}
                         onOpenFile={onOpenFile ? () => onOpenFile(file.path) : undefined}
-                        added={stat.added}
-                        removed={stat.removed}
+                        {...stat}
                         stageState={stageStateOf(file)}
                         stageAction={stageActionOf(file, scope)}
                         onToggleStage={onToggleStage ? () => onToggleStage(file) : undefined}
@@ -657,7 +651,7 @@ export function DiffPanel({ workspaceId, rootKey, files, status, error, scope, o
                         // path would delete it while leaving the old one deleted too.
                         onDiscard={onDiscard && file.status !== "R" ? () => void handleDiscard(file) : undefined}
                         reviewed={reviewed.has(file.path)}
-                        onToggleReviewed={file.hunks.length > 0 ? () => toggleReviewed(file) : undefined}
+                        onToggleReviewed={isReviewable(file) ? () => toggleReviewed(file) : undefined}
                       />
                     ))}
                   </div>
@@ -695,6 +689,7 @@ export function DiffPanel({ workspaceId, rootKey, files, status, error, scope, o
                   hunks={selected.hunks}
                   layout={effectiveLayout}
                   path={selected.path}
+                  note={selected.truncatedFrom != null ? `${TRUNCATED_NOTE} It can't be marked as reviewed. Staging takes the whole file.` : undefined}
                   comments={placedComments.filter(({ comment, drift }) => !drift && comment.path === selected.path)}
                   onCommentRequest={requestComment}
                   selectedHunks={selectedHunkIndexes}
@@ -716,7 +711,7 @@ export function DiffPanel({ workspaceId, rootKey, files, status, error, scope, o
                   {STAGE_ACTION_LABEL[stageActionOf(selected, scope)]}
                 </button>
               )}
-              {selected.hunks.length > 0 && (
+              {isReviewable(selected) && (
                 <button
                   type="button"
                   onClick={() => toggleReviewed(selected)}

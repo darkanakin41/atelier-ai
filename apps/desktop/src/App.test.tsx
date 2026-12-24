@@ -676,6 +676,15 @@ describe("responsive narrow-window layout", () => {
     expect(screen.queryByTestId("panel-overlay")).not.toBeInTheDocument();
   });
 
+  it("says in the toolbar and the status bar when some added lines were not counted", () => {
+    elementWidthApi.width = 1280;
+    useWorkspaceGitSummary.setState({
+      byWorkspace: { [WORKBENCH.id]: { files: 1, added: 4000, removed: 0, atLeast: true, entries: [] } },
+    });
+    renderWorkbench();
+    expect(screen.getAllByText("+4000 or more")).toHaveLength(2);
+  });
+
   it("hides the overlay on a second press of the status bar's changes chip", () => {
     elementWidthApi.width = 600;
     useWorkspaceGitSummary.setState({ byWorkspace: { [WORKBENCH.id]: { files: 2, added: 12, removed: 3, entries: [] } } });
