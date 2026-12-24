@@ -465,7 +465,8 @@ impl SshTarget {
 }
 
 /// The command leads a process group, so its `ProxyCommand` or `Match exec`
-/// children die with it and can't hold the pipes, and this thread, open.
+/// children die with it. A remote command that hangs is not killed: it keeps
+/// its session on the shared connection until it ends or the connection does.
 fn limited_output(mut cmd: Command, limit: Duration) -> Result<Output, String> {
     lead_process_group(&mut cmd);
     match output_with_timeout(cmd, limit)? {
@@ -1333,12 +1334,15 @@ pub(crate) mod tests {
 
     #[cfg(unix)]
     #[test]
-    fn a_command_over_its_limit_is_killed_with_the_children_that_hold_its_pipes() {
+    fn a_command_over_its_limit_is_killed_with_its_children() {
+        let dir = private_dir("limited");
+        let survived = dir.join("survived");
         let mut cmd = Command::new("sh");
-        cmd.args(["-c", "sleep 60 & echo $!; wait"]);
-        let started = Instant::now();
+        cmd.args(["-c", &format!("(sleep 2; touch {}) & wait", survived.display())]);
         assert!(limited_output(cmd, Duration::from_millis(300)).unwrap_err().contains("longer than"));
-        assert!(started.elapsed() < Duration::from_secs(30), "waited for the grandchild");
+        thread::sleep(Duration::from_secs(3));
+        assert!(!survived.exists());
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[cfg(unix)]

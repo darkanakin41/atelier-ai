@@ -6,6 +6,7 @@ use crate::commands::ssh::{
 use serde::Serialize;
 use std::io::Read;
 use std::process::{Command, ExitStatus, Output, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -77,12 +78,42 @@ fn probe_ssh_command(host: &str, options: &HostOptions, agent_binary: &str) -> C
     )
 }
 
-fn read_pipe(pipe: Option<impl Read>) -> Vec<u8> {
-    let mut buf = Vec::new();
-    if let Some(mut pipe) = pipe {
-        let _ = pipe.read_to_end(&mut buf);
+/// Reads until the end of the pipe, or until `stop` once nothing more is
+/// waiting. Killing the child doesn't always end the pipe: over a shared ssh
+/// connection the ControlMaster process holds it as long as the remote command
+/// runs.
+#[cfg(unix)]
+fn read_pipe(mut pipe: impl Read + std::os::fd::AsRawFd, stop: &AtomicBool) -> Vec<u8> {
+    let mut output = Vec::new();
+    let mut chunk = [0; 8192];
+    let mut reads_after_stop = 0;
+    while reads_after_stop < 16 {
+        let mut waited = libc::pollfd { fd: pipe.as_raw_fd(), events: libc::POLLIN, revents: 0 };
+        // SAFETY: `waited` is one valid pollfd, and `pipe` keeps its descriptor open.
+        let ready = unsafe { libc::poll(&mut waited, 1, 50) } > 0;
+        if stop.load(Ordering::Relaxed) {
+            if !ready {
+                break;
+            }
+            reads_after_stop += 1;
+        }
+        if ready {
+            match pipe.read(&mut chunk) {
+                Ok(0) => break,
+                Ok(n) => output.extend(&chunk[..n]),
+                Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
+                Err(_) => break,
+            }
+        }
     }
-    buf
+    output
+}
+
+#[cfg(not(unix))]
+fn read_pipe(mut pipe: impl Read, _stop: &AtomicBool) -> Vec<u8> {
+    let mut output = Vec::new();
+    let _ = pipe.read_to_end(&mut output);
+    output
 }
 
 /// On timeout the child is killed but whatever it printed is kept: a hang
@@ -101,29 +132,39 @@ pub(crate) fn run_with_timeout(cmd: Command, timeout: Duration) -> Result<ProbeO
 pub(crate) fn output_with_timeout(mut cmd: Command, timeout: Duration) -> Result<(Output, bool), String> {
     cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
     let mut child = cmd.spawn().map_err(|e| format!("Couldn't start ssh: {e}"))?;
-    let stdout = child.stdout.take();
-    let stderr = child.stderr.take();
-    let stdout_reader = thread::spawn(move || read_pipe(stdout));
-    let stderr_reader = thread::spawn(move || read_pipe(stderr));
+    let stdout = child.stdout.take().expect("stdout was piped");
+    let stderr = child.stderr.take().expect("stderr was piped");
+    let stop = AtomicBool::new(false);
     let deadline = Instant::now() + timeout;
-    let mut pause = Duration::from_millis(2);
-    let (status, timed_out) = loop {
-        if let Some(status) = child.try_wait().map_err(|e| e.to_string())? {
-            break (status, false);
-        }
-        if Instant::now() >= deadline {
+    thread::scope(|scope| {
+        let stdout_reader = scope.spawn(|| read_pipe(stdout, &stop));
+        let stderr_reader = scope.spawn(|| read_pipe(stderr, &stop));
+        let mut pause = Duration::from_millis(2);
+        let mut wait_until = |done: &mut dyn FnMut() -> bool| loop {
+            if done() {
+                return true;
+            }
+            if Instant::now() >= deadline {
+                return false;
+            }
+            thread::sleep(pause);
+            pause = (pause * 2).min(PROBE_POLL_INTERVAL);
+        };
+        let exited = wait_until(&mut || !matches!(child.try_wait(), Ok(None)));
+        if exited {
+            wait_until(&mut || stdout_reader.is_finished() && stderr_reader.is_finished());
+        } else {
             kill_tree(&mut child);
-            break (child.wait().map_err(|e| e.to_string())?, true);
         }
-        thread::sleep(pause);
-        pause = (pause * 2).min(PROBE_POLL_INTERVAL);
-    };
-    let output = Output {
-        status,
-        stdout: stdout_reader.join().unwrap_or_default(),
-        stderr: stderr_reader.join().unwrap_or_default(),
-    };
-    Ok((output, timed_out))
+        stop.store(true, Ordering::Relaxed);
+        let status = child.wait().map_err(|e| e.to_string())?;
+        let output = Output {
+            status,
+            stdout: stdout_reader.join().unwrap_or_default(),
+            stderr: stderr_reader.join().unwrap_or_default(),
+        };
+        Ok((output, !exited))
+    })
 }
 
 const AUTHENTICATED_PREFIX: &str = "Authenticated to";
@@ -661,6 +702,26 @@ __ATELIER_AGENT__/bin/claude
         assert!(out.timed_out);
         assert!(started.elapsed() < Duration::from_secs(10));
         assert!(!out.stdout.trim().is_empty(), "partial output was discarded");
+    }
+
+    /// As the ControlMaster process does after its client was killed.
+    #[cfg(unix)]
+    #[test]
+    fn run_with_timeout_ends_while_another_process_still_holds_the_pipes() {
+        let started = Instant::now();
+        let out = run_with_timeout(shell("echo started; sleep 20 & wait"), Duration::from_millis(500)).unwrap();
+        assert!(out.timed_out);
+        assert_eq!(out.stdout.trim(), "started");
+        let exited = run_with_timeout(shell("echo done; sleep 20 & exit 3"), Duration::from_millis(500)).unwrap();
+        assert_eq!((exited.status.code(), exited.stdout.trim(), exited.timed_out), (Some(3), "done", false));
+        assert!(started.elapsed() < Duration::from_secs(15), "waited for the process that holds the pipes");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn run_with_timeout_keeps_a_large_output_whole() {
+        let out = run_with_timeout(shell("head -c 3000000 /dev/zero | tr '\\0' x"), Duration::from_secs(20)).unwrap();
+        assert_eq!(out.stdout.len(), 3_000_000);
     }
 
     #[test]
