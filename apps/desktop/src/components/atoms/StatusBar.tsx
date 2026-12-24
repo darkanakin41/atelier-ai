@@ -3,14 +3,11 @@ import { cn } from "@/lib/utils";
 import { Chip } from "@/components/atoms/Chip";
 import { StatusBarSessionStats } from "@/components/atoms/StatusBarSessionStats";
 import { UsageWarningBadge } from "@/components/molecules/UsageWarningBadge";
+import { formatAdded, type DiffStat } from "@/lib/gitDiff";
 import type { UsageIndicator } from "@/lib/useUsageWarning";
 import type { SessionStats } from "@/lib/sessionStats";
 
-export type StatusBarChanges = {
-  files: number;
-  added: number;
-  removed: number;
-};
+export type StatusBarChanges = DiffStat & { files: number };
 
 type StatusBarProps = {
   sessionCount: number;
@@ -88,12 +85,12 @@ export function StatusBar({
           type="button"
           onClick={onOpenChanges}
           disabled={!onOpenChanges}
-          title={`${changesLabel} · +${changes!.added} −${changes!.removed}`}
+          title={`${changesLabel} · ${formatAdded(changes!)} −${changes!.removed}`}
           className="flex shrink-0 items-center gap-1 rounded px-1 transition-colors hover:bg-surface-2 hover:text-foreground focus-ring disabled:hover:bg-transparent"
         >
           <GitCompare className="size-3" aria-hidden="true" />
           <span>{changesLabel}</span>
-          <span className="text-pulse">+{changes!.added}</span>
+          <span className="text-pulse">{formatAdded(changes!)}</span>
           <span className="text-destructive">−{changes!.removed}</span>
         </button>
       )}

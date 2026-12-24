@@ -69,6 +69,7 @@ import { buildAttentionHandoffPrompt } from "@/lib/attentionHandoff";
 import { attentionKey, isSnoozeActive, DEFAULT_ATTENTION_SNOOZE_MINUTES, useAttentionSnooze } from "@/store/attentionSnooze";
 import { jumpAndFocusSession } from "@/lib/jumpAndFocusSession";
 import { selectAttentionAt, selectedAttentionIndex, type AttentionQueueItem, type AttentionSelection } from "@/lib/attentionQueue";
+import { formatAdded } from "@/lib/gitDiff";
 import { useWorkspaceGitSummary } from "@/store/workspaceGitSummary";
 import { answerPrompt, readTerminalTranscript } from "@/lib/terminalBufferRegistry";
 import type { AttentionAnswer } from "@/lib/attentionApproval";
@@ -1026,7 +1027,7 @@ function App() {
                   >
                     <GitCompare className="size-3.5" aria-hidden="true" />
                     <span>{gitSummary.files} change{gitSummary.files === 1 ? "" : "s"}</span>
-                    <span className="text-pulse">+{gitSummary.added}</span>
+                    <span className="text-pulse">{formatAdded(gitSummary)}</span>
                     <span className="text-destructive">−{gitSummary.removed}</span>
                   </button>
                 </TooltipTrigger>
@@ -1344,7 +1345,7 @@ function App() {
               sessionStats={activeSessionStats}
               sessionWorking={focusedSession?.status === "working"}
               workspaceName={activeWorkspace?.name}
-              changes={gitSummary ? { files: gitSummary.files, added: gitSummary.added, removed: gitSummary.removed } : undefined}
+              changes={gitSummary}
               onOpenChanges={activeId ? () => openPanelTab("diff") : undefined}
               cwd={focusedSession?.liveCwd}
               blockedCount={blockedSessionCount}
