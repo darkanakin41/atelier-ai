@@ -375,7 +375,8 @@ describe("liveStatusLine", () => {
         makeLiveSession({ status: "working" }),
         makeLiveSession({ status: "blocked" }),
         makeLiveSession({ status: "working" }),
+        makeLiveSession({ status: "blocked" }),
       ]),
-    ).toBe("1 needs you, 2 working, 1 idle");
+    ).toBe("2 need you, 2 working, 1 idle");
   });
 });

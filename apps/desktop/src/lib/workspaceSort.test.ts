@@ -54,7 +54,7 @@ describe("activitySummary", () => {
     expect(activitySummary(workspaces, () => "idle")).toBe("");
   });
 
-  it("sums blocked *session* counts (not workspace counts) for the blocked label", () => {
+  it("counts running and done workspaces, and leaves blocked to the header pill", () => {
     const workspaces = [makeWs({ id: "a" }), makeWs({ id: "b" }), makeWs({ id: "c" }), makeWs({ id: "d" }), makeWs({ id: "e" })];
     const statusById: Record<string, SessionStatus> = {
       a: "blocked",
