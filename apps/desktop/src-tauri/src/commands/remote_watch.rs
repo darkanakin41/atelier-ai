@@ -1,3 +1,4 @@
+use crate::commands::jsonl::complete_lines_len;
 use crate::commands::process_tree::index_by_ppid;
 use crate::commands::remote_process_tree::{parse_processes, shell_event, RemoteShellEvent};
 use crate::commands::ssh::{check_ssh_output, shell_quote, SshTarget};
@@ -189,13 +190,10 @@ impl RemoteWatchMap {
             }
             let current = current.filter(|tail| !tail.needs_reset);
             if let (Some(tail), Some(bytes)) = (current, frames.remove(&format!("S{i}"))) {
-                // Only consume up to the last newline so a line read mid-append
-                // isn't dropped; the rest is reread from the same offset. A full
-                // chunk without one is no status line, and is skipped.
-                let consumed = match bytes.iter().rposition(|&b| b == b'\n') {
-                    Some(newline) => newline + 1,
-                    None if bytes.len() >= MAX_CHUNK_BYTES => bytes.len(),
-                    None => 0,
+                // A full chunk without a newline is no status line, and is skipped.
+                let consumed = match complete_lines_len(&bytes) {
+                    0 if bytes.len() >= MAX_CHUNK_BYTES => bytes.len(),
+                    complete => complete,
                 };
                 tail.offset += consumed as u64;
                 let lines = String::from_utf8_lossy(&bytes[..consumed]);

@@ -319,7 +319,7 @@ pub async fn test_ssh_connection(
 mod tests {
     use super::*;
     use crate::commands::ssh::tests::exit_status;
-use crate::commands::ssh::{TempIdentityFile, SSH_CONNECT_TIMEOUT_SECS};
+    use crate::commands::ssh::{TempIdentityFile, SSH_CONNECT_TIMEOUT_SECS};
 
     fn output(code: i32, stdout: &str, stderr: &str) -> ProbeOutput {
         ProbeOutput { status: exit_status(code), stdout: stdout.into(), stderr: stderr.into(), timed_out: false }
