@@ -1,3 +1,39 @@
+## [2.48.1](https://github.com/darkanakin41/atelier-ai/compare/v2.48.0...v2.48.1) (2026-12-24)
+
+### Bug Fixes
+
+* **desktop:** say in the toolbar and status bar when lines were not counted ([cfcc4d5](https://github.com/darkanakin41/atelier-ai/commit/cfcc4d5238bb186a507dfb10345f97faff1186f1))
+* **desktop:** stop when a host resumes a transcript never offered ([f6a7c35](https://github.com/darkanakin41/atelier-ai/commit/f6a7c3589cdbb466e8402827623fea217413f610))
+* **diff:** bound what a refresh reads of a large untracked file ([7077077](https://github.com/darkanakin41/atelier-ai/commit/7077077a6471a75645711e439b25e924e84233c3))
+* **diff:** cap large untracked files the same everywhere, and say so ([5ed8a84](https://github.com/darkanakin41/atelier-ai/commit/5ed8a84f34da8b5003fa957dea145d2d61831a21))
+* **diff:** retry a failed remote git status with every poll ([71d8c4e](https://github.com/darkanakin41/atelier-ai/commit/71d8c4ec4e937e7c161d9a0130269dfa4912f73a))
+* **ssh:** end a timed-out command while its connection is still open ([fe5dc65](https://github.com/darkanakin41/atelier-ai/commit/fe5dc65caf3071619893ebf521f151eb12064546))
+* **ssh:** follow the whole ssh config and harden the shared poll ([aed732e](https://github.com/darkanakin41/atelier-ai/commit/aed732e9bdda7c9a43069947afaa6be34a4a34d7))
+* **ssh:** never reopen a shared connection under an outdated config ([cb1bf9c](https://github.com/darkanakin41/atelier-ai/commit/cb1bf9c17b44cd8dcb514dbc51fc33c3f149f964))
+* **ssh:** slow a pane's polls once its host was edited ([cb7afa9](https://github.com/darkanakin41/atelier-ai/commit/cb7afa93c2124f0abf30d6fcd2d75a27b3dd18eb))
+
+### Performance Improvements
+
+* **desktop:** keep the workspace panel out of background status events ([260042c](https://github.com/darkanakin41/atelier-ai/commit/260042c4cd6d0920b84c1d0d38e19bcfc8851084))
+* **desktop:** read only the new lines of a session transcript ([6d55c38](https://github.com/darkanakin41/atelier-ai/commit/6d55c38b377ecbffe513ef1750e1ce3d78a12ce5))
+* **diff:** compare and highlight only the lines on screen ([c2f82c6](https://github.com/darkanakin41/atelier-ai/commit/c2f82c62ccf5de0efe9b7aaafe0ebb212635cb98))
+* **diff:** keep the files that a refresh did not change ([ece36ef](https://github.com/darkanakin41/atelier-ai/commit/ece36ef521f07b2131308e279004b14cf09eea49))
+* **ssh:** share one connection and one status poll per host ([051647a](https://github.com/darkanakin41/atelier-ai/commit/051647aabd8a3a4a50d44977846de63918e20118))
+
+### Documentation
+
+* **changelog:** sync v2.48.0 [skip ci] ([72068f5](https://github.com/darkanakin41/atelier-ai/commit/72068f5865678bcc63149825e093687f04b25e84))
+
+### Code Refactors
+
+* **desktop:** share the complete-lines rule with the remote poll ([730b209](https://github.com/darkanakin41/atelier-ai/commit/730b2098a4cb0bdd5abd5e7a198e2fe41b4e5015))
+* **desktop:** share the end of the last complete line ([167aec8](https://github.com/darkanakin41/atelier-ai/commit/167aec8577498c99c8fb6e86a630eece721851bc))
+
+### Tests
+
+* **desktop:** check that the redraw counters count ([427dc13](https://github.com/darkanakin41/atelier-ai/commit/427dc13ff54c65b9fd0c31be84d67dabe06d1f0f))
+* **desktop:** use local dates in the usage tests ([c59f482](https://github.com/darkanakin41/atelier-ai/commit/c59f482ca72bbdb8bbe59a6f942c7e8882053980))
+
 ## [2.48.0](https://github.com/darkanakin41/atelier-ai/compare/v2.47.0...v2.48.0) (2026-12-23)
 
 ### Features
