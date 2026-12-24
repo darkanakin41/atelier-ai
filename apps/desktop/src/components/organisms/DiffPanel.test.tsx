@@ -577,6 +577,17 @@ describe("DiffPanel", () => {
     expect(screen.getByRole("button", { name: "Push 2 commits" })).toBeInTheDocument();
   });
 
+  it.each([
+    ["is loading", { status: "loading" as const, error: null }],
+    ["cannot be read", { status: "error" as const, error: "no repo" }],
+  ])("offers no push while the diff %s", (_case, state) => {
+    renderWithTooltip(
+      <DiffPanel workspaceId="ws-1" rootKey="root-a" files={null} {...state} scope="all" onScopeChange={vi.fn()} updatedAt={null} onRefresh={vi.fn()} onCommit={vi.fn()} unpushed={2} onPush={vi.fn()} />,
+    );
+    expect(screen.queryByRole("button", { name: /^push/i })).not.toBeInTheDocument();
+    expect(screen.queryByText("Nothing staged to commit.")).not.toBeInTheDocument();
+  });
+
   it("offers no control on a hunk, and names the file on screen", () => {
     renderWithTooltip(<DiffPanel workspaceId="ws-1" rootKey="root-a" files={[files[0]]} status="done" error={null} scope="all" onScopeChange={vi.fn()} updatedAt={null} onRefresh={vi.fn()} />);
     expect(screen.queryByRole("button", { name: /hunk/i })).not.toBeInTheDocument();

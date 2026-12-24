@@ -82,6 +82,8 @@ type Props = {
   reviewTarget?: string | null;
   // Commits to push, "unknown" when they cannot be counted, 0 when there are none.
   unpushed?: number | "unknown";
+  branch?: string | null;
+  committedSummary?: string | null;
   onPush?: () => Promise<void>;
   // Review mode widens the whole panel, or covers the panes in a smaller window.
   // The toggle here is the explicit enter/exit affordance, so the change is never a surprise.
@@ -129,7 +131,7 @@ function buildReviewBrief(
   ].join("\n");
 }
 
-export function DiffPanel({ workspaceId, rootKey, files, status, error, scope, onScopeChange, updatedAt, onRefresh, refreshing = false, onOpenFile, selectRequest, onToggleStage, onStageAll, onUnstageAll, onDiscard, hasStagedChanges = false, onCommit, onSendReview, reviewTarget = null, unpushed = 0, onPush, reviewMode = false, coversPanes = false, onToggleReview }: Props) {
+export function DiffPanel({ workspaceId, rootKey, files, status, error, scope, onScopeChange, updatedAt, onRefresh, refreshing = false, onOpenFile, selectRequest, onToggleStage, onStageAll, onUnstageAll, onDiscard, hasStagedChanges = false, onCommit, onSendReview, reviewTarget = null, unpushed = 0, branch, committedSummary, onPush, reviewMode = false, coversPanes = false, onToggleReview }: Props) {
   const { confirm, confirmDialogJsx } = useConfirm();
   const list = useMemo(() => files ?? [], [files]);
   const [selectedPath, setSelectedPath] = useState<string | null>(list[0]?.path ?? null);
@@ -689,7 +691,7 @@ export function DiffPanel({ workspaceId, rootKey, files, status, error, scope, o
           />
         </div>
       )}
-      {onCommit && (list.length > 0 || hasStagedChanges || unpushed !== 0) && (
+      {onCommit && (list.length > 0 || hasStagedChanges || (files !== null && unpushed !== 0)) && (
         <div className="sticky bottom-0 z-10 shrink-0 bg-card/95 backdrop-blur">
           <CommitBox
             key={reviewKey}
@@ -698,6 +700,8 @@ export function DiffPanel({ workspaceId, rootKey, files, status, error, scope, o
             partlyStaged={partlyStaged}
             onCommit={onCommit}
             unpushed={unpushed}
+            branch={branch}
+            committedSummary={committedSummary}
             onPush={onPush}
           />
         </div>

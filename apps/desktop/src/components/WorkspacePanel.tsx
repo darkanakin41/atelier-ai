@@ -4,12 +4,14 @@ import { toast } from "sonner";
 import { FolderTree, GitBranch, GitCompare, Globe } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { parseError } from "@/lib/error";
+import { workspaceRootLabel } from "@/lib/workspaceRootLabel";
 import { quotePathForShell } from "@/lib/terminalInput";
 import { pasteIntoSession } from "@/lib/sendToSession";
 import { focusActivePane } from "@/lib/paneFocusRegistry";
 import { isDismissableLayerOpen } from "@/lib/useEscapeToClose";
 import { isTypingTarget } from "@/lib/useGlobalShortcuts";
 import { takeReviewRequest } from "@/lib/workspacePanelTab";
+import { readCurrentGitBranch } from "@/lib/gitBranches";
 import { pushGitBranch } from "@/lib/gitSync";
 import { runGitSyncAction } from "@/lib/gitSyncAction";
 import { useGitSyncStatus } from "@/lib/useGitSyncStatus";
@@ -330,11 +332,12 @@ export const WorkspacePanel = memo(function WorkspacePanel({
     rootKeyRef.current = rootKey;
   }, [rootKey]);
   const sync = useGitSyncStatus(activeRoot, remoteHost);
-  const reloadSyncStatus = sync.reload;
+  const { reload: reloadSyncStatus, branch: syncBranch } = sync;
   // A branch without an upstream has no count, so only a commit made here tells
   // that there is something to push.
-  const [committedRoot, setCommittedRoot] = useState<string | null>(null);
-  const unpushed = sync.status?.hasUpstream ? sync.status.ahead : committedRoot === rootKey ? "unknown" : 0;
+  const [lastCommit, setLastCommit] = useState<{ rootKey: string; branch: string | null; summary: string } | null>(null);
+  const shownCommit = lastCommit?.rootKey === rootKey && lastCommit.branch === syncBranch ? lastCommit : null;
+  const unpushed = sync.status?.hasUpstream ? sync.status.ahead : shownCommit ? "unknown" : 0;
   // Diff paths and status keys are repo-root relative; mapping them waits for
   // this root's prefix (and `load`), and is dropped if the root changes first.
   const repoPrefixRef = useRef<Promise<string>>(Promise.resolve(""));
@@ -426,6 +429,8 @@ export const WorkspacePanel = memo(function WorkspacePanel({
         const unchanged = files === lastDiffRef.current;
         // The effect on `diffSection.status` does not see a fetch that leaves it at "done".
         if (background && lastDiffRef.current) retryFailedStatus();
+        // Nothing watches a remote repository, and reading its counts with every poll would cost SSH calls.
+        if (background && remoteHost && !unchanged) void reloadSyncStatus();
         lastDiffRef.current = files;
         setDiffSection((prev) => (prev.status === "done" && prev.data === files ? prev : { status: "done", data: files, error: null }));
         // "Updated ..." is only precise to the minute, so it stays right.
@@ -457,7 +462,7 @@ export const WorkspacePanel = memo(function WorkspacePanel({
       ? readRemoteGitDiff(remoteHost, activeRoot, diffScope)
       : readGitDiff(activeRoot, diffScope);
     return fetcher.then(applyIfCurrent).catch(applyErrorIfCurrent);
-  }, [activeRoot, remoteHost, diffScope, workspaceId, retryFailedStatus]);
+  }, [activeRoot, remoteHost, diffScope, workspaceId, retryFailedStatus, reloadSyncStatus]);
   // Scope toggling changes fetchGitDiff's identity on every click; keep the
   // git-watch effect below off that churn (it would otherwise tear down and
   // recreate the OS file watcher on each scope switch) by reading the latest
@@ -559,8 +564,8 @@ export const WorkspacePanel = memo(function WorkspacePanel({
       return action
         .then(async () => {
           // Before the bar turns into Push, so that it opens with the right count.
-          await reloadSyncStatus();
-          setCommittedRoot(rootKey);
+          const branch = (await reloadSyncStatus()) ?? syncBranch;
+          setLastCommit({ rootKey, branch, summary });
           if (rootKeyRef.current !== rootKey) return;
           setHasStagedChanges(false);
           setGitPanelRefreshToken((t) => t + 1);
@@ -572,15 +577,23 @@ export const WorkspacePanel = memo(function WorkspacePanel({
           throw e;
         });
     },
-    [activeRoot, remoteHost, rootKey, reloadSyncStatus, fetchGitStatus, fetchGitDiff],
+    [activeRoot, remoteHost, rootKey, syncBranch, reloadSyncStatus, fetchGitStatus, fetchGitDiff],
   );
 
   const handlePush = useCallback(async () => {
-    if (!(await runGitSyncAction(() => pushGitBranch(activeRoot, remoteHost), reloadSyncStatus))) return;
-    setCommittedRoot((root) => (root === rootKey ? null : root));
+    const where = workspaceRootLabel(workspaceId, activeRoot);
+    const pushOfferedBranch = async () => {
+      const branch = await readCurrentGitBranch(activeRoot, remoteHost);
+      if (branch !== syncBranch) {
+        throw new Error(`Nothing was pushed: ${branch ? `the branch is now ${branch}` : "no branch is checked out"}.`);
+      }
+      await pushGitBranch(activeRoot, remoteHost);
+    };
+    if (!(await runGitSyncAction(where, pushOfferedBranch, reloadSyncStatus))) return;
+    setLastCommit((commit) => (commit?.rootKey === rootKey ? null : commit));
     setGitPanelRefreshToken((t) => t + 1);
-    toast.success("Pushed");
-  }, [activeRoot, remoteHost, rootKey, reloadSyncStatus]);
+    toast.success("Pushed", { description: where });
+  }, [workspaceId, activeRoot, remoteHost, rootKey, syncBranch, reloadSyncStatus]);
 
   // On workspace change: reset everything
   useEffect(() => {
@@ -608,8 +621,14 @@ export const WorkspacePanel = memo(function WorkspacePanel({
     }
   }, [activeTab, fetchGitDiff]);
 
+  // useGitSyncStatus reads a root that has just been shown by itself.
+  const syncReadForRef = useRef({ activeTab, reloadSyncStatus });
   useEffect(() => {
-    if (activeTab === "diff") void reloadSyncStatus();
+    const previous = syncReadForRef.current;
+    syncReadForRef.current = { activeTab, reloadSyncStatus };
+    if (activeTab === "diff" && previous.activeTab !== "diff" && previous.reloadSyncStatus === reloadSyncStatus) {
+      void reloadSyncStatus();
+    }
   }, [activeTab, reloadSyncStatus]);
 
   useEffect(() => {
@@ -781,6 +800,8 @@ export const WorkspacePanel = memo(function WorkspacePanel({
           hasStagedChanges={hasStagedChanges}
           onCommit={handleCommit}
           unpushed={unpushed}
+          branch={syncBranch}
+          committedSummary={shownCommit?.summary}
           onPush={handlePush}
           rootKey={rootKey}
           onSendReview={sendReview}

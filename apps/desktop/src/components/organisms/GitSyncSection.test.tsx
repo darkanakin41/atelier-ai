@@ -8,7 +8,11 @@ const { mockInvoke, mockToastError } = vi.hoisted(() => ({
   mockToastError: vi.fn(),
 }));
 vi.mock("@tauri-apps/api/core", () => ({ invoke: mockInvoke }));
+vi.mock("@/lib/gitBranches", () => ({ readCurrentGitBranch: async () => "main" }));
 vi.mock("sonner", () => ({ toast: { error: mockToastError } }));
+vi.mock("@/store/workspaces", () => ({
+  useWorkspaces: { getState: () => ({ workspaces: [{ id: "ws-1", name: "Billing", folder: "/repo" }] }) },
+}));
 
 import type { ComponentProps } from "react";
 import { useGitSyncStatus } from "@/lib/useGitSyncStatus";
@@ -33,13 +37,13 @@ beforeEach(() => {
 describe("GitSyncSection", () => {
   it("shows a no-upstream message when the branch has no upstream configured", async () => {
     mockInvoke.mockResolvedValue(NO_UPSTREAM);
-    render(<Harness folder="/repo" />);
+    render(<Harness workspaceId="ws-1" folder="/repo" />);
     await waitFor(() => expect(screen.getByText("No upstream configured.")).toBeInTheDocument());
   });
 
   it("shows an error with a retry, not a no-upstream message, when the status can't be read", async () => {
     mockInvoke.mockRejectedValueOnce(new Error("host gone")).mockResolvedValue(UP_TO_DATE);
-    renderWithTooltip(<Harness folder="/repo" />);
+    renderWithTooltip(<Harness workspaceId="ws-1" folder="/repo" />);
     await waitFor(() => expect(screen.getByText("Couldn't load sync status — host gone")).toBeInTheDocument());
     expect(screen.queryByText("No upstream configured.")).not.toBeInTheDocument();
 
@@ -50,20 +54,20 @@ describe("GitSyncSection", () => {
 
   it("shows an up-to-date message when ahead and behind are both zero", async () => {
     mockInvoke.mockResolvedValue(UP_TO_DATE);
-    render(<Harness folder="/repo" />);
+    render(<Harness workspaceId="ws-1" folder="/repo" />);
     await waitFor(() => expect(screen.getByText("Up to date with upstream")).toBeInTheDocument());
   });
 
   it("shows ahead and behind counts against the upstream", async () => {
     mockInvoke.mockResolvedValue(AHEAD_AND_BEHIND);
-    render(<Harness folder="/repo" />);
+    render(<Harness workspaceId="ws-1" folder="/repo" />);
     await waitFor(() => expect(screen.getByTitle("2 commits ahead of upstream")).toBeInTheDocument());
     expect(screen.getByTitle("3 commits behind upstream")).toBeInTheDocument();
   });
 
   it("uses singular wording for exactly one commit ahead or behind", async () => {
     mockInvoke.mockResolvedValue({ hasUpstream: true, ahead: 1, behind: 1 });
-    render(<Harness folder="/repo" />);
+    render(<Harness workspaceId="ws-1" folder="/repo" />);
     await waitFor(() => expect(screen.getByTitle("1 commit ahead of upstream")).toBeInTheDocument());
     expect(screen.getByTitle("1 commit behind upstream")).toBeInTheDocument();
   });
@@ -71,7 +75,7 @@ describe("GitSyncSection", () => {
   it("renders the status it is given and reloads it through onReloadStatus after an action", async () => {
     mockInvoke.mockResolvedValue(undefined);
     const onReloadStatus = vi.fn().mockResolvedValue(undefined);
-    render(<GitSyncSection folder="/repo" status={AHEAD_AND_BEHIND} onReloadStatus={onReloadStatus} />);
+    render(<GitSyncSection workspaceId="ws-1" folder="/repo" status={AHEAD_AND_BEHIND} onReloadStatus={onReloadStatus} />);
     expect(screen.getByTitle("2 commits ahead of upstream")).toBeInTheDocument();
     expect(mockInvoke).not.toHaveBeenCalled();
 
@@ -85,7 +89,7 @@ describe("GitSyncSection", () => {
       .mockResolvedValueOnce(AHEAD_AND_BEHIND)
       .mockResolvedValueOnce(undefined)
       .mockResolvedValueOnce(UP_TO_DATE);
-    render(<Harness folder="/repo" />);
+    render(<Harness workspaceId="ws-1" folder="/repo" />);
     await waitFor(() => expect(screen.getByTitle("2 commits ahead of upstream")).toBeInTheDocument());
 
     await userEvent.click(screen.getByRole("button", { name: "Push" }));
@@ -99,7 +103,7 @@ describe("GitSyncSection", () => {
       .mockResolvedValueOnce(AHEAD_AND_BEHIND)
       .mockResolvedValueOnce(undefined)
       .mockResolvedValueOnce(UP_TO_DATE);
-    render(<Harness folder="/repo" />);
+    render(<Harness workspaceId="ws-1" folder="/repo" />);
     await waitFor(() => expect(screen.getByTitle("3 commits behind upstream")).toBeInTheDocument());
 
     await userEvent.click(screen.getByRole("button", { name: "Pull" }));
@@ -112,7 +116,7 @@ describe("GitSyncSection", () => {
       .mockResolvedValueOnce(UP_TO_DATE)
       .mockResolvedValueOnce(undefined)
       .mockResolvedValueOnce(AHEAD_AND_BEHIND);
-    render(<Harness folder="/repo" />);
+    render(<Harness workspaceId="ws-1" folder="/repo" />);
     await waitFor(() => expect(screen.getByText("Up to date with upstream")).toBeInTheDocument());
 
     await userEvent.click(screen.getByRole("button", { name: "Fetch" }));
@@ -123,7 +127,7 @@ describe("GitSyncSection", () => {
   it("calls onChanged after a successful sync action", async () => {
     mockInvoke.mockResolvedValueOnce(UP_TO_DATE).mockResolvedValueOnce(undefined).mockResolvedValueOnce(UP_TO_DATE);
     const onChanged = vi.fn();
-    render(<Harness folder="/repo" onChanged={onChanged} />);
+    render(<Harness workspaceId="ws-1" folder="/repo" onChanged={onChanged} />);
     await waitFor(() => expect(screen.getByText("Up to date with upstream")).toBeInTheDocument());
 
     await userEvent.click(screen.getByRole("button", { name: "Fetch" }));
@@ -136,7 +140,7 @@ describe("GitSyncSection", () => {
       .mockResolvedValueOnce(UP_TO_DATE)
       .mockResolvedValueOnce(undefined)
       .mockResolvedValueOnce(UP_TO_DATE);
-    render(<Harness folder="/repo" remoteHost="dev.example.com" />);
+    render(<Harness workspaceId="ws-1" folder="/repo" remoteHost="dev.example.com" />);
     await waitFor(() =>
       expect(mockInvoke).toHaveBeenCalledWith("read_remote_git_sync_status", {
         folder: "/repo",
@@ -159,7 +163,7 @@ describe("GitSyncSection", () => {
       .mockResolvedValueOnce(UP_TO_DATE)
       .mockResolvedValueOnce(undefined)
       .mockResolvedValueOnce(UP_TO_DATE);
-    render(<Harness folder="/repo" remoteHost="dev.example.com" />);
+    render(<Harness workspaceId="ws-1" folder="/repo" remoteHost="dev.example.com" />);
     await waitFor(() => expect(screen.getByText("Up to date with upstream")).toBeInTheDocument());
 
     await userEvent.click(screen.getByRole("button", { name: "Pull" }));
@@ -177,7 +181,7 @@ describe("GitSyncSection", () => {
       .mockResolvedValueOnce(UP_TO_DATE)
       .mockResolvedValueOnce(undefined)
       .mockResolvedValueOnce(UP_TO_DATE);
-    render(<Harness folder="/repo" remoteHost="dev.example.com" />);
+    render(<Harness workspaceId="ws-1" folder="/repo" remoteHost="dev.example.com" />);
     await waitFor(() => expect(screen.getByText("Up to date with upstream")).toBeInTheDocument());
 
     await userEvent.click(screen.getByRole("button", { name: "Fetch" }));
@@ -196,7 +200,7 @@ describe("GitSyncSection", () => {
       .mockResolvedValueOnce(UP_TO_DATE)
       .mockImplementationOnce(() => new Promise((resolve) => (resolvePush = () => resolve(undefined))))
       .mockResolvedValueOnce(UP_TO_DATE);
-    render(<Harness folder="/repo" />);
+    render(<Harness workspaceId="ws-1" folder="/repo" />);
     await waitFor(() => expect(screen.getByText("Up to date with upstream")).toBeInTheDocument());
 
     await userEvent.click(screen.getByRole("button", { name: "Push" }));
@@ -213,12 +217,12 @@ describe("GitSyncSection", () => {
       .mockResolvedValueOnce(UP_TO_DATE)
       .mockRejectedValueOnce({ code: "git_error", message: "auth failed" })
       .mockResolvedValueOnce(UP_TO_DATE);
-    render(<Harness folder="/repo" />);
+    render(<Harness workspaceId="ws-1" folder="/repo" />);
     await waitFor(() => expect(screen.getByText("Up to date with upstream")).toBeInTheDocument());
 
     await userEvent.click(screen.getByRole("button", { name: "Push" }));
 
-    await waitFor(() => expect(mockToastError).toHaveBeenCalledWith("auth failed"));
+    await waitFor(() => expect(mockToastError).toHaveBeenCalledWith("auth failed", { description: "Billing" }));
   });
 
   it("does not call onChanged when an action fails", async () => {
@@ -227,12 +231,12 @@ describe("GitSyncSection", () => {
       .mockRejectedValueOnce({ code: "git_error", message: "auth failed" })
       .mockResolvedValueOnce(UP_TO_DATE);
     const onChanged = vi.fn();
-    render(<Harness folder="/repo" onChanged={onChanged} />);
+    render(<Harness workspaceId="ws-1" folder="/repo" onChanged={onChanged} />);
     await waitFor(() => expect(screen.getByText("Up to date with upstream")).toBeInTheDocument());
 
     await userEvent.click(screen.getByRole("button", { name: "Push" }));
 
-    await waitFor(() => expect(mockToastError).toHaveBeenCalledWith("auth failed"));
+    await waitFor(() => expect(mockToastError).toHaveBeenCalledWith("auth failed", { description: "Billing" }));
     expect(onChanged).not.toHaveBeenCalled();
   });
 
@@ -241,12 +245,12 @@ describe("GitSyncSection", () => {
       .mockResolvedValueOnce(AHEAD_AND_BEHIND)
       .mockRejectedValueOnce({ code: "git_error", message: "rejected non-fast-forward" })
       .mockResolvedValueOnce(UP_TO_DATE);
-    render(<Harness folder="/repo" />);
+    render(<Harness workspaceId="ws-1" folder="/repo" />);
     await waitFor(() => expect(screen.getByTitle("2 commits ahead of upstream")).toBeInTheDocument());
 
     await userEvent.click(screen.getByRole("button", { name: "Push" }));
 
-    await waitFor(() => expect(mockToastError).toHaveBeenCalledWith("rejected non-fast-forward"));
+    await waitFor(() => expect(mockToastError).toHaveBeenCalledWith("rejected non-fast-forward", { description: "Billing" }));
     await waitFor(() => expect(screen.getByText("Up to date with upstream")).toBeInTheDocument());
   });
 
@@ -255,13 +259,13 @@ describe("GitSyncSection", () => {
       .mockResolvedValueOnce(AHEAD_AND_BEHIND)
       .mockRejectedValueOnce({ code: "git_error", message: "local changes would be overwritten by merge" })
       .mockResolvedValueOnce(AHEAD_AND_BEHIND);
-    render(<Harness folder="/repo" />);
+    render(<Harness workspaceId="ws-1" folder="/repo" />);
     await waitFor(() => expect(screen.getByTitle("3 commits behind upstream")).toBeInTheDocument());
 
     await userEvent.click(screen.getByRole("button", { name: "Pull" }));
 
     await waitFor(() =>
-      expect(mockToastError).toHaveBeenCalledWith("local changes would be overwritten by merge"),
+      expect(mockToastError).toHaveBeenCalledWith("local changes would be overwritten by merge", { description: "Billing" }),
     );
     expect(screen.getByTitle("3 commits behind upstream")).toBeInTheDocument();
   });
@@ -271,7 +275,7 @@ describe("GitSyncSection", () => {
       .mockResolvedValueOnce(AHEAD_AND_BEHIND)
       .mockRejectedValueOnce({ code: "git_diverged", message: "your branch and the remote have diverged" })
       .mockResolvedValueOnce(AHEAD_AND_BEHIND);
-    render(<Harness folder="/repo" />);
+    render(<Harness workspaceId="ws-1" folder="/repo" />);
     await waitFor(() => expect(screen.getByTitle("3 commits behind upstream")).toBeInTheDocument());
 
     await userEvent.click(screen.getByRole("button", { name: "Pull" }));
@@ -284,12 +288,12 @@ describe("GitSyncSection", () => {
       .mockResolvedValueOnce(AHEAD_AND_BEHIND)
       .mockRejectedValueOnce({ code: "git_error", message: "auth failed" })
       .mockResolvedValueOnce(AHEAD_AND_BEHIND);
-    render(<Harness folder="/repo" />);
+    render(<Harness workspaceId="ws-1" folder="/repo" />);
     await waitFor(() => expect(screen.getByTitle("3 commits behind upstream")).toBeInTheDocument());
 
     await userEvent.click(screen.getByRole("button", { name: "Pull" }));
 
-    await waitFor(() => expect(mockToastError).toHaveBeenCalledWith("auth failed"));
+    await waitFor(() => expect(mockToastError).toHaveBeenCalledWith("auth failed", { description: "Billing" }));
     expect(screen.queryByRole("button", { name: "Merge & resolve conflicts" })).not.toBeInTheDocument();
   });
 
@@ -300,7 +304,7 @@ describe("GitSyncSection", () => {
       .mockResolvedValueOnce(AHEAD_AND_BEHIND)
       .mockResolvedValueOnce(undefined) // merge_git_branch
       .mockResolvedValueOnce([{ path: "a.txt", resolvable: true, reason: null, hunks: [{ id: "0", ours: "x", theirs: "y" }] }]); // list_git_conflicts
-    render(<Harness folder="/repo" />);
+    render(<Harness workspaceId="ws-1" folder="/repo" />);
     await waitFor(() => expect(screen.getByTitle("3 commits behind upstream")).toBeInTheDocument());
     await userEvent.click(screen.getByRole("button", { name: "Pull" }));
     await waitFor(() => expect(screen.getByRole("button", { name: "Merge & resolve conflicts" })).toBeInTheDocument());
@@ -321,7 +325,7 @@ describe("GitSyncSection", () => {
       .mockResolvedValueOnce([{ path: "b.bin", resolvable: false, reason: "binary conflict", hunks: [] }]) // list_git_conflicts
       .mockResolvedValueOnce(undefined) // abort_git_merge
       .mockResolvedValueOnce(AHEAD_AND_BEHIND); // read_git_sync_status refresh
-    render(<Harness folder="/repo" />);
+    render(<Harness workspaceId="ws-1" folder="/repo" />);
     await waitFor(() => expect(screen.getByTitle("3 commits behind upstream")).toBeInTheDocument());
     await userEvent.click(screen.getByRole("button", { name: "Pull" }));
     await waitFor(() => expect(screen.getByRole("button", { name: "Merge & resolve conflicts" })).toBeInTheDocument());

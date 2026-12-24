@@ -21,6 +21,7 @@ vi.mock("@tanstack/react-virtual", async () => {
 // ---------------------------------------------------------------------------
 const {
   mockWorkspaces,
+  mockOpenRequest,
   mockOpenFile,
   mockLayouts,
   mockLastFocusedTerminalPane,
@@ -30,8 +31,9 @@ const {
   mockPreviewDetections,
 } = vi.hoisted(() => ({
   mockWorkspaces: {
-    current: [] as { id: string }[],
+    current: [] as { id: string; name?: string; folder?: string }[],
   },
+  mockOpenRequest: { current: 0 },
   mockOpenFile: vi.fn(),
   mockLayouts: { current: {} as Record<string, { root: unknown; activeSessionId?: string }> },
   mockLastFocusedTerminalPane: { current: {} as Record<string, string> },
@@ -67,6 +69,7 @@ vi.mock("@/store/workspaces", async () => {
   const { findAgentTarget } = await import("@/lib/paneTree");
   const state = () => ({
     workspaces: mockWorkspaces.current,
+    openRequest: mockOpenRequest.current,
     layouts: mockLayouts.current,
     lastFocusedTerminalPane: mockLastFocusedTerminalPane.current,
     openFile: mockOpenFile,
@@ -123,8 +126,8 @@ vi.mock("@/components/atoms/ErrorBoundary", () => ({
   ErrorBoundary: ({ children }: { children: React.ReactNode }) => <>{children}</>,
 }));
 
-const { mockToastError } = vi.hoisted(() => ({ mockToastError: vi.fn() }));
-vi.mock("sonner", () => ({ toast: { error: mockToastError, success: vi.fn() } }));
+const { mockToastError, mockToastSuccess } = vi.hoisted(() => ({ mockToastError: vi.fn(), mockToastSuccess: vi.fn() }));
+vi.mock("sonner", () => ({ toast: { error: mockToastError, success: mockToastSuccess } }));
 
 const {
   mockReadGitDiff,
@@ -189,7 +192,9 @@ function renderPanel(propsOverride: Partial<React.ComponentProps<typeof Workspac
 }
 
 beforeEach(() => {
-  mockWorkspaces.current = [{ id: "ws-1" }];
+  mockWorkspaces.current = [{ id: "ws-1", name: "Billing", folder: "/home/user/project" }];
+  mockOpenRequest.current = 0;
+  mockToastSuccess.mockClear();
   capturedPreviewPaneBodyProps.current = null;
   capturedFileExplorerProps.current = null;
   mockOpenFile.mockClear();
@@ -2013,6 +2018,17 @@ describe("WorkspacePanel review over the whole window", () => {
     expect(backButton()).not.toBeInTheDocument();
   });
 
+  it.each([false, true])("shows the pane of the session that was already the active one when it is opened (overlay: %s)", async (overlay) => {
+    const props = { ...full, overlay };
+    const { rerender } = renderPanel(props);
+    openDiffTab();
+    expect(backButton()).toBeInTheDocument();
+    mockOpenRequest.current = 1;
+    rerender(<WorkspacePanel {...DEFAULT_PROPS} {...props} width={601} />);
+    if (overlay) expect(onHide).toHaveBeenCalledTimes(1);
+    else expect(backButton()).not.toBeInTheDocument();
+  });
+
   it("takes the focus, so that no key reaches a hidden terminal", async () => {
     renderPanel(full);
     const terminal = document.createElement("textarea");
@@ -2082,14 +2098,18 @@ describe("WorkspacePanel review over the whole window", () => {
 describe("WorkspacePanel push from the Diff tab", () => {
   let sync: { hasUpstream: boolean; ahead: number; behind: number };
   let pushError: Error | null;
+  let branch: string;
   const pushCalls = () => mockInvoke.mock.calls.filter(([cmd]) => /push/.test(cmd as string));
 
   beforeEach(() => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     sync = { hasUpstream: true, ahead: 0, behind: 0 };
     pushError = null;
+    branch = "main";
+    gitChangedListener.current = null;
     mockInvoke.mockImplementation((cmd: string) => {
       if (/read_(remote_)?git_sync_status/.test(cmd)) return Promise.resolve({ ...sync });
+      if (/list_(remote_)?git_branches/.test(cmd)) return Promise.resolve([{ name: branch, isRemote: false, isCurrent: true }]);
       if (/push/.test(cmd)) {
         if (pushError) return Promise.reject(pushError);
         sync = { hasUpstream: true, ahead: 0, behind: 0 };
@@ -2119,6 +2139,21 @@ describe("WorkspacePanel push from the Diff tab", () => {
     fireEvent.click(screen.getByRole("button", { name: "Commit" }));
   }
 
+  const STAGED = [{ path: "src/a.rs", status: "M", hunks: [], staged: true }];
+  const syncReads = () => mockInvoke.mock.calls.filter(([cmd]) => /sync_status/.test(cmd as string)).length;
+  const openDiffTab = () => fireEvent.click(screen.getByRole("tab", { name: /^diff$/i }));
+
+  async function clickPush(name: string) {
+    const push = await screen.findByRole("button", { name });
+    await waitFor(() => expect(push).toBeEnabled(), { timeout: 3000 });
+    fireEvent.click(push);
+  }
+
+  async function changeGitOutside() {
+    act(() => gitChangedListener.current!({ payload: "/home/user/project" }));
+    await act(() => vi.advanceTimersByTimeAsync(500));
+  }
+
   it.each([
     [undefined, "push_git_branch", { folder: "/home/user/project" }],
     ["myserver", "push_remote_git_branch", { host: "myserver", folder: "/home/user/project" }],
@@ -2144,9 +2179,156 @@ describe("WorkspacePanel push from the Diff tab", () => {
     sync = { hasUpstream: true, ahead: 2, behind: 0 };
     renderPanel();
     fireEvent.click(screen.getByRole("tab", { name: /^diff$/i }));
-    fireEvent.click(await screen.findByRole("button", { name: "Push 2 commits" }));
-    await waitFor(() => expect(mockToastError).toHaveBeenCalledWith("rejected"));
+    await clickPush("Push 2 commits");
+    await waitFor(() => expect(mockToastError).toHaveBeenCalledWith("rejected", { description: "Billing" }));
     await waitFor(() => expect(screen.getByRole("button", { name: "Push 2 commits" })).toBeEnabled());
+  });
+
+  it("names the workspace that was pushed", async () => {
+    await commit();
+    await clickPush("Push 1 commit");
+    await waitFor(() => expect(mockToastSuccess).toHaveBeenCalledWith("Pushed", { description: "Billing" }));
+  });
+
+  it("updates the offer after a git change made elsewhere, disabled at first when it takes Commit's place", async () => {
+    mockReadGitDiff.mockResolvedValue(STAGED);
+    renderPanel();
+    openDiffTab();
+    expect(await screen.findByRole("button", { name: "Commit" })).toBeInTheDocument();
+
+    mockReadGitDiff.mockResolvedValue([]);
+    sync = { ...sync, ahead: 1 };
+    await changeGitOutside();
+    const push = screen.getByRole("button", { name: "Push 1 commit" });
+    expect(push).toBeDisabled();
+    fireEvent.click(push);
+    expect(pushCalls()).toHaveLength(0);
+    await waitFor(() => expect(push).toBeEnabled(), { timeout: 3000 });
+  });
+
+  it("updates the offer on a manual refresh", async () => {
+    sync = { ...sync, ahead: 1 };
+    renderPanel();
+    openDiffTab();
+    expect(await screen.findByRole("button", { name: "Push 1 commit" })).toBeInTheDocument();
+    sync = { ...sync, ahead: 3 };
+    fireEvent.click(screen.getByRole("button", { name: "Refresh diff" }));
+    expect(await screen.findByRole("button", { name: "Push 3 commits" })).toBeInTheDocument();
+  });
+
+  it("offers nothing before the diff of this root is known, or when it cannot be read", async () => {
+    sync = { ...sync, ahead: 2 };
+    let fail = (_: Error) => {};
+    mockReadGitDiff.mockReturnValueOnce(new Promise((_, reject) => (fail = reject)));
+    renderPanel();
+    openDiffTab();
+    await act(async () => {});
+    expect(screen.queryByRole("button", { name: /^push/i })).not.toBeInTheDocument();
+    expect(screen.queryByText("Nothing staged to commit.")).not.toBeInTheDocument();
+
+    await act(async () => fail(new Error("no repo")));
+    expect(screen.queryByRole("button", { name: /^push/i })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Refresh diff" }));
+    expect(await screen.findByRole("button", { name: "Push 2 commits" })).toBeInTheDocument();
+  });
+
+  it("drops the offer and the message of a commit once another branch is checked out", async () => {
+    sync = { hasUpstream: false, ahead: 0, behind: 0 };
+    await commit();
+    expect(await screen.findByRole("button", { name: "Push" })).toBeInTheDocument();
+    expect(screen.getByText("Committed: Fix bug")).toBeInTheDocument();
+
+    branch = "feature";
+    await changeGitOutside();
+    expect(screen.queryByRole("button", { name: /^push/i })).not.toBeInTheDocument();
+
+    sync = { hasUpstream: true, ahead: 1, behind: 0 };
+    await changeGitOutside();
+    expect(screen.getByRole("button", { name: "Push 1 commit" })).toBeInTheDocument();
+    expect(screen.queryByText("Committed: Fix bug")).not.toBeInTheDocument();
+  });
+
+  it("disables an offer that is already there for a moment when the branch changes under it", async () => {
+    sync = { ...sync, ahead: 1 };
+    renderPanel();
+    openDiffTab();
+    const push = await screen.findByRole("button", { name: "Push 1 commit" });
+    await waitFor(() => expect(push).toBeEnabled(), { timeout: 3000 });
+    branch = "feature";
+    await changeGitOutside();
+    expect(screen.getByRole("button", { name: "Push 1 commit" })).toBeDisabled();
+  });
+
+  it("does not push another branch than the one the offer was for", async () => {
+    sync = { ...sync, ahead: 2 };
+    renderPanel({ remoteHost: "myserver" });
+    openDiffTab();
+    await screen.findByRole("button", { name: "Push 2 commits" });
+    branch = "feature";
+    await clickPush("Push 2 commits");
+    await waitFor(() => expect(mockToastError).toHaveBeenCalledWith("Nothing was pushed: the branch is now feature.", { description: "Billing" }));
+    expect(pushCalls()).toHaveLength(0);
+  });
+
+  it("reads the counts of a remote workspace again when a poll finds another diff, and only then", async () => {
+    mockReadRemoteGitDiff.mockResolvedValue(STAGED);
+    renderPanel({ remoteHost: "myserver" });
+    openDiffTab();
+    await screen.findByRole("button", { name: "Commit" });
+    const before = syncReads();
+    await act(() => vi.advanceTimersByTimeAsync(5000));
+    expect(syncReads()).toBe(before);
+
+    mockReadRemoteGitDiff.mockResolvedValue([]);
+    sync = { ...sync, ahead: 1 };
+    await act(() => vi.advanceTimersByTimeAsync(5000));
+    expect(syncReads()).toBe(before + 1);
+    expect(screen.getByRole("button", { name: "Push 1 commit" })).toBeInTheDocument();
+  });
+
+  it("reads the counts once when it opens on the Diff tab, and again when that tab is opened later", async () => {
+    useSettings.setState({ layout: { ...useSettings.getState().layout, panelActiveTabByWorkspace: { "ws-1": "diff" } } });
+    renderPanel();
+    await act(async () => {});
+    expect(syncReads()).toBe(1);
+    fireEvent.click(screen.getByRole("tab", { name: "Files" }));
+    openDiffTab();
+    await act(async () => {});
+    expect(syncReads()).toBe(2);
+  });
+
+  it("leaves the other root alone when a slow commit ends after a root switch", async () => {
+    mockReadGitDiff.mockResolvedValue(STAGED);
+    let finish = () => {};
+    mockCommitGitChanges.mockReturnValueOnce(new Promise<void>((resolve) => (finish = resolve)));
+    renderPanel({ folders: ["/home/user/other-root"] });
+    openDiffTab();
+    fireEvent.change(await screen.findByLabelText("Commit summary"), { target: { value: "Fix bug" } });
+    fireEvent.click(screen.getByRole("button", { name: "Commit" }));
+
+    fireEvent.click(screen.getByRole("button", { name: "other-root" }));
+    fireEvent.change(await screen.findByLabelText("Commit summary"), { target: { value: "Other work" } });
+    sync = { hasUpstream: false, ahead: 0, behind: 0 };
+    mockReadGitDiff.mockClear();
+    await act(async () => finish());
+
+    expect(screen.getByLabelText("Commit summary")).toHaveValue("Other work");
+    expect(screen.getByRole("button", { name: "Commit" })).toBeEnabled();
+    expect(screen.queryByText("Committed: Fix bug")).not.toBeInTheDocument();
+    expect(mockReadGitDiff).not.toHaveBeenCalled();
+  });
+
+  it("keeps the drafts of two workspaces on the same root apart", async () => {
+    mockReadGitDiff.mockResolvedValue(STAGED);
+    useSettings.setState({ layout: { ...useSettings.getState().layout, panelActiveTabByWorkspace: { "ws-1": "diff", "ws-2": "diff" } } });
+    const { rerender } = renderPanel();
+    fireEvent.change(await screen.findByLabelText("Commit summary"), { target: { value: "Fix bug" } });
+
+    rerender(<WorkspacePanel {...DEFAULT_PROPS} workspaceId="ws-2" />);
+    expect(await screen.findByLabelText("Commit summary")).toHaveValue("");
+    rerender(<WorkspacePanel {...DEFAULT_PROPS} />);
+    expect(await screen.findByLabelText("Commit summary")).toHaveValue("Fix bug");
   });
 });
 

@@ -1,7 +1,15 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { readCurrentGitBranch } from "@/lib/gitBranches";
 import { readGitSyncStatus, type GitSyncStatus } from "@/lib/gitSync";
 
-export type GitSyncState = { status: GitSyncStatus | null; error: unknown; reload: () => Promise<void> };
+export type GitSyncState = {
+  status: GitSyncStatus | null;
+  /** The branch that `status` is about. */
+  branch: string | null;
+  error: unknown;
+  /** Resolves to the branch that it read. */
+  reload: () => Promise<string | null>;
+};
 
 function isSameStatus(a: GitSyncStatus | null, b: GitSyncStatus | null): boolean {
   return a?.hasUpstream === b?.hasUpstream && a?.ahead === b?.ahead && a?.behind === b?.behind;
@@ -13,34 +21,39 @@ function isSameStatus(a: GitSyncStatus | null, b: GitSyncStatus | null): boolean
 // since-switched folder (or an older, slower one) can't overwrite newer counts.
 export function useGitSyncStatus(folder: string, remoteHost?: string): GitSyncState {
   const [status, setStatus] = useState<GitSyncStatus | null>(null);
+  const [branch, setBranch] = useState<string | null>(null);
   const [error, setError] = useState<unknown>(null);
   const key = `${folder}\u0000${remoteHost ?? ""}`;
   const keyRef = useRef(key);
   const requestIdRef = useRef(0);
 
-  const reload = useCallback(() => {
-    if (keyRef.current !== key) return Promise.resolve();
+  const reload = useCallback(async () => {
+    if (keyRef.current !== key) return null;
     const requestId = ++requestIdRef.current;
-    const isCurrent = () => requestIdRef.current === requestId && keyRef.current === key;
-    return readGitSyncStatus(folder, remoteHost)
-      .then((result) => {
-        if (!isCurrent()) return;
-        setStatus((prev) => (isSameStatus(prev, result) ? prev : result));
-        setError(null);
-      })
-      .catch((e) => {
-        if (!isCurrent()) return;
-        setStatus(null);
-        setError(e);
-      });
+    const branchRead = readCurrentGitBranch(folder, remoteHost).catch(() => null);
+    let nextStatus: GitSyncStatus | null = null;
+    let nextError: unknown = null;
+    try {
+      nextStatus = await readGitSyncStatus(folder, remoteHost);
+    } catch (e) {
+      nextError = e;
+    }
+    const nextBranch = await branchRead;
+    if (requestIdRef.current === requestId && keyRef.current === key) {
+      setStatus((prev) => (isSameStatus(prev, nextStatus) ? prev : nextStatus));
+      setBranch(nextBranch);
+      setError(nextError);
+    }
+    return nextBranch;
   }, [folder, remoteHost, key]);
 
   useEffect(() => {
     keyRef.current = key;
     setStatus(null);
+    setBranch(null);
     setError(null);
     void reload();
   }, [key, reload]);
 
-  return { status, error, reload };
+  return { status, branch, error, reload };
 }

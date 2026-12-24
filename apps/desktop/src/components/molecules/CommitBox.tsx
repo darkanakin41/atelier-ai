@@ -1,14 +1,12 @@
-import { useEffect, useId, useRef, useState, type FormEvent } from "react";
+import { useId, useRef, useState, type FormEvent } from "react";
 import { AlignLeft } from "lucide-react";
+import { PushButton } from "@/components/molecules/PushButton";
 import { TooltipIconButton } from "@/components/molecules/TooltipIconButton";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { commitDrafts, EMPTY_COMMIT_DRAFT, type CommitDraft } from "@/lib/commitDrafts";
-
-// Longer than the slowest double-click setting, so the second click of one on
-// Commit cannot land on the Push button that takes its place.
-export const PUSH_ARM_DELAY_MS = 1000;
+import { plural } from "@/lib/machineList";
 
 type Props = {
   /** Names the workspace and root the message is for. */
@@ -20,6 +18,10 @@ type Props = {
   onCommit: (summary: string, body?: string) => Promise<void>;
   /** Commits to push, `"unknown"` when they cannot be counted, 0 when there are none. */
   unpushed?: number | "unknown";
+  /** The branch that those commits are on. */
+  branch?: string | null;
+  /** The summary of the last commit made here, while it is still the news. */
+  committedSummary?: string | null;
   onPush?: () => Promise<void>;
 };
 
@@ -30,25 +32,16 @@ function partlyStagedWarning(paths: string[]): string | null {
 }
 
 function pushLabel(unpushed: number | "unknown"): string {
-  if (unpushed === "unknown") return "Push";
-  return `Push ${unpushed} commit${unpushed === 1 ? "" : "s"}`;
+  return unpushed === "unknown" ? "Push" : `Push ${plural(unpushed, "commit")}`;
 }
 
-export function CommitBox({ draftKey, disabled, partlyStaged = [], onCommit, unpushed = 0, onPush }: Props) {
+export function CommitBox({ draftKey, disabled, partlyStaged = [], onCommit, unpushed = 0, branch = null, committedSummary = null, onPush }: Props) {
   const [draft, setDraft] = useState(() => commitDrafts.get(draftKey) ?? EMPTY_COMMIT_DRAFT);
   const [bodyOpen, setBodyOpen] = useState(draft.body !== "");
   const [committing, setCommitting] = useState(false);
-  const [committedSummary, setCommittedSummary] = useState<string | null>(null);
   const [pushing, setPushing] = useState(false);
-  const [pushArmed, setPushArmed] = useState(true);
   const barRef = useRef<HTMLDivElement>(null);
   const reasonId = useId();
-
-  useEffect(() => {
-    if (pushArmed) return;
-    const timer = setTimeout(() => setPushArmed(true), PUSH_ARM_DELAY_MS);
-    return () => clearTimeout(timer);
-  }, [pushArmed]);
 
   const updateDraft = (next: CommitDraft) => {
     commitDrafts.set(draftKey, next);
@@ -69,8 +62,6 @@ export function CommitBox({ draftKey, disabled, partlyStaged = [], onCommit, unp
         commitDrafts.delete(draftKey);
         setDraft(EMPTY_COMMIT_DRAFT);
         setBodyOpen(false);
-        setCommittedSummary(summary);
-        setPushArmed(false);
         // The field and button that had the focus go away. On the bar, a second Enter does nothing.
         const focused = document.activeElement;
         if (focused === document.body || barRef.current?.contains(focused)) barRef.current?.focus();
@@ -80,7 +71,7 @@ export function CommitBox({ draftKey, disabled, partlyStaged = [], onCommit, unp
   };
 
   const handlePush = () => {
-    if (!onPush || pushing || !pushArmed) return;
+    if (!onPush) return;
     setPushing(true);
     void onPush().finally(() => setPushing(false));
   };
@@ -105,9 +96,7 @@ export function CommitBox({ draftKey, disabled, partlyStaged = [], onCommit, unp
         {offersPush ? pushStatus : partlyStagedWarning(partlyStaged)}
       </p>
       {offersPush ? (
-        <Button key="push" type="button" size="sm" disabled={pushing || !pushArmed} onClick={handlePush}>
-          {pushing ? "Pushing…" : pushLabel(unpushed)}
-        </Button>
+        <PushButton key={`push ${branch}`} label={pushLabel(unpushed)} pushing={pushing} onPush={handlePush} />
       ) : (
         <form key="commit" onSubmit={handleSubmit} className="flex min-w-0 basis-full flex-col gap-1.5">
           <div className="flex items-center gap-2">
