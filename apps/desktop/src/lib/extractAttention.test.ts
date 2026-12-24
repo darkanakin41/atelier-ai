@@ -96,7 +96,7 @@ describe("extractAttention", () => {
       tool: undefined,
       command: undefined,
       options: [],
-      summary: "Claude needs your input",
+      summary: "Claude needs you",
       detail: "waiting for permission",
     });
   });

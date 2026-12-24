@@ -66,7 +66,7 @@ describe("UsageStatTiles", () => {
 
   it("shows the working/blocked session breakdown", () => {
     render(<UsageStatTiles {...BASE} />);
-    expect(screen.getByText("2 working · 1 blocked")).toBeInTheDocument();
+    expect(screen.getByText("2 working · 1 needs you")).toBeInTheDocument();
   });
 
   it("marks every aggregate partial when a machine failed", () => {

@@ -24,6 +24,7 @@ import { ButtonWithReason } from "@/components/molecules/ButtonWithReason";
 import { CollapsibleSection } from "@/components/molecules/CollapsibleSection";
 import { ConsoleCard } from "@/components/atoms/ConsoleCard";
 import { ConsoleCardHeader } from "@/components/atoms/ConsoleCardHeader";
+import { blockedSessionLabel } from "@/lib/blockedSessionLabel";
 import { CONSOLE_ROW_DIVIDER } from "@/lib/consoleStyles";
 import { cn } from "@/lib/utils";
 import { WorkspaceSettingsButton } from "@/components/molecules/WorkspaceSettingsButton";
@@ -380,7 +381,7 @@ export function ProjectScreen({ projectId, onClose, onOpenWorkspace, onLaunchWor
       <div className="mt-6 flex w-full max-w-4xl flex-col gap-6">
         <p className="font-mono text-xs text-subtle-foreground">
           {workspaces.length} workspace{workspaces.length === 1 ? "" : "s"} · {runningCount} running ·{" "}
-          {blockedCount} blocked · {folderCount} folder{folderCount === 1 ? "" : "s"}
+          {blockedSessionLabel(blockedCount)} · {folderCount} folder{folderCount === 1 ? "" : "s"}
         </p>
         <section className="flex flex-col gap-2">
           <Eyebrow as="h2" tone="section">Folders</Eyebrow>

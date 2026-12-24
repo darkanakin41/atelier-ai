@@ -1,3 +1,4 @@
+import { NEEDS_YOU } from "@/lib/blockedSessionLabel";
 import type { Session, WorkspaceLayout } from "@/lib/workspaceTypes";
 import { collectLeaves } from "@/lib/paneTree";
 
@@ -89,7 +90,7 @@ export function shouldNotify(
 // same word at the end of an event's message, so the center can strip it and
 // render the word itself rather than repeating it inside the row text.
 export function notificationStatusWord(type: string): string {
-  if (type === "blocked") return "Needs you";
+  if (type === "blocked") return NEEDS_YOU;
   if (type === "done") return "Finished";
   if (type === "exited") return "Exited";
   return "Update";

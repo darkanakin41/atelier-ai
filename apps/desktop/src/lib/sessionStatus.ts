@@ -1,3 +1,5 @@
+import { NEEDS_YOU } from "@/lib/blockedSessionLabel";
+
 export type SessionStatus = "blocked" | "working" | "done" | "idle" | "exited";
 
 // A background source a session is currently attentive to, independent of
@@ -61,7 +63,7 @@ export function statusDescription(status: SessionStatus, exitCode?: number): str
     case "working":
       return "Working";
     case "blocked":
-      return "Needs your input";
+      return NEEDS_YOU;
     case "done":
       return "Done — focus the pane to acknowledge (it then turns idle)";
     case "idle":
@@ -83,7 +85,7 @@ export function closeConfirmCopy(status: SessionStatus): { title: string; descri
     case "working":
       return { title: "Close running session?", description: "The agent is still working. Closing will terminate it." };
     case "blocked":
-      return { title: "Close running session?", description: "The agent is waiting on you. Closing will terminate it." };
+      return { title: "Close running session?", description: "The agent needs you. Closing will terminate it." };
     case "done":
       return {
         title: "Close finished session?",

@@ -17,12 +17,12 @@ async function openBlockedPane(page: Page, size: { width: number; height: number
   await launchWorkspaceWithSession(page);
   await page.waitForFunction(() => window.__mockPty.started);
   await showPrompt(page, COMMAND);
-  await expect(page.getByRole("region", { name: "Permission required" })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Needs you" })).toBeVisible();
 }
 
 test("the queue shows the whole command and answers with the agent's own options", async ({ page }) => {
   await openBlockedPane(page, { width: 1400, height: 900 });
-  await expect(page.getByRole("region", { name: "Permission required" })).toContainText("./migrate --env=prod");
+  await expect(page.getByRole("region", { name: "Needs you" })).toContainText("./migrate --env=prod");
   await page.keyboard.press("Control+Shift+A");
 
   const detail = page.getByRole("region", { name: "Selected session" });
@@ -62,7 +62,7 @@ test("a narrow window opens the detail before it can approve", async ({ page }) 
 test("a prompt taller than the pane offers no answer", async ({ page }) => {
   await openBlockedPane(page, { width: 1400, height: 900 });
   await showPrompt(page, Array.from({ length: 80 }, (_, i) => `echo ${i}`));
-  const card = page.getByRole("region", { name: "Permission required" });
+  const card = page.getByRole("region", { name: "Needs you" });
   await expect(card).toContainText("did not read all of this prompt");
   await expect(card.getByRole("group", { name: "Permission choices" })).not.toBeVisible();
 });

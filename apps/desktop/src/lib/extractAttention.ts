@@ -256,7 +256,7 @@ function buildSummary(tool: string | undefined, path: string | undefined): strin
     case "MultiEdit":
       return "Claude wants to edit multiple files";
     default:
-      return "Claude needs your input";
+      return "Claude needs you";
   }
 }
 

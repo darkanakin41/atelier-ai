@@ -158,7 +158,7 @@ describe("SessionPane permission card", () => {
 
   it("renders the card with tool, summary, and command when blocked", () => {
     render(<SessionPane {...baseProps} session={makeSession({ status: "blocked", attention })} />);
-    const card = screen.getByRole("region", { name: "Permission required" });
+    const card = screen.getByRole("region", { name: "Needs you" });
     expect(card).toHaveTextContent("Bash");
     expect(card).toHaveTextContent("Claude wants to run a Bash command");
     expect(card).toHaveTextContent("ls -la");
@@ -168,12 +168,12 @@ describe("SessionPane permission card", () => {
 
   it("does not render the card when the session is not blocked", () => {
     render(<SessionPane {...baseProps} session={makeSession({ status: "working", attention })} />);
-    expect(screen.queryByRole("region", { name: "Permission required" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Needs you" })).not.toBeInTheDocument();
   });
 
   it("does not render the card when blocked without captured attention", () => {
     render(<SessionPane {...baseProps} session={makeSession({ status: "blocked" })} />);
-    expect(screen.queryByRole("region", { name: "Permission required" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Needs you" })).not.toBeInTheDocument();
   });
 
   it("copies the command to the clipboard", async () => {
@@ -194,7 +194,7 @@ describe("SessionPane permission card", () => {
     );
     const show = (overrides: Partial<Session>) =>
       rerender(<SessionPane {...baseProps} session={makeSession(overrides)} />);
-    const card = () => screen.queryByRole("region", { name: "Permission required" });
+    const card = () => screen.queryByRole("region", { name: "Needs you" });
     fireEvent.click(screen.getByRole("button", { name: "Dismiss permission details" }));
     expect(card()).not.toBeInTheDocument();
 
@@ -215,8 +215,8 @@ describe("SessionPane permission card", () => {
     );
     fireEvent.click(screen.getByRole("button", { name: "Dismiss permission details" }));
     expect(container.querySelector('[data-status-ring="blocked"]')).toBeInTheDocument();
-    expect(screen.getByRole("group", { name: /, blocked$/ })).toBeInTheDocument();
-    expect(screen.getByRole("img", { name: "blocked" })).toBeInTheDocument();
+    expect(screen.getByRole("group", { name: /, Needs you$/ })).toBeInTheDocument();
+    expect(screen.getByRole("img", { name: "Needs you" })).toBeInTheDocument();
   });
 
   it("never shrinks the card while the agent is blocked, and starts again after", () => {
@@ -228,7 +228,7 @@ describe("SessionPane permission card", () => {
       );
       const show = (overrides: Partial<Session>) =>
         rerender(<SessionPane {...baseProps} session={makeSession(overrides)} />);
-      const card = () => screen.getByRole("region", { name: "Permission required" });
+      const card = () => screen.getByRole("region", { name: "Needs you" });
       expect(card().style.minHeight).toBe("120px");
 
       contentHeight = 60;
@@ -249,7 +249,7 @@ describe("SessionPane permission card", () => {
         {...baseProps}
         session={makeSession({
           status: "blocked",
-          attention: { ...attention, tool: undefined, command: undefined, summary: "Claude needs your input" },
+          attention: { ...attention, tool: undefined, command: undefined, summary: "Claude needs you" },
         })}
       />,
     );
@@ -369,7 +369,7 @@ describe("SessionPane permission card", () => {
 
   it("hides the prompt of a pane that has not read its screen again", () => {
     render(<SessionPane {...baseProps} session={makeSession({ status: "blocked", attention: { ...attention, stale: true } })} />);
-    expect(screen.queryByRole("region", { name: "Permission required" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Needs you" })).not.toBeInTheDocument();
   });
 
   it("picks an option with Alt+1…3 in the active pane only", async () => {
@@ -815,8 +815,9 @@ describe("SessionPane status badge", () => {
     "shows the %s dot without a duplicate status word in the header",
     (status) => {
       render(<SessionPane {...baseProps} session={makeSession({ status })} />);
-      expect(screen.getByRole("img", { name: status })).toBeInTheDocument();
-      expect(screen.queryByText(status)).not.toBeInTheDocument();
+      const name = status === "blocked" ? "Needs you" : status;
+      expect(screen.getByRole("img", { name })).toBeInTheDocument();
+      expect(screen.queryByText(name)).not.toBeInTheDocument();
     },
   );
 

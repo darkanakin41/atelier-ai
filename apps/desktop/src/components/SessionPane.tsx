@@ -5,6 +5,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, memo } from "
 import { save } from "@tauri-apps/plugin-dialog";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
+import { NEEDS_YOU } from "@/lib/blockedSessionLabel";
 import { ATTENTION_BUTTON_CLASSES } from "@/lib/attentionButtonClasses";
 import { copyText } from "@/lib/terminalClipboard";
 import { answerPrompt } from "@/lib/terminalBufferRegistry";
@@ -359,7 +360,7 @@ export const SessionPane = memo(function SessionPane({
       data-status-ring={statusRing ? session.status : undefined}
       data-attach-hover-target={isAttachHoverTarget ? "true" : undefined}
       role="group"
-      aria-label={`Pane ${label}, ${session.status}`}
+      aria-label={`Pane ${label}, ${session.status === "blocked" ? NEEDS_YOU : session.status}`}
       onClick={onFocus}
       onDragOver={handleFileDragOver}
       onDragEnter={handleFileDragEnter}
@@ -688,7 +689,7 @@ export const SessionPane = memo(function SessionPane({
           <div
             ref={cardRef}
             role="region"
-            aria-label="Permission required"
+            aria-label={NEEDS_YOU}
             className="mx-1 mt-1 flex shrink-0 flex-col gap-1.5 rounded-md border border-signal-amber/40 bg-signal-amber/10 px-2 py-1.5"
           >
             <div className="flex items-center gap-1.5">

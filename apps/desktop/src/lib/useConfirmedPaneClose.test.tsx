@@ -49,7 +49,7 @@ describe("useConfirmedPaneClose", () => {
 
   it.each([
     ["working", "Close running session?", "The agent is still working. Closing will terminate it."],
-    ["blocked", "Close running session?", "The agent is waiting on you. Closing will terminate it."],
+    ["blocked", "Close running session?", "The agent needs you. Closing will terminate it."],
     ["done", "Close finished session?", "The agent has finished, but its output may still be useful. Closing the pane discards it."],
   ] as [SessionStatus, string, string][])("uses status-aware copy for %s", async (status, title, description) => {
     render(<Fixture status={status} onConfirmedClose={vi.fn()} />);

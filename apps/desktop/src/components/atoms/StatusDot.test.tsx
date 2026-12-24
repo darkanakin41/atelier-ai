@@ -55,20 +55,20 @@ describe("StatusDot", () => {
     expect(el.style.backgroundColor).toBe("");
   });
 
-  it("has aria-label 'blocked' for blocked status", () => {
+  it("reads as 'Needs you' for blocked status", () => {
     render(<StatusDot status="blocked" />);
-    expect(screen.getByRole("img", { name: "blocked" })).toBeInTheDocument();
+    expect(screen.getByRole("img", { name: "Needs you" })).toBeInTheDocument();
   });
 
   it("does not pulse for blocked status — a steady halo distinguishes it from working", () => {
     render(<StatusDot status="blocked" />);
-    const el = screen.getByRole("img", { name: "blocked" });
+    const el = screen.getByRole("img", { name: "Needs you" });
     expect(el.className).not.toContain("pulse-running");
   });
 
   it("uses signal amber for blocked status", () => {
     render(<StatusDot status="blocked" />);
-    const el = screen.getByRole("img", { name: "blocked" }) as HTMLElement;
+    const el = screen.getByRole("img", { name: "Needs you" }) as HTMLElement;
     expect(el.style.backgroundColor).toContain("signal-amber");
     expect(el.style.boxShadow).not.toContain("primary");
   });
@@ -122,10 +122,12 @@ describe("StatusDot", () => {
     const working = screen.getByRole("img", { name: "working" }) as HTMLElement;
 
     render(<StatusDot status="blocked" />);
-    const blocked = screen.getByRole("img", { name: "blocked" }) as HTMLElement;
+    const blocked = screen.getByRole("img", { name: "Needs you" }) as HTMLElement;
 
     expect(blocked.style.boxShadow).toContain("0 0 0 2px");
     expect(working.style.boxShadow).not.toContain("0 0 0 2px");
+    expect(blocked).toHaveClass("rotate-45");
+    expect(working).toHaveClass("rounded-full");
   });
 
   it("defaults to the sm size", () => {
