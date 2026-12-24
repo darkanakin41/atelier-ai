@@ -1333,6 +1333,7 @@ function App() {
                         ws={ws}
                         layout={layout}
                         isActiveWs={wsId === activeId}
+                        covered={panesCovered || !isWorkspaceView}
                         fullscreenSessionId={fullscreenSessionId}
                         setFullscreenSessionId={setFullscreenSessionId}
                         sensors={sensors}

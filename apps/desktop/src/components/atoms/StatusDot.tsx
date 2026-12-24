@@ -1,6 +1,5 @@
 import { cn } from "@/lib/utils";
-import { NEEDS_YOU } from "@/lib/blockedSessionLabel";
-import { statusAccentColor, type SessionStatus } from "@/lib/sessionStatus";
+import { statusAccentColor, statusSpokenWord, type SessionStatus } from "@/lib/sessionStatus";
 
 export type StatusDotSize = "sm" | "md";
 
@@ -66,7 +65,7 @@ export function StatusDot(props: Props) {
   return (
     <span
       role="img"
-      aria-label={label ?? (status === "blocked" ? NEEDS_YOU : status)}
+      aria-label={label ?? statusSpokenWord(status)}
       title={label}
       data-status={status}
       data-clean-exit={cleanExit ? "true" : undefined}

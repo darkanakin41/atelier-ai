@@ -350,6 +350,7 @@ const paneApi = vi.hoisted(() => ({
   onCwdChangeById: {} as Record<string, ((cwd: string) => void) | undefined>,
   onShellReadyById: {} as Record<string, (() => void) | undefined>,
   onSplitById: {} as Record<string, ((direction: string) => void) | undefined>,
+  coveredById: {} as Record<string, boolean>,
 }));
 vi.mock("@/components/SessionPane", () => ({
   SessionPane: (props: {
@@ -361,6 +362,7 @@ vi.mock("@/components/SessionPane", () => ({
     onCwdChange?: (cwd: string) => void;
     onShellReady?: () => void;
     onSplit?: (direction: string) => void;
+    covered: boolean;
     args: string[];
     command: string;
     cwd?: string;
@@ -375,6 +377,7 @@ vi.mock("@/components/SessionPane", () => ({
     paneApi.onCwdChangeById[props.session.sessionId] = props.onCwdChange;
     paneApi.onShellReadyById[props.session.sessionId] = props.onShellReady;
     paneApi.onSplitById[props.session.sessionId] = props.onSplit;
+    paneApi.coveredById[props.session.sessionId] = props.covered;
     return <div data-testid="session-pane" data-session-id={props.session.sessionId} />;
   },
 }));
@@ -806,6 +809,20 @@ describe("review over the whole window", () => {
     elementWidthApi.width = 1500;
     rerender(<App />);
     expect(workspacePanelApi.props!.fullWindowReview).toBe(false);
+  });
+
+  it("tells the panes when a review or a page covers them", () => {
+    renderReview(1440);
+    mockStore.layouts = { [WORKBENCH.id]: { activeSessionId: "s1", root: leafRoot("blocked") } };
+    act(() => workspacePanelApi.props!.onFullWindowReviewChange(null));
+    expect(paneApi.coveredById.s1).toBe(false);
+    act(() => workspacePanelApi.props!.onFullWindowReviewChange({ workspaceId: WORKBENCH.id, hidesPanel: false }));
+    expect(paneApi.coveredById.s1).toBe(true);
+    act(() => workspacePanelApi.props!.onFullWindowReviewChange(null));
+    fireEvent.click(within(screen.getByRole("banner")).getByRole("button", { name: "Home" }));
+    expect(paneApi.coveredById.s1).toBe(true);
+    act(() => { dashboardApi.props?.onClose(); });
+    expect(paneApi.coveredById.s1).toBe(false);
   });
 
   it("keeps the panes mounted at their width, out of reach, and reduces the sidebar to its rail", () => {

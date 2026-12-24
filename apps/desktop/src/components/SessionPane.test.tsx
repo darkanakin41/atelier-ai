@@ -114,6 +114,7 @@ const baseProps = {
   isFullscreen: false,
   hidden: false,
   visible: true,
+  covered: false,
   inActiveWorkspace: true,
 };
 
@@ -450,6 +451,23 @@ describe("SessionPane permission card", () => {
       vi.advanceTimersByTime(100);
       await act(async () => void pressInTerminal());
       expect(answer).toHaveBeenLastCalledWith("prompt-2", "2\r");
+    });
+
+    it.each([
+      ["a review or a page covers the panes", { covered: true }],
+      ["the pane is out of view", { visible: false }],
+    ])("waits 500 ms again after %s", async (_when, away) => {
+      const session = makeSession({ status: "blocked", attention });
+      const { rerender } = render(<SessionPane {...baseProps} {...away} isActive session={session} />);
+      vi.advanceTimersByTime(5000);
+      rerender(<SessionPane {...baseProps} isActive session={session} />);
+      vi.advanceTimersByTime(499);
+      pressInTerminal();
+      fireEvent.click(screen.getByRole("button", { name: /1\. Yes/ }));
+      expect(answer).not.toHaveBeenCalled();
+      vi.advanceTimersByTime(1);
+      await act(async () => void pressInTerminal());
+      expect(answer.mock.calls).toEqual([["prompt-1", "2\r"]]);
     });
 
     it("leaves a held key to the program until a prompt shows", () => {
@@ -1361,6 +1379,40 @@ describe("SessionPane narrow header", () => {
     headerWidth.current = 180;
     rerender(<SessionPane {...baseProps} session={makeSession({ name: "resized" })} />);
     expect(screen.getByRole("button", { name: "Drag to reorder pane" })).toHaveAttribute("tabIndex", "0");
+  });
+
+  describe("when it becomes narrow", () => {
+    const pane = (name: string) => (
+      <>
+        <input aria-label="Elsewhere" />
+        <SessionPane {...baseProps} session={makeSession({ name })} />
+      </>
+    );
+    function narrowWithFocusOn(...controls: (() => HTMLElement)[]) {
+      headerWidth.current = 600;
+      const { rerender } = render(pane("before"));
+      for (const control of controls) act(() => control().focus());
+      headerWidth.current = 180;
+      rerender(pane("after"));
+    }
+    const button = (name: string) => () => screen.getByRole("button", { name });
+    const elsewhere = () => screen.getByRole("textbox", { name: "Elsewhere" });
+
+    it.each(["Split right", "Split down", "Fullscreen"])("moves the focus from %s to More actions, without its tooltip", (name) => {
+      narrowWithFocusOn(button(name));
+      expect(button("More actions")()).toHaveFocus();
+      expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
+    });
+
+    it("leaves the focus where it is when no button takes it away", () => {
+      narrowWithFocusOn(button("Close session"));
+      expect(button("Close session")()).toHaveFocus();
+    });
+
+    it("does not take the focus back from elsewhere", () => {
+      narrowWithFocusOn(button("Split right"), elsewhere);
+      expect(elsewhere()).toHaveFocus();
+    });
   });
 
   it("gives the rename field the room of the buttons", () => {

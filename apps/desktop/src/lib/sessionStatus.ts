@@ -58,6 +58,10 @@ export function reduceStatus(
   }
 }
 
+export function statusSpokenWord(status: SessionStatus): string {
+  return status === "blocked" ? NEEDS_YOU : status;
+}
+
 export function statusDescription(status: SessionStatus, exitCode?: number): string {
   switch (status) {
     case "working":
@@ -115,7 +119,7 @@ export function statusAccentColor(status: SessionStatus): string {
 }
 
 // Shared by every "how many sessions need attention" consumer (WorkspaceRow's
-// per-workspace badge, the global header/status-bar chip, the sidebar rollup)
+// per-workspace badge, the global header pill, a sidebar group's count)
 // so they can't drift into disagreeing counts.
 export function countByStatus(sessions: { status: SessionStatus }[], status: SessionStatus): number {
   return sessions.filter((s) => s.status === status).length;
