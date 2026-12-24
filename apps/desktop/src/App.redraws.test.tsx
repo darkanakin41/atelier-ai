@@ -53,6 +53,7 @@ vi.mock("@/components/organisms/DiffPanel", async (importOriginal) => {
 
 import App from "./App";
 import { findLeaf } from "@/lib/paneTree";
+import { useAnnouncer } from "@/store/announcer";
 import { useProjects } from "@/store/projects";
 import { useWorkspaces, type Workspace } from "@/store/workspaces";
 import { useSettings } from "@/store/settings";
@@ -187,5 +188,58 @@ describe("App redraws on a status event", () => {
 
     expect(screen.queryByText(/All clear/)).toBeNull();
     expect(screen.getAllByText("Hidden pane").length).toBeGreaterThan(0);
+  });
+});
+
+describe("App announces a falling needs-you count", () => {
+  const { applySessionEvent, closeSession, muteSession } = useWorkspaces.getState();
+  const spoken = () => document.querySelector('[aria-live="polite"][aria-atomic="true"]')?.textContent;
+
+  async function renderBlocked(...blocked: [workspaceId: string, sessionId: string][]) {
+    await renderApp();
+    act(() => blocked.forEach(([ws, id]) => applySessionEvent(ws, id, "blocked")));
+    act(() => useAnnouncer.setState({ message: "" }));
+  }
+
+  it("says how many are left, then that none is", async () => {
+    await renderBlocked(["front", "sibling"], ["back", "hidden"]);
+    act(() => applySessionEvent("back", "hidden", "submitted"));
+    expect(spoken()).toBe("1 needs you");
+    act(() => useAnnouncer.setState({ message: "" }));
+    act(() => applySessionEvent("front", "sibling", "submitted"));
+    expect(spoken()).toBe("No sessions need you");
+  });
+
+  it("leaves a rising count to the notification that names the agent", async () => {
+    await renderBlocked();
+    act(() => applySessionEvent("back", "hidden", "blocked"));
+    expect(spoken()).toBe("");
+  });
+
+  it("keeps the exit that made the count fall", async () => {
+    await renderBlocked(["front", "focused"]);
+    act(() => applySessionEvent("front", "focused", "exited", 0));
+    expect(spoken()).toBe("Front: Focused — Exited · No sessions need you");
+  });
+
+  it("keeps the message of the close that made the count fall", async () => {
+    await renderBlocked(["front", "focused"]);
+    act(() => {
+      closeSession("front", "focused");
+      useAnnouncer.getState().announce("Session closed");
+    });
+    expect(spoken()).toBe("Session closed · No sessions need you");
+  });
+
+  it.each([
+    ["session", () => muteSession("back", "hidden", true)],
+    ["workspace", () => useWorkspaces.setState((s) => ({ workspaces: s.workspaces.map((w) => (w.id === "back" ? { ...w, muted: true } : w)) }))],
+  ])("stays silent for a muted %s, when it is muted and when it is answered", async (_what, mute) => {
+    await renderBlocked(["back", "hidden"]);
+    act(mute);
+    expect(spoken()).toBe("");
+    expect(within(screen.getByRole("banner")).getByRole("button", { name: "1 needs you" })).toBeInTheDocument();
+    act(() => applySessionEvent("back", "hidden", "submitted"));
+    expect(spoken()).toBe("");
   });
 });

@@ -245,6 +245,35 @@ describe("useNotificationWatcher", () => {
     );
   });
 
+  describe("an exit in the active workspace", () => {
+    const exit = (exitCode: number | undefined, activeId = "w1") => {
+      setSettings({ enabled: false });
+      renderHook(() => useNotificationWatcher());
+      const layouts = (session: Partial<Session>) => ({
+        w1: { root: makeLeaf({ sessionId: "s1", name: "agent", ...session } as unknown as Session), activeSessionId: "s1" },
+      });
+      fireTransition(
+        { activeId, layouts: layouts({ status: "exited", exitCode }), workspaces: [{ id: "w1", name: "Workspace 1" }] },
+        { layouts: layouts({ status: "working" }) },
+      );
+    };
+
+    it.each([1, undefined])("leaves a failed one (code %s) to the pane's own toast, so it is spoken once", (code) => {
+      exit(code);
+      expect(mockAnnounce).not.toHaveBeenCalled();
+    });
+
+    it("announces a clean one, which the pane does not toast", () => {
+      exit(0);
+      expect(mockAnnounce).toHaveBeenCalledWith("Workspace 1: agent — Exited");
+    });
+
+    it("announces a failed one in another workspace, whose pane does not toast", () => {
+      exit(1, "w2");
+      expect(mockAnnounce).toHaveBeenCalledWith("Workspace 1: agent — Exited");
+    });
+  });
+
   it("unsubscribes from the store on unmount", () => {
     const { unmount } = renderHook(() => useNotificationWatcher());
     expect(mockUnsub).not.toHaveBeenCalled();

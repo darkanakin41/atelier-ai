@@ -107,7 +107,9 @@ export function useNotificationWatcher() {
         );
         // Toasts have their own live region. Without one, a screen-reader user
         // still needs to hear it, also when shouldNotify silences everything.
-        if (!decision.toast) announcements.push(`${title}: ${body}`);
+        // The active workspace's pane toasts a failed exit itself (WorkspacePaneLayer).
+        const paneToasts = t.status === "exited" && t.workspaceId === state.activeId && session?.exitCode !== 0;
+        if (!decision.toast && !paneToasts) announcements.push(`${title}: ${body}`);
         if (!decision.toast && !decision.system && !decision.sound) continue;
         if (decision.toast) {
           const { workspaceId, sessionId } = t;

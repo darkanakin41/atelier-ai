@@ -1,4 +1,5 @@
 import { NEEDS_YOU } from "@/lib/blockedSessionLabel";
+import type { Workspace } from "@/store/workspaces";
 import type { Session, WorkspaceLayout } from "@/lib/workspaceTypes";
 import { collectLeaves } from "@/lib/paneTree";
 
@@ -52,6 +53,25 @@ export function diffTransitions(
     }
   });
   return out;
+}
+
+type Snapshot = { workspaces: Workspace[]; layouts: Record<string, WorkspaceLayout> };
+
+function blockedSessions({ workspaces, layouts }: Snapshot): { sessionId: string; muted: boolean }[] {
+  return workspaces.flatMap((ws) =>
+    collectLeaves(layouts[ws.id]?.root ?? null)
+      .filter(({ session }) => session.status === "blocked")
+      .map(({ session }) => ({ sessionId: session.sessionId, muted: !!(ws.muted || session.muted) })),
+  );
+}
+
+/** How many agents still need you, once one of them no longer does; undefined
+ * when none stopped. Muted ones are left out, since they stay silent. */
+export function needsYouCountAfterFall(prev: Snapshot, next: Snapshot): number | undefined {
+  const now = blockedSessions(next);
+  const still = new Set(now.map((s) => s.sessionId));
+  const fell = blockedSessions(prev).some((s) => !s.muted && !still.has(s.sessionId));
+  return fell ? now.filter((s) => !s.muted).length : undefined;
 }
 
 export function shouldNotify(

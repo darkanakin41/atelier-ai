@@ -904,38 +904,6 @@ describe("header — needs-you chip", () => {
     expect(screen.getAllByText("2 need you").length).toBeGreaterThan(0);
   });
 
-  it.each([
-    [2, 1, "1 needs you"],
-    [0, 1, ""],
-  ])("announces a count going from %i to %i as %j, since the watcher names a new blocked agent", (from, to, spoken) => {
-    act(() => useAnnouncer.setState({ message: "" }));
-    mockStore.workspaces = [WORKBENCH];
-    mockStore.activeId = WORKBENCH.id;
-    mockStore.layouts = { [WORKBENCH.id]: LAYOUT };
-    mockStore.blockedSessionCount = from;
-    const { rerender } = renderApp();
-
-    mockStore.blockedSessionCount = to;
-    act(() => { rerender(<App />); });
-
-    const region = document.querySelector('[aria-live="polite"][aria-atomic="true"]');
-    expect(region?.textContent).toBe(spoken);
-  });
-
-  it("announces the all-clear when blockedSessionCount drops back to 0", () => {
-    mockStore.workspaces = [WORKBENCH];
-    mockStore.activeId = WORKBENCH.id;
-    mockStore.layouts = { [WORKBENCH.id]: LAYOUT };
-    mockStore.blockedSessionCount = 1;
-    const { rerender } = renderApp();
-
-    mockStore.blockedSessionCount = 0;
-    act(() => { rerender(<App />); });
-
-    const region = document.querySelector('[aria-live="polite"][aria-atomic="true"]');
-    expect(region).toHaveTextContent("No sessions need you");
-  });
-
   it("opens the Attention Queue when clicked", () => {
     mockStore.workspaces = [WORKBENCH];
     mockStore.activeId = WORKBENCH.id;
