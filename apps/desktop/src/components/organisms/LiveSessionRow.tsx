@@ -38,6 +38,8 @@ export function LiveSessionRow({ session, columns, compact, muted, onOpen, onAns
     else if (key === "x" && status !== "blocked") onKill();
     else return;
     e.preventDefault();
+    // The queue that A opens listens on the window, and would take the same A as its own.
+    e.stopPropagation();
   }
 
   const name = (

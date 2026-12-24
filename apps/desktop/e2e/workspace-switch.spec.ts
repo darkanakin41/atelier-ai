@@ -76,6 +76,17 @@ test("a pane opened from a page, or shown again when the page closes, takes the 
   expect(await page.evaluate(() => window.__mockPty.writes.filter((data) => data === "\r" || data === "\x1b"))).toEqual([]);
 });
 
+test("the key that opens the queue from Home does nothing in the queue", async ({ page }) => {
+  await openFirstWorkspace(page);
+  await emitFirst(page, drawPrompt(["./migrate --env=prod"]));
+  await page.getByRole("button", { name: "Home", exact: true }).click();
+  await page.getByRole("main").getByRole("row").filter({ hasText: "Needs you" }).first().focus();
+  await page.keyboard.press("a");
+  await expect(page.getByRole("region", { name: "Selected session" }).locator("pre")).toHaveText("./migrate --env=prod");
+  await page.waitForTimeout(300);
+  await expect(page.getByRole("group", { name: "Confirm approval" })).toHaveCount(0);
+});
+
 test("only the workspace that was active longest ago stops receiving output", async ({ page }) => {
   await openFirstWorkspace(page);
   const detached = () => page.evaluate(() => window.__mockPty.detached.length);
