@@ -66,7 +66,7 @@ export function buildAttentionQueueItems(
         muted: session.muted,
         contextPercent: summary?.context?.pct,
         cost: summary ? fmtSessionCost(summary.cost) : undefined,
-        diff: git && git.files > 0 ? { files: git.files, added: git.added, removed: git.removed } : undefined,
+        diff: git && git.files > 0 ? { files: git.files, added: git.added, removed: git.removed, atLeast: git.atLeast } : undefined,
         files: git?.entries,
         transcript: extras.transcriptFor?.(session.sessionId),
       });

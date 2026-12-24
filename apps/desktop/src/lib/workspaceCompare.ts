@@ -1,10 +1,8 @@
-import { computeDiffStat, type FileDiff, type GitDiff } from "@/lib/gitDiff";
+import { computeDiffStat, sumDiffStats, type DiffStat, type FileDiff, type GitDiff } from "@/lib/gitDiff";
 
-export type CompareFile = {
+export type CompareFile = DiffStat & {
   path: string;
   status: string;
-  added: number;
-  removed: number;
   contentId: string | null;
 };
 
@@ -33,7 +31,7 @@ export type WorkspaceComparison = {
   rightOnly: ComparedFile[];
 };
 
-export type CompareTotals = { files: number; added: number; removed: number };
+export type CompareTotals = DiffStat & { files: number };
 
 export type CompareSummary = {
   left: CompareTotals;
@@ -45,8 +43,7 @@ export type CompareSummary = {
 };
 
 export function summarizeDiffFile(file: FileDiff): CompareFile {
-  const { added, removed } = computeDiffStat(file);
-  return { path: file.path, status: file.status, added, removed, contentId: file.contentId ?? null };
+  return { path: file.path, status: file.status, ...computeDiffStat(file), contentId: file.contentId ?? null };
 }
 
 function indexByPath(files: CompareFile[]): Map<string, CompareFile> {
@@ -96,18 +93,8 @@ export function hasStatsDelta(file: ComparedFile): boolean {
 }
 
 function totalsFor(entries: ComparedFile[], side: "left" | "right"): CompareTotals {
-  return entries.reduce<CompareTotals>(
-    (acc, entry) => {
-      const file = entry[side];
-      if (!file) return acc;
-      return {
-        files: acc.files + 1,
-        added: acc.added + file.added,
-        removed: acc.removed + file.removed,
-      };
-    },
-    { files: 0, added: 0, removed: 0 },
-  );
+  const files = entries.flatMap((entry) => entry[side] ?? []);
+  return { files: files.length, ...sumDiffStats(files) };
 }
 
 export function compareSummary(comparison: WorkspaceComparison): CompareSummary {

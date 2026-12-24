@@ -55,4 +55,12 @@ describe("useWorkspaceGitSummary", () => {
     useWorkspaceGitSummary.getState().setSummary("ws1", [file("a", 2, 1)]);
     expect(useWorkspaceGitSummary.getState().byWorkspace).toBe(before);
   });
+
+  it("replaces the summary when only the count of a large file becomes exact", () => {
+    const large = { ...file("a", 2, 0), truncatedFrom: 2, truncatedFromAtLeast: true };
+    useWorkspaceGitSummary.getState().setSummary("ws1", [large]);
+    expect(useWorkspaceGitSummary.getState().byWorkspace.ws1.atLeast).toBe(true);
+    useWorkspaceGitSummary.getState().setSummary("ws1", [{ ...large, truncatedFromAtLeast: false }]);
+    expect(useWorkspaceGitSummary.getState().byWorkspace.ws1.atLeast).toBeUndefined();
+  });
 });

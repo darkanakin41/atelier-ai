@@ -21,7 +21,9 @@ export type FileDiff = {
   contentId?: string | null;
   /** Line count of the whole file, set when `hunks` holds only its first part. */
   truncatedFrom?: number | null;
-  /** Changes with any other field. Missing from a commit's diff. */
+  /** Set when the file is too large to count, so `truncatedFrom` is only the lines shown. */
+  truncatedFromAtLeast?: boolean;
+  /** Changes with any other field. Empty in a commit's diff. */
   version?: string;
 };
 
@@ -59,10 +61,13 @@ export function stageActionOf(file: FileDiff, scope: DiffScope): StageAction {
   return file.staged ? "unstage" : "stage";
 }
 
-export type DiffStat = { added: number; removed: number };
+/** `atLeast` is set when `added` leaves out lines that were not counted. */
+export type DiffStat = { added: number; removed: number; atLeast?: true };
 
 export function computeDiffStat(file: FileDiff): DiffStat {
-  if (file.truncatedFrom != null) return { added: file.truncatedFrom, removed: 0 };
+  if (file.truncatedFrom != null) {
+    return { added: file.truncatedFrom, removed: 0, ...(file.truncatedFromAtLeast && { atLeast: true }) };
+  }
   let added = 0;
   let removed = 0;
   for (const hunk of file.hunks) {
@@ -72,6 +77,18 @@ export function computeDiffStat(file: FileDiff): DiffStat {
     }
   }
   return { added, removed };
+}
+
+export function sumDiffStats(stats: DiffStat[]): DiffStat {
+  return {
+    added: stats.reduce((n, stat) => n + stat.added, 0),
+    removed: stats.reduce((n, stat) => n + stat.removed, 0),
+    ...(stats.some((stat) => stat.atLeast) && { atLeast: true }),
+  };
+}
+
+export function formatAdded({ added, atLeast }: Pick<DiffStat, "added" | "atLeast">): string {
+  return atLeast ? `+${added} or more` : `+${added}`;
 }
 
 /** `next` with the objects of `previous` for each file that did not change, or `previous` itself when nothing did. */

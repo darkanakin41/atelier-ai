@@ -698,6 +698,17 @@ describe("DiffPanel", () => {
       expect(screen.queryByText(/^Only the first/)).not.toBeInTheDocument();
     });
 
+    it("never shows the lines of a file too large to count as its total", () => {
+      const cut: FileDiff = { ...files[1], path: "big.txt", status: "?", truncatedFrom: 4000, truncatedFromAtLeast: true };
+      renderPanel({ files: [cut, files[1]] });
+      expect(screen.getByText("+4000 or more")).toBeInTheDocument();
+      expect(screen.getByTestId("diff-total-stat")).toHaveTextContent("+4001 or more");
+      fireEvent.click(screen.getByRole("button", { name: "Copy review brief" }));
+      expect(mockCopyText).toHaveBeenCalledWith(expect.stringMatching(/2 files, \+4001 or more -0[^]*big\.txt \+4000 or more -0/));
+      reportContentWidth(400);
+      expect(screen.getByRole("option", { name: "big.txt (+4000 or more −0)" })).toBeInTheDocument();
+    });
+
     it("offers no reviewed mark for a file without text hunks, and ignores a saved one", () => {
       const image: FileDiff = { path: "logo.png", status: "M", staged: false, hunks: [] };
       useDiffReviews.setState({
