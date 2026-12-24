@@ -261,8 +261,18 @@ vi.mock("@/components/organisms/ProjectScreen", () => ({
     return <div data-testid="project-screen" data-project-id={props?.projectId} />;
   },
 }));
+const workspacePanelApi = vi.hoisted(() => ({
+  props: undefined as undefined | {
+    fullWindowReview: boolean;
+    onFullWindowReviewChange: (review: { workspaceId: string; hidesPanel: boolean } | null) => void;
+    onHide: () => void;
+  },
+}));
 vi.mock("@/components/WorkspacePanel", () => ({
-  WorkspacePanel: () => <div data-testid="workspace-panel" />,
+  WorkspacePanel: (props: typeof workspacePanelApi.props) => {
+    workspacePanelApi.props = props;
+    return <div data-testid="workspace-panel" />;
+  },
 }));
 vi.mock("@/components/atoms/ResizeHandle", () => ({ ResizeHandle: () => <div /> }));
 // null = unmeasured, which App treats as a wide window; tests set a number to
@@ -774,6 +784,68 @@ describe("responsive narrow-window layout", () => {
 
     resizeTo(600, rerender);
     expect(screen.queryByTestId("panel-overlay")).not.toBeInTheDocument();
+  });
+});
+
+describe("review over the whole window", () => {
+  const renderReview = (width: number, hidesPanel = false) => {
+    elementWidthApi.width = width;
+    useSettings.setState({ layout: { ...useSettings.getState().layout, panelCollapsedByWorkspace: { [WORKBENCH.id]: false } } });
+    mockStore.workspaces = [WORKBENCH];
+    mockStore.activeId = WORKBENCH.id;
+    mockStore.layouts = { [WORKBENCH.id]: LAYOUT };
+    const view = renderApp();
+    act(() => workspacePanelApi.props!.onFullWindowReviewChange({ workspaceId: WORKBENCH.id, hidesPanel }));
+    return view;
+  };
+  const paneArea = () => screen.getByTestId("pane-tree-container").closest("section")!;
+
+  it("is asked for below 1500px only", () => {
+    const { rerender } = renderReview(1499);
+    expect(workspacePanelApi.props!.fullWindowReview).toBe(true);
+    elementWidthApi.width = 1500;
+    rerender(<App />);
+    expect(workspacePanelApi.props!.fullWindowReview).toBe(false);
+  });
+
+  it("keeps the panes mounted at their width, out of reach, and reduces the sidebar to its rail", () => {
+    renderReview(1440);
+    expect(paneArea()).toHaveAttribute("inert");
+    expect(paneArea().style.width).toBe(`${1440 - 320 - 12 - 320 - 12}px`);
+    expect(sidebarApi.props).toMatchObject({ collapsed: true, width: 48 });
+    expect(useSettings.getState().layout.sidebarCollapsed).toBe(false);
+
+    act(() => workspacePanelApi.props!.onFullWindowReviewChange(null));
+    expect(paneArea()).not.toHaveAttribute("inert");
+    expect(paneArea().style.width).toBe("");
+    expect(sidebarApi.props).toMatchObject({ collapsed: false, width: 320 });
+  });
+
+  it("ends resize mode, whose keys would move panes that nobody sees", () => {
+    const { rerender } = renderReview(1440);
+    act(() => workspacePanelApi.props!.onFullWindowReviewChange(null));
+    fireEvent.keyDown(window, { key: "R", ctrlKey: true, shiftKey: true });
+    expect(screen.getByText(/RESIZE MODE/i)).toBeInTheDocument();
+    act(() => workspacePanelApi.props!.onFullWindowReviewChange({ workspaceId: WORKBENCH.id, hidesPanel: false }));
+    rerender(<App />);
+    expect(screen.queryByText(/RESIZE MODE/i)).not.toBeInTheDocument();
+  });
+
+  it("does not take the panel's room from the panes when the panel goes with the review", () => {
+    renderReview(1440, true);
+    expect(paneArea().style.width).toBe(`${1440 - 320 - 12}px`);
+    act(() => workspacePanelApi.props!.onHide());
+    expect(screen.queryByTestId("workspace-panel")).not.toBeInTheDocument();
+    expect(paneArea()).not.toHaveAttribute("inert");
+  });
+
+  it("hides on Ctrl+Shift+D in a window where the panel has no room of its own", () => {
+    renderReview(1440);
+    elementWidthApi.width = 700;
+    fireEvent.keyDown(window, { key: "D", ctrlKey: true, shiftKey: true });
+    fireEvent.keyDown(window, { key: "D", ctrlKey: true, shiftKey: true });
+    expect(screen.queryByTestId("workspace-panel")).not.toBeInTheDocument();
+    expect(paneArea()).not.toHaveAttribute("inert");
   });
 });
 

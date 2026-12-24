@@ -4,6 +4,8 @@ import { renderWithTooltip as render } from "@/test/renderWithProviders";
 import { useSettings } from "@/store/settings";
 import { useWorkspaceGitSummary } from "@/store/workspaceGitSummary";
 import React from "react";
+import { commitDrafts } from "@/lib/commitDrafts";
+import { revealWorkspacePanelTab, takeReviewRequest } from "@/lib/workspacePanelTab";
 import type { WorkspaceLayout } from "@/lib/workspaceTypes";
 
 // DiffPanel's file/hunk lists are virtualized (@tanstack/react-virtual), which
@@ -214,6 +216,7 @@ beforeEach(() => {
     m.mockReset();
     m.mockResolvedValue(undefined);
   }
+  commitDrafts.clear();
   mockToastError.mockClear();
   mockOpenPreviewPane.mockClear();
   mockPreviewUrls.current = {};
@@ -406,7 +409,7 @@ describe("WorkspacePanel send review notes", () => {
     mockReadGitDiff.mockResolvedValue([{ path: "src/a.rs", status: "M", hunks: [] }]);
     renderPanel();
     fireEvent.click(screen.getByRole("tab", { name: /^diff$/i }));
-    await screen.findByText("src/a.rs");
+    await screen.findAllByTitle("src/a.rs");
   }
 
   it("writes to the agent session, not the shell that was focused last", async () => {
@@ -466,7 +469,7 @@ describe("WorkspacePanel diff <-> file jump (issue 280)", () => {
       await Promise.resolve();
     });
 
-    fireEvent.click(screen.getByText("src/a.rs"), { ctrlKey: true });
+    fireEvent.click(screen.getAllByTitle("src/a.rs")[0], { ctrlKey: true });
 
     const file = { name: "a.rs", path: "/home/user/project/src/a.rs" };
     await waitFor(() => expect(mockOpenFile).toHaveBeenCalledWith("ws-1", file));
@@ -482,7 +485,7 @@ describe("WorkspacePanel diff <-> file jump (issue 280)", () => {
       await Promise.resolve();
     });
 
-    fireEvent.click(screen.getByText("README.md"), { ctrlKey: true });
+    fireEvent.click(screen.getAllByTitle("README.md")[0], { ctrlKey: true });
 
     const file = { name: "README.md", path: "/home/user/project/README.md" };
     await waitFor(() => expect(mockOpenFile).toHaveBeenCalledWith("ws-1", file));
@@ -507,7 +510,7 @@ describe("WorkspacePanel diff <-> file jump (issue 280)", () => {
       await act(async () => {
         await Promise.resolve();
       });
-      fireEvent.click(screen.getByText(label), { ctrlKey: true });
+      fireEvent.click(screen.getAllByTitle(label)[0], { ctrlKey: true });
     }
 
     it("ctrl-clicking a repo-root-relative diff row opens the file under the workspace folder", async () => {
@@ -721,7 +724,7 @@ describe("WorkspacePanel diff <-> file jump (issue 280)", () => {
       await Promise.resolve();
     });
 
-    const summaryInput = screen.getByPlaceholderText(/^summary$/i);
+    const summaryInput = screen.getByLabelText("Commit summary");
     expect(summaryInput).not.toBeDisabled();
     fireEvent.change(summaryInput, { target: { value: "Fix bug" } });
     fireEvent.click(screen.getByRole("button", { name: /^commit$/i }));
@@ -754,7 +757,7 @@ describe("WorkspacePanel diff <-> file jump (issue 280)", () => {
       await Promise.resolve();
     });
 
-    fireEvent.change(screen.getByPlaceholderText(/^summary$/i), { target: { value: "Fix bug" } });
+    fireEvent.change(screen.getByLabelText("Commit summary"), { target: { value: "Fix bug" } });
     fireEvent.click(screen.getByRole("button", { name: /^commit$/i }));
     await act(async () => {
       await Promise.resolve();
@@ -774,7 +777,7 @@ describe("WorkspacePanel diff <-> file jump (issue 280)", () => {
       await Promise.resolve();
     });
 
-    const summaryInput = screen.getByPlaceholderText(/^summary$/i) as HTMLInputElement;
+    const summaryInput = screen.getByLabelText("Commit summary") as HTMLInputElement;
     fireEvent.change(summaryInput, { target: { value: "Fix bug" } });
     fireEvent.click(screen.getByRole("button", { name: /^commit$/i }));
     await act(async () => {
@@ -793,7 +796,7 @@ describe("WorkspacePanel diff <-> file jump (issue 280)", () => {
     await act(async () => {
       await Promise.resolve();
     });
-    expect(screen.getByPlaceholderText(/^summary$/i)).not.toBeDisabled();
+    expect(screen.getByLabelText("Commit summary")).not.toBeDisabled();
 
     // The "unstaged" scope forces every row's `staged` flag to false — a naive
     // recompute from this fetch's result would wrongly disable the box even
@@ -804,7 +807,7 @@ describe("WorkspacePanel diff <-> file jump (issue 280)", () => {
       await Promise.resolve();
     });
 
-    expect(screen.getByPlaceholderText(/^summary$/i)).not.toBeDisabled();
+    expect(screen.getByLabelText("Commit summary")).not.toBeDisabled();
   });
 
   it("enables the commit box immediately after staging a file from the 'unstaged' scope", async () => {
@@ -826,7 +829,7 @@ describe("WorkspacePanel diff <-> file jump (issue 280)", () => {
       await Promise.resolve();
     });
 
-    expect(screen.getByPlaceholderText(/^summary$/i)).not.toBeDisabled();
+    expect(screen.getByLabelText("Commit summary")).not.toBeDisabled();
   });
 
   describe("working-tree actions", () => {
@@ -861,7 +864,7 @@ describe("WorkspacePanel diff <-> file jump (issue 280)", () => {
       await flush();
 
       expect(mockStageAllGitChanges).toHaveBeenCalledWith("/home/user/project", undefined);
-      expect(screen.getByPlaceholderText(/^summary$/i)).not.toBeDisabled();
+      expect(screen.getByLabelText("Commit summary")).not.toBeDisabled();
       expect(mockReadGitDiff).toHaveBeenCalledWith("/home/user/project", "unstaged");
       expect(mockInvoke).toHaveBeenCalledWith("read_git_status", { folder: "/home/user/project" });
     });
@@ -879,7 +882,7 @@ describe("WorkspacePanel diff <-> file jump (issue 280)", () => {
     it("unstages everything via Unstage all and disables the commit box", async () => {
       mockReadGitDiff.mockResolvedValueOnce([{ path: "src/a.rs", status: "M", hunks: [], staged: true }]);
       await openDiff();
-      expect(screen.getByPlaceholderText(/^summary$/i)).not.toBeDisabled();
+      expect(screen.getByLabelText("Commit summary")).not.toBeDisabled();
       mockReadGitDiff.mockClear();
       mockReadGitDiff.mockReturnValue(new Promise(() => {}));
 
@@ -929,7 +932,7 @@ describe("WorkspacePanel diff <-> file jump (issue 280)", () => {
       mockReadGitDiff.mockResolvedValue([{ path: "src/a.rs", status: "M", hunks: [], staged: false }]);
       fireEvent.click(screen.getByRole("button", { name: "Unstaged" }));
       await flush();
-      expect(screen.getByPlaceholderText(/^summary$/i)).not.toBeDisabled();
+      expect(screen.getByLabelText("Commit summary")).not.toBeDisabled();
       mockReadGitDiff.mockImplementation((_folder: string, scope: string) =>
         Promise.resolve(scope === "staged" ? [] : [{ path: "src/a.rs", status: "M", hunks: [], staged: false }]),
       );
@@ -955,11 +958,11 @@ describe("WorkspacePanel diff <-> file jump (issue 280)", () => {
       await confirmDiscard("src/a.rs");
       fireEvent.click(screen.getByRole("button", { name: "Stage src/a.rs" }));
       await flush();
-      expect(screen.getByPlaceholderText(/^summary$/i)).not.toBeDisabled();
+      expect(screen.getByLabelText("Commit summary")).not.toBeDisabled();
       settleStagedCheck([]);
       await flush();
 
-      expect(screen.getByPlaceholderText(/^summary$/i)).not.toBeDisabled();
+      expect(screen.getByLabelText("Commit summary")).not.toBeDisabled();
     });
 
     it("stages the rest of a partly staged file, then re-checks whether anything is still staged", async () => {
@@ -968,7 +971,7 @@ describe("WorkspacePanel diff <-> file jump (issue 280)", () => {
       mockReadGitDiff.mockResolvedValue([{ path: "gone.rs", status: "D", hunks: [], staged: false, partlyStaged: true }]);
       fireEvent.click(screen.getByRole("button", { name: "Unstaged" }));
       await flush();
-      expect(screen.getByPlaceholderText(/^summary$/i)).not.toBeDisabled();
+      expect(screen.getByLabelText("Commit summary")).not.toBeDisabled();
       mockReadGitDiff.mockResolvedValue([]);
 
       fireEvent.click(screen.getByRole("button", { name: "Stage the rest of gone.rs" }));
@@ -986,7 +989,7 @@ describe("WorkspacePanel diff <-> file jump (issue 280)", () => {
       mockReadGitDiff.mockResolvedValue([{ path: "gone.rs", status: "D", hunks: [], staged: false, partlyStaged: true }]);
       fireEvent.click(screen.getByRole("button", { name: "Unstaged" }));
       await flush();
-      expect(screen.getByPlaceholderText(/^summary$/i)).not.toBeDisabled();
+      expect(screen.getByLabelText("Commit summary")).not.toBeDisabled();
       mockReadGitDiff.mockResolvedValue([]);
 
       fireEvent.click(screen.getByRole("button", { name: "Stage all" }));
@@ -1305,6 +1308,16 @@ describe("WorkspacePanel diff tab", () => {
     await waitFor(() => expect(useSettings.getState().layout.panelWidth).toBe(430));
   });
 
+  it("does not make the panel smaller when little room is left", async () => {
+    Object.defineProperty(window, "innerWidth", { value: 1100, configurable: true });
+    useSettings.setState({ layout: { ...useSettings.getState().layout, panelWidth: 430 } });
+    renderPanel();
+    fireEvent.click(screen.getByRole("tab", { name: /^diff$/i }));
+    expect(screen.getByRole("button", { name: "Exit review" })).toBeInTheDocument();
+    await act(async () => {});
+    expect(useSettings.getState().layout.panelWidth).toBe(430);
+  });
+
   it("honours an explicit Exit review and does not re-widen on the next visit", async () => {
     Object.defineProperty(window, "innerWidth", { value: 1600, configurable: true });
     useSettings.setState({ layout: { ...useSettings.getState().layout, panelWidth: 430 } });
@@ -1340,7 +1353,7 @@ describe("WorkspacePanel diff tab", () => {
     });
 
     expect(mockReadGitDiff).toHaveBeenCalledWith("/home/user/project", "all");
-    expect(screen.getByText("a.txt")).toBeInTheDocument();
+    expect(screen.getAllByTitle("a.txt")[0]).toBeInTheDocument();
   });
 
   it("fetches via the remote diff reader for a remote workspace", async () => {
@@ -1355,7 +1368,7 @@ describe("WorkspacePanel diff tab", () => {
     });
 
     expect(mockReadRemoteGitDiff).toHaveBeenCalledWith("myserver", "/home/user/project", "all");
-    expect(screen.getByText("b.txt")).toBeInTheDocument();
+    expect(screen.getAllByTitle("b.txt")[0]).toBeInTheDocument();
   });
 
   it("does not fetch the diff before the diff tab is selected", () => {
@@ -1535,7 +1548,7 @@ describe("WorkspacePanel diff tab", () => {
     await act(async () => {
       await Promise.resolve();
     });
-    expect(screen.getByText("new.txt")).toBeInTheDocument();
+    expect(screen.getAllByTitle("new.txt")[0]).toBeInTheDocument();
     expect(screen.queryByText("stale.txt")).not.toBeInTheDocument();
   });
 
@@ -1567,7 +1580,7 @@ describe("WorkspacePanel diff tab", () => {
     await act(async () => {
       await Promise.resolve();
     });
-    expect(screen.getByText("staged.txt")).toBeInTheDocument();
+    expect(screen.getAllByTitle("staged.txt")[0]).toBeInTheDocument();
 
     // The stale "all" request finally resolves — it must not clobber the
     // "staged" result already on screen.
@@ -1577,7 +1590,7 @@ describe("WorkspacePanel diff tab", () => {
       await Promise.resolve();
     });
 
-    expect(screen.getByText("staged.txt")).toBeInTheDocument();
+    expect(screen.getAllByTitle("staged.txt")[0]).toBeInTheDocument();
     expect(screen.queryByText("unstaged.txt")).not.toBeInTheDocument();
   });
 });
@@ -1899,6 +1912,227 @@ describe("WorkspacePanel git-changed watch", () => {
       await Promise.resolve();
     });
     expect(refreshButton).not.toBeDisabled();
+  });
+});
+
+describe("WorkspacePanel review over the whole window", () => {
+  const onHide = vi.fn();
+  const onFullWindowReviewChange = vi.fn();
+  const full = { fullWindowReview: true, onHide, onFullWindowReviewChange };
+  const width = () => useSettings.getState().layout.panelWidth;
+  const setLayout = (patch: Partial<ReturnType<typeof useSettings.getState>["layout"]>) =>
+    useSettings.setState({ layout: { ...useSettings.getState().layout, ...patch } });
+  const backButton = () => screen.queryByRole("button", { name: "Back to panes" });
+  const openDiffTab = () => fireEvent.click(screen.getByRole("tab", { name: /^diff$/i }));
+  const pressEscape = (init: KeyboardEventInit = {}) =>
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape", ...init });
+
+  beforeEach(() => {
+    window.localStorage.clear();
+    onHide.mockClear();
+    onFullWindowReviewChange.mockClear();
+    mockReadGitDiff.mockResolvedValue([{ path: "src/a.rs", status: "M", hunks: [], staged: true }]);
+    mockLayouts.current = { "ws-1": { root: null, activeSessionId: "s1" } };
+    setLayout({ panelWidth: 430, panelCollapsedByWorkspace: {} });
+  });
+  afterEach(() => {
+    window.localStorage.clear();
+    takeReviewRequest("ws-1");
+  });
+
+  it("covers the panes without touching the panel's width, and goes back to the docked panel", async () => {
+    renderPanel(full);
+    openDiffTab();
+    const panel = screen.getByRole("complementary", { name: "Workspace tools" });
+    expect(panel).toHaveClass("absolute", "inset-0");
+    expect(onFullWindowReviewChange).toHaveBeenLastCalledWith({ workspaceId: "ws-1", hidesPanel: false });
+    expect(width()).toBe(430);
+
+    fireEvent.click(backButton()!);
+    expect(panel).not.toHaveClass("absolute");
+    expect(panel.style.width).toBe("600px");
+    expect(onFullWindowReviewChange).toHaveBeenLastCalledWith(null);
+    expect(width()).toBe(430);
+    expect(onHide).not.toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: "Review" })).toBeInTheDocument();
+  });
+
+  it("shows the tab names, whatever the width of the docked panel", () => {
+    renderPanel({ ...full, width: 300 });
+    expect(screen.queryByText("Browser")).not.toBeInTheDocument();
+    openDiffTab();
+    expect(screen.getByText("Browser")).toBeInTheDocument();
+  });
+
+  it("hides the panel again when the review had opened it", async () => {
+    revealWorkspacePanelTab("ws-1", "diff");
+    renderPanel(full);
+    expect(onFullWindowReviewChange).toHaveBeenLastCalledWith({ workspaceId: "ws-1", hidesPanel: true });
+    fireEvent.click(backButton()!);
+    expect(onHide).toHaveBeenCalledTimes(1);
+  });
+
+  it("closes a panel that lies over the panes", async () => {
+    renderPanel({ ...full, overlay: true });
+    openDiffTab();
+    fireEvent.click(backButton()!);
+    expect(onHide).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not cover a workspace that is merely opened on its Diff tab", async () => {
+    setLayout({ panelActiveTabByWorkspace: { "ws-1": "diff", "ws-2": "diff" } });
+    const { rerender } = renderPanel(full);
+    expect(backButton()).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Review" }));
+    expect(backButton()).toBeInTheDocument();
+
+    rerender(<WorkspacePanel {...DEFAULT_PROPS} {...full} workspaceId="ws-2" />);
+    expect(backButton()).not.toBeInTheDocument();
+  });
+
+  it("goes back to the panes when another session is shown", async () => {
+    const { rerender } = renderPanel(full);
+    openDiffTab();
+    expect(backButton()).toBeInTheDocument();
+    mockLayouts.current = { "ws-1": { root: null, activeSessionId: "s2" } };
+    rerender(<WorkspacePanel {...DEFAULT_PROPS} {...full} width={601} />);
+    expect(backButton()).not.toBeInTheDocument();
+  });
+
+  it("takes the focus, so that no key reaches a hidden terminal", async () => {
+    renderPanel(full);
+    const terminal = document.createElement("textarea");
+    document.body.append(terminal);
+    terminal.focus();
+    openDiffTab();
+    expect(screen.getByRole("complementary", { name: "Workspace tools" })).toHaveFocus();
+    terminal.remove();
+  });
+
+  it("leaves on Escape, which nothing else sees", async () => {
+    const onWindowKeyDown = vi.fn();
+    window.addEventListener("keydown", onWindowKeyDown);
+    renderPanel(full);
+    openDiffTab();
+    pressEscape();
+    window.removeEventListener("keydown", onWindowKeyDown);
+    expect(backButton()).not.toBeInTheDocument();
+    expect(onWindowKeyDown).not.toHaveBeenCalled();
+  });
+
+  it("leaves a field first, and only leaves the review on the next press", async () => {
+    renderPanel(full);
+    openDiffTab();
+    const summary = await screen.findByLabelText("Commit summary");
+    fireEvent.change(summary, { target: { value: "Fix bug" } });
+    summary.focus();
+
+    pressEscape();
+    expect(summary).not.toHaveFocus();
+    expect(summary).toHaveValue("Fix bug");
+    pressEscape({ repeat: true });
+    expect(backButton()).toBeInTheDocument();
+    pressEscape();
+    expect(backButton()).not.toBeInTheDocument();
+  });
+
+  it("leaves Escape to an open dialog", async () => {
+    renderPanel(full);
+    openDiffTab();
+    const dialog = document.createElement("div");
+    dialog.setAttribute("role", "dialog");
+    document.body.append(dialog);
+    pressEscape();
+    dialog.remove();
+    expect(backButton()).toBeInTheDocument();
+  });
+
+  it("follows a window that crosses the limit during a review, then restores the width", async () => {
+    Object.defineProperty(window, "innerWidth", { value: 1600, configurable: true });
+    const { rerender } = renderPanel({ ...full, fullWindowReview: false });
+    openDiffTab();
+    expect(width()).toBe(780);
+
+    rerender(<WorkspacePanel {...DEFAULT_PROPS} {...full} />);
+    expect(backButton()).toBeInTheDocument();
+    expect(width()).toBe(430);
+
+    rerender(<WorkspacePanel {...DEFAULT_PROPS} {...full} fullWindowReview={false} />);
+    expect(width()).toBe(780);
+    fireEvent.click(screen.getByRole("button", { name: "Exit review" }));
+    expect(width()).toBe(430);
+    Object.defineProperty(window, "innerWidth", { value: 1024, configurable: true });
+  });
+});
+
+describe("WorkspacePanel push from the Diff tab", () => {
+  let sync: { hasUpstream: boolean; ahead: number; behind: number };
+  let pushError: Error | null;
+  const pushCalls = () => mockInvoke.mock.calls.filter(([cmd]) => /push/.test(cmd as string));
+
+  beforeEach(() => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    sync = { hasUpstream: true, ahead: 0, behind: 0 };
+    pushError = null;
+    mockInvoke.mockImplementation((cmd: string) => {
+      if (/read_(remote_)?git_sync_status/.test(cmd)) return Promise.resolve({ ...sync });
+      if (/push/.test(cmd)) {
+        if (pushError) return Promise.reject(pushError);
+        sync = { hasUpstream: true, ahead: 0, behind: 0 };
+        return Promise.resolve(null);
+      }
+      return Promise.resolve(null);
+    });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    window.localStorage.clear();
+  });
+
+  async function commit(remoteHost?: string) {
+    const staged = [{ path: "src/a.rs", status: "M", hunks: [], staged: true }];
+    const [read, write] = remoteHost
+      ? [mockReadRemoteGitDiff, mockCommitRemoteGitChanges]
+      : [mockReadGitDiff, mockCommitGitChanges];
+    read.mockResolvedValue(staged);
+    write.mockImplementation(async () => {
+      read.mockResolvedValue([]);
+      if (sync.hasUpstream) sync = { ...sync, ahead: sync.ahead + 1 };
+    });
+    renderPanel({ remoteHost });
+    fireEvent.click(screen.getByRole("tab", { name: /^diff$/i }));
+    fireEvent.change(await screen.findByLabelText("Commit summary"), { target: { value: "Fix bug" } });
+    fireEvent.click(screen.getByRole("button", { name: "Commit" }));
+  }
+
+  it.each([
+    [undefined, "push_git_branch", { folder: "/home/user/project" }],
+    ["myserver", "push_remote_git_branch", { host: "myserver", folder: "/home/user/project" }],
+  ])("offers the push after a commit and runs it on a click only (host: %s)", async (host, command, args) => {
+    await commit(host);
+    const push = await screen.findByRole("button", { name: "Push 1 commit" });
+    expect(pushCalls()).toHaveLength(0);
+    await waitFor(() => expect(push).toBeEnabled(), { timeout: 3000 });
+
+    fireEvent.click(push);
+    await waitFor(() => expect(screen.queryByRole("button", { name: /^push/i })).not.toBeInTheDocument());
+    expect(pushCalls()).toEqual([[command, args]]);
+  });
+
+  it("offers an uncounted push after a commit on a branch without an upstream", async () => {
+    sync = { hasUpstream: false, ahead: 0, behind: 0 };
+    await commit();
+    expect(await screen.findByRole("button", { name: "Push" })).toBeInTheDocument();
+  });
+
+  it("says why a push failed and keeps offering it", async () => {
+    pushError = new Error("rejected");
+    sync = { hasUpstream: true, ahead: 2, behind: 0 };
+    renderPanel();
+    fireEvent.click(screen.getByRole("tab", { name: /^diff$/i }));
+    fireEvent.click(await screen.findByRole("button", { name: "Push 2 commits" }));
+    await waitFor(() => expect(mockToastError).toHaveBeenCalledWith("rejected"));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Push 2 commits" })).toBeEnabled());
   });
 });
 

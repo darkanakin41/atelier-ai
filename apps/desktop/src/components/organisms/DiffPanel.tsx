@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
-import { CheckCheck, ClipboardCheck, ClipboardCopy, GitCompare, ListMinus, ListPlus, ListX, Maximize2, MessageSquare, Minimize2, RefreshCw, Send, Trash2, X } from "lucide-react";
+import { ClipboardCopy, GitCompare, ListMinus, ListPlus, Maximize2, MessageSquare, Minimize2, RefreshCw, Send, Trash2, X } from "lucide-react";
 import { toast } from "sonner";
 import { computeDiffStat, formatAdded, STAGE_ACTION_LABEL, STAGE_STATE_LABEL, stageActionOf, stageStateOf, sumDiffStats, TRUNCATED_NOTE, type DiffScope, type DiffStat, type FileDiff, type GitDiff } from "@/lib/gitDiff";
 import {
@@ -13,6 +13,7 @@ import {
   type ReviewComment,
 } from "@/lib/diffReview";
 import { useDiffReviews } from "@/store/diffReviews";
+import { splitPath } from "@/lib/basename";
 import { copyText } from "@/lib/terminalClipboard";
 import type { SectionState } from "@/components/WorkspacePanel";
 import { CommitBox } from "@/components/molecules/CommitBox";
@@ -26,7 +27,9 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { ConsoleCardHeader } from "@/components/atoms/ConsoleCardHeader";
 import { DiffStatCounts } from "@/components/atoms/DiffStatCounts";
 import { IconButton } from "@/components/atoms/IconButton";
+import { Kbd } from "@/components/atoms/Kbd";
 import { ResizeHandle } from "@/components/atoms/ResizeHandle";
+import { FilePath } from "@/components/atoms/FilePath";
 import { AsyncStatusIndicator } from "@/components/molecules/AsyncStatusIndicator";
 import { formatRelativeTime } from "@/lib/time";
 import { useElementWidth } from "@/lib/useElementWidth";
@@ -42,8 +45,10 @@ const SPLIT_MIN_WIDTH = 700;
 // select and give the diff the full panel width.
 const NARROW_DIFF_WIDTH = 520;
 const FILE_LIST_MIN_WIDTH = 180;
-const FILE_LIST_MAX_WIDTH = 240;
-const FILE_LIST_DEFAULT_WIDTH = 210;
+const FILE_LIST_MAX_WIDTH = 480;
+// Until it is resized, the list grows with the panel, so that file names stay readable.
+const FILE_LIST_DEFAULT_WIDTH = 420;
+const FILE_LIST_DEFAULT_SHARE = 0.45;
 
 type Props = {
   workspaceId: string;
@@ -75,9 +80,13 @@ type Props = {
   onSendReview?: (brief: string) => Promise<void>;
   // Null when no agent session is running, which disables sending.
   reviewTarget?: string | null;
-  // Review mode widens the whole panel; the toggle here is the explicit
-  // enter/exit affordance, so the width change is never a surprise.
+  // Commits to push, "unknown" when they cannot be counted, 0 when there are none.
+  unpushed?: number | "unknown";
+  onPush?: () => Promise<void>;
+  // Review mode widens the whole panel, or covers the panes in a smaller window.
+  // The toggle here is the explicit enter/exit affordance, so the change is never a surprise.
   reviewMode?: boolean;
+  coversPanes?: boolean;
   onToggleReview?: () => void;
 };
 
@@ -86,23 +95,10 @@ const SCOPE_LABELS: Record<DiffScope, string> = { all: "All", staged: "Staged", 
 
 type ReviewRow = DiffStat & { path: string; status: string; reviewable: boolean };
 
-const hunkKey = (path: string, index: number) => `${path}:${index}`;
-
-function buildSelectedHunksPatch(files: FileDiff[], selected: Set<string>): string {
-  const blocks: string[] = [];
-  for (const file of files) {
-    const hunks = file.hunks.filter((_, index) => selected.has(hunkKey(file.path, index)));
-    if (hunks.length === 0) continue;
-    blocks.push(
-      [
-        ...(file.truncatedFrom != null ? [`${file.path}: ${TRUNCATED_NOTE}`] : []),
-        `--- a/${file.path}`,
-        `+++ b/${file.path}`,
-        ...hunks.flatMap((hunk) => [hunk.header, ...hunk.lines.map((line) => `${line.origin}${line.content}`)]),
-      ].join("\n"),
-    );
-  }
-  return blocks.join("\n");
+// An option cannot style its text, and a narrow select cuts the end of it.
+function nameThenDirectory(path: string): string {
+  const { name, directory } = splitPath(path);
+  return directory ? `${name} · ${directory}` : name;
 }
 
 function reviewedLabel(rows: ReviewRow[], reviewed: Set<string>): string {
@@ -133,7 +129,7 @@ function buildReviewBrief(
   ].join("\n");
 }
 
-export function DiffPanel({ workspaceId, rootKey, files, status, error, scope, onScopeChange, updatedAt, onRefresh, refreshing = false, onOpenFile, selectRequest, onToggleStage, onStageAll, onUnstageAll, onDiscard, hasStagedChanges = false, onCommit, onSendReview, reviewTarget = null, reviewMode = false, onToggleReview }: Props) {
+export function DiffPanel({ workspaceId, rootKey, files, status, error, scope, onScopeChange, updatedAt, onRefresh, refreshing = false, onOpenFile, selectRequest, onToggleStage, onStageAll, onUnstageAll, onDiscard, hasStagedChanges = false, onCommit, onSendReview, reviewTarget = null, unpushed = 0, onPush, reviewMode = false, coversPanes = false, onToggleReview }: Props) {
   const { confirm, confirmDialogJsx } = useConfirm();
   const list = useMemo(() => files ?? [], [files]);
   const [selectedPath, setSelectedPath] = useState<string | null>(list[0]?.path ?? null);
@@ -148,17 +144,20 @@ export function DiffPanel({ workspaceId, rootKey, files, status, error, scope, o
   const placedComments = useMemo(() => comments.map((comment) => placeComment(comment, files, scope)), [comments, files, scope]);
   const [sentReview, setSentReview] = useState<{ target: string; reviewKey: string; notes: string; comments: ReviewComment[] } | null>(null);
   const [notesOpen, setNotesOpen] = useState(false);
-  const [selectedHunks, setSelectedHunks] = useState<Set<string>>(() => new Set());
   const [commentTarget, setCommentTarget] = useState<(CodeAnchor & { path: string; line: number }) | null>(null);
   const [commentDraft, setCommentDraft] = useState("");
   const [layout, setLayout] = useState<"unified" | "split">("unified");
-  const [fileListWidth, setFileListWidth] = useState(FILE_LIST_DEFAULT_WIDTH);
+  const [resizedFileListWidth, setResizedFileListWidth] = useState<number | null>(null);
   const [contentRef, contentWidth] = useElementWidth<HTMLDivElement>();
   // A width of exactly 0 means the content area is hidden (e.g. a background
   // tab) rather than genuinely too narrow — treat it like "unmeasured" so
   // switching tabs doesn't flash split into disabled for a frame.
   const isTooNarrowForSplit = contentWidth !== null && contentWidth > 0 && contentWidth < SPLIT_MIN_WIDTH;
   const isNarrowDiff = contentWidth !== null && contentWidth > 0 && contentWidth < NARROW_DIFF_WIDTH;
+  const fileListMaxWidth = Math.max(FILE_LIST_MIN_WIDTH, Math.min(FILE_LIST_MAX_WIDTH, (contentWidth || Infinity) / 2));
+  const fileListWidth = Math.round(
+    Math.min(fileListMaxWidth, resizedFileListWidth ?? Math.min(FILE_LIST_DEFAULT_WIDTH, (contentWidth || Infinity) * FILE_LIST_DEFAULT_SHARE)),
+  );
   const effectiveLayout = isTooNarrowForSplit ? "unified" : layout;
 
   useEffect(() => {
@@ -173,23 +172,9 @@ export function DiffPanel({ workspaceId, rootKey, files, status, error, scope, o
     if (previousReviewKey.current === reviewKey) return;
     previousReviewKey.current = reviewKey;
     setNotesOpen(false);
-    setSelectedHunks(new Set());
     setCommentTarget(null);
     setCommentDraft("");
   }, [reviewKey]);
-
-  // Selected hunks are keyed by path + hunk index, so drop any whose file or
-  // hunk disappeared (or moved) before they can reach the copied patch.
-  useEffect(() => {
-    setSelectedHunks((prev) => {
-      const valid = new Set<string>();
-      for (const file of list) {
-        file.hunks.forEach((_, index) => valid.add(hunkKey(file.path, index)));
-      }
-      if ([...prev].every((key) => valid.has(key))) return prev;
-      return new Set([...prev].filter((key) => valid.has(key)));
-    });
-  }, [list]);
 
   useEffect(() => {
     setCommentTarget(null);
@@ -250,24 +235,6 @@ export function DiffPanel({ workspaceId, rootKey, files, status, error, scope, o
   }, [files, status, selectRequest, list]);
 
   const selected = list.find((f) => f.path === selectedPath) ?? list[0];
-  const totalHunks = useMemo(() => list.reduce((n, file) => n + file.hunks.length, 0), [list]);
-  const selectedHunkCount = useMemo(() => {
-    let count = 0;
-    for (const file of list) {
-      file.hunks.forEach((_, index) => {
-        if (selectedHunks.has(hunkKey(file.path, index))) count += 1;
-      });
-    }
-    return count;
-  }, [list, selectedHunks]);
-  const selectedHunkIndexes = useMemo(() => {
-    const indexes = new Set<number>();
-    if (!selected) return indexes;
-    selected.hunks.forEach((_, index) => {
-      if (selectedHunks.has(hunkKey(selected.path, index))) indexes.add(index);
-    });
-    return indexes;
-  }, [selected, selectedHunks]);
   const stats = useMemo(() => list.map((file) => ({ file, stat: computeDiffStat(file) })), [list]);
   const reviewRows = useMemo(
     () => stats.map(({ file, stat }) => ({ path: file.path, status: file.status, ...stat, reviewable: isReviewable(file) })),
@@ -306,35 +273,6 @@ export function DiffPanel({ workspaceId, rootKey, files, status, error, scope, o
         ? omitKey(current.reviewed, file.path)
         : { ...current.reviewed, [file.path]: fingerprint },
     }));
-  };
-
-  const toggleHunk = (path: string, index: number) => {
-    setSelectedHunks((prev) => {
-      const next = new Set(prev);
-      const key = hunkKey(path, index);
-      if (next.has(key)) next.delete(key);
-      else next.add(key);
-      return next;
-    });
-  };
-
-  const selectAllHunks = () => {
-    const next = new Set<string>();
-    for (const file of list) {
-      file.hunks.forEach((_, index) => next.add(hunkKey(file.path, index)));
-    }
-    setSelectedHunks(next);
-  };
-
-  const clearHunkSelection = () => setSelectedHunks(new Set());
-
-  const handleCopySelectedHunks = () => {
-    try {
-      copyText(buildSelectedHunksPatch(list, selectedHunks));
-      toast.success("Selected hunks copied");
-    } catch {
-      toast.error("Couldn't copy selected hunks");
-    }
   };
 
   const requestComment = (line: number) => {
@@ -439,24 +377,16 @@ export function DiffPanel({ workspaceId, rootKey, files, status, error, scope, o
           <button
             type="button"
             onClick={onToggleReview}
-            aria-pressed={reviewMode}
+            aria-pressed={coversPanes ? undefined : reviewMode}
             className="flex h-6 items-center gap-1 rounded-sm border border-border px-1.5 font-mono text-xs text-subtle-foreground transition-colors hover:bg-surface-2 hover:text-foreground focus-ring"
           >
             {reviewMode ? <Minimize2 className="size-3" aria-hidden="true" /> : <Maximize2 className="size-3" aria-hidden="true" />}
-            {reviewMode ? "Exit review" : "Review"}
+            {reviewMode ? (coversPanes ? "Back to panes" : "Exit review") : "Review"}
           </button>
         )}
+        {coversPanes && <Kbd>Esc</Kbd>}
         {list.length > 0 && (
           <IconButton icon={ClipboardCopy} label="Copy review brief" size="sm" onClick={handleCopyBrief} />
-        )}
-        {list.length > 0 && totalHunks > 0 && selectedHunkCount < totalHunks && (
-          <IconButton icon={CheckCheck} label="Select all hunks" size="sm" onClick={selectAllHunks} />
-        )}
-        {selectedHunkCount > 0 && (
-          <>
-            <IconButton icon={ClipboardCheck} label="Copy selected hunks" size="sm" onClick={handleCopySelectedHunks} />
-            <IconButton icon={ListX} label="Clear hunk selection" size="sm" onClick={clearHunkSelection} />
-          </>
         )}
         {list.length > 0 && onSendReview && (
           <button
@@ -598,7 +528,7 @@ export function DiffPanel({ workspaceId, rootKey, files, status, error, scope, o
               >
                 {stats.map(({ file, stat }) => (
                   <option key={file.path} value={file.path}>
-                    {file.path} ({formatAdded(stat)} −{stat.removed})
+                    {nameThenDirectory(file.path)} ({formatAdded(stat)} −{stat.removed})
                   </option>
                 ))}
               </select>
@@ -659,19 +589,19 @@ export function DiffPanel({ workspaceId, rootKey, files, status, error, scope, o
                 <ResizeHandle
                   label="Resize file list"
                   onResize={(delta) =>
-                    setFileListWidth((w) => Math.max(FILE_LIST_MIN_WIDTH, Math.min(FILE_LIST_MAX_WIDTH, w + delta)))
+                    setResizedFileListWidth((w) =>
+                      Math.max(FILE_LIST_MIN_WIDTH, Math.min(fileListMaxWidth, Math.min(w ?? fileListWidth, fileListMaxWidth) + delta)),
+                    )
                   }
                   value={fileListWidth}
                   min={FILE_LIST_MIN_WIDTH}
-                  max={FILE_LIST_MAX_WIDTH}
+                  max={fileListMaxWidth}
                 />
               </>
             )}
             <ConsoleCard className="flex min-w-0 flex-1 flex-col">
               <ConsoleCardHeader className="flex shrink-0 items-center justify-between gap-2">
-                <span className="min-w-0 overflow-hidden text-ellipsis whitespace-nowrap font-mono text-xs text-subtle-foreground" data-testid="diff-hunk-selection-count">
-                  {selectedHunkCount} of {totalHunks} hunks selected
-                </span>
+                <FilePath path={selected.path} className="text-xs text-foreground" />
                 <SegmentedControl
                   value={effectiveLayout}
                   options={["unified", "split"]}
@@ -692,8 +622,6 @@ export function DiffPanel({ workspaceId, rootKey, files, status, error, scope, o
                   note={selected.truncatedFrom != null ? `${TRUNCATED_NOTE} It can't be marked as reviewed. Staging takes the whole file.` : undefined}
                   comments={placedComments.filter(({ comment, drift }) => !drift && comment.path === selected.path)}
                   onCommentRequest={requestComment}
-                  selectedHunks={selectedHunkIndexes}
-                  onToggleHunk={(index) => toggleHunk(selected.path, index)}
                 />
               )}
             </ConsoleCard>
@@ -761,9 +689,17 @@ export function DiffPanel({ workspaceId, rootKey, files, status, error, scope, o
           />
         </div>
       )}
-      {onCommit && (list.length > 0 || hasStagedChanges) && (
+      {onCommit && (list.length > 0 || hasStagedChanges || unpushed !== 0) && (
         <div className="sticky bottom-0 z-10 shrink-0 bg-card/95 backdrop-blur">
-          <CommitBox key={rootKey} disabled={!hasStagedChanges} partlyStaged={partlyStaged} onCommit={onCommit} />
+          <CommitBox
+            key={reviewKey}
+            draftKey={reviewKey}
+            disabled={!hasStagedChanges}
+            partlyStaged={partlyStaged}
+            onCommit={onCommit}
+            unpushed={unpushed}
+            onPush={onPush}
+          />
         </div>
       )}
       {confirmDialogJsx}

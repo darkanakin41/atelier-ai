@@ -19,7 +19,7 @@ import type { WorkspaceMenuAction } from "@/components/molecules/WorkspaceContex
 import { Sidebar } from "@/components/Sidebar";
 import { cn } from "@/lib/utils";
 import { ATTENTION_BUTTON_CLASSES } from "@/lib/attentionButtonClasses";
-import { WorkspacePanel } from "@/components/WorkspacePanel";
+import { WorkspacePanel, type FullWindowReview } from "@/components/WorkspacePanel";
 import { ResizeHandle } from "@/components/atoms/ResizeHandle";
 import { useThemeVars } from "@/lib/useThemeVars";
 import { collectLeaves, findLeaf, resolveActiveModel } from "@/lib/paneTree";
@@ -58,7 +58,7 @@ import { useResizeMode } from "@/lib/useResizeMode";
 import { useWorkspaceScopedLayoutField } from "@/lib/useWorkspaceScopedLayoutField";
 import { getPanelWidthMax } from "@/lib/panelWidth";
 import { useElementWidth } from "@/lib/useElementWidth";
-import { SIDEBAR_WIDTH_MIN, resolveResponsiveLayout } from "@/lib/responsiveLayout";
+import { REVIEW_FULL_WINDOW_BELOW, SIDEBAR_WIDTH_MIN, resolveFullWindowReview, resolveResponsiveLayout } from "@/lib/responsiveLayout";
 import { useAppBootstrap } from "@/lib/useAppBootstrap";
 import { useUpdateChecks } from "@/lib/useUpdateChecks";
 import { useInstallUpdate } from "@/lib/useInstallUpdate";
@@ -327,7 +327,9 @@ function App() {
   const [layoutRowRef, layoutRowWidth] = useElementWidth<HTMLDivElement>();
   const [sidebarPeek, setSidebarPeek] = useState(false);
   const [panelPeekWorkspaceId, setPanelPeekWorkspaceId] = useState<string | undefined>(undefined);
-  const responsive = resolveResponsiveLayout({
+  const [fullReview, setFullReview] = useState<FullWindowReview | null>(null);
+  const rowWidth = layoutRowWidth ?? window.innerWidth;
+  const layoutInput = {
     containerWidth: layoutRowWidth,
     sidebarWidth: layout.sidebarWidth,
     panelWidth: layout.panelWidth,
@@ -335,7 +337,12 @@ function App() {
     panelCollapsed,
     sidebarPeek,
     panelPeek: !!activeId && panelPeekWorkspaceId === activeId,
-  });
+  };
+  const layoutOutsideReview = resolveResponsiveLayout(layoutInput);
+  const reviewLayout = fullReview && fullReview.workspaceId === activeId
+    ? resolveFullWindowReview({ ...layoutInput, containerWidth: rowWidth }, layoutOutsideReview, fullReview.hidesPanel)
+    : null;
+  const responsive = reviewLayout ?? layoutOutsideReview;
   const sidebarCollapsed = responsive.sidebarCollapsed;
   const panelHidden = responsive.panelMode === "hidden";
   const panelFits = responsive.panelFits;
@@ -613,6 +620,10 @@ function App() {
       if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
     }
   }, [mainView.kind, isWorkspaceView, setResizeMode]);
+  const panesCovered = reviewLayout !== null;
+  useEffect(() => {
+    if (panesCovered) setResizeMode(false);
+  }, [panesCovered, setResizeMode]);
   const panelWidth = layout.panelWidth;
   const effectiveSidebarWidth = responsive.sidebarWidth;
 
@@ -690,9 +701,10 @@ function App() {
     [createWorkspace, launchNewWorkspace],
   );
   const togglePanel = useCallback(() => {
+    setFullReview(null);
     if (panelFits) setPanelCollapsed((c) => !c);
-    else setPanelPeekWorkspaceId((id) => (id === activeId ? undefined : activeId));
-  }, [panelFits, setPanelCollapsed, activeId]);
+    else setPanelPeekWorkspaceId(panelHidden ? activeId : undefined);
+  }, [panelFits, panelHidden, setPanelCollapsed, activeId]);
   const panelOverlayOpen = isWorkbenchSpace && isWorkspaceView && responsive.panelMode === "overlay";
   const panelOverlayRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -725,6 +737,7 @@ function App() {
     activeId,
     isWorkbenchSpace,
     canLaunchHere: isWorkspaceView,
+    panesCovered,
     sidebarRail: sidebarCollapsed,
     addSession: launchAgentSession,
     addTerminalSession,
@@ -1154,7 +1167,11 @@ function App() {
 
         <main id="main-content" tabIndex={-1} className="flex min-w-0 flex-1 flex-col overflow-hidden outline-none">
         <div className="relative flex flex-1 overflow-hidden">
-        <section className="relative flex min-w-0 flex-1 flex-col overflow-hidden">
+        <section
+          inert={panesCovered}
+          className={cn("relative flex min-w-0 flex-col overflow-hidden", panesCovered ? "flex-none" : "flex-1")}
+          style={{ width: reviewLayout?.paneAreaWidth }}
+        >
           {/* terminal area */}
           <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
           <div
@@ -1359,32 +1376,39 @@ function App() {
                 folders={activeWorkspace.folders}
                 remoteHost={activeWorkspace.remoteHost}
                 width={panelWidth}
+                fullWindowReview={rowWidth < REVIEW_FULL_WINDOW_BELOW}
+                overlay={responsive.panelMode === "overlay"}
+                onFullWindowReviewChange={setFullReview}
+                onHide={togglePanel}
               />
             </ErrorBoundary>
           );
           return responsive.panelMode === "overlay" ? (
-            // The rule's dialog exemption only matches the <dialog> element, not role="dialog".
-            // eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions
             <div
               ref={panelOverlayRef}
-              role="dialog"
-              aria-label="Workspace panel"
+              role={panesCovered ? undefined : "dialog"}
+              aria-label={panesCovered ? undefined : "Workspace panel"}
               tabIndex={-1}
               onKeyDown={handlePanelOverlayKeyDown}
               data-testid="panel-overlay"
-              className="absolute inset-y-0 right-0 z-30 flex max-w-full overflow-hidden border-l border-border bg-card shadow-[var(--elevation-2)]"
+              className={cn(
+                "absolute inset-y-0 right-0 z-30 flex max-w-full overflow-hidden border-l border-border bg-card shadow-[var(--elevation-2)]",
+                panesCovered && "left-0",
+              )}
             >
               {panel}
             </div>
           ) : (
             <>
-              <ResizeHandle
-                label="Resize workspace panel"
-                onResize={handlePanelResize}
-                value={panelWidth}
-                min={PANEL_WIDTH_MIN}
-                max={getPanelWidthMax()}
-              />
+              {!panesCovered && (
+                <ResizeHandle
+                  label="Resize workspace panel"
+                  onResize={handlePanelResize}
+                  value={panelWidth}
+                  min={PANEL_WIDTH_MIN}
+                  max={getPanelWidthMax()}
+                />
+              )}
               {panel}
             </>
           );

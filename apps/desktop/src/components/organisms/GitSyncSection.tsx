@@ -9,6 +9,7 @@ import {
   pushGitBranch,
   type GitSyncStatus,
 } from "@/lib/gitSync";
+import { runGitSyncAction } from "@/lib/gitSyncAction";
 import { AheadBehindChips } from "@/components/molecules/AheadBehindChips";
 import { AsyncStatusIndicator } from "@/components/molecules/AsyncStatusIndicator";
 import { Button } from "@/components/ui/button";
@@ -39,18 +40,14 @@ export function GitSyncSection({ folder, remoteHost, onChanged, status, statusEr
   const run = async (action: Action, fn: () => Promise<void>) => {
     if (busy) return;
     setBusy(action);
-    try {
-      await fn();
-      setDiverged(false);
-      await onReloadStatus();
-      onChanged?.();
-    } catch (err) {
+    const succeeded = await runGitSyncAction(fn, onReloadStatus, (err) => {
       if (action === "pull" && isDivergedPullError(err)) setDiverged(true);
-      toast.error(parseError(err));
-      await onReloadStatus();
-    } finally {
-      setBusy(null);
+    });
+    if (succeeded) {
+      setDiverged(false);
+      onChanged?.();
     }
+    setBusy(null);
   };
 
   const handleMergeAndResolve = async () => {

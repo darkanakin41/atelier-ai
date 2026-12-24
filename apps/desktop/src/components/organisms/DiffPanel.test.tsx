@@ -3,6 +3,7 @@ import { renderWithTooltip } from "@/test/renderWithProviders";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { DiffPanel } from "./DiffPanel";
 import type { FileDiff } from "@/lib/gitDiff";
+import { commitDrafts } from "@/lib/commitDrafts";
 import { useDiffReviews } from "@/store/diffReviews";
 
 vi.mock("@tauri-apps/plugin-store", () => ({
@@ -52,6 +53,7 @@ function reportContentWidth(width: number) {
 
 beforeEach(() => {
   useDiffReviews.setState({ reviews: {}, loaded: true });
+  commitDrafts.clear();
   mockGetHljs.mockClear();
   mockCopyText.mockClear();
   mockToastSuccess.mockClear();
@@ -127,21 +129,21 @@ describe("DiffPanel", () => {
 
   it("renders the file list and auto-selects the first file's hunks", () => {
     renderWithTooltip(<DiffPanel workspaceId="ws-1" rootKey="root-a" files={files} status="done" error={null} scope="all" onScopeChange={vi.fn()} updatedAt={null} onRefresh={vi.fn()} />);
-    expect(screen.getByText("src/a.rs")).toBeInTheDocument();
-    expect(screen.getByText("src/b.rs")).toBeInTheDocument();
+    expect(screen.getAllByTitle("src/a.rs")[0]).toBeInTheDocument();
+    expect(screen.getAllByTitle("src/b.rs")[0]).toBeInTheDocument();
     expect(screen.getByText("old")).toBeInTheDocument();
     expect(screen.getByText("new")).toBeInTheDocument();
   });
 
   it("keeps showing the existing file list while a background refetch (e.g. scope toggle) is loading", () => {
     renderWithTooltip(<DiffPanel workspaceId="ws-1" rootKey="root-a" files={files} status="loading" error={null} scope="all" onScopeChange={vi.fn()} updatedAt={null} onRefresh={vi.fn()} />);
-    expect(screen.getByText("src/a.rs")).toBeInTheDocument();
+    expect(screen.getAllByTitle("src/a.rs")[0]).toBeInTheDocument();
     expect(screen.queryByText(/loading diff/i)).not.toBeInTheDocument();
   });
 
   it("selecting a different file shows its hunks", () => {
     renderWithTooltip(<DiffPanel workspaceId="ws-1" rootKey="root-a" files={files} status="done" error={null} scope="all" onScopeChange={vi.fn()} updatedAt={null} onRefresh={vi.fn()} />);
-    fireEvent.click(screen.getByText("src/b.rs"));
+    fireEvent.click(screen.getAllByTitle("src/b.rs")[0]);
     expect(screen.getByText("hi")).toBeInTheDocument();
     expect(screen.queryByText("old")).not.toBeInTheDocument();
   });
@@ -190,8 +192,8 @@ describe("DiffPanel", () => {
     expect(total).toHaveTextContent("-1");
 
     // Each row must show its own file's counts, not the aggregate total.
-    const rowA = screen.getByText("src/a.rs").closest("button")!;
-    const rowB = screen.getByText("src/b.rs").closest("button")!;
+    const rowA = screen.getAllByTitle("src/a.rs")[0].closest("button")!;
+    const rowB = screen.getAllByTitle("src/b.rs")[0].closest("button")!;
     expect(rowA).toHaveTextContent("+1");
     expect(rowA).toHaveTextContent("-1");
     expect(rowB).toHaveTextContent("+1");
@@ -252,7 +254,7 @@ describe("DiffPanel", () => {
   it("ctrl-clicking a file row calls onOpenFile with that file's path instead of selecting it", () => {
     const onOpenFile = vi.fn();
     renderWithTooltip(<DiffPanel workspaceId="ws-1" rootKey="root-a" files={files} status="done" error={null} scope="all" onScopeChange={vi.fn()} updatedAt={null} onRefresh={vi.fn()} onOpenFile={onOpenFile} />);
-    fireEvent.click(screen.getByText("src/b.rs"), { ctrlKey: true });
+    fireEvent.click(screen.getAllByTitle("src/b.rs")[0], { ctrlKey: true });
     expect(onOpenFile).toHaveBeenCalledWith("src/b.rs");
     expect(screen.queryByText("hi")).not.toBeInTheDocument();
   });
@@ -260,16 +262,16 @@ describe("DiffPanel", () => {
   it("shows an 'Open file' context-menu item on a row that calls onOpenFile with that file's path", async () => {
     const onOpenFile = vi.fn();
     renderWithTooltip(<DiffPanel workspaceId="ws-1" rootKey="root-a" files={files} status="done" error={null} scope="all" onScopeChange={vi.fn()} updatedAt={null} onRefresh={vi.fn()} onOpenFile={onOpenFile} />);
-    fireEvent.contextMenu(screen.getByText("src/b.rs"));
+    fireEvent.contextMenu(screen.getAllByTitle("src/b.rs")[0]);
     fireEvent.click(await screen.findByText("Open file"));
     expect(onOpenFile).toHaveBeenCalledWith("src/b.rs");
   });
 
   it("does not offer a context menu or ctrl-click open when onOpenFile is not provided", () => {
     renderWithTooltip(<DiffPanel workspaceId="ws-1" rootKey="root-a" files={files} status="done" error={null} scope="all" onScopeChange={vi.fn()} updatedAt={null} onRefresh={vi.fn()} />);
-    fireEvent.contextMenu(screen.getByText("src/b.rs"));
+    fireEvent.contextMenu(screen.getAllByTitle("src/b.rs")[0]);
     expect(screen.queryByText("Open file")).not.toBeInTheDocument();
-    fireEvent.click(screen.getByText("src/b.rs"), { ctrlKey: true });
+    fireEvent.click(screen.getAllByTitle("src/b.rs")[0], { ctrlKey: true });
     expect(screen.getByText("hi")).toBeInTheDocument();
   });
 
@@ -306,7 +308,7 @@ describe("DiffPanel", () => {
     rerender(
       <DiffPanel workspaceId="ws-1" rootKey="root-a" files={afterJumpFetch} status="done" error={null} scope="all" onScopeChange={vi.fn()} updatedAt={null} onRefresh={vi.fn()} selectRequest={selectRequest} />,
     );
-    fireEvent.click(screen.getByText("src/b.rs"));
+    fireEvent.click(screen.getAllByTitle("src/b.rs")[0]);
     expect(screen.getByText("hi")).toBeInTheDocument();
 
     // Render 3: much later, an unrelated refetch happens to add a file at
@@ -441,7 +443,7 @@ describe("DiffPanel", () => {
     const { rerender } = renderWithTooltip(
       <DiffPanel workspaceId="ws-1" rootKey="root-a" files={files} status="done" error={null} scope="all" onScopeChange={vi.fn()} updatedAt={null} onRefresh={vi.fn()} selectRequest={selectRequest} />,
     );
-    fireEvent.click(screen.getByText("src/a.rs"));
+    fireEvent.click(screen.getAllByTitle("src/a.rs")[0]);
     expect(screen.getByText("old")).toBeInTheDocument();
 
     rerender(
@@ -502,20 +504,23 @@ describe("DiffPanel", () => {
     expect(screen.getByRole("button", { name: /split/i })).toHaveAttribute("aria-disabled", "true");
   });
 
-  it("gives the file list a fixed width that a resize handle can adjust within 180-240px", () => {
+  it("grows the file list with the panel until it is resized, between 180px and half the panel", () => {
     renderWithTooltip(<DiffPanel workspaceId="ws-1" rootKey="root-a" files={files} status="done" error={null} scope="all" onScopeChange={vi.fn()} updatedAt={null} onRefresh={vi.fn()} />);
     const fileList = screen.getByTestId("diff-file-list");
-    expect(fileList.style.width).toBe("210px");
+    reportContentWidth(1390);
+    expect(fileList.style.width).toBe("420px");
+    reportContentWidth(800);
+    expect(fileList.style.width).toBe("360px");
 
     const handle = screen.getByRole("separator");
-    fireEvent.mouseDown(handle, { clientX: 0 });
-    fireEvent.mouseMove(window, { clientX: 100 });
-    fireEvent.mouseUp(window);
-    expect(fileList.style.width).toBe("240px");
-
-    fireEvent.mouseDown(handle, { clientX: 0 });
-    fireEvent.mouseMove(window, { clientX: -200 });
-    fireEvent.mouseUp(window);
+    const drag = (delta: number) => {
+      fireEvent.mouseDown(handle, { clientX: 0 });
+      fireEvent.mouseMove(window, { clientX: delta });
+      fireEvent.mouseUp(window);
+    };
+    drag(300);
+    expect(fileList.style.width).toBe("400px");
+    drag(-600);
     expect(fileList.style.width).toBe("180px");
   });
 
@@ -535,20 +540,20 @@ describe("DiffPanel", () => {
     renderWithTooltip(
       <DiffPanel workspaceId="ws-1" rootKey="root-a" files={files} status="done" error={null} scope="all" onScopeChange={vi.fn()} updatedAt={null} onRefresh={vi.fn()} onCommit={vi.fn()} hasStagedChanges />,
     );
-    expect(screen.getByPlaceholderText(/^summary$/i)).not.toBeDisabled();
+    expect(screen.getByLabelText("Commit summary")).not.toBeDisabled();
   });
 
   it("clears the commit box's draft when rootKey changes (e.g. a workspace switch)", () => {
     const { rerender } = renderWithTooltip(
       <DiffPanel workspaceId="ws-1" files={files} status="done" error={null} scope="all" onScopeChange={vi.fn()} updatedAt={null} onRefresh={vi.fn()} onCommit={vi.fn()} hasStagedChanges rootKey="root-a" />,
     );
-    fireEvent.change(screen.getByPlaceholderText(/^summary$/i), { target: { value: "Fix bug in A" } });
-    expect(screen.getByPlaceholderText(/^summary$/i)).toHaveValue("Fix bug in A");
+    fireEvent.change(screen.getByLabelText("Commit summary"), { target: { value: "Fix bug in A" } });
+    expect(screen.getByLabelText("Commit summary")).toHaveValue("Fix bug in A");
 
     rerender(
       <DiffPanel workspaceId="ws-1" files={files} status="done" error={null} scope="all" onScopeChange={vi.fn()} updatedAt={null} onRefresh={vi.fn()} onCommit={vi.fn()} hasStagedChanges rootKey="root-b" />,
     );
-    expect(screen.getByPlaceholderText(/^summary$/i)).toHaveValue("");
+    expect(screen.getByLabelText("Commit summary")).toHaveValue("");
   });
 
   it("hides the commit box when there are no changes and nothing staged", () => {
@@ -562,7 +567,20 @@ describe("DiffPanel", () => {
     renderWithTooltip(
       <DiffPanel workspaceId="ws-1" rootKey="root-a" files={[]} status="done" error={null} scope="unstaged" onScopeChange={vi.fn()} updatedAt={null} onRefresh={vi.fn()} onCommit={vi.fn()} hasStagedChanges />,
     );
-    expect(screen.getByPlaceholderText(/^summary$/i)).toBeInTheDocument();
+    expect(screen.getByLabelText("Commit summary")).toBeInTheDocument();
+  });
+
+  it("keeps the commit bar on a clean tree while there are commits to push", () => {
+    renderWithTooltip(
+      <DiffPanel workspaceId="ws-1" rootKey="root-a" files={[]} status="done" error={null} scope="all" onScopeChange={vi.fn()} updatedAt={null} onRefresh={vi.fn()} onCommit={vi.fn()} unpushed={2} onPush={vi.fn()} />,
+    );
+    expect(screen.getByRole("button", { name: "Push 2 commits" })).toBeInTheDocument();
+  });
+
+  it("offers no control on a hunk, and names the file on screen", () => {
+    renderWithTooltip(<DiffPanel workspaceId="ws-1" rootKey="root-a" files={[files[0]]} status="done" error={null} scope="all" onScopeChange={vi.fn()} updatedAt={null} onRefresh={vi.fn()} />);
+    expect(screen.queryByRole("button", { name: /hunk/i })).not.toBeInTheDocument();
+    expect(screen.getAllByTitle("src/a.rs")).toHaveLength(2);
   });
 
   describe("stage all / unstage all", () => {
@@ -694,7 +712,7 @@ describe("DiffPanel", () => {
       expect(screen.getByText(/^Only the first 256 KB of this new file is shown\./)).toBeInTheDocument();
       expect(screen.getByTestId("diff-reviewed-count")).toHaveTextContent("0 of 1 reviewed");
       expect(screen.queryByRole("button", { name: /Mark big.txt/ })).not.toBeInTheDocument();
-      fireEvent.click(screen.getByText("src/a.rs"));
+      fireEvent.click(screen.getAllByTitle("src/a.rs")[0]);
       expect(screen.queryByText(/^Only the first/)).not.toBeInTheDocument();
     });
 
@@ -1029,139 +1047,6 @@ describe("DiffPanel", () => {
     });
   });
 
-  describe("hunk selection", () => {
-    const multiHunkFiles: FileDiff[] = [
-      {
-        path: "src/multi.rs",
-        status: "M",
-        staged: false,
-        hunks: [
-          {
-            header: "@@ -1,1 +1,1 @@",
-            lines: [
-              { origin: "-", content: "one", oldLineno: 1, newLineno: null },
-              { origin: "+", content: "uno", oldLineno: null, newLineno: 1 },
-            ],
-          },
-          {
-            header: "@@ -10,1 +10,1 @@",
-            lines: [
-              { origin: "-", content: "two", oldLineno: 10, newLineno: null },
-              { origin: "+", content: "dos", oldLineno: null, newLineno: 10 },
-            ],
-          },
-        ],
-      },
-    ];
-
-    const renderPanel = (overrides: Partial<Parameters<typeof DiffPanel>[0]> = {}) =>
-      renderWithTooltip(
-        <DiffPanel workspaceId="ws-1" rootKey="root-a" files={multiHunkFiles} status="done" error={null} scope="all" onScopeChange={vi.fn()} updatedAt={null} onRefresh={vi.fn()} {...overrides} />,
-      );
-
-    it("toggling a hunk updates the selection count", () => {
-      renderPanel();
-      expect(screen.getByTestId("diff-hunk-selection-count")).toHaveTextContent("0 of 2 hunks selected");
-      expect(screen.getByRole("button", { name: "Include hunk 2 in review" })).toHaveAttribute("aria-pressed", "false");
-
-      fireEvent.click(screen.getByRole("button", { name: "Include hunk 2 in review" }));
-      expect(screen.getByTestId("diff-hunk-selection-count")).toHaveTextContent("1 of 2 hunks selected");
-      expect(screen.getByRole("button", { name: "Exclude hunk 2 in review" })).toHaveAttribute("aria-pressed", "true");
-
-      fireEvent.click(screen.getByRole("button", { name: "Exclude hunk 2 in review" }));
-      expect(screen.getByTestId("diff-hunk-selection-count")).toHaveTextContent("0 of 2 hunks selected");
-    });
-
-    it("copies a patch-like block for only the selected hunks", () => {
-      renderPanel();
-      fireEvent.click(screen.getByRole("button", { name: "Include hunk 2 in review" }));
-      fireEvent.click(screen.getByRole("button", { name: "Copy selected hunks" }));
-
-      expect(mockCopyText).toHaveBeenCalledWith(
-        [
-          "--- a/src/multi.rs",
-          "+++ b/src/multi.rs",
-          "@@ -10,1 +10,1 @@",
-          "-two",
-          "+dos",
-        ].join("\n"),
-      );
-      expect(mockToastSuccess).toHaveBeenCalledWith("Selected hunks copied");
-      expect(mockToastError).not.toHaveBeenCalled();
-    });
-
-    it("says in the patch that a file is not whole", () => {
-      renderPanel({ files: [{ ...multiHunkFiles[0], truncatedFrom: 9000 }] });
-      fireEvent.click(screen.getByRole("button", { name: "Include hunk 1 in review" }));
-      fireEvent.click(screen.getByRole("button", { name: "Copy selected hunks" }));
-      expect(mockCopyText).toHaveBeenCalledWith(
-        expect.stringMatching(/^src\/multi\.rs: Only the first 256 KB of this new file is shown\.\n--- a\/src/),
-      );
-    });
-
-    it("hides the copy selected hunks control until a hunk is selected", () => {
-      renderPanel();
-      expect(screen.queryByRole("button", { name: "Copy selected hunks" })).not.toBeInTheDocument();
-      fireEvent.click(screen.getByRole("button", { name: "Include hunk 1 in review" }));
-      expect(screen.getByRole("button", { name: "Copy selected hunks" })).toBeInTheDocument();
-    });
-
-    it("selects every hunk across files and clears the selection", () => {
-      renderWithTooltip(
-        <DiffPanel workspaceId="ws-1" rootKey="root-a" files={files} status="done" error={null} scope="all" onScopeChange={vi.fn()} updatedAt={null} onRefresh={vi.fn()} />,
-      );
-      fireEvent.click(screen.getByRole("button", { name: "Select all hunks" }));
-      expect(screen.getByTestId("diff-hunk-selection-count")).toHaveTextContent("2 of 2 hunks selected");
-
-      fireEvent.click(screen.getByRole("button", { name: "Clear hunk selection" }));
-      expect(screen.getByTestId("diff-hunk-selection-count")).toHaveTextContent("0 of 2 hunks selected");
-      expect(screen.queryByRole("button", { name: "Copy selected hunks" })).not.toBeInTheDocument();
-    });
-
-    it("resets the hunk selection when the root key changes (e.g. a workspace switch)", () => {
-      const { rerender } = renderPanel({ rootKey: "root-a" });
-      fireEvent.click(screen.getByRole("button", { name: "Include hunk 1 in review" }));
-      expect(screen.getByTestId("diff-hunk-selection-count")).toHaveTextContent("1 of 2 hunks selected");
-
-      rerender(
-        <DiffPanel workspaceId="ws-1" files={multiHunkFiles} status="done" error={null} scope="all" onScopeChange={vi.fn()} updatedAt={null} onRefresh={vi.fn()} rootKey="root-b" />,
-      );
-      expect(screen.getByTestId("diff-hunk-selection-count")).toHaveTextContent("0 of 2 hunks selected");
-    });
-
-    it("resets the hunk selection when only the workspace changes", () => {
-      const { rerender } = renderPanel();
-      fireEvent.click(screen.getByRole("button", { name: "Include hunk 2 in review" }));
-      rerender(
-        <DiffPanel workspaceId="ws-2" rootKey="root-a" files={multiHunkFiles} status="done" error={null} scope="all" onScopeChange={vi.fn()} updatedAt={null} onRefresh={vi.fn()} />,
-      );
-      expect(screen.getByTestId("diff-hunk-selection-count")).toHaveTextContent("0 of 2 hunks selected");
-    });
-
-    it("prunes selected hunks when a file leaves the list", () => {
-      const { rerender } = renderPanel();
-      fireEvent.click(screen.getByRole("button", { name: "Include hunk 1 in review" }));
-      expect(screen.getByTestId("diff-hunk-selection-count")).toHaveTextContent("1 of 2 hunks selected");
-
-      rerender(
-        <DiffPanel workspaceId="ws-1" rootKey="root-a" files={[files[1]]} status="done" error={null} scope="all" onScopeChange={vi.fn()} updatedAt={null} onRefresh={vi.fn()} />,
-      );
-      expect(screen.getByTestId("diff-hunk-selection-count")).toHaveTextContent("0 of 1 hunks selected");
-      expect(screen.queryByRole("button", { name: "Copy selected hunks" })).not.toBeInTheDocument();
-    });
-
-    it("prunes selected hunks when the same file's hunks shrink", () => {
-      const { rerender } = renderPanel();
-      fireEvent.click(screen.getByRole("button", { name: "Include hunk 2 in review" }));
-      expect(screen.getByTestId("diff-hunk-selection-count")).toHaveTextContent("1 of 2 hunks selected");
-
-      rerender(
-        <DiffPanel workspaceId="ws-1" rootKey="root-a" files={[{ ...multiHunkFiles[0], hunks: [multiHunkFiles[0].hunks[0]] }]} status="done" error={null} scope="all" onScopeChange={vi.fn()} updatedAt={null} onRefresh={vi.fn()} />,
-      );
-      expect(screen.getByTestId("diff-hunk-selection-count")).toHaveTextContent("0 of 1 hunks selected");
-    });
-  });
-
   describe("discard", () => {
     it("asks for confirmation before calling onDiscard", async () => {
       const onDiscard = vi.fn();
@@ -1221,6 +1106,16 @@ describe("DiffPanel", () => {
     });
   });
 
+  it("names the way back to the panes, with its key, while it covers them", () => {
+    const onToggleReview = vi.fn();
+    renderWithTooltip(
+      <DiffPanel workspaceId="ws-1" rootKey="root-a" files={files} status="done" error={null} scope="all" onScopeChange={vi.fn()} updatedAt={null} onRefresh={vi.fn()} reviewMode coversPanes onToggleReview={onToggleReview} />,
+    );
+    expect(screen.getByText("Esc")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Back to panes" }));
+    expect(onToggleReview).toHaveBeenCalledTimes(1);
+  });
+
   describe("narrow vs wide layout", () => {
     const renderPanel = (overrides: Partial<Parameters<typeof DiffPanel>[0]> = {}) =>
       renderWithTooltip(
@@ -1242,8 +1137,8 @@ describe("DiffPanel", () => {
       expect(screen.getByText("Files (2)")).toBeInTheDocument();
       const select = screen.getByLabelText("Select diff file (2 files)");
       expect(select).toHaveValue("src/a.rs");
-      expect(screen.getByText("src/a.rs (+1 −1)")).toBeInTheDocument();
-      expect(screen.getByText("src/b.rs (+1 −0)")).toBeInTheDocument();
+      expect(screen.getByText("a.rs · src (+1 −1)")).toBeInTheDocument();
+      expect(screen.getByText("b.rs · src (+1 −0)")).toBeInTheDocument();
     });
 
     it("switches files from the narrow select", () => {

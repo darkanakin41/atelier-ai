@@ -4,7 +4,7 @@ import { STAGE_ACTION_LABEL, STAGE_STATE_LABEL, type StageAction, type StageStat
 import { GitStatusChip } from "@/components/atoms/GitStatusChip";
 import { DiffStatCounts } from "@/components/atoms/DiffStatCounts";
 import { IconButton } from "@/components/atoms/IconButton";
-import { TruncatedText } from "@/components/atoms/TruncatedText";
+import { FilePath } from "@/components/atoms/FilePath";
 import { CONSOLE_ROW_DIVIDER, CONSOLE_ROW_TEXT } from "@/lib/consoleStyles";
 import { RowContextMenu } from "@/components/molecules/RowContextMenu";
 
@@ -53,7 +53,7 @@ export function DiffFileListItem({ path, status, selected, onSelect, onOpenFile,
         )}
       >
         <GitStatusChip status={status} />
-        <TruncatedText value={path} className="min-w-0 flex-1 font-mono" />
+        <FilePath path={path} className="flex-1" />
         <DiffStatCounts added={added ?? 0} removed={removed ?? 0} atLeast={atLeast} className="shrink-0" />
       </button>
       {onToggleReviewed && (

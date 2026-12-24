@@ -4,6 +4,7 @@ import {
   REVIEW_WIDTH_MIN,
   clampPanelWidth,
   getPanelWidthMax,
+  getReviewEntryWidth,
   getReviewPanelMax,
   getReviewPanelWidth,
   readPanelReviewPreference,
@@ -85,6 +86,18 @@ describe("getReviewPanelMax", () => {
 
   it("never drops below the panel minimum", () => {
     expect(getReviewPanelMax(600, 320, false)).toBe(PANEL_WIDTH_MIN);
+  });
+});
+
+describe("getReviewEntryWidth", () => {
+  it("widens to half the window, or to the width a review was last given", () => {
+    expect(getReviewEntryWidth(430, null, 1600, 780)).toBe(780);
+    expect(getReviewEntryWidth(430, 600, 1600, 780)).toBe(600);
+  });
+
+  it("never makes the panel smaller than it is", () => {
+    expect(getReviewEntryWidth(430, null, 1100, 280)).toBe(430);
+    expect(getReviewEntryWidth(700, 600, 1600, 780)).toBe(700);
   });
 });
 

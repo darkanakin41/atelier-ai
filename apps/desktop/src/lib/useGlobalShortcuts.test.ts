@@ -42,6 +42,7 @@ function makeOptions(overrides: Partial<Parameters<typeof useGlobalShortcuts>[0]
     activeId: "ws1" as string | undefined,
     isWorkbenchSpace: true,
     canLaunchHere: true,
+    panesCovered: false,
     sidebarRail: false,
     addSession: vi.fn(),
     addTerminalSession: vi.fn(),
@@ -538,6 +539,42 @@ describe("useGlobalShortcuts", () => {
       const { result } = render();
       const handled = result.current(keydown({ key: "Escape" }));
       expect(handled).toBe(false);
+      expect(paneFocusApi.focusActivePane).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("while a review covers the panes (panesCovered)", () => {
+    beforeEach(() => {
+      options.panesCovered = true;
+      mockStore.layouts = { ws1: { activeSessionId: "s1" } };
+    });
+
+    it.each([
+      ["Ctrl+Alt+ArrowLeft", { key: "ArrowLeft", ctrlKey: true, altKey: true }, "focusAdjacentPane"],
+      ["Ctrl+Shift+W", { key: "W", ctrlKey: true, shiftKey: true }, "requestClosePane"],
+      ["Ctrl+Shift+R", { key: "R", ctrlKey: true, shiftKey: true }, "setResizeMode"],
+      ["Ctrl+Shift+T", { key: "T", ctrlKey: true, shiftKey: true }, "addSession"],
+      ["Ctrl+Alt+Shift+ArrowRight", { key: "ArrowRight", ctrlKey: true, altKey: true, shiftKey: true }, "splitPane"],
+      ["Ctrl+Shift+M", { key: "M", ctrlKey: true, shiftKey: true }, "setFullscreenSessionId"],
+    ] as const)("%s leaves the hidden panes alone and says why", (_name, init, callback) => {
+      const { result } = render();
+      expect(result.current(keydown(init))).toBe(true);
+      expect(options[callback]).not.toHaveBeenCalled();
+      expect(toastMock).toHaveBeenCalledWith("Go back to the panes first", { id: "shortcut-unavailable" });
+    });
+
+    it.each([
+      ["Ctrl+Shift+B", { key: "B", ctrlKey: true, shiftKey: true }, "togglePanel"],
+      ["Ctrl+Shift+D", { key: "D", ctrlKey: true, shiftKey: true }, "openPanelTab"],
+    ] as const)("%s still works on the panel", (_name, init, callback) => {
+      const { result } = render();
+      expect(result.current(keydown(init))).toBe(true);
+      expect(options[callback]).toHaveBeenCalled();
+    });
+
+    it("does not focus the hidden terminal on Escape", () => {
+      const { result } = render();
+      expect(result.current(keydown({ key: "Escape" }))).toBe(false);
       expect(paneFocusApi.focusActivePane).not.toHaveBeenCalled();
     });
   });
