@@ -25,6 +25,11 @@ export function getReviewPanelWidth(
   return clampPanelWidth(Math.max(REVIEW_WIDTH_MIN, windowWidth * REVIEW_WIDTH_RATIO), max);
 }
 
+/** The width a review beside the panes opens at: never less than the panel already has. */
+export function getReviewEntryWidth(current: number, saved: number | null, windowWidth: number, max: number): number {
+  return Math.max(current, clampPanelWidth(saved ?? getReviewPanelWidth(windowWidth, max), max));
+}
+
 export function getReviewPanelMax(
   windowWidth: number,
   sidebarWidth: number,

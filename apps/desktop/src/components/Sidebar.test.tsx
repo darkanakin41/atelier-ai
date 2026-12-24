@@ -98,8 +98,6 @@ const DEFAULT_PROPS = {
   width: 48,
   collapsed: true as const,
   onOpenProject: vi.fn(),
-  blockedSessionCount: 0,
-  onOpenAttentionQueue: vi.fn(),
   isWorkspaceView: true,
 };
 
@@ -128,7 +126,6 @@ beforeEach(() => {
   DEFAULT_PROPS.onOpenWorkspace.mockClear();
   DEFAULT_PROPS.onOpenSession.mockClear();
   DEFAULT_PROPS.onOpenProject.mockClear();
-  DEFAULT_PROPS.onOpenAttentionQueue.mockClear();
   mockOpen.mockClear();
   mockAggregateStatus.mockReset().mockReturnValue("idle");
   mockCountByStatus.mockClear();
@@ -184,7 +181,7 @@ describe("Sidebar (collapsed) rail overflow and state indicators", () => {
     mockWorkspaces = [makeWorkspace({ id: "ws-blocked", name: "My Project" })];
     leavesRef.value = [leaf(makeSession({ status: "blocked" }))];
     render(<Sidebar {...DEFAULT_PROPS} />);
-    expect(screen.getByRole("button", { name: "My Project, 1 blocked" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "My Project, 1 needs you" })).toBeInTheDocument();
   });
 
   it("omits the blocked badge when the workspace has no blocked sessions", () => {
@@ -216,31 +213,32 @@ describe("Sidebar (collapsed) rail overflow and state indicators", () => {
     expect(container.querySelectorAll(".bg-border").length).toBe(0);
   });
 
-  it("pins the attention rollup as a chip at the top of the rail, summing across workspaces", () => {
-    mockAggregateStatus.mockReturnValue("blocked");
+  it("pins the activity rollup as a chip at the top of the rail, summing across workspaces", () => {
+    mockAggregateStatus.mockReturnValue("working");
     mockWorkspaces = [makeWorkspace({ id: "ws-1" }), makeWorkspace({ id: "ws-2" })];
-    leavesRef.value = [leaf(makeSession({ status: "blocked" }))];
 
     render(<Sidebar {...DEFAULT_PROPS} />);
 
-    expect(screen.getByTestId("rail-attention-chip")).toHaveTextContent("2");
+    expect(screen.getByTestId("rail-activity-chip")).toHaveTextContent("2");
+    expect(screen.getByTestId("rail-activity-chip")).toHaveAttribute("aria-label", "2 working");
   });
 
-  it("gives the attention chip an accessible name matching the full rollup text", () => {
+  it("leaves blocked workspaces to their own badge and the header pill", () => {
     mockAggregateStatus.mockReturnValue("blocked");
     mockWorkspaces = [makeWorkspace({ id: "ws-1" })];
     leavesRef.value = [leaf(makeSession({ status: "blocked" }))];
 
     render(<Sidebar {...DEFAULT_PROPS} />);
 
-    expect(screen.getByTestId("rail-attention-chip")).toHaveAttribute("aria-label", "1 blocked");
+    expect(screen.queryByTestId("rail-activity-chip")).not.toBeInTheDocument();
+    expect(screen.getByTestId("rail-blocked-badge")).toHaveTextContent("1");
   });
 
-  it("hides the attention chip when no workspace needs attention", () => {
+  it("hides the activity chip when every workspace is quiet", () => {
     mockAggregateStatus.mockReturnValue("idle");
     mockWorkspaces = [makeWorkspace({ id: "ws-1" })];
     render(<Sidebar {...DEFAULT_PROPS} />);
-    expect(screen.queryByTestId("rail-attention-chip")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("rail-activity-chip")).not.toBeInTheDocument();
   });
 });
 
@@ -431,46 +429,64 @@ describe("Sidebar memoization", () => {
   });
 });
 
-describe("Sidebar (expanded) attention rollup", () => {
-  it("shows a rollup summary when workspaces need attention", () => {
-    mockAggregateStatus.mockReturnValue("blocked");
-    mockWorkspaces = [makeWorkspace({ id: "ws-1" }), makeWorkspace({ id: "ws-2" })];
-    leavesRef.value = [leaf(makeSession({ status: "blocked" }))];
+describe("Sidebar (expanded) activity rollup", () => {
+  it("counts working workspaces as plain text, never in amber", () => {
+    mockAggregateStatus.mockReturnValue("working");
+    mockWorkspaces = [makeWorkspace({ id: "ws-1" })];
+    leavesRef.value = [leaf(makeSession({ status: "working" }))];
 
-    render(<Sidebar {...EXPANDED_PROPS} blockedSessionCount={2} />);
+    render(<Sidebar {...EXPANDED_PROPS} />);
 
-    expect(screen.getAllByText("2 blocked").length).toBeGreaterThan(0);
+    const working = screen.getAllByText("1 working");
+    expect(working).toHaveLength(2);
+    for (const el of working) expect(el.closest('[class*="signal-amber"]')).toBeNull();
+    expect(screen.queryByRole("button", { name: "1 working" })).not.toBeInTheDocument();
   });
 
-  it("hides the rollup when no workspace needs attention", () => {
+  it("hides the rollup when every workspace is quiet", () => {
     mockAggregateStatus.mockReturnValue("idle");
     mockWorkspaces = [makeWorkspace({ id: "ws-1" })];
 
     render(<Sidebar {...EXPANDED_PROPS} />);
 
-    expect(screen.queryByText(/blocked|running|done/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/need|working|done/)).not.toBeInTheDocument();
   });
 
-  it("renders the rollup as a clickable band when there are blocked sessions", () => {
+  it("does not repeat a blocked agent above its workspace row", () => {
     mockAggregateStatus.mockReturnValue("blocked");
     mockWorkspaces = [makeWorkspace({ id: "ws-1" })];
     leavesRef.value = [leaf(makeSession({ status: "blocked" }))];
 
-    render(<Sidebar {...EXPANDED_PROPS} blockedSessionCount={1} />);
+    render(<Sidebar {...EXPANDED_PROPS} />);
 
-    fireEvent.click(screen.getByRole("button", { name: "1 blocked" }));
-    expect(DEFAULT_PROPS.onOpenAttentionQueue).toHaveBeenCalled();
+    expect(screen.queryByText(/needs? you/i)).not.toBeInTheDocument();
+  });
+});
+
+describe("Sidebar (expanded) needs-you count of a group", () => {
+  beforeEach(() => {
+    mockAggregateStatus.mockReturnValue("blocked");
+    leavesRef.value = [leaf(makeSession({ status: "blocked" }))];
+    mockWorkspaces = [
+      makeWorkspace({ id: "ws-1", name: "alpha" }),
+      makeWorkspace({ id: "ws-2", name: "beta" }),
+      makeWorkspace({ id: "ws-3", name: "gamma" }),
+    ];
+  });
+  const filterBy = (value: string) =>
+    fireEvent.change(screen.getByRole("textbox", { name: "Filter workspaces" }), { target: { value } });
+
+  it("counts, in an open group, only the ones that a filter hides", () => {
+    render(<Sidebar {...EXPANDED_PROPS} />);
+    expect(screen.queryByText(/needs? you/)).not.toBeInTheDocument();
+    filterBy("alpha");
+    expect(screen.getByText("2 need you")).toBeInTheDocument();
   });
 
-  it("renders the rollup as plain, non-interactive text when nothing is blocked", () => {
-    mockAggregateStatus.mockReturnValue("working");
-    mockWorkspaces = [makeWorkspace({ id: "ws-1" })];
-    leavesRef.value = [leaf(makeSession({ status: "working" }))];
-
-    render(<Sidebar {...EXPANDED_PROPS} blockedSessionCount={0} />);
-
-    expect(screen.getAllByText("1 running").length).toBeGreaterThan(0);
-    expect(screen.queryByRole("button", { name: "1 running" })).not.toBeInTheDocument();
+  it("counts all of them in a collapsed group", () => {
+    render(<Sidebar {...EXPANDED_PROPS} />);
+    fireEvent.click(screen.getByRole("button", { name: /^Collapse / }));
+    expect(screen.getByText("3 need you")).toBeInTheDocument();
   });
 });
 
@@ -925,8 +941,16 @@ describe("Sidebar (expanded) session layer", () => {
     leavesRef.value = [leaf(makeSession({ sessionId: "s1", name: "Build", status: "blocked" }))];
     render(<Sidebar {...EXPANDED_PROPS} />);
 
-    expect(screen.getByRole("button", { name: "Build, Needs your input" })).toBeInTheDocument();
-    expect(screen.getByText("needs you")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Build, Needs you" })).toBeInTheDocument();
+    expect(screen.getByText("Needs you")).toBeInTheDocument();
+  });
+
+  it("shows a finished session in the blue that Home uses", () => {
+    mockWorkspaces = [makeWorkspace({ id: "ws-1" })];
+    mockActiveId = "ws-1";
+    leavesRef.value = [leaf(makeSession({ sessionId: "s1", name: "Build", status: "done" }))];
+    render(<Sidebar {...EXPANDED_PROPS} />);
+    expect(screen.getByText("Done")).toHaveClass("text-sky");
   });
 
   it("gives the active session a subtle background", () => {

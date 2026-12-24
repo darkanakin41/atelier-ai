@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { Download, Plus } from "lucide-react";
-import { BackLink } from "@/components/atoms/BackLink";
+import { PageFrame } from "@/components/molecules/PageFrame";
 import { PageHeader } from "@/components/molecules/PageHeader";
 import { NoRemoteMachines } from "@/components/molecules/NoRemoteMachines";
 import { Button } from "@/components/ui/button";
@@ -114,13 +114,9 @@ export function MachinesScreen({ onClose, onOpenWorkspace, onNewWorkspace, start
   );
 
   return (
-    <div
-      data-testid="machines-screen"
-      className="@container flex h-full w-full flex-col gap-4 overflow-hidden px-8 py-6 @max-[60rem]:px-6 @max-[60rem]:py-4"
-    >
+    <PageFrame fill onBack={onClose} data-testid="machines-screen" className="@container">
       {confirmDialogJsx}
-      <div className="mx-auto flex w-full max-w-[90rem] min-h-0 flex-1 flex-col gap-4">
-        <BackLink onClick={onClose} />
+      <div className="flex min-h-0 flex-1 flex-col gap-4">
         <PageHeader
           eyebrow="Infrastructure"
           title="Machines"
@@ -189,6 +185,6 @@ export function MachinesScreen({ onClose, onOpenWorkspace, onNewWorkspace, start
 
       <SshHostDialog open={adding} onOpenChange={setAdding} secondaryActions={importButton} />
       <ImportSshHostsDialog open={importing} onOpenChange={setImporting} />
-    </div>
+    </PageFrame>
   );
 }

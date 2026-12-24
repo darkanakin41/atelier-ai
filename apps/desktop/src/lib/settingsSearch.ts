@@ -25,7 +25,7 @@ export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
   { id: "launch-options", tab: "general", keywords: ["Launch options", "Model", "Plan mode", "Extra arguments", "sessions"] },
   { id: "usage", tab: "general", keywords: ["Usage", "Billing", "Subscription", "API credits", "cost", "quota"] },
   { id: "privacy", tab: "general", keywords: ["Privacy", "Send crash & error reports to Sentry", "telemetry"] },
-  { id: "notifications", tab: "notifications", keywords: ["Notifications", "Enable notifications", "Agent is blocked", "Agent finishes a task", "In-app toast", "System notification", "Only when window unfocused", "Play sound"] },
+  { id: "notifications", tab: "notifications", keywords: ["Notifications", "Enable notifications", "Agent needs you", "Agent finishes a task", "In-app toast", "System notification", "Only when window unfocused", "Play sound"] },
   { id: "keyboard", tab: "keyboard", keywords: ["Keyboard shortcuts", "keybindings", "hotkeys"] },
   { id: "about", tab: "about", keywords: ["About", "Current version", "changelog", "what's new", "Diagnostics", "logs", "Updates", "Check for updates"] },
 ];

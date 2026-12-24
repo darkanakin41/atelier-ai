@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeAll } from "vitest";
+import { describe, it, expect, vi, beforeAll, afterEach } from "vitest";
 import { screen, within, fireEvent } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { renderWithTooltip as render } from "@/test/renderWithProviders";
@@ -37,6 +37,7 @@ function rowNames(): string[] {
   return screen
     .getAllByRole("row")
     .slice(1)
+    .filter((row) => row.querySelector("code") === null)
     .map((row) => row.getAttribute("aria-label")?.split(",")[0] ?? row.textContent ?? "");
 }
 
@@ -62,13 +63,80 @@ describe("LiveSessions", () => {
     const props = setup();
     const row = rowFor("fix-updater");
     expect(within(row).getByText("Allow Bash", { exact: false })).toBeInTheDocument();
-    expect(within(row).getByText("pnpm check:rust")).toBeInTheDocument();
     expect(within(row).getByText("waiting 4m 12s")).toBeInTheDocument();
     expect(within(row).queryByRole("button", { name: /Kill/ })).not.toBeInTheDocument();
 
     await user.click(within(row).getByRole("button", { name: "Answer fix-updater" }));
     expect(props.onAnswer).toHaveBeenCalledWith(expect.objectContaining({ key: "fix-updater" }));
     expect(props.onOpenSession).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["wide", false],
+    ["compact", true],
+  ])("gives a blocked command its own full-width row in the %s table, line breaks kept", (_, compact) => {
+    const command = `for h in a b; do\n  ssh $h '${"x".repeat(4000)}'\ndone`;
+    setup({
+      compact,
+      sessions: [
+        makeLiveSession({
+          key: "s1",
+          sessionName: "deploy",
+          status: "blocked",
+          attention: { id: "p", complete: true, tool: "Bash", command, options: [], summary: "s", capturedAt: 0 },
+        }),
+      ],
+    });
+    const code = screen.getByText((_text, el) => el?.tagName === "CODE");
+    expect(code.textContent).toBe(command);
+    expect(code).toHaveClass("whitespace-pre-wrap", "break-all", "line-clamp-6");
+    expect(code.closest("tr")).toBe(rowFor("deploy").nextElementSibling);
+    expect(code.closest("td")?.colSpan).toBe(screen.getAllByRole("columnheader").length);
+  });
+
+  describe("a blocked command's row", () => {
+    const blocked = (attention: Partial<NonNullable<LiveSession["attention"]>>) =>
+      setup({
+        sessions: [
+          makeLiveSession({
+            key: "s1",
+            sessionName: "deploy",
+            status: "blocked",
+            attention: { id: "p", complete: true, tool: "Bash", command: "ls -la", options: [], summary: "s", capturedAt: 0, ...attention },
+          }),
+        ],
+      });
+    const NOT_READ = "Atelier did not read all of this prompt. Open the pane to read and answer it.";
+    const CUT = "The command is cut here. Open the pane to read all of it.";
+    afterEach(() => vi.restoreAllMocks());
+
+    it.each([
+      ["says when the text is cut", 200, true],
+      ["says nothing when all of it shows", 96, false],
+    ])("%s", (_, scrollHeight, cut) => {
+      vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockReturnValue(scrollHeight);
+      vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(96);
+      blocked({});
+      expect(screen.queryByText(CUT) !== null).toBe(cut);
+      expect(screen.queryByText(NOT_READ)).not.toBeInTheDocument();
+    });
+
+    it.each([["with a command", "ls -la"], ["without a command", undefined]])("says when the prompt was not fully read, %s", (_, command) => {
+      blocked({ complete: false, command });
+      expect(screen.getByText(NOT_READ)).toBeInTheDocument();
+    });
+
+    it("opens the session on click, but not at the end of a text selection, and is no tab stop", () => {
+      const props = blocked({});
+      const code = screen.getByText("ls -la");
+      window.getSelection()!.selectAllChildren(code);
+      fireEvent.click(code);
+      expect(props.onOpenSession).not.toHaveBeenCalled();
+      window.getSelection()!.removeAllRanges();
+      fireEvent.click(code);
+      expect(props.onOpenSession).toHaveBeenCalledWith(expect.objectContaining({ key: "s1" }));
+      expect(code.closest("tr")).not.toHaveAttribute("tabindex");
+    });
   });
 
   it("shows the turn, agent and account, run time and usage of a working session", () => {

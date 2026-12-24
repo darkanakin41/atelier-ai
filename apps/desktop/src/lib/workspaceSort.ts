@@ -25,51 +25,42 @@ export function sortWorkspaces(
   });
 }
 
-const ATTENTION_LABELS: Partial<Record<SessionStatus, string>> = {
-  blocked: "blocked",
-  working: "running",
+const ACTIVITY_LABELS: Partial<Record<SessionStatus, string>> = {
+  working: "working",
   done: "done",
 };
 
-function attentionCounts(
+function activityCounts(
   workspaces: Workspace[],
   statusOf: (workspace: Workspace) => SessionStatus,
-  blockedCountOf: (workspace: Workspace) => number,
 ): Partial<Record<SessionStatus, number>> {
   const counts: Partial<Record<SessionStatus, number>> = {};
   for (const ws of workspaces) {
     const status = statusOf(ws);
-    if (!ATTENTION_LABELS[status]) continue;
-    counts[status] = (counts[status] ?? 0) + (status === "blocked" ? blockedCountOf(ws) : 1);
+    if (ACTIVITY_LABELS[status]) counts[status] = (counts[status] ?? 0) + 1;
   }
   return counts;
 }
 
-// Terse cross-workspace rollup, e.g. "2 blocked · 1 running". Idle/exited
-// workspaces don't need attention so they're omitted. "blocked" sums actual
-// blocked *session* counts (via blockedCountOf, the same tree-walk logic
-// backing the header chip and WorkspaceRow's badge) rather than counting
-// blocked workspaces, so this rollup can't disagree with those.
-export function attentionSummary(
+// Terse cross-workspace rollup, e.g. "2 working · 1 done". Blocked workspaces
+// are left out: the header pill is the one global signal for those.
+export function activitySummary(
   workspaces: Workspace[],
   statusOf: (workspace: Workspace) => SessionStatus,
-  blockedCountOf: (workspace: Workspace) => number,
 ): string {
-  const counts = attentionCounts(workspaces, statusOf, blockedCountOf);
-  return (Object.keys(ATTENTION_LABELS) as SessionStatus[])
+  const counts = activityCounts(workspaces, statusOf);
+  return (Object.keys(ACTIVITY_LABELS) as SessionStatus[])
     .filter((status) => counts[status])
-    .map((status) => `${counts[status]} ${ATTENTION_LABELS[status]}`)
+    .map((status) => `${counts[status]} ${ACTIVITY_LABELS[status]}`)
     .join(" · ");
 }
 
-// Single number behind attentionSummary's string, for compact spaces (e.g.
-// the collapsed sidebar rail) that can't fit the full "2 blocked · 1 running"
-// text but still need a badge to hover/focus for the same rollup.
-export function attentionTotal(
+// Single number behind activitySummary's string, for compact spaces (e.g.
+// the collapsed sidebar rail) that can't fit the full text but still need a
+// badge to hover/focus for the same rollup.
+export function activityTotal(
   workspaces: Workspace[],
   statusOf: (workspace: Workspace) => SessionStatus,
-  blockedCountOf: (workspace: Workspace) => number,
 ): number {
-  const counts = attentionCounts(workspaces, statusOf, blockedCountOf);
-  return Object.values(counts).reduce((sum, n) => sum + (n ?? 0), 0);
+  return Object.values(activityCounts(workspaces, statusOf)).reduce((sum, n) => sum + (n ?? 0), 0);
 }

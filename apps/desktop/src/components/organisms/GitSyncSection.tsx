@@ -9,12 +9,15 @@ import {
   pushGitBranch,
   type GitSyncStatus,
 } from "@/lib/gitSync";
+import { runGitSyncAction } from "@/lib/gitSyncAction";
+import { workspaceRootLabel } from "@/lib/workspaceRootLabel";
 import { AheadBehindChips } from "@/components/molecules/AheadBehindChips";
 import { AsyncStatusIndicator } from "@/components/molecules/AsyncStatusIndicator";
 import { Button } from "@/components/ui/button";
 import { ConflictResolutionPanel } from "@/components/organisms/ConflictResolutionPanel";
 
 type Props = {
+  workspaceId: string;
   folder: string;
   remoteHost?: string;
   /** Called after a successful push, pull, or fetch, so a parent showing dirty/branch info elsewhere can refresh it. */
@@ -23,12 +26,12 @@ type Props = {
   status: GitSyncStatus | null;
   /** Why `status` could not be read, or null. */
   statusError?: unknown;
-  onReloadStatus: () => Promise<void>;
+  onReloadStatus: () => Promise<unknown>;
 };
 
 type Action = "push" | "pull" | "fetch" | "merge" | "abort" | null;
 
-export function GitSyncSection({ folder, remoteHost, onChanged, status, statusError = null, onReloadStatus }: Props) {
+export function GitSyncSection({ workspaceId, folder, remoteHost, onChanged, status, statusError = null, onReloadStatus }: Props) {
   const [busy, setBusy] = useState<Action>(null);
   // Set when a pull fails because the branches have diverged (offers "Merge
   // & resolve conflicts"), and while that merge's conflicts are being worked
@@ -39,18 +42,14 @@ export function GitSyncSection({ folder, remoteHost, onChanged, status, statusEr
   const run = async (action: Action, fn: () => Promise<void>) => {
     if (busy) return;
     setBusy(action);
-    try {
-      await fn();
-      setDiverged(false);
-      await onReloadStatus();
-      onChanged?.();
-    } catch (err) {
+    const succeeded = await runGitSyncAction(workspaceRootLabel(workspaceId, folder), fn, onReloadStatus, (err) => {
       if (action === "pull" && isDivergedPullError(err)) setDiverged(true);
-      toast.error(parseError(err));
-      await onReloadStatus();
-    } finally {
-      setBusy(null);
+    });
+    if (succeeded) {
+      setDiverged(false);
+      onChanged?.();
     }
+    setBusy(null);
   };
 
   const handleMergeAndResolve = async () => {

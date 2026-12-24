@@ -120,7 +120,7 @@ describe("closeConfirmCopy", () => {
   it("warns that a blocked agent waiting on the user will be terminated", () => {
     expect(closeConfirmCopy("blocked")).toEqual({
       title: "Close running session?",
-      description: "The agent is waiting on you. Closing will terminate it.",
+      description: "The agent needs you. Closing will terminate it.",
     });
   });
 
@@ -239,7 +239,7 @@ describe("aggregateStatus / countByStatus are unaffected by a session also carry
 describe("statusDescription", () => {
   it.each([
     ["working", "Working"],
-    ["blocked", "Needs your input"],
+    ["blocked", "Needs you"],
     ["done", "Done — focus the pane to acknowledge (it then turns idle)"],
     ["idle", "Idle — done and seen"],
     ["exited", "Process exited (code unknown)"],

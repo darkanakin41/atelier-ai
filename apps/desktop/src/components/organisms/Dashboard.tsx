@@ -1,14 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Activity, Bell, FolderKanban, FolderPlus, LayoutGrid, Plus, Upload } from "lucide-react";
+import { FolderPlus, Plus, Upload } from "lucide-react";
 import { open as openFileDialog } from "@tauri-apps/plugin-dialog";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { FormRow, formRowLabelId } from "@/components/molecules/FormRow";
 import { AgentPicker } from "@/components/molecules/AgentPicker";
+import { PageFrame } from "@/components/molecules/PageFrame";
 import { PageHeader } from "@/components/molecules/PageHeader";
 import { ButtonWithReason } from "@/components/molecules/ButtonWithReason";
-import { DashboardMetric } from "@/components/molecules/DashboardMetric";
 import { LiveSessions } from "@/components/organisms/LiveSessions";
 import { ResumeList } from "@/components/organisms/ResumeList";
 import { useProjects } from "@/store/projects";
@@ -32,17 +32,18 @@ import { useLiveStatsRefresh } from "@/lib/useLiveStatsRefresh";
 import { useFiveHourWindows } from "@/lib/useFiveHourWindows";
 import { useMachineReachability } from "@/lib/useMachineReachability";
 import { sendToSession } from "@/lib/sendToSession";
+import { jumpAndFocusSession } from "@/lib/jumpAndFocusSession";
 import { findLeaf } from "@/lib/paneTree";
-import { cn } from "@/lib/utils";
-import { collectBlockedRows, collectRunningWorkspaces } from "@/lib/dashboardSections";
 import {
   accountTargetsOf,
   collectLiveSessionTargets,
   describeLiveSession,
+  liveStatusLine,
   sortLiveSessions,
   statsTargetsOf,
   type LiveSession,
 } from "@/lib/liveSessions";
+import { plural } from "@/lib/machineList";
 import { buildResumeItems, type ResumeFilter, type ResumeItem } from "@/lib/resumeItems";
 
 // Widths of Home's own content box, not of the window: the sidebar takes a
@@ -74,7 +75,6 @@ export function Dashboard({ onClose, onOpenProject, onOpenFolder, onOpenRemoteFo
   const layouts = useLiveLayouts();
   const createWorkspace = useWorkspaces((s) => s.create);
   const openWorkspace = useWorkspaces((s) => s.open);
-  const jumpToSession = useWorkspaces((s) => s.jumpToSession);
   const closeSession = useWorkspaces((s) => s.closeSession);
   const recentHistory = useRecentHistory(openWorkspace);
   const defaultAgentId = useSettings((s) => s.defaultAgentId);
@@ -99,18 +99,6 @@ export function Dashboard({ onClose, onOpenProject, onOpenFolder, onOpenRemoteFo
   useEscapeToClose(onClose);
 
   const projectNameById = useMemo(() => new Map(projects.map((p) => [p.id, p.name])), [projects]);
-  const blockedRows = useMemo(
-    () => collectBlockedRows(allWorkspaces, layouts, projectNameById),
-    [allWorkspaces, layouts, projectNameById],
-  );
-  const runningWorkspaces = useMemo(
-    () => collectRunningWorkspaces(allWorkspaces, layouts),
-    [allWorkspaces, layouts],
-  );
-  const liveSessionCount = useMemo(
-    () => runningWorkspaces.reduce((total, row) => total + row.sessionCount, 0),
-    [runningWorkspaces],
-  );
   const liveTargets = useMemo(
     () => collectLiveSessionTargets(allWorkspaces, layouts),
     [allWorkspaces, layouts],
@@ -256,7 +244,7 @@ export function Dashboard({ onClose, onOpenProject, onOpenFolder, onOpenRemoteFo
       onRetryMachine={reachability.retry}
       onOpenMachines={onOpenMachines}
       onOpenAttentionQueue={onOpenAttentionQueue}
-      onOpenSession={(row) => jumpToSession(row.workspaceId, row.sessionId)}
+      onOpenSession={(row) => jumpAndFocusSession(row.workspaceId, row.sessionId)}
       onAnswer={answer}
       onInterrupt={interrupt}
       onKill={kill}
@@ -276,14 +264,24 @@ export function Dashboard({ onClose, onOpenProject, onOpenFolder, onOpenRemoteFo
   );
 
   return (
-    <div ref={rootRef} className="relative flex h-full w-full flex-col overflow-y-auto">
+    <PageFrame ref={rootRef}>
       {confirmDialogJsx}
-      <div className={cn("mx-auto flex w-full flex-col gap-8 px-6 py-10 md:px-12", wide ? "max-w-[100rem]" : "max-w-[72rem]")}>
+      <div className="flex flex-col gap-8">
       <div className="flex flex-col gap-6">
       <PageHeader
+        className={compact ? "flex-col" : undefined}
         eyebrow="Home"
-        title="Home"
-        meta="Projects, workspaces and agents across every machine."
+        title={liveStatusLine(liveSessions)}
+        meta={
+          <>
+            <Button size="xs" variant="ghost" className="-ml-2" onClick={showProjects}>
+              {plural(projects.length, "project")}
+            </Button>
+            <Button size="xs" variant="ghost" onClick={onFocusSidebar}>
+              {plural(allWorkspaces.length, "workspace")}
+            </Button>
+          </>
+        }
         actions={!creating ? (
           <>
             <Button onClick={onNewWorkspace} className="gap-1.5">
@@ -301,36 +299,6 @@ export function Dashboard({ onClose, onOpenProject, onOpenFolder, onOpenRemoteFo
           </>
         ) : undefined}
       />
-
-      <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-        <DashboardMetric
-          label="Running"
-          value={runningWorkspaces.length}
-          meta={`${liveSessionCount} session${liveSessionCount === 1 ? "" : "s"}`}
-          icon={Activity}
-          onClick={onFocusSidebar}
-        />
-        <DashboardMetric
-          label="Needs you"
-          value={blockedRows.length}
-          meta={blockedRows.length === 0 ? "all clear" : "blocked"}
-          tone="amber"
-          icon={Bell}
-          onClick={onOpenAttentionQueue}
-        />
-        <DashboardMetric
-          label="Projects"
-          value={projects.length}
-          icon={FolderKanban}
-          onClick={showProjects}
-        />
-        <DashboardMetric
-          label="Workspaces"
-          value={allWorkspaces.length}
-          icon={LayoutGrid}
-          onClick={onFocusSidebar}
-        />
-      </div>
 
       {creating && (
         // Not itself interactive — an Escape-to-close listener bubbled up
@@ -386,6 +354,6 @@ export function Dashboard({ onClose, onOpenProject, onOpenFolder, onOpenRemoteFo
         </>
       )}
       </div>
-    </div>
+    </PageFrame>
   );
 }

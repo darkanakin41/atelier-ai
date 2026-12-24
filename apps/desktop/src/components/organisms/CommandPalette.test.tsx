@@ -1150,7 +1150,7 @@ describe("CommandPalette", () => {
       expect(DEFAULT_PROPS.onSelectWorkspace).toHaveBeenCalledWith("ws-1");
     });
 
-    it("matches an MRU entry by its live status keyword", () => {
+    it.each(["blocked", "needs you"])("matches an MRU entry by its live status keyword (%s)", (query) => {
       mockState.workspaces = [makeWorkspace({ id: "ws-1", name: "My Project" })];
       mockState.layouts = {
         "ws-1": {
@@ -1160,7 +1160,7 @@ describe("CommandPalette", () => {
       mockMruState.entries = [makeEntry({ workspaceId: "ws-1", sessionId: "sess-1", sessionName: "Fix the bug" })];
       render(<CommandPalette {...DEFAULT_PROPS} />);
       fireEvent.change(screen.getByRole("combobox", { name: "Search commands, workspaces, files, and actions" }), {
-        target: { value: "blocked" },
+        target: { value: query },
       });
       expect(screen.getByText("Fix the bug")).toBeInTheDocument();
     });
@@ -1267,7 +1267,7 @@ describe("CommandPalette", () => {
       const options = screen.getAllByRole("option");
       expect(options).toHaveLength(1);
       expect(options[0]).toHaveTextContent("Fix flaky checkout e2e");
-      expect(within(options[0]).getByRole("img", { name: "blocked" })).toBeInTheDocument();
+      expect(within(options[0]).getByRole("img", { name: "Needs you" })).toBeInTheDocument();
       fireEvent.keyDown(screen.getByRole("combobox"), { key: "Enter" });
       expect(mockState.jumpToSession).toHaveBeenCalledExactlyOnceWith("ws-2", "s2");
       expect(DEFAULT_PROPS.onClose).toHaveBeenCalledOnce();

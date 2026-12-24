@@ -53,7 +53,7 @@ describe("MachineOverviewTab", () => {
       entry: { ...ENTRY, workspaces },
       layouts: { a: leaf("a", "blocked"), b: leaf("b", "working") } as never,
     });
-    expect(screen.getByRole("button", { name: /api/ })).toHaveTextContent("needs you");
+    expect(screen.getByRole("button", { name: /api/ })).toHaveTextContent("Needs you");
     expect(screen.getByRole("button", { name: /web/ })).toHaveTextContent("1 session");
     expect(screen.getByRole("button", { name: /docs/ })).not.toHaveTextContent("session");
   });

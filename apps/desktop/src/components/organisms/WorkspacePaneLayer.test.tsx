@@ -104,6 +104,7 @@ const baseProps = {
   ws,
   layout,
   isActiveWs: true,
+  covered: false,
   fullscreenSessionId: undefined,
   setFullscreenSessionId: vi.fn(),
   sensors: [],

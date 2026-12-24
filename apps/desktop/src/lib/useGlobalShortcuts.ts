@@ -15,6 +15,8 @@ type UseGlobalShortcutsOptions = {
   activeId: string | undefined;
   isWorkbenchSpace: boolean;
   canLaunchHere: boolean;
+  // A full-window review hides the panes, so nothing may act on them.
+  panesCovered: boolean;
   // The collapsed sidebar rail shows every workspace, ignoring collapsed groups.
   sidebarRail: boolean;
   addSession: (workspaceId: string) => void;
@@ -47,6 +49,7 @@ export function useGlobalShortcuts({
   activeId,
   isWorkbenchSpace,
   canLaunchHere,
+  panesCovered,
   sidebarRail,
   addSession,
   addTerminalSession,
@@ -87,11 +90,12 @@ export function useGlobalShortcuts({
       const workspaceBlocker = !activeId || !isWorkbenchSpace
         ? "Open a workspace first"
         : !canLaunchHere ? "Switch back to the workspace view first" : undefined;
-      const paneBlocker = workspaceBlocker ?? (sid ? undefined : "No focused pane");
+      const paneAreaBlocker = workspaceBlocker ?? (panesCovered ? "Go back to the panes first" : undefined);
+      const paneBlocker = paneAreaBlocker ?? (sid ? undefined : "No focused pane");
 
       const paneIndex = paneIndexFromEvent(e);
       if (paneIndex !== null) {
-        if (workspaceBlocker) return false;
+        if (paneAreaBlocker) return false;
         const leaves = activeLayout ? collectLeaves(activeLayout.root) : [];
         const target = leaves[paneIndex - 1];
         if (!target) return false;
@@ -102,7 +106,7 @@ export function useGlobalShortcuts({
 
       if (is("focus-terminal")) {
         if (overlayOwnsKeyboard()) return false;
-        if (canLaunchHere && sid) {
+        if (canLaunchHere && !panesCovered && sid) {
           focusActivePane(sid);
           return true;
         }
@@ -144,7 +148,7 @@ export function useGlobalShortcuts({
         // event then bubbles here and would send focus straight back.
         if (e.defaultPrevented) return false;
         const inSidebar = document.activeElement?.closest(`nav[aria-label="${PROJECTS_LANDMARK_LABEL}"]`);
-        if (inSidebar && canLaunchHere && sid) {
+        if (inSidebar && canLaunchHere && !panesCovered && sid) {
           focusActivePane(sid);
           return true;
         }
@@ -184,21 +188,29 @@ export function useGlobalShortcuts({
       if (is("next-blocked")) return focusNextBlockedSession();
       if (is("previous-blocked")) return focusPreviousBlockedSession();
 
-      const workspaceActions: [ShortcutId, () => void][] = [
-        ["new-agent-session", () => addSession(activeId!)],
-        ["new-terminal-session", () => addTerminalSession(activeId!)],
+      const panelActions: [ShortcutId, () => void][] = [
         ["toggle-panel", togglePanel],
         ["panel-diff", () => openPanelTab("diff")],
         ["panel-files", () => openPanelTab("files")],
+      ];
+      for (const [id, run] of panelActions) {
+        if (!is(id)) continue;
+        if (workspaceBlocker) return unavailable(workspaceBlocker);
+        run();
+        return true;
+      }
+      const paneAreaActions: [ShortcutId, () => void][] = [
+        ["new-agent-session", () => addSession(activeId!)],
+        ["new-terminal-session", () => addTerminalSession(activeId!)],
         ["resize-mode", () => setResizeMode((m) => !m)],
         ["focus-pane-left", () => focusAdjacentPane("left")],
         ["focus-pane-right", () => focusAdjacentPane("right")],
         ["focus-pane-up", () => focusAdjacentPane("up")],
         ["focus-pane-down", () => focusAdjacentPane("down")],
       ];
-      for (const [id, run] of workspaceActions) {
+      for (const [id, run] of paneAreaActions) {
         if (!is(id)) continue;
-        if (workspaceBlocker) return unavailable(workspaceBlocker);
+        if (paneAreaBlocker) return unavailable(paneAreaBlocker);
         run();
         return true;
       }
@@ -226,7 +238,7 @@ export function useGlobalShortcuts({
       }
       return false;
     },
-    [activeId, sidebarRail, addSession, addTerminalSession, goToDashboard, openAttentionQueue, openSettings, openWorkspace, splitPane, focusAdjacentPane, isWorkbenchSpace, canLaunchHere, closeSession, requestClosePane, focusNextBlockedSession, focusPreviousBlockedSession, setShortcutsOpen, setPaletteOpen, setPaletteInitialQuery, setResizeMode, setFullscreenSessionId, togglePanel, openPanelTab],
+    [activeId, sidebarRail, addSession, addTerminalSession, goToDashboard, openAttentionQueue, openSettings, openWorkspace, splitPane, focusAdjacentPane, isWorkbenchSpace, canLaunchHere, panesCovered, closeSession, requestClosePane, focusNextBlockedSession, focusPreviousBlockedSession, setShortcutsOpen, setPaletteOpen, setPaletteInitialQuery, setResizeMode, setFullscreenSessionId, togglePanel, openPanelTab],
   );
 
   // SessionPane's memo ignores onShortcut, so a pane keeps the first handler it

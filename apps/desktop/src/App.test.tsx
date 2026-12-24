@@ -226,9 +226,9 @@ vi.mock("@/store/remoteBrowsePaths", () => ({
   useRemoteBrowsePaths: (sel: (s: typeof mockRemoteBrowsePaths) => unknown) => sel(mockRemoteBrowsePaths),
 }));
 
-const paneFocusApi = vi.hoisted(() => ({ focusActivePane: vi.fn() }));
+const paneFocusApi = vi.hoisted(() => ({ focusActivePane: vi.fn(), focusPaneOnceUncovered: vi.fn(), setPanesCovered: vi.fn() }));
 vi.mock("@/lib/paneFocusRegistry", () => ({
-  focusActivePane: paneFocusApi.focusActivePane,
+  ...paneFocusApi,
   registerPaneFocus: vi.fn(() => vi.fn()),
 }));
 
@@ -261,8 +261,18 @@ vi.mock("@/components/organisms/ProjectScreen", () => ({
     return <div data-testid="project-screen" data-project-id={props?.projectId} />;
   },
 }));
+const workspacePanelApi = vi.hoisted(() => ({
+  props: undefined as undefined | {
+    fullWindowReview: boolean;
+    onFullWindowReviewChange: (review: { workspaceId: string; hidesPanel: boolean } | null) => void;
+    onHide: () => void;
+  },
+}));
 vi.mock("@/components/WorkspacePanel", () => ({
-  WorkspacePanel: () => <div data-testid="workspace-panel" />,
+  WorkspacePanel: (props: typeof workspacePanelApi.props) => {
+    workspacePanelApi.props = props;
+    return <div data-testid="workspace-panel" />;
+  },
 }));
 vi.mock("@/components/atoms/ResizeHandle", () => ({ ResizeHandle: () => <div /> }));
 // null = unmeasured, which App treats as a wide window; tests set a number to
@@ -340,6 +350,7 @@ const paneApi = vi.hoisted(() => ({
   onCwdChangeById: {} as Record<string, ((cwd: string) => void) | undefined>,
   onShellReadyById: {} as Record<string, (() => void) | undefined>,
   onSplitById: {} as Record<string, ((direction: string) => void) | undefined>,
+  coveredById: {} as Record<string, boolean>,
 }));
 vi.mock("@/components/SessionPane", () => ({
   SessionPane: (props: {
@@ -351,6 +362,7 @@ vi.mock("@/components/SessionPane", () => ({
     onCwdChange?: (cwd: string) => void;
     onShellReady?: () => void;
     onSplit?: (direction: string) => void;
+    covered: boolean;
     args: string[];
     command: string;
     cwd?: string;
@@ -365,6 +377,7 @@ vi.mock("@/components/SessionPane", () => ({
     paneApi.onCwdChangeById[props.session.sessionId] = props.onCwdChange;
     paneApi.onShellReadyById[props.session.sessionId] = props.onShellReady;
     paneApi.onSplitById[props.session.sessionId] = props.onSplit;
+    paneApi.coveredById[props.session.sessionId] = props.covered;
     return <div data-testid="session-pane" data-session-id={props.session.sessionId} />;
   },
 }));
@@ -441,7 +454,7 @@ beforeEach(() => {
   elementWidthApi.width = null;
   useAttentionSnooze.setState({ snoozedUntil: {} });
   useWorkspaceGitSummary.setState({ byWorkspace: {} });
-  paneFocusApi.focusActivePane.mockReset();
+  for (const mock of Object.values(paneFocusApi)) mock.mockReset();
   mockStore.addSession.mockReset();
   mockStore.create.mockReset();
   mockStore.open.mockReset();
@@ -777,6 +790,115 @@ describe("responsive narrow-window layout", () => {
   });
 });
 
+describe("review over the whole window", () => {
+  const renderReview = (width: number, hidesPanel = false) => {
+    elementWidthApi.width = width;
+    useSettings.setState({ layout: { ...useSettings.getState().layout, panelCollapsedByWorkspace: { [WORKBENCH.id]: false } } });
+    mockStore.workspaces = [WORKBENCH];
+    mockStore.activeId = WORKBENCH.id;
+    mockStore.layouts = { [WORKBENCH.id]: LAYOUT };
+    const view = renderApp();
+    act(() => workspacePanelApi.props!.onFullWindowReviewChange({ workspaceId: WORKBENCH.id, hidesPanel }));
+    return view;
+  };
+  const paneArea = () => screen.getByTestId("pane-tree-container").closest("section")!;
+
+  it("is asked for below 1500px only", () => {
+    const { rerender } = renderReview(1499);
+    expect(workspacePanelApi.props!.fullWindowReview).toBe(true);
+    elementWidthApi.width = 1500;
+    rerender(<App />);
+    expect(workspacePanelApi.props!.fullWindowReview).toBe(false);
+  });
+
+  it("tells the panes when a review or a page covers them", () => {
+    renderReview(1440);
+    mockStore.layouts = { [WORKBENCH.id]: { activeSessionId: "s1", root: leafRoot("blocked") } };
+    act(() => workspacePanelApi.props!.onFullWindowReviewChange(null));
+    expect(paneApi.coveredById.s1).toBe(false);
+    act(() => workspacePanelApi.props!.onFullWindowReviewChange({ workspaceId: WORKBENCH.id, hidesPanel: false }));
+    expect(paneApi.coveredById.s1).toBe(true);
+    act(() => workspacePanelApi.props!.onFullWindowReviewChange(null));
+    fireEvent.click(within(screen.getByRole("banner")).getByRole("button", { name: "Home" }));
+    expect(paneApi.coveredById.s1).toBe(true);
+    act(() => { dashboardApi.props?.onClose(); });
+    expect(paneApi.coveredById.s1).toBe(false);
+  });
+
+  it("keeps the panes mounted at their width, out of reach, and reduces the sidebar to its rail", () => {
+    renderReview(1440);
+    expect(paneArea()).toHaveAttribute("inert");
+    expect(paneArea().style.width).toBe(`${1440 - 320 - 12 - 320 - 12}px`);
+    expect(sidebarApi.props).toMatchObject({ collapsed: true, width: 48 });
+    expect(useSettings.getState().layout.sidebarCollapsed).toBe(false);
+
+    act(() => workspacePanelApi.props!.onFullWindowReviewChange(null));
+    expect(paneArea()).not.toHaveAttribute("inert");
+    expect(paneArea().style.width).toBe("");
+    expect(sidebarApi.props).toMatchObject({ collapsed: false, width: 320 });
+  });
+
+  it("ends resize mode, whose keys would move panes that nobody sees", () => {
+    const { rerender } = renderReview(1440);
+    act(() => workspacePanelApi.props!.onFullWindowReviewChange(null));
+    fireEvent.keyDown(window, { key: "R", ctrlKey: true, shiftKey: true });
+    expect(screen.getByText(/RESIZE MODE/i)).toBeInTheDocument();
+    act(() => workspacePanelApi.props!.onFullWindowReviewChange({ workspaceId: WORKBENCH.id, hidesPanel: false }));
+    rerender(<App />);
+    expect(screen.queryByText(/RESIZE MODE/i)).not.toBeInTheDocument();
+  });
+
+  it("does not take the panel's room from the panes when the panel goes with the review", () => {
+    renderReview(1440, true);
+    expect(paneArea().style.width).toBe(`${1440 - 320 - 12}px`);
+    act(() => workspacePanelApi.props!.onHide());
+    expect(screen.queryByTestId("workspace-panel")).not.toBeInTheDocument();
+    expect(paneArea()).not.toHaveAttribute("inert");
+  });
+
+  it("gives the focus to the terminal once Ctrl+Shift+D has uncovered it", () => {
+    renderReview(1440);
+    useSettings.setState({ layout: { ...useSettings.getState().layout, panelActiveTabByWorkspace: { [WORKBENCH.id]: "diff" } } });
+    expect(paneFocusApi.setPanesCovered).toHaveBeenLastCalledWith(true);
+    fireEvent.keyDown(window, { key: "D", ctrlKey: true, shiftKey: true });
+    expect(paneFocusApi.focusPaneOnceUncovered).toHaveBeenCalledWith("s1");
+    expect(paneFocusApi.setPanesCovered).toHaveBeenLastCalledWith(false);
+    expect(paneArea()).not.toHaveAttribute("inert");
+  });
+
+  it.each([
+    ["still below the limit", 1300, true],
+    ["past the limit", 1600, true],
+    ["still below the limit", 1300, false],
+    ["past the limit", 1600, false],
+  ])("keeps the panel of a review that was opened over the panes when the window grows (%s, %i, collapsed: %s)", (_name, width, collapsed) => {
+    elementWidthApi.width = 700;
+    useSettings.setState({ layout: { ...useSettings.getState().layout, panelCollapsedByWorkspace: { [WORKBENCH.id]: collapsed } } });
+    mockStore.workspaces = [WORKBENCH];
+    mockStore.activeId = WORKBENCH.id;
+    mockStore.layouts = { [WORKBENCH.id]: LAYOUT };
+    const { rerender } = renderApp();
+    fireEvent.click(screen.getByRole("button", { name: "Show panel" }));
+    act(() => workspacePanelApi.props!.onFullWindowReviewChange({ workspaceId: WORKBENCH.id, hidesPanel: false }));
+    const panel = screen.getByTestId("workspace-panel");
+
+    elementWidthApi.width = width;
+    rerender(<App />);
+    if (width >= 1500) act(() => workspacePanelApi.props!.onFullWindowReviewChange(null));
+    expect(screen.getByTestId("workspace-panel")).toBe(panel);
+    expect(screen.queryByTestId("panel-overlay")).not.toBeInTheDocument();
+  });
+
+  it("hides on Ctrl+Shift+D in a window where the panel has no room of its own", () => {
+    renderReview(1440);
+    elementWidthApi.width = 700;
+    fireEvent.keyDown(window, { key: "D", ctrlKey: true, shiftKey: true });
+    fireEvent.keyDown(window, { key: "D", ctrlKey: true, shiftKey: true });
+    expect(screen.queryByTestId("workspace-panel")).not.toBeInTheDocument();
+    expect(paneArea()).not.toHaveAttribute("inert");
+  });
+});
+
 describe("document landmarks", () => {
   it("exposes a skip link, banner, workspaces navigation and one main landmark", () => {
     renderApp();
@@ -813,34 +935,6 @@ describe("header — needs-you chip", () => {
     mockStore.blockedSessionCount = 2;
     renderApp();
     expect(screen.getAllByText("2 need you").length).toBeGreaterThan(0);
-  });
-
-  it("announces a change in blockedSessionCount via the app-level live region", () => {
-    mockStore.workspaces = [WORKBENCH];
-    mockStore.activeId = WORKBENCH.id;
-    mockStore.layouts = { [WORKBENCH.id]: LAYOUT };
-    mockStore.blockedSessionCount = 0;
-    const { rerender } = renderApp();
-
-    mockStore.blockedSessionCount = 1;
-    act(() => { rerender(<App />); });
-
-    const region = document.querySelector('[aria-live="polite"][aria-atomic="true"]');
-    expect(region).toHaveTextContent("1 needs you");
-  });
-
-  it("announces the all-clear when blockedSessionCount drops back to 0", () => {
-    mockStore.workspaces = [WORKBENCH];
-    mockStore.activeId = WORKBENCH.id;
-    mockStore.layouts = { [WORKBENCH.id]: LAYOUT };
-    mockStore.blockedSessionCount = 1;
-    const { rerender } = renderApp();
-
-    mockStore.blockedSessionCount = 0;
-    act(() => { rerender(<App />); });
-
-    const region = document.querySelector('[aria-live="polite"][aria-atomic="true"]');
-    expect(region).toHaveTextContent("No sessions need you");
   });
 
   it("opens the Attention Queue when clicked", () => {
@@ -911,7 +1005,7 @@ describe("header — needs-you chip", () => {
     const queue = screen.getByTestId("attention-queue");
     fireEvent.click(within(queue).getByRole("button", { name: /^Snooze/ }));
     expect(useAttentionSnooze.getState().snoozedCount()).toBe(1);
-    expect(screen.getAllByText(/1 blocked · snoozed/).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/1 needs you · snoozed/).length).toBeGreaterThan(0);
   });
 
   it("hands a blocked session off to a new pane with a brief", () => {
@@ -996,7 +1090,7 @@ describe("header — needs-you chip", () => {
       expect(answer).toHaveBeenCalledExactlyOnceWith("prompt-1", "2\r");
       expect(toastApi.toast[level]).toHaveBeenCalledOnce();
       expect(toastApi.toast).not.toHaveBeenCalled();
-      expect(within(queue).getByRole("button", { name: /Blocked.*Claude/ })).toBeInTheDocument();
+      expect(within(queue).getByRole("button", { name: /Needs you.*Claude/ })).toBeInTheDocument();
       expect(within(queue).getByText("1 of 1")).toBeInTheDocument();
     } finally {
       unregister();
@@ -2260,12 +2354,12 @@ describe("navbar — Settings and version buttons", () => {
     render(<App />);
     const header = document.querySelector<HTMLElement>("header[data-tauri-drag-region]")!;
     fireEvent.click(within(header).getByRole("button", { name: "Home" }));
-    paneFocusApi.focusActivePane.mockClear();
+    paneFocusApi.focusPaneOnceUncovered.mockClear();
 
     act(() => { dashboardApi.props?.onClose(); });
 
     expect(screen.queryByTestId("dashboard")).not.toBeInTheDocument();
-    expect(paneFocusApi.focusActivePane).toHaveBeenCalledWith("s1");
+    expect(paneFocusApi.focusPaneOnceUncovered).toHaveBeenCalledWith("s1");
   });
 
   it("closing the no-active-workspace Dashboard fallback is a no-op", () => {
@@ -2334,12 +2428,12 @@ describe("navbar — Settings and version buttons", () => {
     render(<App />);
     act(() => { commandPaletteApi.props?.onOpenUsage(); });
     expect(screen.getByTestId("usage-view")).toBeInTheDocument();
-    paneFocusApi.focusActivePane.mockClear();
+    paneFocusApi.focusPaneOnceUncovered.mockClear();
 
     act(() => { usageViewApi.props?.onClose(); });
 
     expect(screen.queryByTestId("usage-view")).not.toBeInTheDocument();
-    expect(paneFocusApi.focusActivePane).toHaveBeenCalledWith("s1");
+    expect(paneFocusApi.focusPaneOnceUncovered).toHaveBeenCalledWith("s1");
   });
 
   it("Ctrl+Shift+N shows the Dashboard overlay without tearing down the active workspace", () => {
@@ -3134,13 +3228,13 @@ describe("toolbar breadcrumb", () => {
     mockStore.layouts = { [WORKBENCH.id]: { activeSessionId: "s1", root: leafRoot("working") } };
     renderApp();
     fireEvent.click(screen.getByText("open-project-p1"));
-    paneFocusApi.focusActivePane.mockClear();
+    paneFocusApi.focusPaneOnceUncovered.mockClear();
 
     act(() => {
       projectScreenApi.props?.onClose();
     });
 
-    expect(paneFocusApi.focusActivePane).toHaveBeenCalledWith("s1");
+    expect(paneFocusApi.focusPaneOnceUncovered).toHaveBeenCalledWith("s1");
     expect(screen.queryByTestId("project-screen")).not.toBeInTheDocument();
   });
 });

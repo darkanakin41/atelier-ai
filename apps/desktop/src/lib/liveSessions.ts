@@ -1,7 +1,8 @@
 import type { Workspace, WorkspaceLayout } from "@/store/workspaces";
 import type { Session, SessionAttention } from "@/lib/workspaceTypes";
-import type { BackgroundSource, SessionStatus } from "@/lib/sessionStatus";
+import { countByStatus, type BackgroundSource, type SessionStatus } from "@/lib/sessionStatus";
 import { agentLabel } from "@/lib/agents";
+import { NEEDS_YOU, blockedSessionLabel } from "@/lib/blockedSessionLabel";
 import { collectLeaves } from "@/lib/paneTree";
 import { sessionLabel } from "@/lib/sessionLabel";
 import { sessionAgentId } from "@/lib/sessionAgent";
@@ -12,10 +13,17 @@ import { fmtTokens } from "@/lib/usage";
 export type LiveStatus = Exclude<SessionStatus, "exited">;
 
 export const LIVE_STATUS_LABEL: Record<LiveStatus, string> = {
-  blocked: "Needs you",
+  blocked: NEEDS_YOU,
   working: "Working",
   done: "Done",
   idle: "Idle",
+};
+
+export const LIVE_STATUS_TEXT_CLASS: Record<LiveStatus, string> = {
+  blocked: "text-signal-amber",
+  working: "text-pulse",
+  done: "text-sky",
+  idle: "text-subtle-foreground",
 };
 
 export const LOCAL_MACHINE = "This machine";
@@ -77,6 +85,7 @@ export function liveSessionSignatures(layouts: Record<string, WorkspaceLayout>):
           s.agentId ?? "",
           s.attention?.id ?? "",
           s.attention?.capturedAt ?? "",
+          s.attention?.complete ? "c" : "",
           (s.backgroundActivity ?? []).join("+"),
           s.scheduled ? "s" : "",
           s.launchOptions?.accountId ?? "",
@@ -252,6 +261,16 @@ export function foldIdleSessions(
   if (expanded || rows.length <= threshold) return { visible: rows, foldedIdle: 0 };
   const visible = rows.filter((row) => row.status !== "idle");
   return { visible, foldedIdle: rows.length - visible.length };
+}
+
+// "2 need you, 3 working, 1 done": the title of Home.
+export function liveStatusLine(rows: LiveSession[]): string {
+  const parts = (Object.keys(LIVE_STATUS_LABEL) as LiveStatus[]).flatMap((status) => {
+    const count = countByStatus(rows, status);
+    if (count === 0) return [];
+    return [status === "blocked" ? blockedSessionLabel(count) : `${count} ${LIVE_STATUS_LABEL[status].toLowerCase()}`];
+  });
+  return parts.length > 0 ? parts.join(", ") : "Nothing running";
 }
 
 export function liveSessionsHeadline(rows: LiveSession[]): string {

@@ -1183,7 +1183,7 @@ describe("usePtySession", () => {
       "ws-1",
       "s1",
       expect.objectContaining({
-        summary: "Claude needs your input",
+        summary: "Claude needs you",
         options: ["Yes", "No"],
         detail: "Apply this change?",
       }),

@@ -70,8 +70,6 @@ const PROPS = {
   collapsed: false as const,
   isWorkspaceView: true,
   onOpenProject: vi.fn(),
-  blockedSessionCount: 0,
-  onOpenAttentionQueue: vi.fn(),
 };
 
 beforeEach(() => {

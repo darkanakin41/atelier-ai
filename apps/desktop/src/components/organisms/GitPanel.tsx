@@ -15,14 +15,16 @@ import { GitRebaseSection } from "@/components/organisms/GitRebaseSection";
 import { GitStashList } from "@/components/organisms/GitStashList";
 import { GitSyncSection } from "@/components/organisms/GitSyncSection";
 import { GitWorktreeList } from "@/components/organisms/GitWorktreeList";
-import { useGitSyncStatus } from "@/lib/useGitSyncStatus";
+import type { GitSyncState } from "@/lib/useGitSyncStatus";
 import { useWorkspaceScopedLayoutField } from "@/lib/useWorkspaceScopedLayoutField";
 
 type Props = {
   folder: string;
   remoteHost?: string;
   workspaceId: string;
-  /** Bumped by the parent after a change made outside this panel (e.g. a commit from the Diff tab). */
+  /** Owned by the parent, which offers a push from the Diff tab too. */
+  sync: GitSyncState;
+  /** Bumped by the parent after a change made outside this panel (e.g. a commit or a push from the Diff tab). */
   refreshToken?: number;
 };
 
@@ -43,10 +45,10 @@ const GIT_PANEL_SECTIONS_DEFAULT_COLLAPSED: Record<GitSectionId, boolean> = {
 
 const EMPTY_COLLAPSED_SECTIONS: Partial<Record<GitSectionId, boolean>> = {};
 
-export function GitPanel({ folder, remoteHost, workspaceId, refreshToken }: Props) {
+export function GitPanel({ folder, remoteHost, workspaceId, sync, refreshToken }: Props) {
   const [info, setInfo] = useState<GitRepoInfo | null>(null);
   const [error, setError] = useState<unknown>(null);
-  const { status: syncStatus, error: syncError, reload: reloadSyncStatus } = useGitSyncStatus(folder, remoteHost);
+  const { status: syncStatus, error: syncError, reload: reloadSyncStatus } = sync;
   const [collapsedSections, setCollapsedSections] = useWorkspaceScopedLayoutField(
     "gitPanelSectionsCollapsedByWorkspace",
     workspaceId,
@@ -85,8 +87,8 @@ export function GitPanel({ folder, remoteHost, workspaceId, refreshToken }: Prop
   useEffect(() => {
     if (lastRefreshTokenRef.current === refreshToken) return;
     lastRefreshTokenRef.current = refreshToken;
-    refresh();
-  }, [refreshToken, refresh]);
+    refreshInfo();
+  }, [refreshToken, refreshInfo]);
 
   useEffect(() => {
     setInfo(null);
@@ -158,7 +160,7 @@ export function GitPanel({ folder, remoteHost, workspaceId, refreshToken }: Prop
       </PanelHeader>
       <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-3 py-2">
         <CollapsibleSection title="Sync" {...sectionProps("sync")}>
-          <GitSyncSection folder={folder} remoteHost={remoteHost} onChanged={refreshInfo} status={syncStatus} statusError={syncError} onReloadStatus={reloadSyncStatus} />
+          <GitSyncSection workspaceId={workspaceId} folder={folder} remoteHost={remoteHost} onChanged={refreshInfo} status={syncStatus} statusError={syncError} onReloadStatus={reloadSyncStatus} />
         </CollapsibleSection>
         <CollapsibleSection title="Branches" {...sectionProps("branches")}>
           <GitBranchList

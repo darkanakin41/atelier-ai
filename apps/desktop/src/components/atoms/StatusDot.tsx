@@ -1,5 +1,5 @@
 import { cn } from "@/lib/utils";
-import { statusAccentColor, type SessionStatus } from "@/lib/sessionStatus";
+import { statusAccentColor, statusSpokenWord, type SessionStatus } from "@/lib/sessionStatus";
 
 export type StatusDotSize = "sm" | "md";
 
@@ -65,17 +65,17 @@ export function StatusDot(props: Props) {
   return (
     <span
       role="img"
-      aria-label={label ?? status}
+      aria-label={label ?? statusSpokenWord(status)}
       title={label}
       data-status={status}
       data-clean-exit={cleanExit ? "true" : undefined}
       data-unknown-exit={unknownExit ? "true" : undefined}
       className={cn(
-        "inline-block shrink-0 rounded-full",
+        "inline-block shrink-0",
         SIZE_CLASS[size],
-        // Blocked deliberately doesn't pulse: a steady halo keeps it
-        // distinguishable from working by shape, not just hue — and still
-        // distinct under prefers-reduced-motion, which stops the pulse.
+        // A steady diamond: blocked must differ from working by shape, not only
+        // by hue, also under prefers-reduced-motion, which stops the pulse.
+        status === "blocked" ? "rotate-45 rounded-[1px]" : "rounded-full",
         status === "working" && "pulse-running",
         status === "done"    && "bg-sky",
         status === "idle"    && "bg-subtle-foreground",

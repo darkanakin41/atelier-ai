@@ -9,6 +9,12 @@ export function listGitBranches(folder: string, remoteHost?: string): Promise<Gi
   return invokeList<GitBranch>(cmd, args);
 }
 
+/** Null when no branch is checked out, or it has no commit yet. */
+export async function readCurrentGitBranch(folder: string, remoteHost?: string): Promise<string | null> {
+  const branches = await listGitBranches(folder, remoteHost);
+  return branches.find((b) => b.isCurrent && !b.isRemote)?.name ?? null;
+}
+
 export function checkoutGitBranch(folder: string, branch: string, remoteHost?: string): Promise<void> {
   const [cmd, args] = localOrRemote(remoteHost, "checkout_git_branch", "checkout_remote_git_branch", {
     folder,

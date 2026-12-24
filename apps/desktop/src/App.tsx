@@ -51,6 +51,7 @@ import { NewSessionSplitButton } from "@/components/molecules/NewSessionSplitBut
 import { Breadcrumb } from "@/components/molecules/Breadcrumb";
 import { UpdateNotice } from "@/components/molecules/UpdateNotice";
 import { useUsageWarning } from "@/lib/useUsageWarning";
+import { needsYouCountAfterFall } from "@/lib/notifications";
 import { useNotificationWatcher } from "@/lib/useNotificationWatcher";
 import { useGlobalStatusListener } from "@/lib/globalStatusListener";
 import { useGlobalExitListener } from "@/lib/globalExitListener";
@@ -58,7 +59,7 @@ import { useResizeMode } from "@/lib/useResizeMode";
 import { useWorkspaceScopedLayoutField } from "@/lib/useWorkspaceScopedLayoutField";
 import { getPanelWidthMax } from "@/lib/panelWidth";
 import { useElementWidth } from "@/lib/useElementWidth";
-import { SIDEBAR_WIDTH_MIN, resolveResponsiveLayout } from "@/lib/responsiveLayout";
+import { REVIEW_FULL_WINDOW_BELOW, SIDEBAR_WIDTH_MIN, resolveFullWindowReview, resolveResponsiveLayout } from "@/lib/responsiveLayout";
 import { useAppBootstrap } from "@/lib/useAppBootstrap";
 import { useUpdateChecks } from "@/lib/useUpdateChecks";
 import { useInstallUpdate } from "@/lib/useInstallUpdate";
@@ -67,6 +68,7 @@ import { useGlobalShortcuts } from "@/lib/useGlobalShortcuts";
 import { buildAttentionQueueItems } from "@/lib/attentionQueueData";
 import { buildAttentionHandoffPrompt } from "@/lib/attentionHandoff";
 import { attentionKey, isSnoozeActive, DEFAULT_ATTENTION_SNOOZE_MINUTES, useAttentionSnooze } from "@/store/attentionSnooze";
+import type { FullWindowReview } from "@/lib/useReviewMode";
 import { jumpAndFocusSession } from "@/lib/jumpAndFocusSession";
 import { selectAttentionAt, selectedAttentionIndex, type AttentionQueueItem, type AttentionSelection } from "@/lib/attentionQueue";
 import { formatAdded } from "@/lib/gitDiff";
@@ -79,7 +81,7 @@ import { useTrayLifecycle } from "@/lib/useTrayLifecycle";
 import { useTraySync } from "@/lib/useTraySync";
 import { CHANGELOG_ENTRIES } from "@/lib/changelog";
 import { sessionLabel } from "@/lib/sessionLabel";
-import { blockedSessionLabel } from "@/lib/blockedSessionLabel";
+import { NEEDS_YOU, blockedSessionLabel } from "@/lib/blockedSessionLabel";
 import { computeBreadcrumbSegments, isSameMainView, type MainView } from "@/lib/breadcrumbSegments";
 import { SETTINGS_TABS } from "@/lib/settingsTabs";
 import { StatusBar } from "@/components/atoms/StatusBar";
@@ -91,7 +93,7 @@ import { useSettings } from "@/store/settings";
 import { useHostProfiles } from "@/store/claudeAccounts";
 import { findProfile, hostKeyFor } from "@/lib/claudeProfiles";
 import { openFolderAsWorkspace, launchRemoteFolderAsWorkspace, NEW_WORKSPACE_ACTION, NEW_WORKSPACE_LABEL } from "@/lib/openFolderWorkspace";
-import { focusActivePane } from "@/lib/paneFocusRegistry";
+import { focusActivePane, focusPaneOnceUncovered, setPanesCovered } from "@/lib/paneFocusRegistry";
 import { touchRecentWorkspace } from "@/lib/recentWorkspaces";
 import type { AgentId, LaunchOptions } from "@/lib/agents";
 import { WindowControls } from "@/components/molecules/WindowControls";
@@ -164,22 +166,16 @@ function App() {
   const currentVersion = CHANGELOG_ENTRIES[0]?.version;
   const hasNewVersion = !!currentVersion && lastSeenVersion !== currentVersion;
 
-  // Routed through the app-level announcer rather than a role="status" span
-  // on the pill itself: that pill only exists in the DOM while
-  // blockedSessionCount > 0, so a live region nested inside it would neither
-  // announce the very first session going blocked (the region enters the DOM
-  // already populated, which most screen readers don't treat as a mutation)
-  // nor the last one clearing (the region — and its "you're all clear" text —
-  // would be removed, not updated).
-  const prevBlockedSessionCountRef = useRef(blockedSessionCount);
+  // Only a falling count is spoken here: useNotificationWatcher already names
+  // each agent that starts to need you. Routed through the app-level announcer
+  // because the pill leaves the DOM with the last blocked session.
+  const announcedForRef = useRef({ workspaces, layouts });
   useEffect(() => {
-    if (blockedSessionCount !== prevBlockedSessionCountRef.current) {
-      useAnnouncer.getState().announce(
-        blockedSessionCount > 0 ? blockedSessionLabel(blockedSessionCount) : "No sessions need you",
-      );
-      prevBlockedSessionCountRef.current = blockedSessionCount;
-    }
-  }, [blockedSessionCount]);
+    const count = needsYouCountAfterFall(announcedForRef.current, { workspaces, layouts });
+    announcedForRef.current = { workspaces, layouts };
+    if (count === undefined) return;
+    useAnnouncer.getState().announce(count > 0 ? blockedSessionLabel(count) : "No sessions need you");
+  }, [workspaces, layouts]);
 
   const activeWorkspace = useActiveWorkspace();
   const activeLayout = useActiveLayout();
@@ -331,7 +327,9 @@ function App() {
   const [layoutRowRef, layoutRowWidth] = useElementWidth<HTMLDivElement>();
   const [sidebarPeek, setSidebarPeek] = useState(false);
   const [panelPeekWorkspaceId, setPanelPeekWorkspaceId] = useState<string | undefined>(undefined);
-  const responsive = resolveResponsiveLayout({
+  const [fullReview, setFullReview] = useState<FullWindowReview | null>(null);
+  const rowWidth = layoutRowWidth ?? window.innerWidth;
+  const layoutInput = {
     containerWidth: layoutRowWidth,
     sidebarWidth: layout.sidebarWidth,
     panelWidth: layout.panelWidth,
@@ -339,10 +337,20 @@ function App() {
     panelCollapsed,
     sidebarPeek,
     panelPeek: !!activeId && panelPeekWorkspaceId === activeId,
-  });
+  };
+  const layoutOutsideReview = resolveResponsiveLayout(layoutInput);
+  const reviewLayout = fullReview && fullReview.workspaceId === activeId
+    ? resolveFullWindowReview({ ...layoutInput, containerWidth: rowWidth }, layoutOutsideReview, fullReview.hidesPanel)
+    : null;
+  const responsive = reviewLayout ?? layoutOutsideReview;
   const sidebarCollapsed = responsive.sidebarCollapsed;
   const panelHidden = responsive.panelMode === "hidden";
   const panelFits = responsive.panelFits;
+  // A review in a peeked panel goes on when the window grows, so the panel has to stay.
+  const reviewOutgrowsPeek = reviewLayout !== null && panelFits && layoutInput.panelPeek;
+  useEffect(() => {
+    if (reviewOutgrowsPeek) setPanelCollapsed(false);
+  }, [reviewOutgrowsPeek, setPanelCollapsed]);
   // Peeks are a temporary responsive override, so they end as soon as the
   // layout no longer needs them (or the workspace changes) rather than lingering.
   useEffect(() => {
@@ -487,15 +495,15 @@ function App() {
     setMainView({ kind: "compare", leftWorkspaceId: left.id, rightWorkspaceId: right.id });
   }, [activeWorkspace, workspaces, setMainView]);
   const leaveToPreviousView = useCallback(() => {
-    focusActiveTerminalIfWorkspace(goBack().kind === "workspace");
-  }, [goBack, focusActiveTerminalIfWorkspace]);
+    if (goBack().kind === "workspace") focusPaneOnceUncovered(activeSessionId);
+  }, [goBack, activeSessionId]);
   // Only when there's a workspace behind it — with none, the Dashboard is
   // also the workspace view's own fallback, so there's nothing to leave to.
   const closeDashboard = useCallback(() => {
     if (!activeId) return;
     closeMainView();
-    focusActiveTerminalIfWorkspace(true);
-  }, [activeId, closeMainView, focusActiveTerminalIfWorkspace]);
+    focusPaneOnceUncovered(activeSessionId);
+  }, [activeId, activeSessionId, closeMainView]);
   const openAttentionItem = useCallback((item: AttentionQueueItem) => {
     setMainView({ kind: "workspace" });
     jumpAndFocusSession(item.workspaceId, item.sessionId);
@@ -617,6 +625,12 @@ function App() {
       if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
     }
   }, [mainView.kind, isWorkspaceView, setResizeMode]);
+  const panesCovered = reviewLayout !== null;
+  useEffect(() => {
+    if (panesCovered) setResizeMode(false);
+  }, [panesCovered, setResizeMode]);
+  // A page covers the panes as a review does: both leave them inert until the next render.
+  useEffect(() => setPanesCovered(panesCovered || !isWorkspaceView), [panesCovered, isWorkspaceView]);
   const panelWidth = layout.panelWidth;
   const effectiveSidebarWidth = responsive.sidebarWidth;
 
@@ -694,9 +708,10 @@ function App() {
     [createWorkspace, launchNewWorkspace],
   );
   const togglePanel = useCallback(() => {
+    setFullReview(null);
     if (panelFits) setPanelCollapsed((c) => !c);
-    else setPanelPeekWorkspaceId((id) => (id === activeId ? undefined : activeId));
-  }, [panelFits, setPanelCollapsed, activeId]);
+    else setPanelPeekWorkspaceId(panelHidden ? activeId : undefined);
+  }, [panelFits, panelHidden, setPanelCollapsed, activeId]);
   const panelOverlayOpen = isWorkbenchSpace && isWorkspaceView && responsive.panelMode === "overlay";
   const panelOverlayRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -717,18 +732,19 @@ function App() {
       const shownTab = useSettings.getState().layout.panelActiveTabByWorkspace[activeId] ?? "files";
       if (!panelHidden && shownTab === tab) {
         togglePanel();
-        focusActiveTerminalIfWorkspace(true);
+        focusPaneOnceUncovered(activeSessionId);
         return;
       }
       revealWorkspacePanelTab(activeId, tab);
     },
-    [activeId, panelHidden, togglePanel, focusActiveTerminalIfWorkspace],
+    [activeId, activeSessionId, panelHidden, togglePanel],
   );
 
   const handleShortcut = useGlobalShortcuts({
     activeId,
     isWorkbenchSpace,
     canLaunchHere: isWorkspaceView,
+    panesCovered,
     sidebarRail: sidebarCollapsed,
     addSession: launchAgentSession,
     addTerminalSession,
@@ -812,7 +828,7 @@ function App() {
     const label = sessionLabel(activeSession, leaves.indexOf(activeLeaf));
     const statusSuffix =
       activeSession.status === "blocked"
-        ? " [!]"
+        ? ` [${NEEDS_YOU}]`
         : activeSession.status === "exited"
         ? " [exited]"
         : "";
@@ -1063,7 +1079,7 @@ function App() {
                   className={cn(ATTENTION_BUTTON_CLASSES, "shrink-0 rounded-full px-2 py-0.5")}
                 >
                   {blockedPosition
-                    ? `Needs you · ${blockedPosition.index}/${blockedPosition.total}`
+                    ? `${NEEDS_YOU} · ${blockedPosition.index}/${blockedPosition.total}`
                     : blockedSessionLabel(blockedSessionCount)}
                 </button>
               </TooltipTrigger>
@@ -1143,8 +1159,6 @@ function App() {
             setMainView({ kind: "workspace" });
             jumpToSession(workspaceId, sessionId);
           }}
-          blockedSessionCount={blockedSessionCount}
-          onOpenAttentionQueue={openAttentionQueue}
           isWorkspaceView={isWorkspaceView}
           activeProjectId={mainView.kind === "project" ? mainView.projectId : undefined}
         />
@@ -1160,7 +1174,12 @@ function App() {
 
         <main id="main-content" tabIndex={-1} className="flex min-w-0 flex-1 flex-col overflow-hidden outline-none">
         <div className="relative flex flex-1 overflow-hidden">
-        <section className="relative flex min-w-0 flex-1 flex-col overflow-hidden">
+        {/* isolate: a fullscreen pane is above its neighbours, not above a review or the panel. */}
+        <section
+          inert={panesCovered}
+          className={cn("relative isolate flex min-w-0 flex-col overflow-hidden", panesCovered ? "flex-none" : "flex-1")}
+          style={{ width: reviewLayout?.paneAreaWidth }}
+        >
           {/* terminal area */}
           <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
           <div
@@ -1178,7 +1197,7 @@ function App() {
                 {mainView.kind === "settings" && (
                   <div className={MAIN_VIEW_OVERLAY_CLASSNAME}>
                     <SettingsScreen
-                      onClose={() => { closeMainView(); focusActiveTerminalIfWorkspace(true); }}
+                      onClose={() => { closeMainView(); focusPaneOnceUncovered(activeSessionId); }}
                       activeTab={mainView.tab}
                       onTabChange={goToSettingsTab}
                     />
@@ -1267,7 +1286,7 @@ function App() {
                       now={attentionClock}
                       onClose={() => {
                         closeMainView();
-                        focusActiveTerminalIfWorkspace(true);
+                        focusPaneOnceUncovered(activeSessionId);
                       }}
                       onFlag={(item) => flagSession(item.workspaceId, item.sessionId, !item.flagged)}
                       onMute={(item) => muteSession(item.workspaceId, item.sessionId, !item.muted)}
@@ -1322,13 +1341,13 @@ function App() {
                         ws={ws}
                         layout={layout}
                         isActiveWs={wsId === activeId}
+                        covered={panesCovered || !isWorkspaceView}
                         fullscreenSessionId={fullscreenSessionId}
                         setFullscreenSessionId={setFullscreenSessionId}
                         sensors={sensors}
                         handleDragEnd={handleDragEnd}
                         launchAgentSession={launchAgentSession}
                         handleShortcut={handleShortcut}
-                        onOpenAttentionQueue={openAttentionQueue}
                       />
                     );
                   })}
@@ -1348,8 +1367,6 @@ function App() {
               changes={gitSummary}
               onOpenChanges={activeId ? () => openPanelTab("diff") : undefined}
               cwd={focusedSession?.liveCwd}
-              blockedCount={blockedSessionCount}
-              onOpenAttention={openAttentionQueue}
               usageWarning={usageWarning}
               onOpenUsage={openUsage}
               version={currentVersion}
@@ -1359,34 +1376,9 @@ function App() {
           </div>
         </section>
 
-        {isWorkbenchSpace && !panelHidden && isWorkspaceView && (() => {
-          const panel = (
-            <ErrorBoundary label="Panel error">
-              <WorkspacePanel
-                workspaceId={activeWorkspace.id}
-                folder={activeWorkspace.folder}
-                folders={activeWorkspace.folders}
-                remoteHost={activeWorkspace.remoteHost}
-                width={panelWidth}
-              />
-            </ErrorBoundary>
-          );
-          return responsive.panelMode === "overlay" ? (
-            // The rule's dialog exemption only matches the <dialog> element, not role="dialog".
-            // eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions
-            <div
-              ref={panelOverlayRef}
-              role="dialog"
-              aria-label="Workspace panel"
-              tabIndex={-1}
-              onKeyDown={handlePanelOverlayKeyDown}
-              data-testid="panel-overlay"
-              className="absolute inset-y-0 right-0 z-30 flex max-w-full overflow-hidden border-l border-border bg-card shadow-[var(--elevation-2)]"
-            >
-              {panel}
-            </div>
-          ) : (
-            <>
+        {isWorkbenchSpace && !panelHidden && isWorkspaceView && (
+          <>
+            {!panelOverlayOpen && !panesCovered && (
               <ResizeHandle
                 label="Resize workspace panel"
                 onResize={handlePanelResize}
@@ -1394,10 +1386,42 @@ function App() {
                 min={PANEL_WIDTH_MIN}
                 max={getPanelWidthMax()}
               />
-              {panel}
-            </>
-          );
-        })()}
+            )}
+            {/* One element for both modes: a new one would close a review that a resize docks. */}
+            <div
+              ref={panelOverlayRef}
+              {...(panelOverlayOpen && {
+                role: panesCovered ? undefined : "dialog",
+                "aria-label": panesCovered ? undefined : "Workspace panel",
+                tabIndex: -1,
+                onKeyDown: handlePanelOverlayKeyDown,
+                "data-testid": "panel-overlay",
+              })}
+              className={
+                panelOverlayOpen
+                  ? cn(
+                      "absolute inset-y-0 right-0 z-30 flex max-w-full overflow-hidden border-l border-border bg-card shadow-[var(--elevation-2)]",
+                      panesCovered && "left-0",
+                    )
+                  : "contents"
+              }
+            >
+              <ErrorBoundary label="Panel error">
+                <WorkspacePanel
+                  workspaceId={activeWorkspace.id}
+                  folder={activeWorkspace.folder}
+                  folders={activeWorkspace.folders}
+                  remoteHost={activeWorkspace.remoteHost}
+                  width={panelWidth}
+                  fullWindowReview={rowWidth < REVIEW_FULL_WINDOW_BELOW}
+                  overlay={panelOverlayOpen}
+                  onFullWindowReviewChange={setFullReview}
+                  onHide={togglePanel}
+                />
+              </ErrorBoundary>
+            </div>
+          </>
+        )}
         </div>
         </main>
       </div>

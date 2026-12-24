@@ -15,11 +15,12 @@ import { useWorkspaces, type Workspace } from "@/store/workspaces";
 import { useProjects } from "@/store/projects";
 import { useSettings } from "@/store/settings";
 import { aggregateStatus, countByStatus, statusDescription, type SessionStatus } from "@/lib/sessionStatus";
+import { LIVE_STATUS_LABEL, LIVE_STATUS_TEXT_CLASS } from "@/lib/liveSessions";
 import { collectLeaves } from "@/lib/paneTree";
-import { attentionSummary, attentionTotal } from "@/lib/workspaceSort";
+import { activitySummary, activityTotal } from "@/lib/workspaceSort";
+import { blockedSessionLabel } from "@/lib/blockedSessionLabel";
 import { BLOCKED_BADGE_CLASSES } from "@/lib/blockedBadgeClasses";
-import { ATTENTION_BUTTON_CLASSES } from "@/lib/attentionButtonClasses";
-import { groupWorkspaces, groupRollup } from "@/lib/workspaceGroups";
+import { groupWorkspaces } from "@/lib/workspaceGroups";
 import { WorkspaceGroupHeader } from "@/components/molecules/WorkspaceGroupHeader";
 import { SegmentedControl } from "@/components/molecules/SegmentedControl";
 import { StatusDot } from "@/components/atoms/StatusDot";
@@ -51,8 +52,6 @@ type SidebarProps = {
   width: number;
   collapsed: boolean;
   onOpenProject: (projectId: string) => void;
-  blockedSessionCount: number;
-  onOpenAttentionQueue: () => void;
   // Mirrors mainView.kind === "workspace" in App — also true for the
   // no-active-workspace Dashboard fallback, but activeId is null there so no
   // row can match it anyway. The active workspace should only be highlighted
@@ -70,8 +69,6 @@ export function Sidebar({
   width,
   collapsed,
   onOpenProject,
-  blockedSessionCount,
-  onOpenAttentionQueue,
   isWorkspaceView,
   activeProjectId,
 }: SidebarProps) {
@@ -230,14 +227,21 @@ export function Sidebar({
                     "flex w-full items-center gap-2 rounded-md px-2 py-1 text-left text-xs transition-colors focus-ring",
                     isActive
                       ? "bg-muted text-foreground"
-                      : "text-muted-foreground hover:bg-surface-2 hover:text-foreground",
+                      : "text-muted-foreground hover:bg-muted hover:text-foreground",
                     blocked && !isActive && "text-signal-amber",
                   )}
                 >
                   <StatusDot status={session.status} size="sm" />
                   <span className="min-w-0 flex-1 truncate font-mono">{label}</span>
-                  {blocked && (
-                    <span className="shrink-0 font-mono text-xs text-signal-amber">needs you</span>
+                  {session.status !== "idle" && session.status !== "exited" && (
+                    <span
+                      className={cn(
+                        "shrink-0 font-mono text-xs",
+                        LIVE_STATUS_TEXT_CLASS[session.status],
+                      )}
+                    >
+                      {LIVE_STATUS_LABEL[session.status]}
+                    </span>
                   )}
                 </button>
               </li>
@@ -269,12 +273,9 @@ export function Sidebar({
 
   // Bundled into one memo so the rail's numeric chip can't skip the same
   // [workspaces, sessionsById] gating every other derived value here uses.
-  const attention = useMemo(
-    () => ({
-      rollup: attentionSummary(workspaces, statusOf, blockedCountOf),
-      total: attentionTotal(workspaces, statusOf, blockedCountOf),
-    }),
-    [workspaces, statusOf, blockedCountOf],
+  const activity = useMemo(
+    () => ({ rollup: activitySummary(workspaces, statusOf), total: activityTotal(workspaces, statusOf) }),
+    [workspaces, statusOf],
   );
   const { pinned, groups } = useMemo(
     () => groupWorkspaces(workspaces, projects, statusOf, blockedCountOf),
@@ -302,6 +303,7 @@ export function Sidebar({
       (project?.name.toLowerCase().includes(q) ?? false)
     );
   }
+  const countBlocked = (list: Workspace[]) => list.reduce((sum, ws) => sum + blockedCountOf(ws), 0);
   const visiblePinned = pinned.filter(matchesFilter);
   const isFiltering = q !== "" || scope !== "all";
   const matchCount = [...pinned, ...groups.flatMap((g) => g.workspaces)].filter(matchesFilter).length;
@@ -329,7 +331,7 @@ export function Sidebar({
                 <button
                   type="button"
                   onClick={() => onOpenWorkspace(ws.id)}
-                  aria-label={blocked > 0 ? `${ws.name}, ${blocked} blocked` : ws.name}
+                  aria-label={blocked > 0 ? `${ws.name}, ${blockedSessionLabel(blocked)}` : ws.name}
                   aria-current={active ? "page" : undefined}
                   className={cn(
                     "relative rounded-md p-1 transition-colors",
@@ -338,14 +340,17 @@ export function Sidebar({
                 >
                   <WorkspaceAvatar name={ws.name} status={status} />
                   {blocked > 0 && (
-                    <span
-                      data-testid="rail-blocked-badge"
-                      className={cn(
-                        BLOCKED_BADGE_CLASSES,
-                        "absolute -top-0.5 -right-0.5 min-w-[0.9rem] rounded-full px-0.5 text-center text-xs leading-[0.9rem]",
-                      )}
-                    >
-                      {blocked}
+                    // Opaque backing: the badge tint alone lets the avatar colour through.
+                    <span className="absolute -top-0.5 -right-0.5 flex rounded-full bg-card">
+                      <span
+                        data-testid="rail-blocked-badge"
+                        className={cn(
+                          BLOCKED_BADGE_CLASSES,
+                          "min-w-[0.9rem] rounded-full px-0.5 text-center text-xs leading-[0.9rem]",
+                        )}
+                      >
+                        {blocked}
+                      </span>
                     </span>
                   )}
                 </button>
@@ -366,22 +371,22 @@ export function Sidebar({
         style={{ width }}
       >
         {newWorkspaceButton("right")}
-        {attention.rollup && (
+        {activity.rollup && (
           <Tooltip>
             <TooltipTrigger asChild>
               {/* Non-interactive info chip made focusable so keyboard/AT users
                   can still reach its tooltip content — no action to trigger. */}
               <span
-                data-testid="rail-attention-chip"
+                data-testid="rail-activity-chip"
                 // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex
                 tabIndex={0}
-                aria-label={attention.rollup}
+                aria-label={activity.rollup}
                 className="sticky top-0 z-10 mb-1 rounded-md border border-border px-1 font-mono text-xs font-semibold tabular-nums text-subtle-foreground"
               >
-                {attention.total}
+                {activity.total}
               </span>
             </TooltipTrigger>
-            <TooltipContent side="right">{attention.rollup}</TooltipContent>
+            <TooltipContent side="right">{activity.rollup}</TooltipContent>
           </Tooltip>
         )}
         {pinned.map(renderAvatar)}
@@ -406,19 +411,11 @@ export function Sidebar({
         {newWorkspaceButton("bottom")}
       </div>
 
-      {attention.rollup && (blockedSessionCount > 0 ? (
-        <button
-          type="button"
-          onClick={onOpenAttentionQueue}
-          className={cn(ATTENTION_BUTTON_CLASSES, "w-full px-4 py-1 text-left")}
-        >
-          {attention.rollup}
-        </button>
-      ) : (
+      {activity.rollup && (
         <div className="w-full px-4 py-1 font-mono text-xs text-subtle-foreground">
-          {attention.rollup}
+          {activity.rollup}
         </div>
-      ))}
+      )}
 
       <div className="px-3 pb-1">
         <div className="flex items-center gap-1.5 rounded-md border border-border bg-muted/20 px-2 py-1 focus-ring">
@@ -491,12 +488,16 @@ export function Sidebar({
               // "No matches." state either.
               const forcedOpen = isFiltering && visibleGroupWorkspaces.length > 0;
               const collapsed = collapsedGroups.has(group.key) && !forcedOpen;
+              const blockedWithoutRow = collapsed
+                ? group.blockedCount
+                : countBlocked(group.workspaces.filter((ws) => !matchesFilter(ws)));
               return (
                 <div key={group.key} data-group-key={group.key}>
                   <WorkspaceGroupHeader
                     label={group.label}
                     count={visibleGroupWorkspaces.length}
-                    rollup={groupRollup(group)}
+                    blockedCount={blockedWithoutRow}
+                    workingCount={group.workingCount}
                     collapsed={collapsed}
                     onToggle={() => toggleGroup(group.key)}
                     host={group.host}

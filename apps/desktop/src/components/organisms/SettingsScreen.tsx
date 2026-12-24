@@ -16,6 +16,7 @@ import { SegmentedControl } from "@/components/molecules/SegmentedControl";
 import type { BillingPlan } from "@/store/settings";
 import { LaunchControls } from "@/components/molecules/LaunchControls";
 import { SettingsSectionHeader } from "@/components/molecules/SettingsSectionHeader";
+import { PageFrame } from "@/components/molecules/PageFrame";
 import { PageHeader } from "@/components/molecules/PageHeader";
 import { PreviewBrowserPathRow } from "@/components/molecules/PreviewBrowserPathRow";
 import { FormRow } from "@/components/molecules/FormRow";
@@ -48,7 +49,6 @@ import { cn } from "@/lib/utils";
 import { DEFAULT_UI_SCALE, MAX_UI_SCALE, MIN_UI_SCALE, clampUiScale } from "@/lib/uiScale";
 import { SETTINGS_SECTIONS, searchSettings, type SettingsSection, type SettingsSectionId } from "@/lib/settingsSearch";
 import { useEscapeToClose } from "@/lib/useEscapeToClose";
-import { BackLink } from "@/components/atoms/BackLink";
 import { ShortcutList } from "@/components/organisms/ShortcutList";
 import { AgentPicker } from "@/components/molecules/AgentPicker";
 
@@ -386,7 +386,7 @@ export function SettingsScreen({
         <ToggleRow
           id="notif-enabled"
           label="Enable notifications"
-          helper="The notification center always records blocked, finished and exited events. These settings control how Atelier gets your attention."
+          helper="The notification center always records when an agent needs you, finishes or exits. These settings control how Atelier gets your attention."
           checked={n.enabled}
           modified={n.enabled !== DEFAULT_NOTIFICATIONS_ENABLED}
           onReset={() => set({ enabled: DEFAULT_NOTIFICATIONS_ENABLED })}
@@ -394,7 +394,7 @@ export function SettingsScreen({
         />
         <fieldset className="m-0 flex flex-col gap-4 border-t-0 border-r-0 border-b-0 border-l border-border/40 p-0 pl-4">
           <Eyebrow as="legend" tone="field">Notify me when</Eyebrow>
-          <ToggleRow id="notif-blocked" label="Agent is blocked" checked={n.onBlocked} disabled={!n.enabled} onChange={(v) => set({ onBlocked: v })} />
+          <ToggleRow id="notif-blocked" label="Agent needs you" checked={n.onBlocked} disabled={!n.enabled} onChange={(v) => set({ onBlocked: v })} />
           <ToggleRow id="notif-done" label="Agent finishes a task" checked={n.onDone} disabled={!n.enabled} onChange={(v) => set({ onDone: v })} />
           <ToggleRow id="notif-exited" label="Agent exits" checked={n.onExited} disabled={!n.enabled} onChange={(v) => set({ onExited: v })} />
         </fieldset>
@@ -477,48 +477,44 @@ export function SettingsScreen({
     // Not itself interactive — stops an Escape pressed inside a field from
     // bubbling up to useEscapeToClose and leaving Settings. The empty search
     // box is the exception, so Escape there still closes.
-    // eslint-disable-next-line jsx-a11y/no-static-element-interactions
-    <div
-      className="h-full overflow-y-auto p-8"
+    <PageFrame
+      onBack={onClose}
       onKeyDown={(e) => {
         if (e.key !== "Escape" || e.target === searchRef.current) return;
         if (isTypingTarget(e.target instanceof Element ? e.target : null)) e.stopPropagation();
       }}
     >
-      <div className="mx-auto flex w-full max-w-4xl flex-col gap-6">
-        <div>
-          <BackLink onClick={onClose} />
-          <PageHeader
-            eyebrow="Settings"
-            title="Settings"
-            titleRef={headingRef}
-            titleTabIndex={-1}
-            meta="Changes apply immediately."
-            actions={
-              <div className="relative w-64">
-                <Search
-                  className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-subtle-foreground"
-                  aria-hidden="true"
-                />
-                <Input
-                  ref={searchRef}
-                  id="settings-search"
-                  type="search"
-                  aria-label="Search settings"
-                  placeholder="Search settings"
-                  value={query}
-                  onChange={(e) => setQuery(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key !== "Escape" || query === "") return;
-                    e.stopPropagation();
-                    setQuery("");
-                  }}
-                  className="pl-8"
-                />
-              </div>
-            }
-          />
-        </div>
+      <div className="flex w-full max-w-4xl flex-col gap-6">
+        <PageHeader
+          eyebrow="Settings"
+          title="Settings"
+          titleRef={headingRef}
+          titleTabIndex={-1}
+          meta="Changes apply immediately."
+          actions={
+            <div className="relative w-64">
+              <Search
+                className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-subtle-foreground"
+                aria-hidden="true"
+              />
+              <Input
+                ref={searchRef}
+                id="settings-search"
+                type="search"
+                aria-label="Search settings"
+                placeholder="Search settings"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key !== "Escape" || query === "") return;
+                  e.stopPropagation();
+                  setQuery("");
+                }}
+                className="pl-8"
+              />
+            </div>
+          }
+        />
 
         <Tabs
           value={searching ? "" : validActiveTab}
@@ -583,6 +579,6 @@ export function SettingsScreen({
           </div>
         </Tabs>
       </div>
-    </div>
+    </PageFrame>
   );
 }

@@ -185,12 +185,13 @@ describe("useNotificationWatcher", () => {
     expect(sendNotification).not.toHaveBeenCalled();
   });
 
-  it("announces every transition to the screen-reader live region", () => {
+  it("leaves a toasted transition to the toast's own live region, so it is spoken once", () => {
     renderHook(() => useNotificationWatcher());
     const { state, prev } = makeTransition();
     fireTransition(state, prev);
 
-    expect(mockAnnounce).toHaveBeenCalledWith("Workspace 2: agent — Needs you");
+    expect(toast).toHaveBeenCalledTimes(1);
+    expect(mockAnnounce).not.toHaveBeenCalled();
   });
 
   it("still announces a transition even when toast/system/sound notifications are all disabled (WCAG 4.1.3 — ungated by shouldNotify)", () => {
@@ -214,6 +215,7 @@ describe("useNotificationWatcher", () => {
   });
 
   it("combines multiple transitions landing in the same store update into a single announcement", () => {
+    setSettings({ toast: false });
     renderHook(() => useNotificationWatcher());
     const root = (status: string) => ({
       id: "split",
@@ -241,6 +243,35 @@ describe("useNotificationWatcher", () => {
     expect(mockAnnounce).toHaveBeenCalledWith(
       "Workspace 1: first — Needs you · Workspace 1: second — Needs you",
     );
+  });
+
+  describe("an exit in the active workspace", () => {
+    const exit = (exitCode: number | undefined, activeId = "w1") => {
+      setSettings({ enabled: false });
+      renderHook(() => useNotificationWatcher());
+      const layouts = (session: Partial<Session>) => ({
+        w1: { root: makeLeaf({ sessionId: "s1", name: "agent", ...session } as unknown as Session), activeSessionId: "s1" },
+      });
+      fireTransition(
+        { activeId, layouts: layouts({ status: "exited", exitCode }), workspaces: [{ id: "w1", name: "Workspace 1" }] },
+        { layouts: layouts({ status: "working" }) },
+      );
+    };
+
+    it.each([1, undefined])("leaves a failed one (code %s) to the pane's own toast, so it is spoken once", (code) => {
+      exit(code);
+      expect(mockAnnounce).not.toHaveBeenCalled();
+    });
+
+    it("announces a clean one, which the pane does not toast", () => {
+      exit(0);
+      expect(mockAnnounce).toHaveBeenCalledWith("Workspace 1: agent — Exited");
+    });
+
+    it("announces a failed one in another workspace, whose pane does not toast", () => {
+      exit(1, "w2");
+      expect(mockAnnounce).toHaveBeenCalledWith("Workspace 1: agent — Exited");
+    });
   });
 
   it("unsubscribes from the store on unmount", () => {

@@ -6,6 +6,7 @@ import { StatusDot } from "@/components/atoms/StatusDot";
 import { TruncatedText } from "@/components/atoms/TruncatedText";
 import { SectionCard } from "@/components/molecules/SectionCard";
 import { StatStrip, type StatStripItem } from "@/components/molecules/StatStrip";
+import { NEEDS_YOU } from "@/lib/blockedSessionLabel";
 import { collectLeaves } from "@/lib/paneTree";
 import { aggregateStatus } from "@/lib/sessionStatus";
 import { connectionDisplay, plural, reachabilityDetail, type MachineConnection, type MachineEntry } from "@/lib/machineList";
@@ -62,7 +63,7 @@ export function MachineOverviewTab({
     },
     {
       label: "Sessions",
-      value: entry.running > 0 ? `${entry.running} running` : "None running",
+      value: entry.running > 0 ? `${entry.running} working` : "None working",
       detail: plural(entry.workspaces.length, "workspace"),
     },
   ];
@@ -123,7 +124,7 @@ export function MachineOverviewTab({
                     <TruncatedText value={workspace.folder} className="min-w-0 flex-1 font-mono text-xs text-subtle-foreground" />
                     {status === "blocked" ? (
                       <Chip tone="warning" variant="filled" className="rounded-sm px-1.5 font-mono">
-                        needs you
+                        {NEEDS_YOU}
                       </Chip>
                     ) : sessions.length > 0 ? (
                       <Chip tone="muted" variant="outline" className="rounded-sm font-mono">

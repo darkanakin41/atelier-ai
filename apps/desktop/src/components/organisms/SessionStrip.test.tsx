@@ -88,7 +88,7 @@ describe("SessionStrip", () => {
   it("gives blocked tabs an amber treatment and a blocked status dot", () => {
     renderStrip();
     expect(tab("s2").className).toContain("text-signal-amber");
-    expect(within(tab("s2")).getByRole("img", { name: "blocked" })).toBeInTheDocument();
+    expect(within(tab("s2")).getByRole("img", { name: "Needs you" })).toBeInTheDocument();
   });
 
   it("shows context, cost, agent label, unread and flagged details", () => {
@@ -168,17 +168,10 @@ describe("SessionStrip", () => {
     expect(screen.queryByRole("button", { name: "Toggle fullscreen" })).not.toBeInTheDocument();
   });
 
-  it("shows a need-you button only when sessions need attention", () => {
-    const onOpenQueue = vi.fn();
-    const { unmount } = render(
-      <SessionStrip items={ITEMS} onSelect={vi.fn()} attentionCount={2} onOpenQueue={onOpenQueue} />,
-    );
-    fireEvent.click(screen.getByRole("button", { name: "2 need you" }));
-    expect(onOpenQueue).toHaveBeenCalledTimes(1);
-    unmount();
-
-    render(<SessionStrip items={ITEMS} onSelect={vi.fn()} attentionCount={0} onOpenQueue={onOpenQueue} />);
-    expect(screen.queryByTestId("session-strip-attention")).not.toBeInTheDocument();
+  it("marks a blocked session on its tab only, with the shared wording", () => {
+    render(<SessionStrip items={[{ ...ITEMS[0], label: "Build", agentLabel: undefined, status: "blocked" }]} onSelect={vi.fn()} />);
+    expect(screen.getByRole("button", { name: /^Build, Needs you/ })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /need you/ })).not.toBeInTheDocument();
   });
 
   it("exposes the strip as a labelled toolbar", () => {

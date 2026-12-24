@@ -4,9 +4,15 @@ import { toast } from "sonner";
 import { FolderTree, GitBranch, GitCompare, Globe } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { parseError } from "@/lib/error";
+import { workspaceRootLabel } from "@/lib/workspaceRootLabel";
 import { quotePathForShell } from "@/lib/terminalInput";
 import { pasteIntoSession } from "@/lib/sendToSession";
 import { focusActivePane } from "@/lib/paneFocusRegistry";
+import { readCurrentGitBranch } from "@/lib/gitBranches";
+import { pushGitBranch } from "@/lib/gitSync";
+import { runGitSyncAction } from "@/lib/gitSyncAction";
+import { useGitSyncStatus } from "@/lib/useGitSyncStatus";
+import { useReviewMode, type FullWindowReview } from "@/lib/useReviewMode";
 import { startGitWatch, stopGitWatch } from "@/lib/gitWatch";
 import { readGitRepoInfo, readGitStatus, diffPathToFilePath, folderRelativeStatus } from "@/lib/gitRepoInfo";
 import {
@@ -37,15 +43,6 @@ import { useWorkspaceFileIndex } from "@/store/workspaceFileIndex";
 import { useWorkspaceGitSummary } from "@/store/workspaceGitSummary";
 import { PreviewPaneBody } from "@/components/organisms/PreviewPaneBody";
 import { useAgentTarget, useWorkspaces, TERMINAL_PANE_KINDS } from "@/store/workspaces";
-import { useSettings } from "@/store/settings";
-import {
-  PANEL_WIDTH_DEFAULT,
-  clampPanelWidth,
-  getReviewPanelMax,
-  getReviewPanelWidth,
-  readPanelReviewPreference,
-  writePanelReviewPreference,
-} from "@/lib/panelWidth";
 import { useWorkspaceScopedLayoutField } from "@/lib/useWorkspaceScopedLayoutField";
 import { PaneTabRail, shouldCollapseTabRail, type PaneTab } from "@/components/molecules/PaneTabRail";
 import { PanelHeader } from "@/components/molecules/PanelHeader";
@@ -87,6 +84,12 @@ type Props = {
   folders?: string[];
   remoteHost?: string;
   width: number;
+  /** The window is too small for a review beside the panes, so a review covers them. */
+  fullWindowReview?: boolean;
+  /** The panel is a temporary layer over the panes rather than docked beside them. */
+  overlay?: boolean;
+  onFullWindowReviewChange?: (review: FullWindowReview | null) => void;
+  onHide?: () => void;
 };
 
 export const WorkspacePanel = memo(function WorkspacePanel({
@@ -95,6 +98,10 @@ export const WorkspacePanel = memo(function WorkspacePanel({
   folders,
   remoteHost,
   width,
+  fullWindowReview = false,
+  overlay = false,
+  onFullWindowReviewChange,
+  onHide,
 }: Props) {
   // All roots of the workspace, primary first — Files/git status/git diff
   // below are scoped to whichever one is selected in the
@@ -118,110 +125,16 @@ export const WorkspacePanel = memo(function WorkspacePanel({
   useEffect(() => {
     activeTabRef.current = activeTab;
   }, [activeTab]);
-  const updateLayout = useSettings((s) => s.updateLayout);
-  const [reviewMode, setReviewModeState] = useState(false);
-  const reviewModeRef = useRef(false);
-  const reviewRestoreWidthRef = useRef<number | null>(null);
-  const reviewWidthPersistedRef = useRef<number | null>(null);
-  const reviewWorkspaceRef = useRef(workspaceId);
+  const { reviewMode, coversPanes, toggleReview, panelRef } = useReviewMode({
+    workspaceId,
+    activeTab,
+    width,
+    fullWindowReview,
+    overlay,
+    onFullWindowReviewChange,
+    onHide,
+  });
 
-  const setReviewMode = useCallback((next: boolean) => {
-    reviewModeRef.current = next;
-    setReviewModeState(next);
-  }, []);
-
-  const enterReview = useCallback(() => {
-    const current = useSettings.getState().layout.panelWidth;
-    const layoutSettings = useSettings.getState().layout;
-    const maxWidth = getReviewPanelMax(window.innerWidth, layoutSettings.sidebarWidth, layoutSettings.sidebarCollapsed);
-    const preference = readPanelReviewPreference(workspaceId);
-    // When the app relaunches with the Diff tab already active, the persisted
-    // panelWidth is the review width from last session — use the saved
-    // pre-review width instead of treating the wide width as "previous".
-    const restoreWidth =
-      preference.reviewWidth === current && preference.restoreWidth !== null
-        ? preference.restoreWidth
-        : current;
-    reviewRestoreWidthRef.current = restoreWidth;
-    reviewWidthPersistedRef.current = null;
-    writePanelReviewPreference(workspaceId, { autoEnter: true, restoreWidth });
-    const nextWidth = clampPanelWidth(
-      preference.reviewWidth ?? getReviewPanelWidth(window.innerWidth, maxWidth),
-      maxWidth,
-    );
-    setReviewMode(true);
-    if (nextWidth !== current) void updateLayout({ panelWidth: nextWidth });
-  }, [workspaceId, updateLayout, setReviewMode]);
-
-  const exitReview = useCallback(
-    (rememberExit: boolean) => {
-      const inReview = reviewModeRef.current;
-      if (inReview) {
-        writePanelReviewPreference(workspaceId, {
-          reviewWidth: useSettings.getState().layout.panelWidth,
-          ...(rememberExit ? { autoEnter: false } : {}),
-        });
-      }
-      const fallback = readPanelReviewPreference(workspaceId).restoreWidth ?? PANEL_WIDTH_DEFAULT;
-      const restoredWidth = clampPanelWidth(reviewRestoreWidthRef.current ?? fallback);
-      reviewRestoreWidthRef.current = null;
-      reviewWidthPersistedRef.current = null;
-      setReviewMode(false);
-      if (useSettings.getState().layout.panelWidth !== restoredWidth) {
-        void updateLayout({ panelWidth: restoredWidth });
-      }
-    },
-    [workspaceId, updateLayout, setReviewMode],
-  );
-
-  useEffect(() => {
-    if (reviewWorkspaceRef.current !== workspaceId) {
-      const previousWorkspace = reviewWorkspaceRef.current;
-      reviewWorkspaceRef.current = workspaceId;
-      if (reviewModeRef.current) {
-        writePanelReviewPreference(previousWorkspace, {
-          reviewWidth: useSettings.getState().layout.panelWidth,
-        });
-        const restoredWidth = clampPanelWidth(
-          reviewRestoreWidthRef.current
-            ?? readPanelReviewPreference(previousWorkspace).restoreWidth
-            ?? PANEL_WIDTH_DEFAULT,
-        );
-        reviewRestoreWidthRef.current = null;
-        reviewWidthPersistedRef.current = null;
-        setReviewMode(false);
-        if (useSettings.getState().layout.panelWidth !== restoredWidth) {
-          void updateLayout({ panelWidth: restoredWidth });
-        }
-      }
-    }
-    if (activeTab === "diff") {
-      if (!reviewModeRef.current && readPanelReviewPreference(workspaceId).autoEnter) enterReview();
-      return;
-    }
-    if (reviewModeRef.current) exitReview(false);
-  }, [activeTab, workspaceId, enterReview, exitReview, setReviewMode, updateLayout]);
-
-  useEffect(() => {
-    if (reviewMode) {
-      if (reviewWidthPersistedRef.current === null) {
-        reviewWidthPersistedRef.current = width;
-        return;
-      }
-      if (reviewWidthPersistedRef.current === width) return;
-      reviewWidthPersistedRef.current = width;
-      writePanelReviewPreference(workspaceId, { reviewWidth: width });
-      return;
-    }
-    reviewWidthPersistedRef.current = null;
-    const timer = setTimeout(() => writePanelReviewPreference(workspaceId, { restoreWidth: width }), 250);
-    return () => clearTimeout(timer);
-  }, [reviewMode, width, workspaceId]);
-
-  const toggleReview = useCallback(() => {
-    if (reviewModeRef.current) exitReview(true);
-    else enterReview();
-  }, [enterReview, exitReview]);
   const recentFiles = useRecentFiles((s) => s.files[workspaceId]) ?? [];
   const addRecentFile = useRecentFiles((s) => s.add);
   const invalidateWorkspaceFiles = useWorkspaceFileIndex((s) => s.invalidate);
@@ -251,6 +164,22 @@ export const WorkspacePanel = memo(function WorkspacePanel({
   const [diffSelectRequest, setDiffSelectRequest] = useState<{ path: string; token: number } | null>(null);
   const [hasStagedChanges, setHasStagedChanges] = useState(false);
   const [gitPanelRefreshToken, setGitPanelRefreshToken] = useState(0);
+  const rootKey = `${activeRoot}:${remoteHost ?? ""}`;
+  const rootKeyRef = useRef(rootKey);
+  useEffect(() => {
+    rootKeyRef.current = rootKey;
+  }, [rootKey]);
+  const sync = useGitSyncStatus(activeRoot, remoteHost);
+  const { reload: reloadSyncStatus, branch: syncBranch } = sync;
+  // A branch without an upstream has no count, so only a commit made here tells
+  // that there is something to push.
+  const [lastCommit, setLastCommit] = useState<{ rootKey: string; branch: string | null; summary: string } | null>(null);
+  const shownCommit = lastCommit?.rootKey === rootKey && lastCommit.branch === syncBranch ? lastCommit : null;
+  const allPushed = !!sync.status?.hasUpstream && sync.status.ahead === 0;
+  useEffect(() => {
+    if (allPushed) setLastCommit((commit) => (commit?.rootKey === rootKey ? null : commit));
+  }, [allPushed, rootKey]);
+  const unpushed = sync.status?.hasUpstream ? sync.status.ahead : shownCommit ? "unknown" : 0;
   // Diff paths and status keys are repo-root relative; mapping them waits for
   // this root's prefix (and `load`), and is dropped if the root changes first.
   const repoPrefixRef = useRef<Promise<string>>(Promise.resolve(""));
@@ -336,7 +265,7 @@ export const WorkspacePanel = memo(function WorkspacePanel({
   // A background fetch that finds nothing new renders nothing.
   const fetchGitDiff = useCallback(({ background = false } = {}) => {
     const requestId = ++diffRequestIdRef.current;
-    const applyIfCurrent = (fetched: GitDiff) => {
+    const applyIfCurrent = async (fetched: GitDiff) => {
       if (diffRequestIdRef.current === requestId) {
         const files = reuseUnchangedFiles(lastDiffRef.current, fetched);
         const unchanged = files === lastDiffRef.current;
@@ -352,6 +281,9 @@ export const WorkspacePanel = memo(function WorkspacePanel({
         // it can't tell "nothing staged" apart from "staged files exist but
         // aren't shown here" — only trust "all"/"staged" fetches to update this.
         if (diffScope !== "unstaged") setHasStagedChanges(files.some((f) => f.staged));
+        // Nothing watches a remote repository, and reading its counts with every poll would cost SSH calls.
+        // Awaited by the poll, so that a slow host is not asked again meanwhile.
+        if (background && remoteHost && !unchanged) await reloadSyncStatus();
       }
     };
     const applyErrorIfCurrent = (e: unknown) => {
@@ -373,7 +305,7 @@ export const WorkspacePanel = memo(function WorkspacePanel({
       ? readRemoteGitDiff(remoteHost, activeRoot, diffScope)
       : readGitDiff(activeRoot, diffScope);
     return fetcher.then(applyIfCurrent).catch(applyErrorIfCurrent);
-  }, [activeRoot, remoteHost, diffScope, workspaceId, retryFailedStatus]);
+  }, [activeRoot, remoteHost, diffScope, workspaceId, retryFailedStatus, reloadSyncStatus]);
   // Scope toggling changes fetchGitDiff's identity on every click; keep the
   // git-watch effect below off that churn (it would otherwise tear down and
   // recreate the OS file watcher on each scope switch) by reading the latest
@@ -392,8 +324,9 @@ export const WorkspacePanel = memo(function WorkspacePanel({
   const [manualDiffRefreshing, setManualDiffRefreshing] = useState(false);
   const handleManualDiffRefresh = useCallback(() => {
     setManualDiffRefreshing(true);
+    void reloadSyncStatus();
     void fetchGitDiff().finally(() => setManualDiffRefreshing(false));
-  }, [fetchGitDiff]);
+  }, [fetchGitDiff, reloadSyncStatus]);
 
   const runWorkingTreeAction = useCallback(
     (action: Promise<void>, onSuccess?: () => void) => {
@@ -472,7 +405,11 @@ export const WorkspacePanel = memo(function WorkspacePanel({
         ? commitRemoteGitChanges(remoteHost, activeRoot, summary, body)
         : commitGitChanges(activeRoot, summary, body);
       return action
-        .then(() => {
+        .then(async () => {
+          // Before the bar turns into Push, so that it opens with the right count.
+          const branch = (await reloadSyncStatus()) ?? syncBranch;
+          setLastCommit({ rootKey, branch, summary });
+          if (rootKeyRef.current !== rootKey) return;
           setHasStagedChanges(false);
           setGitPanelRefreshToken((t) => t + 1);
           fetchGitStatus();
@@ -483,8 +420,26 @@ export const WorkspacePanel = memo(function WorkspacePanel({
           throw e;
         });
     },
-    [activeRoot, remoteHost, fetchGitStatus, fetchGitDiff],
+    [activeRoot, remoteHost, rootKey, syncBranch, reloadSyncStatus, fetchGitStatus, fetchGitDiff],
   );
+
+  const handlePush = useCallback(async () => {
+    const where = workspaceRootLabel(workspaceId, activeRoot);
+    const pushOfferedBranch = async () => {
+      const branch = await readCurrentGitBranch(activeRoot, remoteHost);
+      if (branch && !syncBranch) {
+        throw new Error(`Nothing was pushed: the branch was not known. It is ${branch}: push again to go on.`);
+      }
+      if (branch !== syncBranch) {
+        throw new Error(`Nothing was pushed: ${branch ? `the branch is now ${branch}` : "no branch is checked out"}.`);
+      }
+      await pushGitBranch(activeRoot, remoteHost);
+    };
+    if (!(await runGitSyncAction(where, pushOfferedBranch, reloadSyncStatus))) return;
+    setLastCommit((commit) => (commit?.rootKey === rootKey ? null : commit));
+    setGitPanelRefreshToken((t) => t + 1);
+    toast.success("Pushed", { description: where });
+  }, [workspaceId, activeRoot, remoteHost, rootKey, syncBranch, reloadSyncStatus]);
 
   // On workspace change: reset everything
   useEffect(() => {
@@ -512,6 +467,16 @@ export const WorkspacePanel = memo(function WorkspacePanel({
     }
   }, [activeTab, fetchGitDiff]);
 
+  // useGitSyncStatus reads a root that has just been shown by itself.
+  const syncReadForRef = useRef({ activeTab, reloadSyncStatus });
+  useEffect(() => {
+    const previous = syncReadForRef.current;
+    syncReadForRef.current = { activeTab, reloadSyncStatus };
+    if (activeTab === "diff" && previous.activeTab !== "diff" && previous.reloadSyncStatus === reloadSyncStatus) {
+      void reloadSyncStatus();
+    }
+  }, [activeTab, reloadSyncStatus]);
+
   useEffect(() => {
     if (gitStatusFailed && diffSection.status === "done") retryFailedStatus();
   }, [gitStatusFailed, diffSection.status, retryFailedStatus]);
@@ -526,6 +491,7 @@ export const WorkspacePanel = memo(function WorkspacePanel({
       if (debounce) clearTimeout(debounce);
       debounce = setTimeout(() => {
         fetchGitStatus();
+        void reloadSyncStatus();
         invalidateWorkspaceFiles(workspaceId);
         if (activeTabRef.current === "diff") fetchGitDiffRef.current({ background: true });
       }, 500);
@@ -535,7 +501,7 @@ export const WorkspacePanel = memo(function WorkspacePanel({
       stopGitWatch(activeRoot).catch(() => {});
       unlistenPromise.then((fn) => fn());
     };
-  }, [activeRoot, remoteHost, fetchGitStatus, workspaceId, invalidateWorkspaceFiles]);
+  }, [activeRoot, remoteHost, fetchGitStatus, reloadSyncStatus, workspaceId, invalidateWorkspaceFiles]);
 
   // Remote workspaces have no filesystem watcher (SSH can't push change
   // events), so poll the diff instead — only while the diff tab is the one
@@ -597,12 +563,21 @@ export const WorkspacePanel = memo(function WorkspacePanel({
   );
 
   return (
-    <aside aria-label="Workspace tools" className="flex h-full shrink-0 flex-col overflow-hidden bg-card/40" style={{ width }}>
+    <aside
+      ref={panelRef}
+      tabIndex={-1}
+      aria-label="Workspace tools"
+      className={cn(
+        "flex shrink-0 flex-col overflow-hidden outline-none",
+        coversPanes ? "absolute inset-0 z-30 bg-background" : "h-full bg-card/40",
+      )}
+      style={{ width: coversPanes ? undefined : width }}
+    >
       <PaneTabRail
         tabs={tabs}
         activeTab={activeTab}
         onSelect={(tab) => setActiveTab(tab as Tab)}
-        collapsed={shouldCollapseTabRail(width)}
+        collapsed={!coversPanes && shouldCollapseTabRail(width)}
       />
       {roots.length > 1 && (
         <RootSwitcher roots={roots} activeRoot={activeRoot} onSelect={setStoredRoot} />
@@ -616,7 +591,7 @@ export const WorkspacePanel = memo(function WorkspacePanel({
         <PanelHeader title="Explorer" />
         <ErrorBoundary label="Explorer error">
           <FileExplorer
-            key={`${activeRoot}:${remoteHost ?? ""}`}
+            key={rootKey}
             folder={activeRoot}
             remoteHost={remoteHost}
             onFileSelect={(f) => {
@@ -638,10 +613,11 @@ export const WorkspacePanel = memo(function WorkspacePanel({
       >
         <ErrorBoundary label="Git panel error">
           <GitPanel
-            key={`${activeRoot}:${remoteHost ?? ""}`}
+            key={rootKey}
             folder={activeRoot}
             remoteHost={remoteHost}
             workspaceId={workspaceId}
+            sync={sync}
             refreshToken={gitPanelRefreshToken}
           />
         </ErrorBoundary>
@@ -669,10 +645,15 @@ export const WorkspacePanel = memo(function WorkspacePanel({
           onDiscard={handleDiscard}
           hasStagedChanges={hasStagedChanges}
           onCommit={handleCommit}
-          rootKey={`${activeRoot}:${remoteHost ?? ""}`}
+          unpushed={unpushed}
+          branch={syncBranch}
+          committedSummary={shownCommit?.summary}
+          onPush={handlePush}
+          rootKey={rootKey}
           onSendReview={sendReview}
           reviewTarget={agentTarget?.label ?? null}
           reviewMode={reviewMode}
+          coversPanes={coversPanes}
           onToggleReview={toggleReview}
         />
       </div>

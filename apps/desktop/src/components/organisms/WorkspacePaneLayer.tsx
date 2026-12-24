@@ -37,13 +37,13 @@ type Props = {
   ws: Workspace;
   layout: WorkspaceLayout;
   isActiveWs: boolean;
+  covered: boolean;
   fullscreenSessionId: string | undefined;
   setFullscreenSessionId: Dispatch<SetStateAction<string | undefined>>;
   sensors: Parameters<typeof DndContext>[0]["sensors"];
   handleDragEnd: (event: DragEndEvent) => void;
   launchAgentSession: (wsId: string, opts?: LaunchOptions, agentId?: AgentId) => Promise<void>;
   handleShortcut: (e: KeyboardEvent) => boolean;
-  onOpenAttentionQueue?: () => void;
 };
 
 // Extracted from App's per-workspace render so React.memo can skip the whole
@@ -57,13 +57,13 @@ export const WorkspacePaneLayer = memo(function WorkspacePaneLayer({
   ws,
   layout,
   isActiveWs,
+  covered,
   fullscreenSessionId,
   setFullscreenSessionId,
   sensors,
   handleDragEnd,
   launchAgentSession,
   handleShortcut,
-  onOpenAttentionQueue,
 }: Props) {
   const addTerminalSession = useWorkspaces((s) => s.addTerminalSession);
   const splitPane = useWorkspaces((s) => s.splitPane);
@@ -121,7 +121,6 @@ export const WorkspacePaneLayer = memo(function WorkspacePaneLayer({
       }),
     [leaves, ws.agentId, statsById],
   );
-  const blockedCount = stripItems.filter((item) => item.status === "blocked").length;
 
   const fsId = leaves.some((l) => l.session.sessionId === fullscreenSessionId)
     ? fullscreenSessionId
@@ -161,8 +160,6 @@ export const WorkspacePaneLayer = memo(function WorkspacePaneLayer({
             onNewAgent={isActiveWs ? (agentId) => void launchAgentSession(wsId, undefined, agentId) : undefined}
             defaultAgentId={ws.agentId}
             onNewTerminal={isActiveWs ? () => addTerminalSession(wsId) : undefined}
-            onOpenQueue={onOpenAttentionQueue}
-            attentionCount={blockedCount}
           />
         )}
         {!layout.root ? (
@@ -230,6 +227,7 @@ export const WorkspacePaneLayer = memo(function WorkspacePaneLayer({
                   isFullscreen={session.sessionId === fsId}
                   hidden={!!fsId && session.sessionId !== fsId}
                   inActiveWorkspace={isActiveWs}
+                  covered={covered}
                   visible={isActiveWs && (!fsId || session.sessionId === fsId)}
                   onSplit={(direction) => splitPane(wsId, session.sessionId, direction, "agent")}
                   onToggleFullscreen={() =>

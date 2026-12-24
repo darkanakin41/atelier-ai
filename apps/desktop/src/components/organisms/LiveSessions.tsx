@@ -154,6 +154,7 @@ export function LiveSessions({
                 <LiveSessionRow
                   key={session.key}
                   session={session}
+                  columns={columns}
                   compact={compact}
                   muted={allIdle}
                   onOpen={() => onOpenSession(session)}

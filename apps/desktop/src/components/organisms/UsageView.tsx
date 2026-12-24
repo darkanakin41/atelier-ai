@@ -3,7 +3,7 @@ import { RefreshCw, Info, ChevronUp, ChevronDown, FolderOpen } from "lucide-reac
 import { Button } from "@/components/ui/button";
 import { Eyebrow } from "@/components/atoms/Eyebrow";
 import { EmptyState } from "@/components/atoms/EmptyState";
-import { BackLink } from "@/components/atoms/BackLink";
+import { PageFrame } from "@/components/molecules/PageFrame";
 import { PageHeader } from "@/components/molecules/PageHeader";
 import { SessionLedgerRow } from "@/components/molecules/SessionLedgerRow";
 import { SortableHeader } from "@/components/molecules/SortableHeader";
@@ -288,9 +288,8 @@ export function UsageView({ onClose, onOpenWorkspace }: Props) {
   const initialLoading = doneMachines.length === 0 && errored === 0;
 
   return (
-    <div className="relative flex h-full w-full flex-col overflow-y-auto px-12 py-10">
-      <div className="mx-auto flex w-full max-w-6xl flex-col gap-6">
-        <BackLink onClick={onClose} />
+    <PageFrame onBack={onClose}>
+      <div className="flex flex-col gap-6">
         <PageHeader
           eyebrow="Account"
           title="Usage"
@@ -570,6 +569,6 @@ export function UsageView({ onClose, onOpenWorkspace }: Props) {
           </p>
         )}
       </div>
-    </div>
+    </PageFrame>
   );
 }

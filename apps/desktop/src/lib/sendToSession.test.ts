@@ -64,7 +64,7 @@ describe("pasteIntoSession", () => {
   it("sends nothing when the mounted pane shows a prompt that the status does not know yet", async () => {
     setStatus("working");
     unregister = registerPromptGuard("s1", async () => "prompt");
-    await expect(pasteIntoSession({ sessionId: "s1" }, "x")).rejects.toThrow("waiting for your answer");
+    await expect(pasteIntoSession({ sessionId: "s1" }, "x")).rejects.toThrow("This agent needs you");
     expect(writePtyAwaited).not.toHaveBeenCalled();
   });
 
@@ -81,7 +81,7 @@ describe("pasteIntoSession", () => {
       await write();
       return "sent";
     });
-    await expect(pasteIntoSession({ sessionId: "s1" }, "x")).rejects.toThrow("waiting for your answer");
+    await expect(pasteIntoSession({ sessionId: "s1" }, "x")).rejects.toThrow("This agent needs you");
     expect(writePtyAwaited).not.toHaveBeenCalled();
   });
 
@@ -92,7 +92,7 @@ describe("pasteIntoSession", () => {
 
   it("sends nothing to an agent with no mounted pane that is waiting for an answer", async () => {
     setStatus("blocked");
-    await expect(pasteIntoSession({ sessionId: "s1" }, "1")).rejects.toThrow("waiting for your answer");
+    await expect(pasteIntoSession({ sessionId: "s1" }, "1")).rejects.toThrow("This agent needs you");
     expect(writePtyAwaited).not.toHaveBeenCalled();
   });
 });

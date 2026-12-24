@@ -1,3 +1,5 @@
+import { NEEDS_YOU } from "@/lib/blockedSessionLabel";
+import type { Workspace } from "@/store/workspaces";
 import type { Session, WorkspaceLayout } from "@/lib/workspaceTypes";
 import { collectLeaves } from "@/lib/paneTree";
 
@@ -53,6 +55,25 @@ export function diffTransitions(
   return out;
 }
 
+type Snapshot = { workspaces: Workspace[]; layouts: Record<string, WorkspaceLayout> };
+
+function blockedSessions({ workspaces, layouts }: Snapshot): { sessionId: string; muted: boolean }[] {
+  return workspaces.flatMap((ws) =>
+    collectLeaves(layouts[ws.id]?.root ?? null)
+      .filter(({ session }) => session.status === "blocked")
+      .map(({ session }) => ({ sessionId: session.sessionId, muted: !!(ws.muted || session.muted) })),
+  );
+}
+
+/** How many agents still need you, once one of them no longer does; undefined
+ * when none stopped. Muted ones are left out, since they stay silent. */
+export function needsYouCountAfterFall(prev: Snapshot, next: Snapshot): number | undefined {
+  const now = blockedSessions(next);
+  const still = new Set(now.map((s) => s.sessionId));
+  const fell = blockedSessions(prev).some((s) => !s.muted && !still.has(s.sessionId));
+  return fell ? now.filter((s) => !s.muted).length : undefined;
+}
+
 export function shouldNotify(
   trigger: NotifyTrigger,
   sessionId: string,
@@ -89,7 +110,7 @@ export function shouldNotify(
 // same word at the end of an event's message, so the center can strip it and
 // render the word itself rather than repeating it inside the row text.
 export function notificationStatusWord(type: string): string {
-  if (type === "blocked") return "Needs you";
+  if (type === "blocked") return NEEDS_YOU;
   if (type === "done") return "Finished";
   if (type === "exited") return "Exited";
   return "Update";

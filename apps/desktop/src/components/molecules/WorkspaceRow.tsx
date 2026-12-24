@@ -12,8 +12,10 @@ import { RemoteHostIcon } from "@/components/atoms/RemoteHostIcon";
 import { agentLabel } from "@/lib/agents";
 import { workspaceSubtitle } from "@/lib/workspaceType";
 import type { Workspace } from "@/store/workspaces";
+import { onFormEscape } from "@/lib/onFormEscape";
 import { cn } from "@/lib/utils";
 import { FLAGGED_COLOR } from "@/lib/flagColors";
+import { blockedSessionLabel } from "@/lib/blockedSessionLabel";
 import { BLOCKED_BADGE_CLASSES } from "@/lib/blockedBadgeClasses";
 import type { SessionStatus } from "@/lib/sessionStatus";
 import { useDeleteWorkspace } from "@/lib/useDeleteWorkspace";
@@ -75,7 +77,7 @@ export function WorkspaceRow({ workspace, active, sessionCount, status, blockedC
           onChange={(e) => setDraft(e.target.value)}
           onKeyDown={(e) => {
             if (e.key === "Enter") void commit();
-            if (e.key === "Escape") cancel();
+            onFormEscape(cancel)(e);
           }}
           className="h-6 text-xs"
         />
@@ -102,7 +104,7 @@ export function WorkspaceRow({ workspace, active, sessionCount, status, blockedC
     workspace.sessionCount,
   );
 
-  const blockedLabel = `${blockedCount} session${blockedCount !== 1 ? "s" : ""} need you`;
+  const blockedLabel = blockedSessionLabel(blockedCount);
 
   return (
     <li className="animate-slide-up" style={style}>
@@ -137,7 +139,8 @@ export function WorkspaceRow({ workspace, active, sessionCount, status, blockedC
             {blockedCount > 0 ? (
               <Tooltip>
                 <TooltipTrigger asChild>
-                  <span data-badge="blocked" role="img" aria-label={blockedLabel} className={BLOCKED_BADGE_CLASSES}>
+                  <span data-badge="blocked" role="img" aria-label={blockedLabel} className={cn(BLOCKED_BADGE_CLASSES, "inline-flex items-center gap-1.5")}>
+                    <StatusDot status="blocked" />
                     {blockedCount}
                   </span>
                 </TooltipTrigger>

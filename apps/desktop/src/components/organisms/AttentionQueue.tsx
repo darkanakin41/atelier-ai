@@ -22,6 +22,7 @@ import { StatusDot } from "@/components/atoms/StatusDot";
 import { TruncatedText } from "@/components/atoms/TruncatedText";
 import { AttentionDecideRail } from "@/components/molecules/AttentionDecideRail";
 import { AttentionLaterTray, type SnoozedAttentionEntry } from "@/components/molecules/AttentionLaterTray";
+import { NEEDS_YOU, blockedSessionLabel } from "@/lib/blockedSessionLabel";
 import { formatAdded } from "@/lib/gitDiff";
 import { formatKeystroke, type AttentionActionDescriptor } from "@/lib/attentionActions";
 import { attentionQueueKeyAction } from "@/lib/attentionKeyAction";
@@ -35,7 +36,7 @@ import {
   type AttentionQueueItem,
   type AttentionQueueStats,
 } from "@/lib/attentionQueue";
-import { attentionAnswers, hasTimeToRead, type AttentionAnswer } from "@/lib/attentionApproval";
+import { PROMPT_NOT_READ, attentionAnswers, hasTimeToRead, type AttentionAnswer } from "@/lib/attentionApproval";
 import { isHeldKeyRepeat } from "@/lib/heldKey";
 import { scrollUnread } from "@/lib/scrollUnread";
 
@@ -407,7 +408,7 @@ export function AttentionQueue({
             </Chip>
           </div>
           <p className="truncate font-mono text-xs text-subtle-foreground">
-            Every session waiting on a human · all machines
+            Every session that needs you · all machines
           </p>
         </div>
         <div className="ml-auto flex shrink-0 items-center gap-3">
@@ -443,7 +444,7 @@ export function AttentionQueue({
           >
             <div className="shrink-0 border-b border-border px-3 py-3">
               <div className="flex items-baseline justify-between">
-                <Eyebrow tone="section">Blocked</Eyebrow>
+                <Eyebrow tone="section">{NEEDS_YOU}</Eyebrow>
                 <span className="font-mono text-xs tabular-nums text-signal-amber">{blockedCount}</span>
               </div>
               <div className="mt-2 flex flex-wrap gap-1">
@@ -470,7 +471,7 @@ export function AttentionQueue({
               {visibleRows.length === 0 ? (
                 <p className="px-3 py-6 font-mono text-xs text-subtle-foreground">
                   {items.length === 0 && snoozedCount > 0
-                    ? `${snoozedCount} blocked · snoozed`
+                    ? `${blockedSessionLabel(snoozedCount)} · snoozed`
                     : "No sessions match this filter."}
                 </p>
               ) : (
@@ -491,7 +492,7 @@ export function AttentionQueue({
                       )}
                     >
                       <span className="flex min-w-0 items-center gap-2">
-                        <StatusDot tone="amber" label="Blocked" />
+                        <StatusDot status="blocked" />
                         <TruncatedText value={item.sessionName} className="min-w-0 flex-1 font-mono text-xs font-medium" />
                         {item.tool && <Chip tone="warning">{item.tool}</Chip>}
                         <span className="shrink-0 font-mono text-micro tabular-nums text-subtle-foreground">
@@ -564,7 +565,7 @@ export function AttentionQueue({
                   <section className="rounded-lg border border-signal-amber/30 bg-signal-amber/10 p-4">
                     <div className="flex items-center gap-2">
                       <Zap className="size-3.5 shrink-0 text-signal-amber" aria-hidden="true" />
-                      <h3 className="text-sm font-semibold text-signal-amber">{promptId ? "Claude is asking for permission" : "This session is waiting for you"}</h3>
+                      <h3 className="text-sm font-semibold text-signal-amber">{promptId ? "Claude is asking for permission" : "This session needs you"}</h3>
                       {active.tool && (
                         <span className="ml-auto flex items-center gap-1.5">
                           <Terminal className="size-3 text-signal-amber" aria-hidden="true" />
@@ -594,7 +595,7 @@ export function AttentionQueue({
                     ) : (
                       !active.complete && (
                         <p className="mt-2 text-xs text-signal-amber">
-                          Atelier did not read all of this prompt. Open the pane to read and answer it.
+                          {PROMPT_NOT_READ}
                         </p>
                       )
                     )}
@@ -670,7 +671,7 @@ export function AttentionQueue({
                 {snoozedCount > 0 && items.length === 0 ? (
                   <>
                     <StatusDot tone="amber" size="md" label="Snoozed" />
-                    <p className="text-sm text-foreground">{snoozedCount} blocked · snoozed</p>
+                    <p className="text-sm text-foreground">{blockedSessionLabel(snoozedCount)} · snoozed</p>
                     <p className="font-mono text-micro text-subtle-foreground">
                       They will return to the queue when the snooze ends.
                     </p>
@@ -698,7 +699,7 @@ export function AttentionQueue({
 
       <footer className="flex min-h-8 shrink-0 flex-wrap items-center gap-x-4 gap-y-1 border-t border-border bg-surface-1 px-5 py-1 font-mono text-micro text-subtle-foreground">
         <span>
-          {blockedCount} blocked
+          {blockedSessionLabel(blockedCount)}
           {snoozedCount > 0 ? ` · ${snoozedCount} snoozed` : ""} · {machineCount} machines
         </span>
         {stats?.approvedToday !== undefined && <span>{stats.approvedToday} approved today</span>}

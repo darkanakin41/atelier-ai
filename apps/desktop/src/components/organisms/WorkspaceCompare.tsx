@@ -1,5 +1,4 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
-import { ArrowLeft } from "lucide-react";
 import { ConsoleCard } from "@/components/atoms/ConsoleCard";
 import { ConsoleCardHeader } from "@/components/atoms/ConsoleCardHeader";
 import { DiffStatCounts } from "@/components/atoms/DiffStatCounts";
@@ -7,9 +6,9 @@ import { EmptyState } from "@/components/atoms/EmptyState";
 import { CompareFileRow } from "@/components/molecules/CompareFileRow";
 import { CompareSideStatus } from "@/components/molecules/CompareSideStatus";
 import { AsyncStatusIndicator } from "@/components/molecules/AsyncStatusIndicator";
+import { PageFrame } from "@/components/molecules/PageFrame";
 import { PageHeader } from "@/components/molecules/PageHeader";
 import { CompareFileDialog } from "@/components/organisms/CompareFileDialog";
-import { Button } from "@/components/ui/button";
 import { SCROLLABLE_LIST } from "@/lib/consoleStyles";
 import { formatAdded, readGitDiff, readRemoteGitDiff, sumDiffStats, type GitDiff } from "@/lib/gitDiff";
 import { readGitRepoInfo } from "@/lib/gitRepoInfo";
@@ -194,17 +193,12 @@ export function WorkspaceCompare({ leftWorkspaceId, rightWorkspaceId, onClose, o
   }
 
   return (
-    <div data-testid="workspace-compare" className="flex min-h-0 flex-1 flex-col gap-3 p-4">
+    <PageFrame onBack={onClose} data-testid="workspace-compare">
+      <div className="flex flex-col gap-3">
       <PageHeader
         eyebrow="Review"
         title="Compare workspaces"
         meta="Left vs right · same project"
-        actions={
-          <Button variant="outline" size="sm" onClick={onClose} className="gap-1.5">
-            <ArrowLeft className="size-3.5" aria-hidden="true" />
-            Back
-          </Button>
-        }
       />
 
       <div className="grid gap-3 min-[1000px]:grid-cols-2">
@@ -370,6 +364,7 @@ export function WorkspaceCompare({ leftWorkspaceId, rightWorkspaceId, onClose, o
           onRestoreFocus={() => openedRowRef.current?.focus()}
         />
       )}
-    </div>
+      </div>
+    </PageFrame>
   );
 }

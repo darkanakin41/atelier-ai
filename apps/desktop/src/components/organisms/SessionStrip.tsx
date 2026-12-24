@@ -3,10 +3,11 @@ import { Flag, Maximize2, SquareTerminal } from "lucide-react";
 import { IconButton } from "@/components/atoms/IconButton";
 import { NewSessionSplitButton } from "@/components/molecules/NewSessionSplitButton";
 import { StatusDot } from "@/components/atoms/StatusDot";
-import { ATTENTION_BUTTON_CLASSES } from "@/lib/attentionButtonClasses";
+import { FLAGGED_COLOR } from "@/lib/flagColors";
 import { statusDescription } from "@/lib/sessionStatus";
 import { nextSessionIndex, sessionStripMeta } from "@/lib/sessionStrip";
 import type { SessionStripItem } from "@/lib/sessionStrip";
+import { SUBTLE_ON_TINT_CLASS } from "@/lib/subtleOnTint";
 import { cn } from "@/lib/utils";
 import type { AgentId } from "@/lib/agents";
 
@@ -19,8 +20,6 @@ type Props = {
   onNewAgent?: (agentId: AgentId) => void;
   defaultAgentId?: AgentId;
   onNewTerminal?: () => void;
-  onOpenQueue?: () => void;
-  attentionCount?: number;
   onToggleFullscreen?: () => void;
 };
 
@@ -37,8 +36,6 @@ export function SessionStrip({
   onNewAgent,
   defaultAgentId,
   onNewTerminal,
-  onOpenQueue,
-  attentionCount,
   onToggleFullscreen,
 }: Props) {
   const buttonRefs = useRef<(HTMLButtonElement | null)[]>([]);
@@ -120,6 +117,7 @@ export function SessionStrip({
                 isActive
                   ? "bg-surface-2 text-foreground"
                   : "text-muted-foreground hover:bg-surface-1 hover:text-foreground",
+                (isActive || item.status === "blocked") && SUBTLE_ON_TINT_CLASS,
                 item.status === "blocked" &&
                   (isActive ? "text-signal-amber" : "bg-signal-amber-glow/60 text-signal-amber"),
               )}
@@ -138,26 +136,13 @@ export function SessionStrip({
                 {meta}
               </span>
               {item.unread && <span aria-hidden="true" className="size-1 shrink-0 rounded-full bg-primary" />}
-              {item.flagged && <Flag aria-hidden="true" className="size-2.5 shrink-0 text-signal-amber" />}
+              {item.flagged && <Flag aria-hidden="true" className={cn("size-2.5 shrink-0", FLAGGED_COLOR)} />}
             </button>
           );
         })}
       </div>
 
       <div className="flex shrink-0 items-center gap-0.5 pl-1">
-        {attentionCount !== undefined && attentionCount > 0 && onOpenQueue && (
-          <button
-            type="button"
-            data-testid="session-strip-attention"
-            onClick={onOpenQueue}
-            className={cn(
-              "inline-flex h-6 shrink-0 items-center rounded-md px-2",
-              ATTENTION_BUTTON_CLASSES,
-            )}
-          >
-            {attentionCount} need you
-          </button>
-        )}
         {onNewAgent && defaultAgentId && <NewSessionSplitButton defaultAgentId={defaultAgentId} onNewSession={onNewAgent} />}
         {onNewTerminal && (
           <IconButton icon={SquareTerminal} label="New terminal" size="md" onClick={onNewTerminal} />

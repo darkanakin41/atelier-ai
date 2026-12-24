@@ -3,7 +3,7 @@ import { describe, it, expect, vi } from "vitest";
 const mocks = vi.hoisted(() => ({ invoke: vi.fn() }));
 vi.mock("@tauri-apps/api/core", () => ({ invoke: mocks.invoke }));
 
-import { listGitBranches, checkoutGitBranch } from "./gitBranches";
+import { listGitBranches, checkoutGitBranch, readCurrentGitBranch } from "./gitBranches";
 
 describe("listGitBranches", () => {
   it("invokes list_git_branches for a local workspace", async () => {
@@ -26,6 +26,16 @@ describe("listGitBranches", () => {
     mocks.invoke.mockResolvedValue(branches);
     const result = await listGitBranches("/repo");
     expect(result).toEqual(branches);
+  });
+});
+
+describe("readCurrentGitBranch", () => {
+  it("resolves the checked out branch, or null when there is none", async () => {
+    const main = { name: "main", isRemote: false, isCurrent: false };
+    mocks.invoke.mockResolvedValue([main, { name: "feature", isRemote: false, isCurrent: true }]);
+    await expect(readCurrentGitBranch("/repo")).resolves.toBe("feature");
+    mocks.invoke.mockResolvedValue([main]);
+    await expect(readCurrentGitBranch("/repo")).resolves.toBeNull();
   });
 });
 

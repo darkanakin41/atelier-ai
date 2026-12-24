@@ -40,13 +40,13 @@ describe("CommitDiffView", () => {
 
   it("lists every changed file and selects the first by default", () => {
     renderWithTooltip(<CommitDiffView files={FILES} onBack={vi.fn()} />);
-    expect(screen.getByText("src/a.rs")).toBeInTheDocument();
-    expect(screen.getByText("src/b.rs")).toBeInTheDocument();
+    expect(screen.getAllByTitle("src/a.rs")[0]).toBeInTheDocument();
+    expect(screen.getAllByTitle("src/b.rs")[0]).toBeInTheDocument();
   });
 
   it("shows a rename-only message for a file with no hunks", async () => {
     renderWithTooltip(<CommitDiffView files={FILES} onBack={vi.fn()} />);
-    await userEvent.click(screen.getByText("src/b.rs"));
+    await userEvent.click(screen.getAllByTitle("src/b.rs")[0]);
     await waitFor(() => expect(screen.getByText("No hunks (rename only).")).toBeInTheDocument());
   });
 

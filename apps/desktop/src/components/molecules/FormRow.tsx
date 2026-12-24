@@ -45,7 +45,7 @@ export function FormRow({ label, htmlFor, groupLabel, helper, modified, onReset,
           {modified && <ModifiedBadge />}
         </div>
         {modified && onReset && (
-          <IconButton icon={RotateCcw} label={`Reset ${label}`} size="sm" onClick={onReset} />
+          <IconButton icon={RotateCcw} label={`Reset ${label}`} size="sm" onClick={onReset} className="-my-1" />
         )}
       </div>
       {children}

@@ -83,6 +83,9 @@ vi.mock("@/store/workspaces", () => ({
     }),
 }));
 
+const headerWidth = vi.hoisted(() => ({ current: 600 }));
+vi.mock("@/lib/useElementWidth", () => ({ useElementWidth: () => [() => {}, headerWidth.current] }));
+
 function makeSession(overrides?: Partial<Session>): Session {
   return { sessionId: "s1", kind: "agent", status: "working", ...overrides };
 }
@@ -111,6 +114,7 @@ const baseProps = {
   isFullscreen: false,
   hidden: false,
   visible: true,
+  covered: false,
   inActiveWorkspace: true,
 };
 
@@ -158,7 +162,7 @@ describe("SessionPane permission card", () => {
 
   it("renders the card with tool, summary, and command when blocked", () => {
     render(<SessionPane {...baseProps} session={makeSession({ status: "blocked", attention })} />);
-    const card = screen.getByRole("region", { name: "Permission required" });
+    const card = screen.getByRole("region", { name: "Needs you" });
     expect(card).toHaveTextContent("Bash");
     expect(card).toHaveTextContent("Claude wants to run a Bash command");
     expect(card).toHaveTextContent("ls -la");
@@ -168,12 +172,12 @@ describe("SessionPane permission card", () => {
 
   it("does not render the card when the session is not blocked", () => {
     render(<SessionPane {...baseProps} session={makeSession({ status: "working", attention })} />);
-    expect(screen.queryByRole("region", { name: "Permission required" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Needs you" })).not.toBeInTheDocument();
   });
 
   it("does not render the card when blocked without captured attention", () => {
     render(<SessionPane {...baseProps} session={makeSession({ status: "blocked" })} />);
-    expect(screen.queryByRole("region", { name: "Permission required" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Needs you" })).not.toBeInTheDocument();
   });
 
   it("copies the command to the clipboard", async () => {
@@ -194,7 +198,7 @@ describe("SessionPane permission card", () => {
     );
     const show = (overrides: Partial<Session>) =>
       rerender(<SessionPane {...baseProps} session={makeSession(overrides)} />);
-    const card = () => screen.queryByRole("region", { name: "Permission required" });
+    const card = () => screen.queryByRole("region", { name: "Needs you" });
     fireEvent.click(screen.getByRole("button", { name: "Dismiss permission details" }));
     expect(card()).not.toBeInTheDocument();
 
@@ -215,8 +219,8 @@ describe("SessionPane permission card", () => {
     );
     fireEvent.click(screen.getByRole("button", { name: "Dismiss permission details" }));
     expect(container.querySelector('[data-status-ring="blocked"]')).toBeInTheDocument();
-    expect(screen.getByRole("group", { name: /, blocked$/ })).toBeInTheDocument();
-    expect(screen.getByRole("img", { name: "blocked" })).toBeInTheDocument();
+    expect(screen.getByRole("group", { name: /, Needs you$/ })).toBeInTheDocument();
+    expect(screen.getByRole("img", { name: "Needs you" })).toBeInTheDocument();
   });
 
   it("never shrinks the card while the agent is blocked, and starts again after", () => {
@@ -228,7 +232,7 @@ describe("SessionPane permission card", () => {
       );
       const show = (overrides: Partial<Session>) =>
         rerender(<SessionPane {...baseProps} session={makeSession(overrides)} />);
-      const card = () => screen.getByRole("region", { name: "Permission required" });
+      const card = () => screen.getByRole("region", { name: "Needs you" });
       expect(card().style.minHeight).toBe("120px");
 
       contentHeight = 60;
@@ -249,7 +253,7 @@ describe("SessionPane permission card", () => {
         {...baseProps}
         session={makeSession({
           status: "blocked",
-          attention: { ...attention, tool: undefined, command: undefined, summary: "Claude needs your input" },
+          attention: { ...attention, tool: undefined, command: undefined, summary: "Claude needs you" },
         })}
       />,
     );
@@ -265,6 +269,8 @@ describe("SessionPane permission card", () => {
     expect(screen.getByRole("button", { name: /1\. Yes/ })).toHaveAttribute("aria-keyshortcuts", "Alt+1");
     expect(screen.getByRole("button", { name: /2\. No/ })).toHaveAttribute("aria-keyshortcuts", "Alt+2");
     expect(screen.getByRole("button", { name: /1\. Yes/ })).toHaveClass("bg-signal-amber/15");
+    // The amber or red of the option itself is too faint for a hint this small.
+    expect(screen.getByText("Alt+1")).toHaveClass("text-foreground");
   });
 
   describe("answer buttons", () => {
@@ -369,7 +375,7 @@ describe("SessionPane permission card", () => {
 
   it("hides the prompt of a pane that has not read its screen again", () => {
     render(<SessionPane {...baseProps} session={makeSession({ status: "blocked", attention: { ...attention, stale: true } })} />);
-    expect(screen.queryByRole("region", { name: "Permission required" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Needs you" })).not.toBeInTheDocument();
   });
 
   it("picks an option with Alt+1…3 in the active pane only", async () => {
@@ -445,6 +451,23 @@ describe("SessionPane permission card", () => {
       vi.advanceTimersByTime(100);
       await act(async () => void pressInTerminal());
       expect(answer).toHaveBeenLastCalledWith("prompt-2", "2\r");
+    });
+
+    it.each([
+      ["a review or a page covers the panes", { covered: true }],
+      ["the pane is out of view", { visible: false }],
+    ])("waits 500 ms again after %s", async (_when, away) => {
+      const session = makeSession({ status: "blocked", attention });
+      const { rerender } = render(<SessionPane {...baseProps} {...away} isActive session={session} />);
+      vi.advanceTimersByTime(5000);
+      rerender(<SessionPane {...baseProps} isActive session={session} />);
+      vi.advanceTimersByTime(499);
+      pressInTerminal();
+      fireEvent.click(screen.getByRole("button", { name: /1\. Yes/ }));
+      expect(answer).not.toHaveBeenCalled();
+      vi.advanceTimersByTime(1);
+      await act(async () => void pressInTerminal());
+      expect(answer.mock.calls).toEqual([["prompt-1", "2\r"]]);
     });
 
     it("leaves a held key to the program until a prompt shows", () => {
@@ -733,6 +756,16 @@ describe("SessionPane drag grip", () => {
   });
 });
 
+describe("SessionPane title", () => {
+  it("is cut with an ellipsis and shown whole in its tooltip", async () => {
+    render(<SessionPane {...baseProps} session={makeSession({ name: "A title too long for its pane" })} />);
+    const title = screen.getByText("A title too long for its pane");
+    expect(title).toHaveClass("truncate");
+    fireEvent.focus(title.closest("button")!);
+    expect(await screen.findByRole("tooltip")).toHaveTextContent("A title too long for its pane");
+  });
+});
+
 describe("SessionPane inline rename", () => {
   it("double-clicking the label enters edit mode pre-filled with the current label", () => {
     render(<SessionPane {...baseProps} session={makeSession({ name: "CUSTOM" })} />);
@@ -815,8 +848,9 @@ describe("SessionPane status badge", () => {
     "shows the %s dot without a duplicate status word in the header",
     (status) => {
       render(<SessionPane {...baseProps} session={makeSession({ status })} />);
-      expect(screen.getByRole("img", { name: status })).toBeInTheDocument();
-      expect(screen.queryByText(status)).not.toBeInTheDocument();
+      const name = status === "blocked" ? "Needs you" : status;
+      expect(screen.getByRole("img", { name })).toBeInTheDocument();
+      expect(screen.queryByText(name)).not.toBeInTheDocument();
     },
   );
 
@@ -1303,6 +1337,88 @@ describe("SessionPane drop-zone overlay", () => {
     mockDndContext.over = { id: "s1", rect: { left: 0, top: 0, width: 100, height: 100 } };
     const { queryByTestId } = render(<SessionPane {...baseProps} session={makeSession({ sessionId: "s1" })} />);
     expect(queryByTestId("pane-drop-zone")).not.toBeInTheDocument();
+  });
+});
+
+describe("SessionPane narrow header", () => {
+  beforeEach(() => { headerWidth.current = 180; });
+  afterEach(() => { headerWidth.current = 600; });
+
+  it("moves split and fullscreen from the header into the menu", () => {
+    const onSplit = vi.fn();
+    const onToggleFullscreen = vi.fn();
+    render(<SessionPane {...baseProps} onSplit={onSplit} onToggleFullscreen={onToggleFullscreen} session={makeSession()} />);
+    for (const name of ["Split right", "Split down", "Fullscreen"]) {
+      expect(screen.queryByRole("button", { name })).toBeNull();
+    }
+    openOverflow();
+    fireEvent.click(screen.getByRole("menuitem", { name: "Split right" }));
+    openOverflow();
+    fireEvent.click(screen.getByRole("menuitem", { name: "Split down" }));
+    expect(onSplit.mock.calls).toEqual([["horizontal"], ["vertical"]]);
+    openOverflow();
+    fireEvent.click(screen.getByRole("menuitem", { name: "Fullscreen" }));
+    expect(onToggleFullscreen).toHaveBeenCalledOnce();
+  });
+
+  it("skips the missing buttons with the arrow keys", () => {
+    render(<SessionPane {...baseProps} session={makeSession()} />);
+    const grip = screen.getByRole("button", { name: "Drag to reorder pane" });
+    const close = screen.getByRole("button", { name: "Close session" });
+    grip.focus();
+    fireEvent.keyDown(grip, { key: "ArrowRight" });
+    expect(close).toHaveFocus();
+    fireEvent.keyDown(close, { key: "ArrowLeft" });
+    expect(grip).toHaveFocus();
+  });
+
+  it("keeps a tab stop when the button that held it leaves the header", () => {
+    headerWidth.current = 600;
+    const { rerender } = render(<SessionPane {...baseProps} session={makeSession()} />);
+    fireEvent.focus(screen.getByRole("button", { name: "Fullscreen" }));
+    headerWidth.current = 180;
+    rerender(<SessionPane {...baseProps} session={makeSession({ name: "resized" })} />);
+    expect(screen.getByRole("button", { name: "Drag to reorder pane" })).toHaveAttribute("tabIndex", "0");
+  });
+
+  describe("when it becomes narrow", () => {
+    const pane = (name: string) => (
+      <>
+        <input aria-label="Elsewhere" />
+        <SessionPane {...baseProps} session={makeSession({ name })} />
+      </>
+    );
+    function narrowWithFocusOn(...controls: (() => HTMLElement)[]) {
+      headerWidth.current = 600;
+      const { rerender } = render(pane("before"));
+      for (const control of controls) act(() => control().focus());
+      headerWidth.current = 180;
+      rerender(pane("after"));
+    }
+    const button = (name: string) => () => screen.getByRole("button", { name });
+    const elsewhere = () => screen.getByRole("textbox", { name: "Elsewhere" });
+
+    it.each(["Split right", "Split down", "Fullscreen"])("moves the focus from %s to More actions, without its tooltip", (name) => {
+      narrowWithFocusOn(button(name));
+      expect(button("More actions")()).toHaveFocus();
+      expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
+    });
+
+    it("leaves the focus where it is when no button takes it away", () => {
+      narrowWithFocusOn(button("Close session"));
+      expect(button("Close session")()).toHaveFocus();
+    });
+
+    it("does not take the focus back from elsewhere", () => {
+      narrowWithFocusOn(button("Split right"), elsewhere);
+      expect(elsewhere()).toHaveFocus();
+    });
+  });
+
+  it("gives the rename field the room of the buttons", () => {
+    render(<SessionPane {...baseProps} session={makeSession({ name: "CUSTOM" })} />);
+    fireEvent.doubleClick(screen.getByText("CUSTOM"));
+    expect(screen.getByRole("button", { name: "Close session" }).parentElement).toHaveClass("hidden");
   });
 });
 

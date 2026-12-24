@@ -33,7 +33,7 @@ export function ToggleRow({ id, label, checked, disabled, helper, modified, onRe
         </div>
         <div className="flex items-center gap-1">
           {modified && onReset && (
-            <IconButton icon={RotateCcw} label={`Reset ${label}`} size="sm" onClick={onReset} />
+            <IconButton icon={RotateCcw} label={`Reset ${label}`} size="sm" onClick={onReset} className="-my-1" />
           )}
           <Switch
             id={id}

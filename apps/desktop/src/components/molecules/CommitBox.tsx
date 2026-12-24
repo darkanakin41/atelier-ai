@@ -1,13 +1,28 @@
-import { useState, type FormEvent } from "react";
-import { ButtonWithReason } from "@/components/molecules/ButtonWithReason";
+import { useId, useRef, useState, type FormEvent } from "react";
+import { AlignLeft } from "lucide-react";
+import { PushButton } from "@/components/molecules/PushButton";
+import { TooltipIconButton } from "@/components/molecules/TooltipIconButton";
+import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
+import { commitDrafts, EMPTY_COMMIT_DRAFT, type CommitDraft } from "@/lib/commitDrafts";
+import { plural } from "@/lib/machineList";
 
 type Props = {
+  /** Names the workspace and root the message is for. */
+  draftKey: string;
+  /** Nothing is staged. */
   disabled: boolean;
   /** Paths to commit that also have unstaged changes. */
   partlyStaged?: string[];
   onCommit: (summary: string, body?: string) => Promise<void>;
+  /** Commits to push, `"unknown"` when they cannot be counted, 0 when there are none. */
+  unpushed?: number | "unknown";
+  /** The branch that those commits are on. */
+  branch?: string | null;
+  /** The summary of the last commit made here, while it is still the news. */
+  committedSummary?: string | null;
+  onPush?: () => Promise<void>;
 };
 
 function partlyStagedWarning(paths: string[]): string | null {
@@ -16,66 +31,121 @@ function partlyStagedWarning(paths: string[]): string | null {
   return `${files} unstaged changes, which this commit leaves out.`;
 }
 
-export function CommitBox({ disabled, partlyStaged = [], onCommit }: Props) {
-  const [summary, setSummary] = useState("");
-  const [body, setBody] = useState("");
-  const [committing, setCommitting] = useState(false);
+function pushLabel(unpushed: number | "unknown"): string {
+  return unpushed === "unknown" ? "Push" : `Push ${plural(unpushed, "commit")}`;
+}
 
-  const canSubmit = !disabled && !committing && summary.trim().length > 0;
-  let commitDisabledReason: string | null = null;
-  if (disabled) commitDisabledReason = "Stage changes to commit";
-  else if (!committing) commitDisabledReason = "Write a commit summary";
+export function CommitBox({ draftKey, disabled, partlyStaged = [], onCommit, unpushed = 0, branch = null, committedSummary = null, onPush }: Props) {
+  const [draft, setDraft] = useState(() => commitDrafts.get(draftKey) ?? EMPTY_COMMIT_DRAFT);
+  const [bodyOpen, setBodyOpen] = useState(draft.body !== "");
+  const [committing, setCommitting] = useState(false);
+  const [pushing, setPushing] = useState(false);
+  const barRef = useRef<HTMLDivElement>(null);
+  const reasonId = useId();
+
+  const updateDraft = (next: CommitDraft) => {
+    commitDrafts.set(draftKey, next);
+    setDraft(next);
+  };
+
+  const offersPush = !!onPush && disabled && !committing && unpushed !== 0;
+  const canSubmit = !disabled && !committing && draft.summary.trim().length > 0;
+  const hint = disabled ? "Stage changes to commit" : "Write a commit summary";
 
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
     if (!canSubmit) return;
+    const summary = draft.summary.trim();
     setCommitting(true);
-    onCommit(summary.trim(), body.trim() || undefined)
+    onCommit(summary, draft.body.trim() || undefined)
       .then(() => {
-        setSummary("");
-        setBody("");
+        commitDrafts.delete(draftKey);
+        setDraft(EMPTY_COMMIT_DRAFT);
+        setBodyOpen(false);
+        // The field and button that had the focus go away. On the bar, a second Enter does nothing.
+        const focused = document.activeElement;
+        if (focused === document.body || barRef.current?.contains(focused)) barRef.current?.focus();
       })
       .catch(() => {})
       .finally(() => setCommitting(false));
   };
 
+  const handlePush = () => {
+    if (!onPush) return;
+    setPushing(true);
+    void onPush().finally(() => setPushing(false));
+  };
+
+  const pushStatus = committedSummary ? `Committed: ${committedSummary}` : "Nothing staged to commit.";
+
   return (
-    <form onSubmit={handleSubmit} className="flex shrink-0 flex-col gap-1.5 rounded-md border border-border bg-surface-1 p-2">
-      <label htmlFor="commit-summary" className="sr-only">
-        Commit summary
-      </label>
-      <Input
-        id="commit-summary"
-        placeholder={disabled ? "Stage changes to commit" : "Summary"}
-        value={summary}
-        onChange={(e) => setSummary(e.target.value)}
-        disabled={disabled || committing}
-      />
-      <label htmlFor="commit-body" className="sr-only">
-        Commit body (optional)
-      </label>
-      <Textarea
-        id="commit-body"
-        placeholder="Description (optional)"
-        value={body}
-        onChange={(e) => setBody(e.target.value)}
-        disabled={disabled || committing}
-        className="min-h-12 text-xs"
-      />
-      <div className="flex items-end justify-end gap-2">
-        <p role="status" className="min-w-0 flex-1 break-words text-xs text-signal-amber empty:hidden">
-          {partlyStagedWarning(partlyStaged)}
-        </p>
-        <ButtonWithReason
-          type="submit"
-          size="sm"
-          disabled={!canSubmit}
-          disabledReason={commitDisabledReason}
-          containerClassName="shrink-0 items-end"
-        >
-          {committing ? "Committing…" : "Commit"}
-        </ButtonWithReason>
-      </div>
-    </form>
+    <div
+      ref={barRef}
+      tabIndex={-1}
+      className="flex shrink-0 flex-wrap items-center gap-x-2 gap-y-1.5 rounded-md border border-border bg-surface-1 p-2 outline-none"
+    >
+      <p
+        role="status"
+        title={offersPush ? pushStatus : undefined}
+        className={
+          offersPush
+            ? "min-w-0 flex-1 truncate text-xs text-muted-foreground"
+            : "basis-full break-words text-xs text-signal-amber empty:hidden"
+        }
+      >
+        {offersPush ? pushStatus : partlyStagedWarning(partlyStaged)}
+      </p>
+      {offersPush ? (
+        <PushButton key={`push ${branch}`} label={pushLabel(unpushed)} pushing={pushing} onPush={handlePush} />
+      ) : (
+        <form key="commit" onSubmit={handleSubmit} className="flex min-w-0 basis-full flex-col gap-1.5">
+          <div className="flex items-center gap-2">
+            <label htmlFor="commit-summary" className="sr-only">
+              Commit summary
+            </label>
+            <Input
+              id="commit-summary"
+              placeholder={hint}
+              value={draft.summary}
+              onChange={(e) => updateDraft({ ...draft, summary: e.target.value })}
+              disabled={disabled || committing}
+              className="flex-1"
+            />
+            <TooltipIconButton
+              icon={AlignLeft}
+              label={bodyOpen ? "Hide description" : draft.body ? "Edit description" : "Add description"}
+              size="lg"
+              dot={!bodyOpen && draft.body !== ""}
+              aria-expanded={bodyOpen}
+              disabled={disabled || committing}
+              onClick={() => setBodyOpen((open) => !open)}
+            />
+            <Button type="submit" size="sm" disabled={!canSubmit} aria-describedby={canSubmit || committing ? undefined : reasonId}>
+              {committing ? "Committing…" : "Commit"}
+            </Button>
+            {!canSubmit && !committing && (
+              <span id={reasonId} className="sr-only">
+                {hint}
+              </span>
+            )}
+          </div>
+          {bodyOpen && (
+            <>
+              <label htmlFor="commit-body" className="sr-only">
+                Commit body (optional)
+              </label>
+              <Textarea
+                id="commit-body"
+                placeholder="Description (optional)"
+                value={draft.body}
+                onChange={(e) => updateDraft({ ...draft, body: e.target.value })}
+                disabled={disabled || committing}
+                className="min-h-12 text-xs"
+              />
+            </>
+          )}
+        </form>
+      )}
+    </div>
   );
 }

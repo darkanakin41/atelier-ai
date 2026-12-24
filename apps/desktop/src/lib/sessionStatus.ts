@@ -1,3 +1,5 @@
+import { NEEDS_YOU } from "@/lib/blockedSessionLabel";
+
 export type SessionStatus = "blocked" | "working" | "done" | "idle" | "exited";
 
 // A background source a session is currently attentive to, independent of
@@ -56,12 +58,16 @@ export function reduceStatus(
   }
 }
 
+export function statusSpokenWord(status: SessionStatus): string {
+  return status === "blocked" ? NEEDS_YOU : status;
+}
+
 export function statusDescription(status: SessionStatus, exitCode?: number): string {
   switch (status) {
     case "working":
       return "Working";
     case "blocked":
-      return "Needs your input";
+      return NEEDS_YOU;
     case "done":
       return "Done — focus the pane to acknowledge (it then turns idle)";
     case "idle":
@@ -83,7 +89,7 @@ export function closeConfirmCopy(status: SessionStatus): { title: string; descri
     case "working":
       return { title: "Close running session?", description: "The agent is still working. Closing will terminate it." };
     case "blocked":
-      return { title: "Close running session?", description: "The agent is waiting on you. Closing will terminate it." };
+      return { title: "Close running session?", description: "The agent needs you. Closing will terminate it." };
     case "done":
       return {
         title: "Close finished session?",
@@ -113,7 +119,7 @@ export function statusAccentColor(status: SessionStatus): string {
 }
 
 // Shared by every "how many sessions need attention" consumer (WorkspaceRow's
-// per-workspace badge, the global header/status-bar chip, the sidebar rollup)
+// per-workspace badge, the global header pill, a sidebar group's count)
 // so they can't drift into disagreeing counts.
 export function countByStatus(sessions: { status: SessionStatus }[], status: SessionStatus): number {
   return sessions.filter((s) => s.status === status).length;

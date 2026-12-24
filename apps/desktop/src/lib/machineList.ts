@@ -1,3 +1,4 @@
+import { blockedSessionLabel } from "@/lib/blockedSessionLabel";
 import { collectLeaves } from "@/lib/paneTree";
 import { countByStatus } from "@/lib/sessionStatus";
 import { formatRelativeTime } from "@/lib/time";
@@ -109,7 +110,7 @@ export function removeMachineDescription(name: string, workspaceNames: string[])
 }
 
 export function machineRowDetail(entry: Pick<MachineEntry, "running" | "workspaces">): string | undefined {
-  if (entry.running > 0) return `${entry.running} running`;
+  if (entry.running > 0) return `${entry.running} working`;
   if (entry.workspaces.length > 0) return plural(entry.workspaces.length, "workspace");
   return undefined;
 }
@@ -121,7 +122,7 @@ export function machineRowBadge(
   sync?: { syncing: boolean; drift?: number },
 ): { tone: ChipTone; label: string } | null {
   if (connection.state === "unreachable") return { tone: "danger", label: "Unreachable" };
-  if (entry.blocked > 0) return { tone: "warning", label: `${entry.blocked} ${entry.blocked === 1 ? "needs" : "need"} you` };
+  if (entry.blocked > 0) return { tone: "warning", label: blockedSessionLabel(entry.blocked) };
   if (sync?.syncing) return { tone: "success", label: "Syncing" };
   if (sync?.drift === undefined) return null;
   return sync.drift > 0 ? { tone: "info", label: `${sync.drift} differ` } : { tone: "muted", label: "In sync" };

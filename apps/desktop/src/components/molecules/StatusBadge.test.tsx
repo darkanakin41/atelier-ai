@@ -9,7 +9,7 @@ const STATUSES: SessionStatus[] = ["working", "blocked", "done", "idle", "exited
 describe("StatusBadge — primary status alone", () => {
   it.each(STATUSES)("renders only the primary dot for %s with no modifiers", (status) => {
     const { container } = render(<StatusBadge status={status} />);
-    expect(screen.getByRole("img", { name: status })).toBeInTheDocument();
+    expect(screen.getByRole("img", { name: status === "blocked" ? "Needs you" : status })).toBeInTheDocument();
     expect(container.querySelector(".lucide-activity")).toBeNull();
     expect(container.querySelector(".lucide-alarm-clock")).toBeNull();
   });
@@ -20,7 +20,7 @@ describe("StatusBadge — primary + background activity", () => {
     "shows the background-activity modifier alongside %s",
     (status) => {
       const { container } = render(<StatusBadge status={status} backgroundActivity={["workflow"]} />);
-      expect(screen.getByRole("img", { name: status })).toBeInTheDocument();
+      expect(screen.getByRole("img", { name: status === "blocked" ? "Needs you" : status })).toBeInTheDocument();
       expect(container.querySelector(".lucide-activity")).toBeInTheDocument();
     },
   );
@@ -40,7 +40,7 @@ describe("StatusBadge — primary + background activity", () => {
 describe("StatusBadge — primary + scheduled", () => {
   it.each(STATUSES)("shows the scheduled modifier alongside %s, never suppressed", (status) => {
     const { container } = render(<StatusBadge status={status} scheduled />);
-    expect(screen.getByRole("img", { name: status })).toBeInTheDocument();
+    expect(screen.getByRole("img", { name: status === "blocked" ? "Needs you" : status })).toBeInTheDocument();
     expect(container.querySelector(".lucide-alarm-clock")).toBeInTheDocument();
   });
 
@@ -84,7 +84,7 @@ describe("StatusBadge — status tooltip", () => {
 
   it("explains a blocked session", async () => {
     const { container } = render(<StatusBadge status="blocked" />);
-    expect(await openTooltip(container)).toHaveTextContent("Needs your input");
+    expect(await openTooltip(container)).toHaveTextContent("Needs you");
   });
 
   it("explains that focusing acknowledges a done session", async () => {
