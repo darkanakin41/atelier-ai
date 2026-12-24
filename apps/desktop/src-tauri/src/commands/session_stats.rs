@@ -11,6 +11,7 @@ use tauri::{AppHandle, Manager};
 
 use super::claude_config_dir::{local_projects_dir, remote_config_home};
 use super::id_validation::is_safe_id;
+use super::jsonl::complete_lines_len;
 use super::usage::{
     for_each_json_line, local_fetch, lock_seeded, mtime_nanos, parse_listing, read_jsonl_dir,
     remote_fetch, session_days, ssh_capture_bytes, with_fresh_files, DayBuckets, DayModel, FileDay, FileListing, FileStats,
@@ -79,7 +80,7 @@ impl ParentRead {
 
     /// Continue the parse with everything that follows `offset`.
     fn append(&mut self, version: Option<String>, bytes: &[u8]) {
-        let end = bytes.iter().rposition(|b| *b == b'\n').map_or(0, |i| i + 1);
+        let end = complete_lines_len(bytes);
         let (complete, unfinished) = bytes.split_at(end);
         for_each_lossy_json_line(complete, |v| {
             self.buckets.visit(v);
@@ -431,6 +432,9 @@ fn refresh_remote(
             *parent = None;
             return Ok(Vec::new());
         };
+        if parent.is_none() && !matches!(sent, RemoteParent::Whole { .. }) {
+            return Err("the host sent no transcript content".into());
+        }
         match sent {
             RemoteParent::Unchanged => {}
             RemoteParent::Whole { version, content } => *parent = ParentRead::parse(version, content),
@@ -961,6 +965,35 @@ mod tests {
         let read = parents.with_parent("vps", "s1", |p| refresh_remote("~/.claude", "s1", p, |_| Err("down".into())));
         assert_eq!(read, Err("down".to_string()));
         assert!(cached_version(&parents, "vps", "s1").is_some());
+    }
+
+    /// `/proc/self/mem` is a file that opens, then fails to read, even as root.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn an_unreadable_local_transcript_is_an_error_and_keeps_the_cached_parent() {
+        let dir = temp_dir("unreadable");
+        fs::create_dir_all(dir.join("p")).unwrap();
+        std::os::unix::fs::symlink("/proc/self/mem", dir.join("p").join("s1.jsonl")).unwrap();
+        let (files, parents) = (UsageCache::default(), SessionStatsCache::default());
+        cache_parent(&parents, LOCAL_HOST, "s1");
+        assert!(read_local(&dir, "s1", None, caches(&files, &parents)).is_err());
+        assert!(cached_version(&parents, LOCAL_HOST, "s1").is_some());
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_host_that_resumes_or_skips_a_parent_never_offered_is_an_error() {
+        for answer in [format!("{RESUMED_MARKER}\n9 9 9\nx\n"), format!("{UNCHANGED_MARKER}\n")] {
+            let trips = RefCell::new(0);
+            let mut none = None;
+            let read = refresh_remote("~/.claude", "s1", &mut none, |_| {
+                *trips.borrow_mut() += 1;
+                assert!(*trips.borrow() < 3, "endless round trips");
+                Ok(format!("{PARENT_MARKER}\n{answer}").into_bytes())
+            });
+            assert!(read.is_err());
+            assert_eq!(trips.into_inner(), 1);
+        }
     }
 
     #[test]

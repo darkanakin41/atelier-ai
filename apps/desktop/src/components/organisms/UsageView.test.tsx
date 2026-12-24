@@ -22,11 +22,12 @@ const invoke = vi.hoisted(() => vi.fn());
 vi.mock("@tauri-apps/api/core", () => ({ invoke }));
 
 import { UsageView } from "./UsageView";
+import { isoDate } from "@/lib/usage";
 import { useWorkspaces } from "@/store/workspaces";
 import { useSshHosts } from "@/store/sshHosts";
 import { useSettings } from "@/store/settings";
 
-const TODAY = new Date().toISOString().slice(0, 10);
+const TODAY = isoDate(Date.now());
 
 const usageDay = (date: string, model: string, input: number, sid: string) => ({
   date,

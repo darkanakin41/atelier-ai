@@ -1,3 +1,4 @@
+use crate::commands::jsonl::complete_lines_len;
 use crate::commands::pending_registry::{start_or_reject, stop_or_mark_pending};
 use crate::commands::remote_watch::{self, RemoteWatchMap, RemoteWork, Slot};
 use notify::{EventKind, RecommendedWatcher, RecursiveMode, Watcher};
@@ -100,12 +101,7 @@ fn drain(app: &AppHandle, id: &str, path: &PathBuf, offset: &mut u64) {
     if f.read_to_string(&mut buf).is_err() {
         return;
     }
-    // Only consume up to the last newline so a line read mid-append isn't
-    // dropped; the rest is reread on the next event from the same offset.
-    let Some(idx) = buf.rfind('\n') else {
-        return;
-    };
-    let consumed = idx + 1;
+    let consumed = complete_lines_len(buf.as_bytes());
     *offset += consumed as u64;
     for event in status_events(id, &buf[..consumed]) {
         let _ = app.emit("status-event", event);
