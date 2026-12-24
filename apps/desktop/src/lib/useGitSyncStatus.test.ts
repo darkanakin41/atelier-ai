@@ -1,7 +1,11 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { renderHook, act, waitFor } from "@testing-library/react";
 
-const { mockReadGitSyncStatus } = vi.hoisted(() => ({ mockReadGitSyncStatus: vi.fn() }));
+const { mockReadGitSyncStatus, mockReadCurrentGitBranch } = vi.hoisted(() => ({
+  mockReadGitSyncStatus: vi.fn(),
+  mockReadCurrentGitBranch: vi.fn(),
+}));
+vi.mock("@/lib/gitBranches", () => ({ readCurrentGitBranch: mockReadCurrentGitBranch }));
 vi.mock("@/lib/gitSync", () => ({ readGitSyncStatus: mockReadGitSyncStatus }));
 
 import { useGitSyncStatus } from "./useGitSyncStatus";
@@ -17,6 +21,7 @@ function deferred<T>() {
 
 beforeEach(() => {
   mockReadGitSyncStatus.mockReset();
+  mockReadCurrentGitBranch.mockReset().mockResolvedValue("main");
 });
 
 describe("useGitSyncStatus", () => {
@@ -35,6 +40,21 @@ describe("useGitSyncStatus", () => {
     await act(() => result.current.reload());
 
     expect(result.current.status).toEqual(BEHIND);
+  });
+
+  it("reads the branch along with its counts, and keeps the counts when only the branch cannot be read", async () => {
+    mockReadGitSyncStatus.mockResolvedValue(AHEAD);
+    const { result } = renderHook(() => useGitSyncStatus("/repo", "host"));
+    await waitFor(() => expect(result.current.branch).toBe("main"));
+    expect(mockReadCurrentGitBranch).toHaveBeenCalledWith("/repo", "host");
+
+    mockReadCurrentGitBranch.mockResolvedValueOnce("feature");
+    await act(async () => expect(await result.current.reload()).toBe("feature"));
+    expect(result.current.branch).toBe("feature");
+
+    mockReadCurrentGitBranch.mockRejectedValueOnce(new Error("no refs"));
+    await act(() => result.current.reload());
+    expect(result.current).toMatchObject({ branch: null, status: AHEAD, error: null });
   });
 
   it("keeps the same status object while nothing changed", async () => {
@@ -68,7 +88,7 @@ describe("useGitSyncStatus", () => {
     const { result } = renderHook(() => useGitSyncStatus("/repo"));
     await waitFor(() => expect(result.current.status).toEqual(AHEAD));
 
-    let stale: Promise<void> = Promise.resolve();
+    let stale: Promise<unknown> = Promise.resolve();
     act(() => {
       stale = result.current.reload();
     });

@@ -4,15 +4,15 @@ import { toast } from "sonner";
 import { FolderTree, GitBranch, GitCompare, Globe } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { parseError } from "@/lib/error";
+import { workspaceRootLabel } from "@/lib/workspaceRootLabel";
 import { quotePathForShell } from "@/lib/terminalInput";
 import { pasteIntoSession } from "@/lib/sendToSession";
 import { focusActivePane } from "@/lib/paneFocusRegistry";
-import { isDismissableLayerOpen } from "@/lib/useEscapeToClose";
-import { isTypingTarget } from "@/lib/useGlobalShortcuts";
-import { takeReviewRequest } from "@/lib/workspacePanelTab";
+import { readCurrentGitBranch } from "@/lib/gitBranches";
 import { pushGitBranch } from "@/lib/gitSync";
 import { runGitSyncAction } from "@/lib/gitSyncAction";
 import { useGitSyncStatus } from "@/lib/useGitSyncStatus";
+import { useReviewMode, type FullWindowReview } from "@/lib/useReviewMode";
 import { startGitWatch, stopGitWatch } from "@/lib/gitWatch";
 import { readGitRepoInfo, readGitStatus, diffPathToFilePath, folderRelativeStatus } from "@/lib/gitRepoInfo";
 import {
@@ -43,14 +43,6 @@ import { useWorkspaceFileIndex } from "@/store/workspaceFileIndex";
 import { useWorkspaceGitSummary } from "@/store/workspaceGitSummary";
 import { PreviewPaneBody } from "@/components/organisms/PreviewPaneBody";
 import { useAgentTarget, useWorkspaces, TERMINAL_PANE_KINDS } from "@/store/workspaces";
-import { useSettings } from "@/store/settings";
-import {
-  PANEL_WIDTH_DEFAULT,
-  getReviewEntryWidth,
-  getReviewPanelMax,
-  readPanelReviewPreference,
-  writePanelReviewPreference,
-} from "@/lib/panelWidth";
 import { useWorkspaceScopedLayoutField } from "@/lib/useWorkspaceScopedLayoutField";
 import { PaneTabRail, shouldCollapseTabRail, type PaneTab } from "@/components/molecules/PaneTabRail";
 import { PanelHeader } from "@/components/molecules/PanelHeader";
@@ -85,9 +77,6 @@ const TABS: PaneTab[] = [
   // id stays put so it doesn't cascade through every Tab/store/event usage below.
   { id: "preview", label: "Browser", icon: Globe },
 ];
-
-/** A review that covers the panes. `hidesPanel` when the panel goes with it, as it was hidden before. */
-export type FullWindowReview = { workspaceId: string; hidesPanel: boolean };
 
 type Props = {
   workspaceId: string;
@@ -136,163 +125,15 @@ export const WorkspacePanel = memo(function WorkspacePanel({
   useEffect(() => {
     activeTabRef.current = activeTab;
   }, [activeTab]);
-  const updateLayout = useSettings((s) => s.updateLayout);
-  const [reviewMode, setReviewModeState] = useState(false);
-  const reviewModeRef = useRef(false);
-  const reviewRestoreWidthRef = useRef<number | null>(null);
-  const reviewWidthPersistedRef = useRef<number | null>(null);
-  const reviewWorkspaceRef = useRef(workspaceId);
-  const shownTabRef = useRef<Tab | null>(null);
-  const hideAfterReviewRef = useRef(false);
-  const fullWindowReviewRef = useRef(fullWindowReview);
-  useEffect(() => {
-    fullWindowReviewRef.current = fullWindowReview;
-  }, [fullWindowReview]);
-
-  const setReviewMode = useCallback((next: boolean) => {
-    reviewModeRef.current = next;
-    setReviewModeState(next);
-  }, []);
-
-  const enterReview = useCallback((hideAfter = false) => {
-    const current = useSettings.getState().layout.panelWidth;
-    const preference = readPanelReviewPreference(workspaceId);
-    // When the app relaunches with the Diff tab already active, the persisted
-    // panelWidth is the review width from last session — use the saved
-    // pre-review width instead of treating the wide width as "previous".
-    const restoreWidth =
-      preference.reviewWidth === current && preference.restoreWidth !== null
-        ? preference.restoreWidth
-        : current;
-    reviewRestoreWidthRef.current = restoreWidth;
-    reviewWidthPersistedRef.current = null;
-    writePanelReviewPreference(workspaceId, { autoEnter: true, restoreWidth });
-    hideAfterReviewRef.current = hideAfter;
-    setReviewMode(true);
-  }, [workspaceId, setReviewMode]);
-
-  const exitReview = useCallback(
-    (reviewedWorkspaceId: string, rememberExit = false) => {
-      writePanelReviewPreference(reviewedWorkspaceId, {
-        ...(fullWindowReviewRef.current ? {} : { reviewWidth: useSettings.getState().layout.panelWidth }),
-        ...(rememberExit ? { autoEnter: false } : {}),
-      });
-      const restoredWidth =
-        reviewRestoreWidthRef.current
-        ?? readPanelReviewPreference(reviewedWorkspaceId).restoreWidth
-        ?? PANEL_WIDTH_DEFAULT;
-      reviewRestoreWidthRef.current = null;
-      reviewWidthPersistedRef.current = null;
-      setReviewMode(false);
-      if (useSettings.getState().layout.panelWidth !== restoredWidth) {
-        void updateLayout({ panelWidth: restoredWidth });
-      }
-    },
-    [updateLayout, setReviewMode],
-  );
-
-  useEffect(() => {
-    let previousTab = shownTabRef.current;
-    shownTabRef.current = activeTab;
-    if (reviewWorkspaceRef.current !== workspaceId) {
-      if (reviewModeRef.current) exitReview(reviewWorkspaceRef.current);
-      reviewWorkspaceRef.current = workspaceId;
-      previousTab = null;
-    }
-    if (activeTab !== "diff") {
-      if (reviewModeRef.current) exitReview(workspaceId);
-      return;
-    }
-    const request = takeReviewRequest(workspaceId);
-    if (reviewModeRef.current || !readPanelReviewPreference(workspaceId).autoEnter) return;
-    // Opening a workspace has to show its panes, so covering them takes a choice.
-    const asked = request !== null || (previousTab !== null && previousTab !== "diff");
-    if (asked || !fullWindowReviewRef.current) enterReview(request?.panelWasHidden);
-  }, [activeTab, workspaceId, enterReview, exitReview]);
-
-  useEffect(() => {
-    if (!reviewMode) return;
-    const { panelWidth, sidebarWidth, sidebarCollapsed } = useSettings.getState().layout;
-    const reviewWidth = fullWindowReview
-      ? reviewRestoreWidthRef.current ?? panelWidth
-      : getReviewEntryWidth(
-          panelWidth,
-          readPanelReviewPreference(workspaceId).reviewWidth,
-          window.innerWidth,
-          getReviewPanelMax(window.innerWidth, sidebarWidth, sidebarCollapsed),
-        );
-    if (reviewWidth !== panelWidth) void updateLayout({ panelWidth: reviewWidth });
-  }, [reviewMode, fullWindowReview, workspaceId, updateLayout]);
-
-  useEffect(() => {
-    if (reviewMode && fullWindowReview) {
-      reviewWidthPersistedRef.current = null;
-      return;
-    }
-    if (reviewMode) {
-      if (reviewWidthPersistedRef.current === null) {
-        reviewWidthPersistedRef.current = width;
-        return;
-      }
-      if (reviewWidthPersistedRef.current === width) return;
-      reviewWidthPersistedRef.current = width;
-      writePanelReviewPreference(workspaceId, { reviewWidth: width });
-      return;
-    }
-    reviewWidthPersistedRef.current = null;
-    const timer = setTimeout(() => writePanelReviewPreference(workspaceId, { restoreWidth: width }), 250);
-    return () => clearTimeout(timer);
-  }, [reviewMode, fullWindowReview, width, workspaceId]);
-
-  const coversPanes = reviewMode && fullWindowReview;
-  const leaveReview = useCallback((rememberExit: boolean) => {
-    if (fullWindowReviewRef.current && (overlay || hideAfterReviewRef.current)) onHide?.();
-    else exitReview(workspaceId, rememberExit);
-  }, [workspaceId, overlay, onHide, exitReview]);
-
-  const toggleReview = useCallback(() => {
-    if (reviewModeRef.current) leaveReview(true);
-    else enterReview();
-  }, [enterReview, leaveReview]);
-
-  useEffect(() => {
-    if (!coversPanes) return;
-    onFullWindowReviewChange?.({ workspaceId, hidesPanel: hideAfterReviewRef.current });
-    return () => onFullWindowReviewChange?.(null);
-  }, [coversPanes, workspaceId, onFullWindowReviewChange]);
-
-  // Opening a session, or starting one, has to show it.
-  const paneTarget = useWorkspaces((s) => `${s.openRequest}:${s.layouts[workspaceId]?.activeSessionId}`);
-  const shownPaneTargetRef = useRef(paneTarget);
-  useEffect(() => {
-    if (shownPaneTargetRef.current === paneTarget) return;
-    shownPaneTargetRef.current = paneTarget;
-    if (reviewModeRef.current && fullWindowReviewRef.current) leaveReview(false);
-  }, [paneTarget, leaveReview]);
-
-  // The keyboard must not stay with a terminal that nobody sees.
-  const panelRef = useRef<HTMLElement>(null);
-  useEffect(() => {
-    if (coversPanes && !panelRef.current?.contains(document.activeElement)) panelRef.current?.focus();
-  }, [coversPanes]);
-
-  // Captured and stopped, so one press does one thing: it leaves a field, or the
-  // review, and never goes on to the shortcut that focuses the terminal.
-  useEffect(() => {
-    if (!coversPanes) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key !== "Escape" || e.isComposing || isDismissableLayerOpen()) return;
-      const typing = isTypingTarget(document.activeElement);
-      if (typing && !panelRef.current?.contains(document.activeElement)) return;
-      e.preventDefault();
-      e.stopPropagation();
-      if (e.repeat) return;
-      if (typing) panelRef.current?.focus();
-      else leaveReview(true);
-    };
-    window.addEventListener("keydown", onKeyDown, true);
-    return () => window.removeEventListener("keydown", onKeyDown, true);
-  }, [coversPanes, leaveReview]);
+  const { reviewMode, coversPanes, toggleReview, panelRef } = useReviewMode({
+    workspaceId,
+    activeTab,
+    width,
+    fullWindowReview,
+    overlay,
+    onFullWindowReviewChange,
+    onHide,
+  });
 
   const recentFiles = useRecentFiles((s) => s.files[workspaceId]) ?? [];
   const addRecentFile = useRecentFiles((s) => s.add);
@@ -329,11 +170,12 @@ export const WorkspacePanel = memo(function WorkspacePanel({
     rootKeyRef.current = rootKey;
   }, [rootKey]);
   const sync = useGitSyncStatus(activeRoot, remoteHost);
-  const reloadSyncStatus = sync.reload;
+  const { reload: reloadSyncStatus, branch: syncBranch } = sync;
   // A branch without an upstream has no count, so only a commit made here tells
   // that there is something to push.
-  const [committedRoot, setCommittedRoot] = useState<string | null>(null);
-  const unpushed = sync.status?.hasUpstream ? sync.status.ahead : committedRoot === rootKey ? "unknown" : 0;
+  const [lastCommit, setLastCommit] = useState<{ rootKey: string; branch: string | null; summary: string } | null>(null);
+  const shownCommit = lastCommit?.rootKey === rootKey && lastCommit.branch === syncBranch ? lastCommit : null;
+  const unpushed = sync.status?.hasUpstream ? sync.status.ahead : shownCommit ? "unknown" : 0;
   // Diff paths and status keys are repo-root relative; mapping them waits for
   // this root's prefix (and `load`), and is dropped if the root changes first.
   const repoPrefixRef = useRef<Promise<string>>(Promise.resolve(""));
@@ -425,6 +267,8 @@ export const WorkspacePanel = memo(function WorkspacePanel({
         const unchanged = files === lastDiffRef.current;
         // The effect on `diffSection.status` does not see a fetch that leaves it at "done".
         if (background && lastDiffRef.current) retryFailedStatus();
+        // Nothing watches a remote repository, and reading its counts with every poll would cost SSH calls.
+        if (background && remoteHost && !unchanged) void reloadSyncStatus();
         lastDiffRef.current = files;
         setDiffSection((prev) => (prev.status === "done" && prev.data === files ? prev : { status: "done", data: files, error: null }));
         // "Updated ..." is only precise to the minute, so it stays right.
@@ -456,7 +300,7 @@ export const WorkspacePanel = memo(function WorkspacePanel({
       ? readRemoteGitDiff(remoteHost, activeRoot, diffScope)
       : readGitDiff(activeRoot, diffScope);
     return fetcher.then(applyIfCurrent).catch(applyErrorIfCurrent);
-  }, [activeRoot, remoteHost, diffScope, workspaceId, retryFailedStatus]);
+  }, [activeRoot, remoteHost, diffScope, workspaceId, retryFailedStatus, reloadSyncStatus]);
   // Scope toggling changes fetchGitDiff's identity on every click; keep the
   // git-watch effect below off that churn (it would otherwise tear down and
   // recreate the OS file watcher on each scope switch) by reading the latest
@@ -558,8 +402,8 @@ export const WorkspacePanel = memo(function WorkspacePanel({
       return action
         .then(async () => {
           // Before the bar turns into Push, so that it opens with the right count.
-          await reloadSyncStatus();
-          setCommittedRoot(rootKey);
+          const branch = (await reloadSyncStatus()) ?? syncBranch;
+          setLastCommit({ rootKey, branch, summary });
           if (rootKeyRef.current !== rootKey) return;
           setHasStagedChanges(false);
           setGitPanelRefreshToken((t) => t + 1);
@@ -571,15 +415,23 @@ export const WorkspacePanel = memo(function WorkspacePanel({
           throw e;
         });
     },
-    [activeRoot, remoteHost, rootKey, reloadSyncStatus, fetchGitStatus, fetchGitDiff],
+    [activeRoot, remoteHost, rootKey, syncBranch, reloadSyncStatus, fetchGitStatus, fetchGitDiff],
   );
 
   const handlePush = useCallback(async () => {
-    if (!(await runGitSyncAction(() => pushGitBranch(activeRoot, remoteHost), reloadSyncStatus))) return;
-    setCommittedRoot((root) => (root === rootKey ? null : root));
+    const where = workspaceRootLabel(workspaceId, activeRoot);
+    const pushOfferedBranch = async () => {
+      const branch = await readCurrentGitBranch(activeRoot, remoteHost);
+      if (branch !== syncBranch) {
+        throw new Error(`Nothing was pushed: ${branch ? `the branch is now ${branch}` : "no branch is checked out"}.`);
+      }
+      await pushGitBranch(activeRoot, remoteHost);
+    };
+    if (!(await runGitSyncAction(where, pushOfferedBranch, reloadSyncStatus))) return;
+    setLastCommit((commit) => (commit?.rootKey === rootKey ? null : commit));
     setGitPanelRefreshToken((t) => t + 1);
-    toast.success("Pushed");
-  }, [activeRoot, remoteHost, rootKey, reloadSyncStatus]);
+    toast.success("Pushed", { description: where });
+  }, [workspaceId, activeRoot, remoteHost, rootKey, syncBranch, reloadSyncStatus]);
 
   // On workspace change: reset everything
   useEffect(() => {
@@ -607,8 +459,14 @@ export const WorkspacePanel = memo(function WorkspacePanel({
     }
   }, [activeTab, fetchGitDiff]);
 
+  // useGitSyncStatus reads a root that has just been shown by itself.
+  const syncReadForRef = useRef({ activeTab, reloadSyncStatus });
   useEffect(() => {
-    if (activeTab === "diff") void reloadSyncStatus();
+    const previous = syncReadForRef.current;
+    syncReadForRef.current = { activeTab, reloadSyncStatus };
+    if (activeTab === "diff" && previous.activeTab !== "diff" && previous.reloadSyncStatus === reloadSyncStatus) {
+      void reloadSyncStatus();
+    }
   }, [activeTab, reloadSyncStatus]);
 
   useEffect(() => {
@@ -780,6 +638,8 @@ export const WorkspacePanel = memo(function WorkspacePanel({
           hasStagedChanges={hasStagedChanges}
           onCommit={handleCommit}
           unpushed={unpushed}
+          branch={syncBranch}
+          committedSummary={shownCommit?.summary}
           onPush={handlePush}
           rootKey={rootKey}
           onSendReview={sendReview}

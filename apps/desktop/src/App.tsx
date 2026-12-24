@@ -19,7 +19,7 @@ import type { WorkspaceMenuAction } from "@/components/molecules/WorkspaceContex
 import { Sidebar } from "@/components/Sidebar";
 import { cn } from "@/lib/utils";
 import { ATTENTION_BUTTON_CLASSES } from "@/lib/attentionButtonClasses";
-import { WorkspacePanel, type FullWindowReview } from "@/components/WorkspacePanel";
+import { WorkspacePanel } from "@/components/WorkspacePanel";
 import { ResizeHandle } from "@/components/atoms/ResizeHandle";
 import { useThemeVars } from "@/lib/useThemeVars";
 import { collectLeaves, findLeaf, resolveActiveModel } from "@/lib/paneTree";
@@ -68,6 +68,7 @@ import { useGlobalShortcuts } from "@/lib/useGlobalShortcuts";
 import { buildAttentionQueueItems } from "@/lib/attentionQueueData";
 import { buildAttentionHandoffPrompt } from "@/lib/attentionHandoff";
 import { attentionKey, isSnoozeActive, DEFAULT_ATTENTION_SNOOZE_MINUTES, useAttentionSnooze } from "@/store/attentionSnooze";
+import type { FullWindowReview } from "@/lib/useReviewMode";
 import { jumpAndFocusSession } from "@/lib/jumpAndFocusSession";
 import { selectAttentionAt, selectedAttentionIndex, type AttentionQueueItem, type AttentionSelection } from "@/lib/attentionQueue";
 import { formatAdded } from "@/lib/gitDiff";
@@ -92,7 +93,7 @@ import { useSettings } from "@/store/settings";
 import { useHostProfiles } from "@/store/claudeAccounts";
 import { findProfile, hostKeyFor } from "@/lib/claudeProfiles";
 import { openFolderAsWorkspace, launchRemoteFolderAsWorkspace, NEW_WORKSPACE_ACTION, NEW_WORKSPACE_LABEL } from "@/lib/openFolderWorkspace";
-import { focusActivePane } from "@/lib/paneFocusRegistry";
+import { focusActivePane, focusPaneOnceUncovered, setPanesCovered } from "@/lib/paneFocusRegistry";
 import { touchRecentWorkspace } from "@/lib/recentWorkspaces";
 import type { AgentId, LaunchOptions } from "@/lib/agents";
 import { WindowControls } from "@/components/molecules/WindowControls";
@@ -345,6 +346,11 @@ function App() {
   const sidebarCollapsed = responsive.sidebarCollapsed;
   const panelHidden = responsive.panelMode === "hidden";
   const panelFits = responsive.panelFits;
+  // A review in a peeked panel goes on when the window grows, so the panel has to stay.
+  const reviewOutgrowsPeek = reviewLayout !== null && panelFits && layoutInput.panelPeek;
+  useEffect(() => {
+    if (reviewOutgrowsPeek) setPanelCollapsed(false);
+  }, [reviewOutgrowsPeek, setPanelCollapsed]);
   // Peeks are a temporary responsive override, so they end as soon as the
   // layout no longer needs them (or the workspace changes) rather than lingering.
   useEffect(() => {
@@ -622,6 +628,7 @@ function App() {
   const panesCovered = reviewLayout !== null;
   useEffect(() => {
     if (panesCovered) setResizeMode(false);
+    setPanesCovered(panesCovered);
   }, [panesCovered, setResizeMode]);
   const panelWidth = layout.panelWidth;
   const effectiveSidebarWidth = responsive.sidebarWidth;
@@ -724,12 +731,12 @@ function App() {
       const shownTab = useSettings.getState().layout.panelActiveTabByWorkspace[activeId] ?? "files";
       if (!panelHidden && shownTab === tab) {
         togglePanel();
-        focusActiveTerminalIfWorkspace(true);
+        focusPaneOnceUncovered(activeSessionId);
         return;
       }
       revealWorkspacePanelTab(activeId, tab);
     },
-    [activeId, panelHidden, togglePanel, focusActiveTerminalIfWorkspace],
+    [activeId, activeSessionId, panelHidden, togglePanel],
   );
 
   const handleShortcut = useGlobalShortcuts({
@@ -1166,9 +1173,10 @@ function App() {
 
         <main id="main-content" tabIndex={-1} className="flex min-w-0 flex-1 flex-col overflow-hidden outline-none">
         <div className="relative flex flex-1 overflow-hidden">
+        {/* isolate: a fullscreen pane is above its neighbours, not above a review or the panel. */}
         <section
           inert={panesCovered}
-          className={cn("relative flex min-w-0 flex-col overflow-hidden", panesCovered ? "flex-none" : "flex-1")}
+          className={cn("relative isolate flex min-w-0 flex-col overflow-hidden", panesCovered ? "flex-none" : "flex-1")}
           style={{ width: reviewLayout?.paneAreaWidth }}
         >
           {/* terminal area */}
@@ -1367,52 +1375,52 @@ function App() {
           </div>
         </section>
 
-        {isWorkbenchSpace && !panelHidden && isWorkspaceView && (() => {
-          const panel = (
-            <ErrorBoundary label="Panel error">
-              <WorkspacePanel
-                workspaceId={activeWorkspace.id}
-                folder={activeWorkspace.folder}
-                folders={activeWorkspace.folders}
-                remoteHost={activeWorkspace.remoteHost}
-                width={panelWidth}
-                fullWindowReview={rowWidth < REVIEW_FULL_WINDOW_BELOW}
-                overlay={responsive.panelMode === "overlay"}
-                onFullWindowReviewChange={setFullReview}
-                onHide={togglePanel}
+        {isWorkbenchSpace && !panelHidden && isWorkspaceView && (
+          <>
+            {!panelOverlayOpen && !panesCovered && (
+              <ResizeHandle
+                label="Resize workspace panel"
+                onResize={handlePanelResize}
+                value={panelWidth}
+                min={PANEL_WIDTH_MIN}
+                max={getPanelWidthMax()}
               />
-            </ErrorBoundary>
-          );
-          return responsive.panelMode === "overlay" ? (
+            )}
+            {/* One element for both modes: a new one would close a review that a resize docks. */}
             <div
               ref={panelOverlayRef}
-              role={panesCovered ? undefined : "dialog"}
-              aria-label={panesCovered ? undefined : "Workspace panel"}
-              tabIndex={-1}
-              onKeyDown={handlePanelOverlayKeyDown}
-              data-testid="panel-overlay"
-              className={cn(
-                "absolute inset-y-0 right-0 z-30 flex max-w-full overflow-hidden border-l border-border bg-card shadow-[var(--elevation-2)]",
-                panesCovered && "left-0",
-              )}
+              {...(panelOverlayOpen && {
+                role: panesCovered ? undefined : "dialog",
+                "aria-label": panesCovered ? undefined : "Workspace panel",
+                tabIndex: -1,
+                onKeyDown: handlePanelOverlayKeyDown,
+                "data-testid": "panel-overlay",
+              })}
+              className={
+                panelOverlayOpen
+                  ? cn(
+                      "absolute inset-y-0 right-0 z-30 flex max-w-full overflow-hidden border-l border-border bg-card shadow-[var(--elevation-2)]",
+                      panesCovered && "left-0",
+                    )
+                  : "contents"
+              }
             >
-              {panel}
-            </div>
-          ) : (
-            <>
-              {!panesCovered && (
-                <ResizeHandle
-                  label="Resize workspace panel"
-                  onResize={handlePanelResize}
-                  value={panelWidth}
-                  min={PANEL_WIDTH_MIN}
-                  max={getPanelWidthMax()}
+              <ErrorBoundary label="Panel error">
+                <WorkspacePanel
+                  workspaceId={activeWorkspace.id}
+                  folder={activeWorkspace.folder}
+                  folders={activeWorkspace.folders}
+                  remoteHost={activeWorkspace.remoteHost}
+                  width={panelWidth}
+                  fullWindowReview={rowWidth < REVIEW_FULL_WINDOW_BELOW}
+                  overlay={panelOverlayOpen}
+                  onFullWindowReviewChange={setFullReview}
+                  onHide={togglePanel}
                 />
-              )}
-              {panel}
-            </>
-          );
-        })()}
+              </ErrorBoundary>
+            </div>
+          </>
+        )}
         </div>
         </main>
       </div>

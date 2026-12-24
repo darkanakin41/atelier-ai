@@ -3,6 +3,8 @@ import type { Page } from "@playwright/test";
 export type TauriMockSeed = {
   /** Path returned by every `plugin:dialog|open` (folder picker) call. */
   folderPath?: string;
+  /** What commands without a reply of their own answer, by name; the others answer null. */
+  replies?: Record<string, unknown>;
 };
 
 /** The most recently started PTY: what the app wrote to it, and a way to print on its screen. */
@@ -184,7 +186,7 @@ export async function installTauriMock(page: Page, seed: TauriMockSeed = {}): Pr
           throw new Error("status integration unavailable in e2e mock");
 
         default:
-          return null;
+          return seedArg.replies?.[cmd] ?? null;
       }
     }
 

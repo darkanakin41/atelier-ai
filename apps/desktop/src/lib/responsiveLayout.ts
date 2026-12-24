@@ -6,8 +6,9 @@ export const SIDEBAR_AUTO_COLLAPSE_BELOW = 900;
 export const MIN_PANE_AREA_WIDTH = 500;
 // Below this, a review beside the panes leaves too few columns for the code.
 export const REVIEW_FULL_WINDOW_BELOW = 1500;
-// ResizeHandle's own width (w-3).
-const RESIZE_HANDLE_WIDTH = 12;
+// In pixels, unlike a Tailwind size, which would follow the UI scale and no
+// longer match the width that resolveFullWindowReview counts for a handle.
+export const RESIZE_HANDLE_WIDTH = 12;
 
 type PanelMode = "hidden" | "docked" | "overlay";
 
@@ -69,8 +70,8 @@ export function resolveFullWindowReview(
     narrow: true,
     sidebarCollapsed,
     sidebarWidth: sidebarWidthFor(sidebarCollapsed, input.sidebarWidth, input.containerWidth),
-    // A window that shrinks during a review must not take the review away.
-    panelMode: layout.panelMode === "hidden" && !input.panelCollapsed ? "docked" : layout.panelMode,
+    // A window that changes size during a review must not take the review away.
+    panelMode: layout.panelMode === "hidden" && (!input.panelCollapsed || input.panelPeek) ? "docked" : layout.panelMode,
     paneAreaWidth:
       input.containerWidth -
       layout.sidebarWidth -

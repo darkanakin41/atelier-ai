@@ -160,7 +160,7 @@ export function GitPanel({ folder, remoteHost, workspaceId, sync, refreshToken }
       </PanelHeader>
       <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-3 py-2">
         <CollapsibleSection title="Sync" {...sectionProps("sync")}>
-          <GitSyncSection folder={folder} remoteHost={remoteHost} onChanged={refreshInfo} status={syncStatus} statusError={syncError} onReloadStatus={reloadSyncStatus} />
+          <GitSyncSection workspaceId={workspaceId} folder={folder} remoteHost={remoteHost} onChanged={refreshInfo} status={syncStatus} statusError={syncError} onReloadStatus={reloadSyncStatus} />
         </CollapsibleSection>
         <CollapsibleSection title="Branches" {...sectionProps("branches")}>
           <GitBranchList

@@ -3,7 +3,8 @@ import userEvent from "@testing-library/user-event";
 import { renderWithTooltip as render } from "@/test/renderWithProviders";
 import { afterEach, beforeEach, describe, it, expect, vi } from "vitest";
 import { commitDrafts } from "@/lib/commitDrafts";
-import { CommitBox, PUSH_ARM_DELAY_MS } from "./CommitBox";
+import { CommitBox } from "./CommitBox";
+import { PUSH_ARM_DELAY_MS } from "./PushButton";
 
 beforeEach(() => commitDrafts.clear());
 
@@ -123,8 +124,27 @@ describe("CommitBox", () => {
     expect(screen.getByLabelText("Commit summary")).toHaveValue("");
   });
 
+  it("does not take the focus back when a commit ends after the user has moved on", async () => {
+    let finish = () => {};
+    const onCommit = vi.fn(() => new Promise<void>((resolve) => (finish = resolve)));
+    render(
+      <>
+        <CommitBox draftKey="ws-1:/repo:" disabled={false} onCommit={onCommit} />
+        <button>Elsewhere</button>
+      </>,
+    );
+    fireEvent.change(screen.getByLabelText("Commit summary"), { target: { value: "Fix bug" } });
+    fireEvent.click(screen.getByRole("button", { name: "Commit" }));
+    screen.getByRole("button", { name: "Elsewhere" }).focus();
+    await act(async () => finish());
+    expect(screen.getByLabelText("Commit summary")).toHaveValue("");
+    expect(screen.getByRole("button", { name: "Elsewhere" })).toHaveFocus();
+  });
+
   describe("push", () => {
+    beforeEach(() => vi.useFakeTimers());
     afterEach(() => vi.useRealTimers());
+    const waitUntilArmed = () => act(() => void vi.advanceTimersByTime(PUSH_ARM_DELAY_MS));
 
     const bar = (props: Partial<React.ComponentProps<typeof CommitBox>>) => (
       <CommitBox draftKey="ws-1:/repo:" disabled onCommit={vi.fn().mockResolvedValue(undefined)} onPush={vi.fn().mockResolvedValue(undefined)} {...props} />
@@ -135,7 +155,7 @@ describe("CommitBox", () => {
       expect(screen.queryByRole("button", { name: /push/i })).not.toBeInTheDocument();
 
       rerender(bar({ unpushed: 2 }));
-      expect(screen.getByRole("button", { name: "Push 2 commits" })).toBeEnabled();
+      expect(screen.getByRole("button", { name: "Push 2 commits" })).toBeInTheDocument();
       expect(screen.queryByLabelText("Commit summary")).not.toBeInTheDocument();
 
       rerender(bar({ unpushed: 1 }));
@@ -150,6 +170,7 @@ describe("CommitBox", () => {
       let finish = () => {};
       const onPush = vi.fn(() => new Promise<void>((resolve) => (finish = resolve)));
       render(bar({ unpushed: 2, onPush }));
+      waitUntilArmed();
       expect(onPush).not.toHaveBeenCalled();
 
       fireEvent.click(screen.getByRole("button", { name: "Push 2 commits" }));
@@ -160,13 +181,12 @@ describe("CommitBox", () => {
     });
 
     async function commitThenOfferPush(onPush: () => Promise<void>) {
-      vi.useFakeTimers();
       const { rerender } = render(bar({ disabled: false, onPush }));
       fireEvent.change(screen.getByLabelText("Commit summary"), { target: { value: "Fix bug" } });
       screen.getByRole("button", { name: "Commit" }).focus();
       fireEvent.click(screen.getByRole("button", { name: "Commit" }));
       await act(async () => {});
-      rerender(bar({ unpushed: 1, onPush }));
+      rerender(bar({ unpushed: 1, committedSummary: "Fix bug", onPush }));
     }
 
     it("does not take the second click of a double click on Commit for a push", async () => {
@@ -177,15 +197,31 @@ describe("CommitBox", () => {
       fireEvent.click(push);
       expect(onPush).not.toHaveBeenCalled();
 
-      act(() => void vi.advanceTimersByTime(PUSH_ARM_DELAY_MS));
+      waitUntilArmed();
       fireEvent.click(push);
       expect(onPush).toHaveBeenCalledTimes(1);
+    });
+
+    it("is disabled for a moment every time it appears, and when it is for another branch", () => {
+      const { rerender } = render(bar({ unpushed: 1, branch: "main" }));
+      const push = () => screen.getByRole("button", { name: "Push 1 commit" });
+      expect(push()).toBeDisabled();
+      waitUntilArmed();
+      expect(push()).toBeEnabled();
+
+      rerender(bar({ unpushed: 1, branch: "main", disabled: false }));
+      rerender(bar({ unpushed: 1, branch: "main" }));
+      expect(push()).toBeDisabled();
+      waitUntilArmed();
+
+      rerender(bar({ unpushed: 1, branch: "feature" }));
+      expect(push()).toBeDisabled();
     });
 
     it("does not take a second Enter for a push, and says what was committed", async () => {
       const onPush = vi.fn().mockResolvedValue(undefined);
       await commitThenOfferPush(onPush);
-      act(() => void vi.advanceTimersByTime(PUSH_ARM_DELAY_MS));
+      waitUntilArmed();
       vi.useRealTimers();
 
       expect(screen.getByRole("button", { name: "Push 1 commit" })).toBeEnabled();

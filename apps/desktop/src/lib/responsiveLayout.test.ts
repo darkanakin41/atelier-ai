@@ -1,9 +1,13 @@
 import { describe, it, expect } from "vitest";
+import { render, screen } from "@testing-library/react";
+import { createElement } from "react";
+import { ResizeHandle } from "@/components/atoms/ResizeHandle";
 import {
   COLLAPSED_SIDEBAR_WIDTH,
   MIN_PANE_AREA_WIDTH,
   SIDEBAR_AUTO_COLLAPSE_BELOW,
   SIDEBAR_WIDTH_MIN,
+  RESIZE_HANDLE_WIDTH,
   resolveFullWindowReview,
   resolveResponsiveLayout,
   type ResponsiveLayoutInput,
@@ -112,6 +116,17 @@ describe("resolveFullWindowReview", () => {
   it("keeps the covered panes at the width they get back", () => {
     expect(review().paneAreaWidth).toBe(1440 - 320 - 12 - 320 - 12);
     expect(review({ sidebarCollapsed: true }).paneAreaWidth).toBe(1440 - 48 - 320 - 12);
+  });
+
+  it("counts a handle at the width it really has, whatever the UI scale", () => {
+    render(createElement(ResizeHandle, { label: "Resize", onResize: () => {} }));
+    const handle = screen.getByRole("separator");
+    expect(handle.style.width).toBe(`${RESIZE_HANDLE_WIDTH}px`);
+    expect(handle.className).not.toMatch(/\bw-3\b/);
+  });
+
+  it("keeps a peeked panel that the window has become wide enough for", () => {
+    expect(review({ panelCollapsed: true, panelPeek: true }).panelMode).toBe("docked");
   });
 
   it("leaves the panel out of it when the panel was hidden before, or lies over the panes", () => {

@@ -27,3 +27,20 @@ export function focusActivePane(sessionId: string | undefined): void {
   }
   document.querySelector<HTMLElement>(paneFocusWrapperSelector(sessionId))?.focus();
 }
+
+let panesCovered = false;
+let focusOnceUncovered: string | undefined;
+
+/** Focuses the pane, or once nothing covers the panes any more: until then they are inert. */
+export function focusPaneOnceUncovered(sessionId: string | undefined): void {
+  if (panesCovered) focusOnceUncovered = sessionId;
+  else focusActivePane(sessionId);
+}
+
+export function setPanesCovered(covered: boolean): void {
+  panesCovered = covered;
+  if (covered) return;
+  const sessionId = focusOnceUncovered;
+  focusOnceUncovered = undefined;
+  focusActivePane(sessionId);
+}
