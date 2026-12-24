@@ -211,7 +211,8 @@ export const WorkspacePanel = memo(function WorkspacePanel({
   }, [activeTab, workspaceId, enterReview, exitReview]);
 
   useEffect(() => {
-    if (!reviewMode) return;
+    // The ref too: the effect above can have just left the review of another workspace.
+    if (!reviewMode || !reviewModeRef.current) return;
     const { panelWidth, sidebarWidth, sidebarCollapsed } = useSettings.getState().layout;
     const reviewWidth = fullWindowReview
       ? reviewRestoreWidthRef.current ?? panelWidth

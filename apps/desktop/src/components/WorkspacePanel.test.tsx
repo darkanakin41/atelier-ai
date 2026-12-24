@@ -1308,6 +1308,20 @@ describe("WorkspacePanel diff tab", () => {
     await waitFor(() => expect(useSettings.getState().layout.panelWidth).toBe(430));
   });
 
+  it("gives the panel its width back when a workspace on another tab takes the place of a review", async () => {
+    Object.defineProperty(window, "innerWidth", { value: 1600, configurable: true });
+    useSettings.setState({
+      layout: { ...useSettings.getState().layout, panelWidth: 430, panelActiveTabByWorkspace: { "ws-2": "files" } },
+    });
+    const { rerender } = renderPanel();
+    fireEvent.click(screen.getByRole("tab", { name: /^diff$/i }));
+    expect(useSettings.getState().layout.panelWidth).toBe(780);
+
+    rerender(<WorkspacePanel {...DEFAULT_PROPS} workspaceId="ws-2" />);
+    await act(async () => {});
+    expect(useSettings.getState().layout.panelWidth).toBe(430);
+  });
+
   it("does not make the panel smaller when little room is left", async () => {
     Object.defineProperty(window, "innerWidth", { value: 1100, configurable: true });
     useSettings.setState({ layout: { ...useSettings.getState().layout, panelWidth: 430 } });
