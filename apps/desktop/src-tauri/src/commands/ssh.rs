@@ -405,8 +405,27 @@ impl SshTarget {
     /// False when no folder can hold the socket, when ssh can't read the host's
     /// config, or once the socket proved broken (see `BROKEN_SOCKETS`). Every
     /// call then pays for a connection, so a fixed poll cadence must back off.
-    pub(crate) fn shares_connection(&self) -> bool {
+    fn shares_connection(&self) -> bool {
         self.can_share && !broken_sockets().contains(&self.control_path)
+    }
+
+    fn is_current(&self) -> bool {
+        Self::current(&self.host).control_path == self.control_path
+    }
+
+    /// Whether a poll that keeps this target reuses a connection. After an edit
+    /// it only does while the old connection lasts (see `poll_opts`).
+    pub(crate) fn polls_share_connection(&self) -> bool {
+        self.shares_connection() && (self.is_current() || self.control_path.exists())
+    }
+
+    /// ssh reads the config again whenever it connects. So once the config was
+    /// edited, a poll may use the old connection but not open one: the old
+    /// socket would lead to the new machine, and undoing the edit would send git
+    /// and file calls there. ssh keeps the first `ControlMaster` it is given.
+    fn poll_opts(&self) -> Vec<&'static str> {
+        let master = if self.is_current() { [].as_slice() } else { &["-o", "ControlMaster=no"] };
+        [BATCH_MODE_OPTS.as_slice(), master].concat()
     }
 
     fn command(&self, remote_cmd: &str, extra_opts: &[&str]) -> Command {
@@ -439,19 +458,25 @@ impl SshTarget {
     /// run twice. `BatchMode=yes` both times: no terminal can answer an auth
     /// prompt here, so it must fail fast rather than block.
     pub(crate) fn run(&self, remote_cmd: &str) -> Result<Output, String> {
-        self.run_with(remote_cmd, |mut cmd| cmd.output().map_err(|e| e.to_string()))
+        self.run_with(remote_cmd, &BATCH_MODE_OPTS, |mut cmd| cmd.output().map_err(|e| e.to_string()))
     }
 
-    /// `run`, but each attempt is killed after `limit`.
-    pub(crate) fn run_within(&self, remote_cmd: &str, limit: Duration) -> Result<Output, String> {
-        self.run_with(remote_cmd, |cmd| limited_output(cmd, limit))
+    /// `run` for a poll, whose target can be older than the last config edit.
+    /// Each attempt is killed after `limit`.
+    pub(crate) fn poll_within(&self, remote_cmd: &str, limit: Duration) -> Result<Output, String> {
+        self.run_with(remote_cmd, &self.poll_opts(), |cmd| limited_output(cmd, limit))
     }
 
-    fn run_with(&self, remote_cmd: &str, run: impl Fn(Command) -> Result<Output, String>) -> Result<Output, String> {
+    fn run_with(
+        &self,
+        remote_cmd: &str,
+        shared_opts: &[&str],
+        run: impl Fn(Command) -> Result<Output, String>,
+    ) -> Result<Output, String> {
         if !self.shares_connection() {
             return run(self.plain(remote_cmd));
         }
-        let output = run(self.multiplexed(remote_cmd, &BATCH_MODE_OPTS))?;
+        let output = run(self.multiplexed(remote_cmd, shared_opts))?;
         if is_stale_control_socket_error(&output) {
             // Always fall back to a plain connection: retrying multiplexed can't
             // be assumed to help, since the error text can't distinguish a
@@ -504,9 +529,10 @@ fn read_within_ttl(cached: &CachedConfig, ttl: Duration, read: impl FnOnce() -> 
     if let Some((_, config)) = cached.as_ref().filter(|(read_at, _)| read_at.elapsed() < ttl) {
         return config.clone();
     }
-    let read_at = Instant::now();
     let config = read();
-    *cached = Some((read_at, config.clone()));
+    // Dated after the read, or a slow one would expire at once and every
+    // waiting caller would repeat it.
+    *cached = Some((Instant::now(), config.clone()));
     config
 }
 
@@ -1130,8 +1156,8 @@ pub(crate) mod tests {
             shared_attempts.borrow_mut().push(shared);
             Ok(if shared { output(255, "", STALE_SOCKET_STDERR) } else { output(0, "ok", "") })
         };
-        assert_eq!(target.run_with("true", run).unwrap().stdout, b"ok");
-        assert_eq!(target.run_with("true", run).unwrap().stdout, b"ok");
+        assert_eq!(target.run_with("true", &BATCH_MODE_OPTS, run).unwrap().stdout, b"ok");
+        assert_eq!(target.run_with("true", &BATCH_MODE_OPTS, run).unwrap().stdout, b"ok");
         assert_eq!(*shared_attempts.borrow(), [true, false, false]);
         assert!(!target.shares_connection());
         assert!(shared_target().shares_connection());
@@ -1144,7 +1170,7 @@ pub(crate) mod tests {
             attempts.set(attempts.get() + 1);
             Ok(output(255, "", "ssh: connect to host box port 22: Connection refused"))
         };
-        assert_eq!(shared_target().run_with("true", run).unwrap().status.code(), Some(255));
+        assert_eq!(shared_target().run_with("true", &BATCH_MODE_OPTS, run).unwrap().status.code(), Some(255));
         assert_eq!(attempts.get(), 1);
         assert!(shared_target().shares_connection());
     }
@@ -1289,6 +1315,32 @@ pub(crate) mod tests {
         assert_eq!(read_within_ttl(&cached, hour, || panic!("read again")), None);
         assert_eq!(read_within_ttl(&cached, Duration::ZERO, || Some(b"new".to_vec())), Some(b"new".to_vec()));
         assert_eq!(read_within_ttl(&cached, hour, || panic!("read again")), Some(b"new".to_vec()));
+    }
+
+    #[test]
+    fn a_config_that_takes_longer_to_read_than_it_is_kept_is_still_shared() {
+        let cached = CachedConfig::default();
+        let ttl = Duration::from_secs(1);
+        read_within_ttl(&cached, ttl, || {
+            thread::sleep(ttl + Duration::from_millis(100));
+            None
+        });
+        assert_eq!(read_within_ttl(&cached, ttl, || panic!("read again")), None);
+    }
+
+    #[test]
+    fn a_poll_opens_no_shared_connection_once_its_target_was_edited() {
+        let first_master = |target: &SshTarget| {
+            let args = args_of(&target.multiplexed("true", &target.poll_opts()));
+            args.into_iter().find(|arg| arg.starts_with("ControlMaster="))
+        };
+        let current = SshTarget::current("prod");
+        assert_eq!(first_master(&current).as_deref(), Some("ControlMaster=auto"));
+        let edited = SshTarget { control_path: "/nonexistent/before-the-edit.sock".into(), ..shared_target() };
+        assert_eq!(first_master(&edited).as_deref(), Some("ControlMaster=no"));
+        assert!(!edited.polls_share_connection(), "nothing left to share");
+        let connected = SshTarget { control_path: std::env::temp_dir(), ..shared_target() };
+        assert!(connected.polls_share_connection(), "the old connection is still there");
     }
 
     #[cfg(unix)]

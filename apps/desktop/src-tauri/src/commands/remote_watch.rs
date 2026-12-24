@@ -312,7 +312,7 @@ pub(crate) fn start(app: &AppHandle, id: String, host: &str, work: RemoteWork) {
             return;
         }
         let run = |script: &str| {
-            let output = target.run_within(script, POLL_TIMEOUT)?;
+            let output = target.poll_within(script, POLL_TIMEOUT)?;
             check_ssh_output(&output)?;
             Ok(output.stdout)
         };
@@ -322,7 +322,7 @@ pub(crate) fn start(app: &AppHandle, id: String, host: &str, work: RemoteWork) {
                 PollEvent::Shell(event) => app.emit("remote-shell-children", event),
             };
         };
-        poll_until_unused(&map, target.control_path(), || poll_interval(target.shares_connection()), run, emit);
+        poll_until_unused(&map, target.control_path(), || poll_interval(target.polls_share_connection()), run, emit);
     });
 }
 
