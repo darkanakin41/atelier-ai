@@ -266,6 +266,18 @@ describe("WorkspaceCompare", () => {
     expect(within(dialog).getByText("+9000")).toBeInTheDocument();
   });
 
+  it("shows an open count for a file too large to count, in rows, totals and dialog", async () => {
+    mockSides([{ ...file("big.txt", "?", 2, 0), truncatedFrom: 4000, truncatedFromAtLeast: true }], [file("big.txt", "?", 2, 0)]);
+    render(<WorkspaceCompare {...PROPS} />);
+
+    const { row, dialog } = await openRow("Left", "big.txt");
+    expect(row).toHaveTextContent("+4000 or more");
+    expect(screen.getByTestId("compare-summary-left")).toHaveTextContent("+4000 or more");
+    expect(screen.getByTestId("compare-left-stat-big.txt")).toHaveTextContent("+4000 or more -0");
+    expect(screen.getByTestId("compare-right-stat-big.txt")).toHaveTextContent("+2 -0");
+    expect(within(dialog).getByText("+4000 or more")).toBeInTheDocument();
+  });
+
   it("says so when a file has no text changes to show", async () => {
     mockSides([file("logo.png", "M", 0, 0)], [file("logo.png", "M", 0, 0)]);
     render(<WorkspaceCompare {...PROPS} />);

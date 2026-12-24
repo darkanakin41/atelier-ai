@@ -19,6 +19,7 @@ type Props = {
   onOpenFile?: () => void;
   added?: number;
   removed?: number;
+  atLeast?: true;
   stageState?: StageState;
   stageAction?: StageAction;
   onToggleStage?: () => void;
@@ -27,7 +28,7 @@ type Props = {
   onToggleReviewed?: () => void;
 };
 
-export function DiffFileListItem({ path, status, selected, onSelect, onOpenFile, added, removed, stageState = "unstaged", stageAction = "stage", onToggleStage, onDiscard, reviewed = false, onToggleReviewed }: Props) {
+export function DiffFileListItem({ path, status, selected, onSelect, onOpenFile, added, removed, atLeast, stageState = "unstaged", stageAction = "stage", onToggleStage, onDiscard, reviewed = false, onToggleReviewed }: Props) {
   // The stage/unstage toggle is its own `<button>`, so it can't live inside
   // the row's select `<button>` (nesting interactive elements is invalid
   // HTML) — the divider lives on the wrapping div, while the select
@@ -53,7 +54,7 @@ export function DiffFileListItem({ path, status, selected, onSelect, onOpenFile,
       >
         <GitStatusChip status={status} />
         <TruncatedText value={path} className="min-w-0 flex-1 font-mono" />
-        <DiffStatCounts added={added ?? 0} removed={removed ?? 0} className="shrink-0" />
+        <DiffStatCounts added={added ?? 0} removed={removed ?? 0} atLeast={atLeast} className="shrink-0" />
       </button>
       {onToggleReviewed && (
         <IconButton

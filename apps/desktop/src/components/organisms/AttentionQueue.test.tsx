@@ -416,6 +416,17 @@ describe("AttentionQueue", () => {
     expect(onAnswer).not.toHaveBeenCalled();
   });
 
+  it("shows an open count for changes too large to count", () => {
+    const large = item({
+      sessionId: "s7",
+      diff: { files: 2, added: 4001, removed: 0, atLeast: true },
+      files: [{ status: "?", path: "big.txt", added: 4000, removed: 0, atLeast: true }],
+    });
+    render(<AttentionQueue items={[large]} selectedIndex={0} onSelect={vi.fn()} onOpen={vi.fn()} onClose={vi.fn()} onAnswer={vi.fn()} />);
+    expect(screen.getAllByText("+4001 or more")).toHaveLength(2);
+    expect(screen.getByText("+4000 or more")).toBeInTheDocument();
+  });
+
   it("says that a prompt was not captured, invents nothing and offers Open pane", async () => {
     const onOpen = vi.fn();
     const unread = item({

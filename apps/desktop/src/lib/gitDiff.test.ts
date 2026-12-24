@@ -5,6 +5,8 @@ vi.mock("@tauri-apps/api/core", () => ({ invoke: mocks.invoke }));
 
 import {
   computeDiffStat,
+  formatAdded,
+  sumDiffStats,
   readGitDiff,
   readRemoteGitDiff,
   reuseUnchangedFiles,
@@ -222,6 +224,15 @@ describe("computeDiffStat of a file shown in part", () => {
     const line = { origin: "+" as const, content: "a", oldLineno: null, newLineno: 1 };
     const file: FileDiff = { path: "big.txt", status: "?", staged: false, truncatedFrom: 9000, hunks: [{ header: "@@ -0,0 +1,1 @@", lines: [line] }] };
     expect(computeDiffStat(file)).toEqual({ added: 9000, removed: 0 });
+    expect(computeDiffStat({ ...file, truncatedFromAtLeast: true })).toEqual({ added: 9000, removed: 0, atLeast: true });
+  });
+
+  it("keeps a total open when one of its files was not counted", () => {
+    const exact = { added: 1, removed: 2 };
+    expect(formatAdded(sumDiffStats([exact, exact]))).toBe("+2");
+    const open = sumDiffStats([exact, { added: 5, removed: 0, atLeast: true }]);
+    expect(open).toEqual({ added: 6, removed: 2, atLeast: true });
+    expect(formatAdded(open)).toBe("+6 or more");
   });
 });
 
