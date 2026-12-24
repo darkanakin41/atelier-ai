@@ -545,10 +545,10 @@ export function DiffPanel({ workspaceId, rootKey, files, status, error, scope, o
                 <ConsoleCard data-testid="diff-file-list" className="flex shrink-0 flex-col" style={{ width: fileListWidth }}>
                   <ConsoleCardHeader className="flex shrink-0 items-center justify-between gap-1" label="Files">
                     <div className="flex min-w-0 items-center gap-1.5 overflow-hidden whitespace-nowrap">
-                      <span className="font-mono text-xs text-subtle-foreground" data-testid="diff-reviewed-count">
+                      <span className="min-w-0 truncate font-mono text-xs text-subtle-foreground" data-testid="diff-reviewed-count">
                         {reviewedText}
                       </span>
-                      <DiffStatCounts {...totals} data-testid="diff-total-stat" />
+                      <DiffStatCounts {...totals} className="min-w-0 truncate" data-testid="diff-total-stat" />
                       {canStageAll && <IconButton icon={ListPlus} label="Stage all" size="sm" onClick={onStageAll} />}
                       {canUnstageAll && <IconButton icon={ListMinus} label="Unstage all" size="sm" onClick={onUnstageAll} />}
                     </div>
