@@ -2354,12 +2354,12 @@ describe("navbar — Settings and version buttons", () => {
     render(<App />);
     const header = document.querySelector<HTMLElement>("header[data-tauri-drag-region]")!;
     fireEvent.click(within(header).getByRole("button", { name: "Home" }));
-    paneFocusApi.focusActivePane.mockClear();
+    paneFocusApi.focusPaneOnceUncovered.mockClear();
 
     act(() => { dashboardApi.props?.onClose(); });
 
     expect(screen.queryByTestId("dashboard")).not.toBeInTheDocument();
-    expect(paneFocusApi.focusActivePane).toHaveBeenCalledWith("s1");
+    expect(paneFocusApi.focusPaneOnceUncovered).toHaveBeenCalledWith("s1");
   });
 
   it("closing the no-active-workspace Dashboard fallback is a no-op", () => {
@@ -2428,12 +2428,12 @@ describe("navbar — Settings and version buttons", () => {
     render(<App />);
     act(() => { commandPaletteApi.props?.onOpenUsage(); });
     expect(screen.getByTestId("usage-view")).toBeInTheDocument();
-    paneFocusApi.focusActivePane.mockClear();
+    paneFocusApi.focusPaneOnceUncovered.mockClear();
 
     act(() => { usageViewApi.props?.onClose(); });
 
     expect(screen.queryByTestId("usage-view")).not.toBeInTheDocument();
-    expect(paneFocusApi.focusActivePane).toHaveBeenCalledWith("s1");
+    expect(paneFocusApi.focusPaneOnceUncovered).toHaveBeenCalledWith("s1");
   });
 
   it("Ctrl+Shift+N shows the Dashboard overlay without tearing down the active workspace", () => {
@@ -3228,13 +3228,13 @@ describe("toolbar breadcrumb", () => {
     mockStore.layouts = { [WORKBENCH.id]: { activeSessionId: "s1", root: leafRoot("working") } };
     renderApp();
     fireEvent.click(screen.getByText("open-project-p1"));
-    paneFocusApi.focusActivePane.mockClear();
+    paneFocusApi.focusPaneOnceUncovered.mockClear();
 
     act(() => {
       projectScreenApi.props?.onClose();
     });
 
-    expect(paneFocusApi.focusActivePane).toHaveBeenCalledWith("s1");
+    expect(paneFocusApi.focusPaneOnceUncovered).toHaveBeenCalledWith("s1");
     expect(screen.queryByTestId("project-screen")).not.toBeInTheDocument();
   });
 });

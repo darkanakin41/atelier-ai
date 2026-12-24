@@ -495,15 +495,15 @@ function App() {
     setMainView({ kind: "compare", leftWorkspaceId: left.id, rightWorkspaceId: right.id });
   }, [activeWorkspace, workspaces, setMainView]);
   const leaveToPreviousView = useCallback(() => {
-    focusActiveTerminalIfWorkspace(goBack().kind === "workspace");
-  }, [goBack, focusActiveTerminalIfWorkspace]);
+    if (goBack().kind === "workspace") focusPaneOnceUncovered(activeSessionId);
+  }, [goBack, activeSessionId]);
   // Only when there's a workspace behind it — with none, the Dashboard is
   // also the workspace view's own fallback, so there's nothing to leave to.
   const closeDashboard = useCallback(() => {
     if (!activeId) return;
     closeMainView();
-    focusActiveTerminalIfWorkspace(true);
-  }, [activeId, closeMainView, focusActiveTerminalIfWorkspace]);
+    focusPaneOnceUncovered(activeSessionId);
+  }, [activeId, activeSessionId, closeMainView]);
   const openAttentionItem = useCallback((item: AttentionQueueItem) => {
     setMainView({ kind: "workspace" });
     jumpAndFocusSession(item.workspaceId, item.sessionId);
@@ -628,8 +628,9 @@ function App() {
   const panesCovered = reviewLayout !== null;
   useEffect(() => {
     if (panesCovered) setResizeMode(false);
-    setPanesCovered(panesCovered);
   }, [panesCovered, setResizeMode]);
+  // A page covers the panes as a review does: both leave them inert until the next render.
+  useEffect(() => setPanesCovered(panesCovered || !isWorkspaceView), [panesCovered, isWorkspaceView]);
   const panelWidth = layout.panelWidth;
   const effectiveSidebarWidth = responsive.sidebarWidth;
 
@@ -1196,7 +1197,7 @@ function App() {
                 {mainView.kind === "settings" && (
                   <div className={MAIN_VIEW_OVERLAY_CLASSNAME}>
                     <SettingsScreen
-                      onClose={() => { closeMainView(); focusActiveTerminalIfWorkspace(true); }}
+                      onClose={() => { closeMainView(); focusPaneOnceUncovered(activeSessionId); }}
                       activeTab={mainView.tab}
                       onTabChange={goToSettingsTab}
                     />
@@ -1285,7 +1286,7 @@ function App() {
                       now={attentionClock}
                       onClose={() => {
                         closeMainView();
-                        focusActiveTerminalIfWorkspace(true);
+                        focusPaneOnceUncovered(activeSessionId);
                       }}
                       onFlag={(item) => flagSession(item.workspaceId, item.sessionId, !item.flagged)}
                       onMute={(item) => muteSession(item.workspaceId, item.sessionId, !item.muted)}

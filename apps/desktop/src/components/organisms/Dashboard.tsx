@@ -32,6 +32,7 @@ import { useLiveStatsRefresh } from "@/lib/useLiveStatsRefresh";
 import { useFiveHourWindows } from "@/lib/useFiveHourWindows";
 import { useMachineReachability } from "@/lib/useMachineReachability";
 import { sendToSession } from "@/lib/sendToSession";
+import { jumpAndFocusSession } from "@/lib/jumpAndFocusSession";
 import { findLeaf } from "@/lib/paneTree";
 import {
   accountTargetsOf,
@@ -74,7 +75,6 @@ export function Dashboard({ onClose, onOpenProject, onOpenFolder, onOpenRemoteFo
   const layouts = useLiveLayouts();
   const createWorkspace = useWorkspaces((s) => s.create);
   const openWorkspace = useWorkspaces((s) => s.open);
-  const jumpToSession = useWorkspaces((s) => s.jumpToSession);
   const closeSession = useWorkspaces((s) => s.closeSession);
   const recentHistory = useRecentHistory(openWorkspace);
   const defaultAgentId = useSettings((s) => s.defaultAgentId);
@@ -244,7 +244,7 @@ export function Dashboard({ onClose, onOpenProject, onOpenFolder, onOpenRemoteFo
       onRetryMachine={reachability.retry}
       onOpenMachines={onOpenMachines}
       onOpenAttentionQueue={onOpenAttentionQueue}
-      onOpenSession={(row) => jumpToSession(row.workspaceId, row.sessionId)}
+      onOpenSession={(row) => jumpAndFocusSession(row.workspaceId, row.sessionId)}
       onAnswer={answer}
       onInterrupt={interrupt}
       onKill={kill}

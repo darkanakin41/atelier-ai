@@ -52,6 +52,30 @@ test("the queue shows and answers a prompt of a workspace that is out of view", 
   await expect.poll(() => page.evaluate(() => window.__mockPty.writes.filter((data) => /^\d\r$/.test(data)))).toEqual(["1\r"]);
 });
 
+test("a pane opened from a page, or shown again when the page closes, takes the keyboard", async ({ page }) => {
+  await openFirstWorkspace(page);
+  await launchAnotherWorkspace(page);
+  await emitFirst(page, drawPrompt(["./migrate --env=prod"]));
+  const queue = page.getByRole("region", { name: "Selected session" });
+  await page.keyboard.press("Control+Shift+A");
+  await expect(queue).toBeVisible();
+  await page.waitForTimeout(600);
+  await page.keyboard.press("Enter");
+  await expect(queue).toHaveCount(0);
+  const input = page.locator("[data-first] textarea");
+  await expect(input).toBeFocused();
+
+  await page.keyboard.press("Control+Shift+A");
+  await expect(queue).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(input).toBeFocused();
+
+  await page.getByRole("button", { name: "Home", exact: true }).click();
+  await page.getByRole("main").getByRole("row").filter({ hasText: "Needs you" }).first().click();
+  await expect(input).toBeFocused();
+  expect(await page.evaluate(() => window.__mockPty.writes.filter((data) => data === "\r" || data === "\x1b"))).toEqual([]);
+});
+
 test("only the workspace that was active longest ago stops receiving output", async ({ page }) => {
   await openFirstWorkspace(page);
   const detached = () => page.evaluate(() => window.__mockPty.detached.length);
