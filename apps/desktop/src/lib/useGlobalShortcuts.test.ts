@@ -563,6 +563,32 @@ describe("useGlobalShortcuts", () => {
       expect(toastMock).toHaveBeenCalledWith("Go back to the panes first", { id: "shortcut-unavailable" });
     });
 
+    it("never gives a hidden terminal the focus", () => {
+      const root = { type: "leaf", session: { sessionId: "s1" } };
+      mockStore.layouts = { ws1: { activeSessionId: "s1", root } };
+      const { result, rerender } = render();
+      const sidebar = document.createElement("nav");
+      sidebar.setAttribute("aria-label", PROJECTS_LANDMARK_LABEL);
+      const row = document.createElement("button");
+      sidebar.append(row);
+      document.body.append(sidebar);
+      row.focus();
+      const keys = [
+        { key: "1", code: "Digit1", ctrlKey: true, altKey: true },
+        { key: "Escape" },
+        { key: "F6" },
+      ];
+      for (const init of keys) result.current(keydown(init));
+      expect(mockStore.focusSession).not.toHaveBeenCalled();
+      expect(paneFocusApi.focusActivePane).not.toHaveBeenCalled();
+
+      options = makeOptions();
+      rerender();
+      for (const init of keys) result.current(keydown(init));
+      expect(paneFocusApi.focusActivePane).toHaveBeenCalledTimes(keys.length);
+      sidebar.remove();
+    });
+
     it.each([
       ["Ctrl+Shift+B", { key: "B", ctrlKey: true, shiftKey: true }, "togglePanel"],
       ["Ctrl+Shift+D", { key: "D", ctrlKey: true, shiftKey: true }, "openPanelTab"],
