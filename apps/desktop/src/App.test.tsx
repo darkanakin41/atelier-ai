@@ -226,9 +226,9 @@ vi.mock("@/store/remoteBrowsePaths", () => ({
   useRemoteBrowsePaths: (sel: (s: typeof mockRemoteBrowsePaths) => unknown) => sel(mockRemoteBrowsePaths),
 }));
 
-const paneFocusApi = vi.hoisted(() => ({ focusActivePane: vi.fn() }));
+const paneFocusApi = vi.hoisted(() => ({ focusActivePane: vi.fn(), focusPaneOnceUncovered: vi.fn(), setPanesCovered: vi.fn() }));
 vi.mock("@/lib/paneFocusRegistry", () => ({
-  focusActivePane: paneFocusApi.focusActivePane,
+  ...paneFocusApi,
   registerPaneFocus: vi.fn(() => vi.fn()),
 }));
 
@@ -451,7 +451,7 @@ beforeEach(() => {
   elementWidthApi.width = null;
   useAttentionSnooze.setState({ snoozedUntil: {} });
   useWorkspaceGitSummary.setState({ byWorkspace: {} });
-  paneFocusApi.focusActivePane.mockReset();
+  for (const mock of Object.values(paneFocusApi)) mock.mockReset();
   mockStore.addSession.mockReset();
   mockStore.create.mockReset();
   mockStore.open.mockReset();
@@ -837,6 +837,39 @@ describe("review over the whole window", () => {
     act(() => workspacePanelApi.props!.onHide());
     expect(screen.queryByTestId("workspace-panel")).not.toBeInTheDocument();
     expect(paneArea()).not.toHaveAttribute("inert");
+  });
+
+  it("gives the focus to the terminal once Ctrl+Shift+D has uncovered it", () => {
+    renderReview(1440);
+    useSettings.setState({ layout: { ...useSettings.getState().layout, panelActiveTabByWorkspace: { [WORKBENCH.id]: "diff" } } });
+    expect(paneFocusApi.setPanesCovered).toHaveBeenLastCalledWith(true);
+    fireEvent.keyDown(window, { key: "D", ctrlKey: true, shiftKey: true });
+    expect(paneFocusApi.focusPaneOnceUncovered).toHaveBeenCalledWith("s1");
+    expect(paneFocusApi.setPanesCovered).toHaveBeenLastCalledWith(false);
+    expect(paneArea()).not.toHaveAttribute("inert");
+  });
+
+  it.each([
+    ["still below the limit", 1300, true],
+    ["past the limit", 1600, true],
+    ["still below the limit", 1300, false],
+    ["past the limit", 1600, false],
+  ])("keeps the panel of a review that was opened over the panes when the window grows (%s, %i, collapsed: %s)", (_name, width, collapsed) => {
+    elementWidthApi.width = 700;
+    useSettings.setState({ layout: { ...useSettings.getState().layout, panelCollapsedByWorkspace: { [WORKBENCH.id]: collapsed } } });
+    mockStore.workspaces = [WORKBENCH];
+    mockStore.activeId = WORKBENCH.id;
+    mockStore.layouts = { [WORKBENCH.id]: LAYOUT };
+    const { rerender } = renderApp();
+    fireEvent.click(screen.getByRole("button", { name: "Show panel" }));
+    act(() => workspacePanelApi.props!.onFullWindowReviewChange({ workspaceId: WORKBENCH.id, hidesPanel: false }));
+    const panel = screen.getByTestId("workspace-panel");
+
+    elementWidthApi.width = width;
+    rerender(<App />);
+    if (width >= 1500) act(() => workspacePanelApi.props!.onFullWindowReviewChange(null));
+    expect(screen.getByTestId("workspace-panel")).toBe(panel);
+    expect(screen.queryByTestId("panel-overlay")).not.toBeInTheDocument();
   });
 
   it("hides on Ctrl+Shift+D in a window where the panel has no room of its own", () => {

@@ -1,4 +1,5 @@
 import { useCallback, useRef } from "react";
+import { RESIZE_HANDLE_WIDTH } from "@/lib/responsiveLayout";
 
 const KEYBOARD_STEP = 16;
 
@@ -79,9 +80,10 @@ export function ResizeHandle({ label, onResize, orientation = "horizontal", valu
     <div
       className={`group shrink-0 flex items-stretch focus-ring ${
         vertical
-          ? "cursor-row-resize h-3 w-full flex-col"
-          : "cursor-col-resize w-3 h-full"
+          ? "cursor-row-resize w-full flex-col"
+          : "cursor-col-resize h-full"
       }`}
+      style={vertical ? { height: RESIZE_HANDLE_WIDTH } : { width: RESIZE_HANDLE_WIDTH }}
       role="separator"
       aria-label={label}
       aria-orientation={vertical ? "horizontal" : "vertical"}

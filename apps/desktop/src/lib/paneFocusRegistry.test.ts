@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { registerPaneFocus, focusActivePane, paneFocusWrapperSelector } from "./paneFocusRegistry";
+import { registerPaneFocus, focusActivePane, focusPaneOnceUncovered, paneFocusWrapperSelector, setPanesCovered } from "./paneFocusRegistry";
 
 describe("paneFocusRegistry", () => {
   afterEach(() => {
@@ -11,6 +11,27 @@ describe("paneFocusRegistry", () => {
     registerPaneFocus("call-1", handler);
     focusActivePane("call-1");
     expect(handler).toHaveBeenCalledTimes(1);
+  });
+
+  it("waits for covered panes to show, then gives the focus to the last pane asked for, once", () => {
+    const first = vi.fn();
+    const second = vi.fn();
+    registerPaneFocus("covered-1", first);
+    registerPaneFocus("covered-2", second);
+    focusPaneOnceUncovered("covered-1");
+    expect(first).toHaveBeenCalledTimes(1);
+
+    setPanesCovered(true);
+    focusPaneOnceUncovered("covered-1");
+    focusPaneOnceUncovered("covered-2");
+    expect(second).not.toHaveBeenCalled();
+    setPanesCovered(false);
+    expect(first).toHaveBeenCalledTimes(1);
+    expect(second).toHaveBeenCalledTimes(1);
+
+    setPanesCovered(true);
+    setPanesCovered(false);
+    expect(second).toHaveBeenCalledTimes(1);
   });
 
   it("does not call a handler registered for a different sessionId", () => {
