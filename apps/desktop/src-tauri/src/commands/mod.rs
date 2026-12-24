@@ -24,6 +24,7 @@ pub mod git_sync;
 pub(crate) mod git_test_support;
 pub mod git_worktrees;
 pub mod id_validation;
+pub mod jsonl;
 pub mod osc;
 pub mod pending_registry;
 pub mod pi_session;

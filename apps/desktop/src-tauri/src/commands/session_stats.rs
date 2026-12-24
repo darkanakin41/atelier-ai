@@ -11,6 +11,7 @@ use tauri::{AppHandle, Manager};
 
 use super::claude_config_dir::{local_projects_dir, remote_config_home};
 use super::id_validation::is_safe_id;
+use super::jsonl::complete_lines_len;
 use super::usage::{
     for_each_json_line, local_fetch, lock_seeded, mtime_nanos, parse_listing, read_jsonl_dir,
     remote_fetch, session_days, ssh_capture_bytes, with_fresh_files, DayBuckets, DayModel, FileDay, FileListing, FileStats,
@@ -79,7 +80,7 @@ impl ParentRead {
 
     /// Continue the parse with everything that follows `offset`.
     fn append(&mut self, version: Option<String>, bytes: &[u8]) {
-        let end = bytes.iter().rposition(|b| *b == b'\n').map_or(0, |i| i + 1);
+        let end = complete_lines_len(bytes);
         let (complete, unfinished) = bytes.split_at(end);
         for_each_lossy_json_line(complete, |v| {
             self.buckets.visit(v);
