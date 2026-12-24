@@ -1,5 +1,6 @@
 import { BackgroundActivityBadge } from "@/components/atoms/BackgroundActivityBadge";
 import { ScheduledBadge } from "@/components/atoms/ScheduledBadge";
+import { NEEDS_YOU } from "@/lib/blockedSessionLabel";
 import { fmtDuration } from "@/lib/sessionStats";
 import type { LiveSession } from "@/lib/liveSessions";
 
@@ -23,17 +24,10 @@ export function LiveSessionActivity({ session }: Props) {
 
   if (status === "blocked") {
     const tool = attention?.tool;
-    const subject = attention?.command;
     return (
       <div className="flex min-w-0 flex-col gap-0.5">
         <p className="m-0 line-clamp-2 text-sm break-words text-signal-amber">
-          {tool ? `Allow ${tool}` : (attention?.summary ?? "Waiting for your answer")}
-          {subject && (
-            <>
-              {" "}
-              <code className="rounded-sm bg-surface-2 px-1 font-mono text-xs text-foreground">{subject}</code>
-            </>
-          )}
+          {tool ? `Allow ${tool}` : (attention?.summary ?? NEEDS_YOU)}
         </p>
         {waitingMs !== null && (
           <span className="font-mono text-xs tabular-nums text-signal-amber">waiting {fmtDuration(waitingMs)}</span>
