@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { CheckSquare, MessageSquarePlus, Square } from "lucide-react";
+import { MessageSquarePlus } from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { DiffHunk, DiffLine } from "@/lib/gitDiff";
 import { getHljs, type Hljs } from "@/lib/highlight";
@@ -9,7 +9,6 @@ import { changedRanges, pairChangedLines } from "@/lib/diffLineDiff";
 import { buildLineHtml } from "@/lib/diffLineHtml";
 import { buildDiffRows, type DiffRow } from "@/lib/diffRows";
 import { LineNumberGutter } from "@/components/atoms/LineNumberGutter";
-import { IconButton } from "@/components/atoms/IconButton";
 
 type Props = {
   hunks: DiffHunk[];
@@ -21,8 +20,6 @@ type Props = {
   note?: string;
   comments?: { line: number }[];
   onCommentRequest?: (line: number) => void;
-  selectedHunks?: Set<number>;
-  onToggleHunk?: (index: number) => void;
 };
 
 const LINE_BG: Record<DiffLine["origin"], string> = {
@@ -50,7 +47,7 @@ const EMPTY_HTML = { __html: "" };
 const LINE_ROW_HEIGHT = 14;
 const HUNK_HEADER_ROW_HEIGHT = 24;
 
-export function DiffHunkList({ hunks, layout, label, path, note, comments, onCommentRequest, selectedHunks, onToggleHunk }: Props) {
+export function DiffHunkList({ hunks, layout, label, path, note, comments, onCommentRequest }: Props) {
   const [hljs, setHljs] = useState<Hljs | null>(null);
   const language = useMemo(() => (path ? detectLanguage(path) : undefined), [path]);
   const parentRef = useRef<HTMLDivElement>(null);
@@ -88,13 +85,6 @@ export function DiffHunkList({ hunks, layout, label, path, note, comments, onCom
 
   const rows = useMemo(() => buildDiffRows(hunks, layout), [hunks, layout]);
 
-  // `buildDiffRows` flattens hunks without carrying their index; walk the rows
-  // once so each hunk-header knows which hunk (in `hunks`) it belongs to.
-  const rowHunkIndexes = useMemo(() => {
-    let hunkIndex = -1;
-    return rows.map((row) => (row.kind === "hunk-header" ? (hunkIndex += 1) : hunkIndex));
-  }, [rows]);
-
   const virtualizer = useVirtualizer({
     count: rows.length,
     getScrollElement: () => parentRef.current,
@@ -122,28 +112,10 @@ export function DiffHunkList({ hunks, layout, label, path, note, comments, onCom
     );
   }
 
-  function renderHunkToggle(hunkIndex: number) {
-    if (!onToggleHunk) return null;
-    const selected = selectedHunks?.has(hunkIndex) ?? false;
-    const hunkNumber = hunkIndex + 1;
-    return (
-      <IconButton
-        icon={selected ? CheckSquare : Square}
-        label={`${selected ? "Exclude" : "Include"} hunk ${hunkNumber} in review`}
-        pressed={selected}
-        size="xs"
-        onClick={() => onToggleHunk(hunkIndex)}
-      />
-    );
-  }
-
-  function renderRow(row: DiffRow, hunkIndex: number) {
+  function renderRow(row: DiffRow) {
     if (row.kind === "hunk-header") {
       return (
-        <div className="flex items-center gap-1.5 bg-muted/30 px-3 py-1.5 font-mono text-xs text-muted-foreground">
-          {renderHunkToggle(hunkIndex)}
-          <span>{row.header}</span>
-        </div>
+        <div className="bg-muted/30 px-3 py-1.5 font-mono text-xs text-muted-foreground">{row.header}</div>
       );
     }
     if (row.kind === "unified-line") {
@@ -208,7 +180,7 @@ export function DiffHunkList({ hunks, layout, label, path, note, comments, onCom
               data-index={vItem.index}
               style={{ position: "absolute", top: 0, left: 0, right: 0, transform: `translateY(${vItem.start}px)` }}
             >
-              {renderRow(rows[vItem.index], rowHunkIndexes[vItem.index])}
+              {renderRow(rows[vItem.index])}
             </div>
           ))}
         </div>

@@ -568,6 +568,12 @@ describe("DiffPanel", () => {
     expect(screen.getByPlaceholderText(/^summary$/i)).toBeInTheDocument();
   });
 
+  it("offers no control on a hunk, and names the file on screen", () => {
+    renderWithTooltip(<DiffPanel workspaceId="ws-1" rootKey="root-a" files={[files[0]]} status="done" error={null} scope="all" onScopeChange={vi.fn()} updatedAt={null} onRefresh={vi.fn()} />);
+    expect(screen.queryByRole("button", { name: /hunk/i })).not.toBeInTheDocument();
+    expect(screen.getAllByTitle("src/a.rs")).toHaveLength(2);
+  });
+
   describe("stage all / unstage all", () => {
     const mixed: FileDiff[] = [files[0], { ...files[1], staged: true }];
 
@@ -1029,139 +1035,6 @@ describe("DiffPanel", () => {
       expect(onSendReview).toHaveBeenLastCalledWith(
         expect.stringContaining("L1 src/a.rs: Send this to the agent."),
       );
-    });
-  });
-
-  describe("hunk selection", () => {
-    const multiHunkFiles: FileDiff[] = [
-      {
-        path: "src/multi.rs",
-        status: "M",
-        staged: false,
-        hunks: [
-          {
-            header: "@@ -1,1 +1,1 @@",
-            lines: [
-              { origin: "-", content: "one", oldLineno: 1, newLineno: null },
-              { origin: "+", content: "uno", oldLineno: null, newLineno: 1 },
-            ],
-          },
-          {
-            header: "@@ -10,1 +10,1 @@",
-            lines: [
-              { origin: "-", content: "two", oldLineno: 10, newLineno: null },
-              { origin: "+", content: "dos", oldLineno: null, newLineno: 10 },
-            ],
-          },
-        ],
-      },
-    ];
-
-    const renderPanel = (overrides: Partial<Parameters<typeof DiffPanel>[0]> = {}) =>
-      renderWithTooltip(
-        <DiffPanel workspaceId="ws-1" rootKey="root-a" files={multiHunkFiles} status="done" error={null} scope="all" onScopeChange={vi.fn()} updatedAt={null} onRefresh={vi.fn()} {...overrides} />,
-      );
-
-    it("toggling a hunk updates the selection count", () => {
-      renderPanel();
-      expect(screen.getByTestId("diff-hunk-selection-count")).toHaveTextContent("0 of 2 hunks selected");
-      expect(screen.getByRole("button", { name: "Include hunk 2 in review" })).toHaveAttribute("aria-pressed", "false");
-
-      fireEvent.click(screen.getByRole("button", { name: "Include hunk 2 in review" }));
-      expect(screen.getByTestId("diff-hunk-selection-count")).toHaveTextContent("1 of 2 hunks selected");
-      expect(screen.getByRole("button", { name: "Exclude hunk 2 in review" })).toHaveAttribute("aria-pressed", "true");
-
-      fireEvent.click(screen.getByRole("button", { name: "Exclude hunk 2 in review" }));
-      expect(screen.getByTestId("diff-hunk-selection-count")).toHaveTextContent("0 of 2 hunks selected");
-    });
-
-    it("copies a patch-like block for only the selected hunks", () => {
-      renderPanel();
-      fireEvent.click(screen.getByRole("button", { name: "Include hunk 2 in review" }));
-      fireEvent.click(screen.getByRole("button", { name: "Copy selected hunks" }));
-
-      expect(mockCopyText).toHaveBeenCalledWith(
-        [
-          "--- a/src/multi.rs",
-          "+++ b/src/multi.rs",
-          "@@ -10,1 +10,1 @@",
-          "-two",
-          "+dos",
-        ].join("\n"),
-      );
-      expect(mockToastSuccess).toHaveBeenCalledWith("Selected hunks copied");
-      expect(mockToastError).not.toHaveBeenCalled();
-    });
-
-    it("says in the patch that a file is not whole", () => {
-      renderPanel({ files: [{ ...multiHunkFiles[0], truncatedFrom: 9000 }] });
-      fireEvent.click(screen.getByRole("button", { name: "Include hunk 1 in review" }));
-      fireEvent.click(screen.getByRole("button", { name: "Copy selected hunks" }));
-      expect(mockCopyText).toHaveBeenCalledWith(
-        expect.stringMatching(/^src\/multi\.rs: Only the first 256 KB of this new file is shown\.\n--- a\/src/),
-      );
-    });
-
-    it("hides the copy selected hunks control until a hunk is selected", () => {
-      renderPanel();
-      expect(screen.queryByRole("button", { name: "Copy selected hunks" })).not.toBeInTheDocument();
-      fireEvent.click(screen.getByRole("button", { name: "Include hunk 1 in review" }));
-      expect(screen.getByRole("button", { name: "Copy selected hunks" })).toBeInTheDocument();
-    });
-
-    it("selects every hunk across files and clears the selection", () => {
-      renderWithTooltip(
-        <DiffPanel workspaceId="ws-1" rootKey="root-a" files={files} status="done" error={null} scope="all" onScopeChange={vi.fn()} updatedAt={null} onRefresh={vi.fn()} />,
-      );
-      fireEvent.click(screen.getByRole("button", { name: "Select all hunks" }));
-      expect(screen.getByTestId("diff-hunk-selection-count")).toHaveTextContent("2 of 2 hunks selected");
-
-      fireEvent.click(screen.getByRole("button", { name: "Clear hunk selection" }));
-      expect(screen.getByTestId("diff-hunk-selection-count")).toHaveTextContent("0 of 2 hunks selected");
-      expect(screen.queryByRole("button", { name: "Copy selected hunks" })).not.toBeInTheDocument();
-    });
-
-    it("resets the hunk selection when the root key changes (e.g. a workspace switch)", () => {
-      const { rerender } = renderPanel({ rootKey: "root-a" });
-      fireEvent.click(screen.getByRole("button", { name: "Include hunk 1 in review" }));
-      expect(screen.getByTestId("diff-hunk-selection-count")).toHaveTextContent("1 of 2 hunks selected");
-
-      rerender(
-        <DiffPanel workspaceId="ws-1" files={multiHunkFiles} status="done" error={null} scope="all" onScopeChange={vi.fn()} updatedAt={null} onRefresh={vi.fn()} rootKey="root-b" />,
-      );
-      expect(screen.getByTestId("diff-hunk-selection-count")).toHaveTextContent("0 of 2 hunks selected");
-    });
-
-    it("resets the hunk selection when only the workspace changes", () => {
-      const { rerender } = renderPanel();
-      fireEvent.click(screen.getByRole("button", { name: "Include hunk 2 in review" }));
-      rerender(
-        <DiffPanel workspaceId="ws-2" rootKey="root-a" files={multiHunkFiles} status="done" error={null} scope="all" onScopeChange={vi.fn()} updatedAt={null} onRefresh={vi.fn()} />,
-      );
-      expect(screen.getByTestId("diff-hunk-selection-count")).toHaveTextContent("0 of 2 hunks selected");
-    });
-
-    it("prunes selected hunks when a file leaves the list", () => {
-      const { rerender } = renderPanel();
-      fireEvent.click(screen.getByRole("button", { name: "Include hunk 1 in review" }));
-      expect(screen.getByTestId("diff-hunk-selection-count")).toHaveTextContent("1 of 2 hunks selected");
-
-      rerender(
-        <DiffPanel workspaceId="ws-1" rootKey="root-a" files={[files[1]]} status="done" error={null} scope="all" onScopeChange={vi.fn()} updatedAt={null} onRefresh={vi.fn()} />,
-      );
-      expect(screen.getByTestId("diff-hunk-selection-count")).toHaveTextContent("0 of 1 hunks selected");
-      expect(screen.queryByRole("button", { name: "Copy selected hunks" })).not.toBeInTheDocument();
-    });
-
-    it("prunes selected hunks when the same file's hunks shrink", () => {
-      const { rerender } = renderPanel();
-      fireEvent.click(screen.getByRole("button", { name: "Include hunk 2 in review" }));
-      expect(screen.getByTestId("diff-hunk-selection-count")).toHaveTextContent("1 of 2 hunks selected");
-
-      rerender(
-        <DiffPanel workspaceId="ws-1" rootKey="root-a" files={[{ ...multiHunkFiles[0], hunks: [multiHunkFiles[0].hunks[0]] }]} status="done" error={null} scope="all" onScopeChange={vi.fn()} updatedAt={null} onRefresh={vi.fn()} />,
-      );
-      expect(screen.getByTestId("diff-hunk-selection-count")).toHaveTextContent("0 of 1 hunks selected");
     });
   });
 
