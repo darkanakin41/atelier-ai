@@ -1,4 +1,5 @@
 import { Pin, X } from "lucide-react";
+import { IconButton } from "@/components/atoms/IconButton";
 import { StatusDot } from "@/components/atoms/StatusDot";
 import { RemoteHostIcon } from "@/components/atoms/RemoteHostIcon";
 import { TruncatedText } from "@/components/atoms/TruncatedText";
@@ -59,14 +60,13 @@ export function RecentCard({ snapshot, exists, running, pinned, index, onOpen, o
           </div>
           <TruncatedText value={folderLabel} className="mt-0.5 pl-3.5 font-mono text-xs text-subtle-foreground" />
         </button>
-        <button
-          type="button"
-          aria-label={`Remove ${snapshot.name} from recent history`}
+        <IconButton
+          icon={X}
+          label={`Remove ${snapshot.name} from recent history`}
+          size="sm"
           onClick={onDismiss}
-          className="absolute top-2 right-2 hidden rounded-md p-0.5 text-subtle-foreground hover:text-foreground group-hover:block group-focus-within:block"
-        >
-          <X className="size-3" />
-        </button>
+          className="absolute top-1 right-1 hidden group-hover:inline-flex group-focus-within:inline-flex"
+        />
       </div>
     </li>
   );

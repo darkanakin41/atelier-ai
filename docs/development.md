@@ -185,7 +185,7 @@ A menu opened from a button (e.g. a "…" overflow) is a `DropdownMenu` (`ui/dro
 
 Don't remove a control's focus outline without a replacement: use the `focus-ring` utility (`index.css`) instead of ad-hoc `ring-*` classes. On a search box wrapper it lights up while the borderless `outline-none` field inside has focus.
 
-Informative text is `text-xs` or larger. `text-micro` is reserved for keyboard-hint badges (`Kbd`, `ShortcutKeys`, the palette's `<kbd>`s) and avatar initials. Don't use `--primary-dim` as a text colour; it's for borders and fills.
+Informative text is `text-xs` or larger. Icon buttons are at least 24x24px: every `IconButton` size draws that box, so don't shrink it with a class (use a negative margin when a row must not grow). `text-micro` is reserved for keyboard-hint badges (`Kbd`, `ShortcutKeys`, the palette's `<kbd>`s) and avatar initials. Don't use `--primary-dim` as a text colour; it's for borders and fills.
 
 A built-in theme's accent (`--primary`) must clear 4.5:1 as text on `--background`, `--card` and the worst-case surface (`--accent`, the mix closest to the theme's foreground, which covers `--popover` and `--secondary`), and on the `bg-primary/10` tint over `--card`; `--primary-foreground` on it must clear 4.5:1 too. `themeVars.test.ts` enforces this for themed built-ins and `cssTokenContrast.test.ts` for the authored `:root`/`.dark`/`.dev` values. Fix a failing theme by lightening/darkening its `accent` in `terminalThemes.ts` at the same hue.
 

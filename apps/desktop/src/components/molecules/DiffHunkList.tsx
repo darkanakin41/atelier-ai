@@ -132,6 +132,7 @@ export function DiffHunkList({ hunks, layout, label, path, note, comments, onCom
         label={`${selected ? "Exclude" : "Include"} hunk ${hunkNumber} in review`}
         pressed={selected}
         size="xs"
+        className="-my-1"
         onClick={() => onToggleHunk(hunkIndex)}
       />
     );

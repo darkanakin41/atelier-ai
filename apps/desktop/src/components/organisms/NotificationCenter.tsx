@@ -317,7 +317,7 @@ export function NotificationCenter() {
                           type="button"
                           onClick={(e) => onDismiss(e, event.id)}
                           aria-label="Dismiss notification"
-                          className="shrink-0 self-center rounded-md p-1 text-muted-foreground opacity-0 transition-opacity hover:text-foreground focus-visible:opacity-100 group-hover/row:opacity-100"
+                          className="shrink-0 self-center rounded-md p-1.5 text-muted-foreground opacity-0 transition-opacity hover:text-foreground focus-visible:opacity-100 group-hover/row:opacity-100"
                         >
                           <X className="size-3" />
                         </button>

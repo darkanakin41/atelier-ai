@@ -348,7 +348,7 @@ export function CodeViewer({ sessionId, filename, path, folder, remoteHost, hide
     // whatever real control (scroll pane, search input) currently has focus.
     // eslint-disable-next-line jsx-a11y/no-static-element-interactions
     <div className="flex h-full w-full flex-col overflow-hidden" onKeyDown={handleRootKeyDown}>
-      <div className="flex shrink-0 items-center gap-1.5 border-b border-border px-2 py-1.5">
+      <div className="flex shrink-0 items-center gap-1.5 border-b border-border px-2 py-0.5">
         {!hideHeader && (
           <Tooltip>
             <TooltipTrigger asChild>
