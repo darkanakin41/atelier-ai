@@ -47,8 +47,7 @@ export const useAgentTarget = (workspaceId: string) =>
 
 // Global "needs a human" count — sums blocked sessions (leaves in the pane
 // tree, not workspaces) across every open workspace. Single source of truth
-// for the header chip, StatusBar chip, and (via Sidebar/WorkspaceRow) the
-// per-workspace badge, so they can't disagree with each other.
+// for the header pill and the command palette.
 export const useBlockedSessionCount = () =>
   useWorkspaces((s) =>
     Object.values(s.layouts).reduce(
