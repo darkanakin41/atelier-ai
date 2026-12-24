@@ -51,8 +51,17 @@ test("a review covers a fullscreen pane too", async ({ page }) => {
   await page.keyboard.press("Control+Shift+M");
   await expect(page.locator(".xterm").first()).not.toBeVisible();
 
+  await page.evaluate(() => {
+    const seen = ((window as unknown as { halfCovered: number[] }).halfCovered = []) as number[];
+    new MutationObserver(() => {
+      const review = [...document.querySelectorAll("button")].some((b) => b.textContent?.includes("Back to panes"));
+      const paneArea = document.querySelector('[data-testid="pane-tree-container"]')!.closest("section")!;
+      if (review && !paneArea.inert) seen.push(performance.now());
+    }).observe(document.body, { subtree: true, childList: true, attributes: true });
+  });
   await page.keyboard.press("Control+Shift+D");
   await expect(backToPanes(page)).toBeVisible();
+  expect(await page.evaluate(() => (window as unknown as { halfCovered: number[] }).halfCovered)).toEqual([]);
   const onTop = await page.evaluate(() => {
     // What is inert is painted but never found at a point.
     document.querySelectorAll<HTMLElement>("[inert]").forEach((el) => (el.inert = false));

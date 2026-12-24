@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
   PANEL_WIDTH_DEFAULT,
   getReviewEntryWidth,
@@ -157,7 +157,8 @@ export function useReviewMode({
     else enterReview();
   }, [enterReview, leaveReview]);
 
-  useEffect(() => {
+  // Before the paint: the panel already covers the panes, and the app has yet to lock them.
+  useLayoutEffect(() => {
     if (!coversPanes) return;
     onFullWindowReviewChange?.({ workspaceId, hidesPanel: hideAfterReviewRef.current });
     return () => onFullWindowReviewChange?.(null);
