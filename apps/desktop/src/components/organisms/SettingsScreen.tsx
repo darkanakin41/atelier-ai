@@ -386,7 +386,7 @@ export function SettingsScreen({
         <ToggleRow
           id="notif-enabled"
           label="Enable notifications"
-          helper="The notification center always records blocked, finished and exited events. These settings control how Atelier gets your attention."
+          helper="The notification center always records when an agent needs you, finishes or exits. These settings control how Atelier gets your attention."
           checked={n.enabled}
           modified={n.enabled !== DEFAULT_NOTIFICATIONS_ENABLED}
           onReset={() => set({ enabled: DEFAULT_NOTIFICATIONS_ENABLED })}
@@ -394,7 +394,7 @@ export function SettingsScreen({
         />
         <fieldset className="m-0 flex flex-col gap-4 border-t-0 border-r-0 border-b-0 border-l border-border/40 p-0 pl-4">
           <Eyebrow as="legend" tone="field">Notify me when</Eyebrow>
-          <ToggleRow id="notif-blocked" label="Agent is blocked" checked={n.onBlocked} disabled={!n.enabled} onChange={(v) => set({ onBlocked: v })} />
+          <ToggleRow id="notif-blocked" label="Agent needs you" checked={n.onBlocked} disabled={!n.enabled} onChange={(v) => set({ onBlocked: v })} />
           <ToggleRow id="notif-done" label="Agent finishes a task" checked={n.onDone} disabled={!n.enabled} onChange={(v) => set({ onDone: v })} />
           <ToggleRow id="notif-exited" label="Agent exits" checked={n.onExited} disabled={!n.enabled} onChange={(v) => set({ onExited: v })} />
         </fieldset>

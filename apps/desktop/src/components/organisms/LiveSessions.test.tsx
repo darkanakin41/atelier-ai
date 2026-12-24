@@ -37,6 +37,7 @@ function rowNames(): string[] {
   return screen
     .getAllByRole("row")
     .slice(1)
+    .filter((row) => row.querySelector("code") === null)
     .map((row) => row.getAttribute("aria-label")?.split(",")[0] ?? row.textContent ?? "");
 }
 
@@ -62,13 +63,35 @@ describe("LiveSessions", () => {
     const props = setup();
     const row = rowFor("fix-updater");
     expect(within(row).getByText("Allow Bash", { exact: false })).toBeInTheDocument();
-    expect(within(row).getByText("pnpm check:rust")).toBeInTheDocument();
     expect(within(row).getByText("waiting 4m 12s")).toBeInTheDocument();
     expect(within(row).queryByRole("button", { name: /Kill/ })).not.toBeInTheDocument();
 
     await user.click(within(row).getByRole("button", { name: "Answer fix-updater" }));
     expect(props.onAnswer).toHaveBeenCalledWith(expect.objectContaining({ key: "fix-updater" }));
     expect(props.onOpenSession).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["wide", false],
+    ["compact", true],
+  ])("gives a blocked command its own full-width row in the %s table, line breaks kept", (_, compact) => {
+    const command = `for h in a b; do\n  ssh $h '${"x".repeat(4000)}'\ndone`;
+    setup({
+      compact,
+      sessions: [
+        makeLiveSession({
+          key: "s1",
+          sessionName: "deploy",
+          status: "blocked",
+          attention: { id: "p", complete: true, tool: "Bash", command, options: [], summary: "s", capturedAt: 0 },
+        }),
+      ],
+    });
+    const code = screen.getByText((_text, el) => el?.tagName === "CODE");
+    expect(code.textContent).toBe(command);
+    expect(code).toHaveClass("whitespace-pre-wrap", "break-all", "line-clamp-6");
+    expect(code.closest("tr")).toBe(rowFor("deploy").nextElementSibling);
+    expect(code.closest("td")?.colSpan).toBe(screen.getAllByRole("columnheader").length);
   });
 
   it("shows the turn, agent and account, run time and usage of a working session", () => {

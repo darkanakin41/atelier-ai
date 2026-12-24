@@ -110,7 +110,7 @@ describe("AttentionQueue", () => {
 
     expect(screen.getByRole("heading", { name: "Attention Queue" })).toBeInTheDocument();
     expect(screen.getByText(/1 of 3/)).toBeInTheDocument();
-    expect(screen.getByText("Every session waiting on a human · all machines")).toBeInTheDocument();
+    expect(screen.getByText("Every session that needs you · all machines")).toBeInTheDocument();
     expect(queueRow(/api-server/)).toHaveAttribute("aria-current", "true");
     expect(queueRow(/web-client/)).not.toHaveAttribute("aria-current");
   });
@@ -773,7 +773,7 @@ describe("AttentionQueue", () => {
       />,
     );
 
-    expect(screen.getByText("7 blocked · 2 snoozed · 4 machines")).toBeInTheDocument();
+    expect(screen.getByText("7 need you · 2 snoozed · 4 machines")).toBeInTheDocument();
     expect(screen.getByText("12 approved today")).toBeInTheDocument();
   });
 
@@ -782,7 +782,7 @@ describe("AttentionQueue", () => {
 
     expect(screen.getByText("All clear — nothing needs you.")).toBeInTheDocument();
     expect(screen.getByRole("img", { name: "All clear" })).toBeInTheDocument();
-    expect(screen.getByText("0 blocked · 0 machines")).toBeInTheDocument();
+    expect(screen.getByText("0 need you · 0 machines")).toBeInTheDocument();
   });
 
   it("never claims all clear while a blocked session is snoozed", () => {
@@ -798,7 +798,7 @@ describe("AttentionQueue", () => {
     );
 
     expect(screen.queryByText(/All clear/)).not.toBeInTheDocument();
-    expect(screen.getAllByText("1 blocked · snoozed").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("1 needs you · snoozed").length).toBeGreaterThan(0);
   });
 
   it("lists snoozed sessions in the Later tray with return and duration choices", async () => {

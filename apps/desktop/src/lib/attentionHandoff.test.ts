@@ -48,7 +48,7 @@ describe("buildAttentionHandoffPrompt", () => {
       host: undefined,
       agentLabel: undefined,
       sessionName: "Claude",
-      summary: "Claude needs your input.",
+      summary: "Claude needs you.",
     });
     expect(prompt).toContain("Workspace: scratch · playground");
     expect(prompt).toContain("Session: Claude");

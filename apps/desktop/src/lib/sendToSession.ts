@@ -5,7 +5,7 @@ import { ptyIdFor, type Session } from "@/lib/workspaceTypes";
 import { findSessionByPtyId } from "@/lib/paneTree";
 import { useWorkspaces } from "@/store/workspaces";
 
-const WAITING_FOR_ANSWER = "This agent is waiting for your answer. Answer it, then send again.";
+const WAITING_FOR_ANSWER = "This agent needs you. Answer it, then send again.";
 
 // Types into a session: through its mounted terminal when there is one, else
 // straight to its PTY, so a pane in a background workspace still receives it.

@@ -288,9 +288,6 @@
         transition-duration: 0.01ms !important;
         scroll-behavior: auto !important;
     }
-    /* Stop the pulse without substituting a ring: --pulse-glow is green, and the
-       only call site this rule actually reaches is the amber blocked-count badge
-       (every other one sets an inline boxShadow that wins over it). */
     .pulse-running {
         animation: none !important;
     }

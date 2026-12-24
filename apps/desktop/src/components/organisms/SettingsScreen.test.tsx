@@ -737,9 +737,9 @@ describe("SettingsScreen notifications tab", () => {
     });
   });
 
-  it("clicking Agent is blocked calls update with onBlocked toggled", async () => {
+  it("clicking Agent needs you calls update with onBlocked toggled", async () => {
     const user = await openNotificationsTab();
-    await user.click(screen.getByLabelText("Agent is blocked"));
+    await user.click(screen.getByLabelText("Agent needs you"));
     expect(mockUpdate).toHaveBeenCalledWith({
       notifications: expect.objectContaining({ onBlocked: false }),
     });
@@ -828,7 +828,7 @@ describe("SettingsScreen notifications tab", () => {
       update: mockUpdate,
     } as ReturnType<typeof useSettings>);
     await openNotificationsTab();
-    expect(screen.getByLabelText("Agent is blocked")).toBeDisabled();
+    expect(screen.getByLabelText("Agent needs you")).toBeDisabled();
     expect(screen.getByLabelText("Enable notifications")).not.toBeDisabled();
   });
 

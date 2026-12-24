@@ -23,8 +23,6 @@ type StatusBarProps = {
   changes?: StatusBarChanges;
   onOpenChanges?: () => void;
   cwd?: string;
-  blockedCount?: number;
-  onOpenAttention?: () => void;
   usageWarning?: UsageIndicator;
   onOpenUsage?: () => void;
   // Visually hides the bar (and removes it from the a11y tree) while an
@@ -46,8 +44,6 @@ export function StatusBar({
   changes,
   onOpenChanges,
   cwd,
-  blockedCount = 0,
-  onOpenAttention,
   usageWarning,
   onOpenUsage,
   hidden = false,
@@ -92,16 +88,6 @@ export function StatusBar({
           <span>{changesLabel}</span>
           <span className="text-pulse">{formatAdded(changes!)}</span>
           <span className="text-destructive">−{changes!.removed}</span>
-        </button>
-      )}
-      {blockedCount > 0 && (
-        <button
-          type="button"
-          onClick={onOpenAttention}
-          disabled={!onOpenAttention}
-          className="shrink-0 font-semibold text-signal-amber transition-colors hover:underline focus-ring disabled:hover:no-underline"
-        >
-          {blockedCount} blocked
         </button>
       )}
       {cwd && (

@@ -9,10 +9,9 @@ function renderFor(overrides: Parameters<typeof makeLiveSession>[0]) {
 }
 
 describe("LiveSessionActivity", () => {
-  it("shows the tool, its subject and the wait of a blocked session", () => {
+  it("shows the tool and the wait of a blocked session", () => {
     renderFor({ status: "blocked", attention: { id: "prompt-1", complete: true, tool: "Edit", command: "values.yaml", options: [], summary: "s", capturedAt: 0 }, waitingMs: 38_000 });
     expect(screen.getByText("Allow Edit", { exact: false })).toBeInTheDocument();
-    expect(screen.getByText("values.yaml")).toBeInTheDocument();
     expect(screen.getByText("waiting 38s")).toBeInTheDocument();
   });
 
@@ -22,7 +21,7 @@ describe("LiveSessionActivity", () => {
     expect(screen.queryByText(/waiting/)).not.toBeInTheDocument();
     unmount();
     renderFor({ status: "blocked", attention: undefined, waitingMs: null });
-    expect(screen.getByText("Waiting for your answer")).toBeInTheDocument();
+    expect(screen.getByText("Needs you")).toBeInTheDocument();
   });
 
   it("shows the current turn of a working session, or Working before the first read", () => {

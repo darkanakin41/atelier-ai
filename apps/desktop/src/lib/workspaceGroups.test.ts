@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { groupRollup, groupWorkspaces, projectLabel } from "@/lib/workspaceGroups";
+import { groupWorkspaces, projectLabel } from "@/lib/workspaceGroups";
 import type { Workspace } from "@/store/workspaces";
 import type { Project } from "@/store/projects";
 
@@ -121,11 +121,6 @@ describe("groupWorkspaces", () => {
     );
     expect(groups[0].blockedCount).toBe(2);
     expect(groups[0].workingCount).toBe(1);
-    expect(groupRollup(groups[0])).toBe("2 blocked · 1 running");
-  });
-
-  it("emits an empty rollup for a quiet group", () => {
-    expect(groupRollup({ blockedCount: 0, workingCount: 0 })).toBe("");
   });
 
   it("groups multiple workspaces under the same project together", () => {

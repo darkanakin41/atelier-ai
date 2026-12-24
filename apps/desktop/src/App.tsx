@@ -79,7 +79,7 @@ import { useTrayLifecycle } from "@/lib/useTrayLifecycle";
 import { useTraySync } from "@/lib/useTraySync";
 import { CHANGELOG_ENTRIES } from "@/lib/changelog";
 import { sessionLabel } from "@/lib/sessionLabel";
-import { blockedSessionLabel } from "@/lib/blockedSessionLabel";
+import { NEEDS_YOU, blockedSessionLabel } from "@/lib/blockedSessionLabel";
 import { computeBreadcrumbSegments, isSameMainView, type MainView } from "@/lib/breadcrumbSegments";
 import { SETTINGS_TABS } from "@/lib/settingsTabs";
 import { StatusBar } from "@/components/atoms/StatusBar";
@@ -164,21 +164,17 @@ function App() {
   const currentVersion = CHANGELOG_ENTRIES[0]?.version;
   const hasNewVersion = !!currentVersion && lastSeenVersion !== currentVersion;
 
-  // Routed through the app-level announcer rather than a role="status" span
-  // on the pill itself: that pill only exists in the DOM while
-  // blockedSessionCount > 0, so a live region nested inside it would neither
-  // announce the very first session going blocked (the region enters the DOM
-  // already populated, which most screen readers don't treat as a mutation)
-  // nor the last one clearing (the region — and its "you're all clear" text —
-  // would be removed, not updated).
+  // Only a falling count is spoken here: useNotificationWatcher already names
+  // each agent that starts to need you. Routed through the app-level announcer
+  // because the pill leaves the DOM with the last blocked session.
   const prevBlockedSessionCountRef = useRef(blockedSessionCount);
   useEffect(() => {
-    if (blockedSessionCount !== prevBlockedSessionCountRef.current) {
+    if (blockedSessionCount < prevBlockedSessionCountRef.current) {
       useAnnouncer.getState().announce(
         blockedSessionCount > 0 ? blockedSessionLabel(blockedSessionCount) : "No sessions need you",
       );
-      prevBlockedSessionCountRef.current = blockedSessionCount;
     }
+    prevBlockedSessionCountRef.current = blockedSessionCount;
   }, [blockedSessionCount]);
 
   const activeWorkspace = useActiveWorkspace();
@@ -812,7 +808,7 @@ function App() {
     const label = sessionLabel(activeSession, leaves.indexOf(activeLeaf));
     const statusSuffix =
       activeSession.status === "blocked"
-        ? " [!]"
+        ? ` [${NEEDS_YOU}]`
         : activeSession.status === "exited"
         ? " [exited]"
         : "";
@@ -1063,7 +1059,7 @@ function App() {
                   className={cn(ATTENTION_BUTTON_CLASSES, "shrink-0 rounded-full px-2 py-0.5")}
                 >
                   {blockedPosition
-                    ? `Needs you · ${blockedPosition.index}/${blockedPosition.total}`
+                    ? `${NEEDS_YOU} · ${blockedPosition.index}/${blockedPosition.total}`
                     : blockedSessionLabel(blockedSessionCount)}
                 </button>
               </TooltipTrigger>
@@ -1143,8 +1139,6 @@ function App() {
             setMainView({ kind: "workspace" });
             jumpToSession(workspaceId, sessionId);
           }}
-          blockedSessionCount={blockedSessionCount}
-          onOpenAttentionQueue={openAttentionQueue}
           isWorkspaceView={isWorkspaceView}
           activeProjectId={mainView.kind === "project" ? mainView.projectId : undefined}
         />
@@ -1328,7 +1322,6 @@ function App() {
                         handleDragEnd={handleDragEnd}
                         launchAgentSession={launchAgentSession}
                         handleShortcut={handleShortcut}
-                        onOpenAttentionQueue={openAttentionQueue}
                       />
                     );
                   })}
@@ -1348,8 +1341,6 @@ function App() {
               changes={gitSummary}
               onOpenChanges={activeId ? () => openPanelTab("diff") : undefined}
               cwd={focusedSession?.liveCwd}
-              blockedCount={blockedSessionCount}
-              onOpenAttention={openAttentionQueue}
               usageWarning={usageWarning}
               onOpenUsage={openUsage}
               version={currentVersion}

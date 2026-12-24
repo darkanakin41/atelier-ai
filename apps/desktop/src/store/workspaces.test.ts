@@ -2071,7 +2071,7 @@ describe("tree layout actions", () => {
       { stale: true },
       { tool: "Read" },
       { command: "pwd" },
-      { summary: "Claude needs your input" },
+      { summary: "Claude needs you" },
       { detail: "Would you like to proceed?" },
       { options: ["Yes", "No", "Never"] },
       { options: ["Yes", "Never"] },

@@ -68,7 +68,7 @@ function makeEvent(overrides: Partial<NotificationEvent> = {}): NotificationEven
     type: "blocked",
     workspaceId: "w1",
     paneId: "s1",
-    message: "Needs your input",
+    message: "Needs you",
     timestamp: 1_700_000_000_000,
     read: false,
     ...overrides,
@@ -277,10 +277,10 @@ describe("NotificationCenter", () => {
     expect(row).not.toHaveTextContent("Atelier AI");
   });
 
-  it("announces needs-approval in a polite region even before the panel opens", () => {
+  it("leaves the spoken announcement to the app-level live region", () => {
     mockNotifications.state.events = [makeEvent({ id: "e1", paneId: "s1", type: "blocked", read: false })];
-    render(<NotificationCenter />);
-    expect(screen.getByRole("status")).toHaveTextContent("1 needs approval");
+    const { container } = render(<NotificationCenter />);
+    expect(container.querySelector("[aria-live]")).toBeNull();
   });
 
   it("moves focus to the panel heading when it opens", () => {
@@ -291,11 +291,11 @@ describe("NotificationCenter", () => {
   });
 
   it("strikes through a stale row whose session has left the status that produced it", () => {
-    mockNotifications.state.events = [makeEvent({ id: "e1", type: "stale-marker", message: "Needs your input" })];
+    mockNotifications.state.events = [makeEvent({ id: "e1", type: "stale-marker", message: "Old prompt" })];
     render(<NotificationCenter />);
     openPanel();
 
-    expect(screen.getByText("Needs your input")).toHaveClass("line-through");
+    expect(screen.getByText("Old prompt")).toHaveClass("line-through");
   });
 
   it("filters events by type", () => {

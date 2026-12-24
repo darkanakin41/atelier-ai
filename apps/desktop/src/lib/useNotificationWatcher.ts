@@ -5,7 +5,7 @@ import { useWorkspaces } from "@/store/workspaces";
 import { useSettings } from "@/store/settings";
 import { useNotifications, buildNotificationEvent } from "@/store/notifications";
 import { useAnnouncer } from "@/store/announcer";
-import { diffTransitions, forEachChangedSession, shouldNotify, type Transition } from "./notifications";
+import { diffTransitions, forEachChangedSession, notificationStatusWord, shouldNotify, type Transition } from "./notifications";
 import { collectLeaves } from "@/lib/paneTree";
 import { jumpAndFocusSession } from "@/lib/jumpAndFocusSession";
 import type { Session } from "@/lib/workspaceTypes";
@@ -97,11 +97,6 @@ export function useNotificationWatcher() {
           read: !session?.unread,
         });
 
-        // Ungated by shouldNotify below — the visual toast is suppressed while the
-        // workspace is focused (the sighted user is already looking at it), but a
-        // screen-reader user needs the announcement precisely then too.
-        announcements.push(`${title}: ${body}`);
-
         const decision = shouldNotify(
           t.status,
           t.sessionId,
@@ -110,6 +105,9 @@ export function useNotificationWatcher() {
           focused,
           notifications,
         );
+        // Toasts have their own live region. Without one, a screen-reader user
+        // still needs to hear it, also when shouldNotify silences everything.
+        if (!decision.toast) announcements.push(`${title}: ${body}`);
         if (!decision.toast && !decision.system && !decision.sound) continue;
         if (decision.toast) {
           const { workspaceId, sessionId } = t;
@@ -141,8 +139,7 @@ function buildMessage(
   const session = sessions[idx];
   const label = session?.name ?? (sessions.length > 1 ? `#${String(idx + 1).padStart(2, "0")}` : "");
   const workspaceName = ws?.name ?? "Workspace";
-  const status =
-    t.status === "blocked" ? "Needs you" : t.status === "done" ? "Finished" : "Exited";
+  const status = notificationStatusWord(t.status);
   const title = workspaceName;
   const body = label ? `${label} — ${status}` : status;
   return { title, body, workspaceName, label, status };

@@ -87,11 +87,3 @@ export function groupWorkspaces(
 
   return { pinned, groups };
 }
-
-// "2 blocked · 1 running" for a group header; empty when the project is quiet.
-export function groupRollup(group: Pick<WorkspaceGroup, "blockedCount" | "workingCount">): string {
-  const parts: string[] = [];
-  if (group.blockedCount > 0) parts.push(`${group.blockedCount} blocked`);
-  if (group.workingCount > 0) parts.push(`${group.workingCount} running`);
-  return parts.join(" · ");
-}

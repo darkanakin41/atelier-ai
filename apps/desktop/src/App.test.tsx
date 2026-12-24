@@ -815,18 +815,22 @@ describe("header — needs-you chip", () => {
     expect(screen.getAllByText("2 need you").length).toBeGreaterThan(0);
   });
 
-  it("announces a change in blockedSessionCount via the app-level live region", () => {
+  it.each([
+    [2, 1, "1 needs you"],
+    [0, 1, ""],
+  ])("announces a count going from %i to %i as %j, since the watcher names a new blocked agent", (from, to, spoken) => {
+    act(() => useAnnouncer.setState({ message: "" }));
     mockStore.workspaces = [WORKBENCH];
     mockStore.activeId = WORKBENCH.id;
     mockStore.layouts = { [WORKBENCH.id]: LAYOUT };
-    mockStore.blockedSessionCount = 0;
+    mockStore.blockedSessionCount = from;
     const { rerender } = renderApp();
 
-    mockStore.blockedSessionCount = 1;
+    mockStore.blockedSessionCount = to;
     act(() => { rerender(<App />); });
 
     const region = document.querySelector('[aria-live="polite"][aria-atomic="true"]');
-    expect(region).toHaveTextContent("1 needs you");
+    expect(region?.textContent).toBe(spoken);
   });
 
   it("announces the all-clear when blockedSessionCount drops back to 0", () => {
@@ -911,7 +915,7 @@ describe("header — needs-you chip", () => {
     const queue = screen.getByTestId("attention-queue");
     fireEvent.click(within(queue).getByRole("button", { name: /^Snooze/ }));
     expect(useAttentionSnooze.getState().snoozedCount()).toBe(1);
-    expect(screen.getAllByText(/1 blocked · snoozed/).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/1 needs you · snoozed/).length).toBeGreaterThan(0);
   });
 
   it("hands a blocked session off to a new pane with a brief", () => {
@@ -996,7 +1000,7 @@ describe("header — needs-you chip", () => {
       expect(answer).toHaveBeenCalledExactlyOnceWith("prompt-1", "2\r");
       expect(toastApi.toast[level]).toHaveBeenCalledOnce();
       expect(toastApi.toast).not.toHaveBeenCalled();
-      expect(within(queue).getByRole("button", { name: /Blocked.*Claude/ })).toBeInTheDocument();
+      expect(within(queue).getByRole("button", { name: /Needs you.*Claude/ })).toBeInTheDocument();
       expect(within(queue).getByText("1 of 1")).toBeInTheDocument();
     } finally {
       unregister();

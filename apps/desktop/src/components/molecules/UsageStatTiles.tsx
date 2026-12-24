@@ -1,5 +1,6 @@
 import { StatCard } from "@/components/molecules/StatCard";
 import { QuotaMeter } from "@/components/atoms/QuotaMeter";
+import { blockedSessionLabel } from "@/lib/blockedSessionLabel";
 import { fmtCost, fmtTokens, type PeriodDelta } from "@/lib/usage";
 import type { BillingPlan } from "@/store/settings";
 
@@ -114,7 +115,7 @@ export function UsageStatTiles({
       footer={
         <div className="flex flex-col gap-1">
           <span className="font-mono text-xs text-subtle-foreground">
-            {workingSessions} working · {blockedSessions} blocked
+            {workingSessions} working · {blockedSessionLabel(blockedSessions)}
           </span>
           {partialNote(partialLabels)}
         </div>

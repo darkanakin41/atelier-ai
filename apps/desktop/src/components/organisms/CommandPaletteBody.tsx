@@ -42,6 +42,7 @@ import { useSessionMru } from "@/store/sessionMru";
 import { useProjects } from "@/store/projects";
 import { useRecentFiles, type RecentFile } from "@/store/recentFiles";
 import { useWorkspaceFileIndex } from "@/store/workspaceFileIndex";
+import { NEEDS_YOU } from "@/lib/blockedSessionLabel";
 import { fuzzyMatch } from "@/lib/fuzzyMatch";
 import { matchesShortcut, shortcutHint } from "@/lib/shortcuts";
 import { revealWorkspacePanelTab } from "@/lib/workspacePanelTab";
@@ -129,7 +130,7 @@ const STATUS_MATCH_SCORE = 1;
 // "de") would false-positive against nearly every status.
 function statusPrefixMatch(status: SessionStatus, query: string): boolean {
   const q = query.trim().toLowerCase();
-  return q.length > 0 && status.startsWith(q);
+  return q.length > 0 && (status.startsWith(q) || (status === "blocked" && NEEDS_YOU.toLowerCase().startsWith(q)));
 }
 
 // Cumulative start index of each group within the flat keyboard-nav space,
@@ -352,7 +353,7 @@ export function CommandPaletteBody({
   // An empty query shows the recently focused sessions only. A query searches
   // every session — fuzzy-matched against the session name and workspace name,
   // and status-prefix-matched against the live session status (so typing
-  // "blocked" finds whatever needs you).
+  // "needs you" or "blocked" finds whatever needs you).
   // Gated on `showDefault` like every other mixed-view section — a "/"/"!"/etc.
   // prefix mode isolates its own category and hides sessions entirely.
   const searching = effectiveQuery.trim() !== "";
@@ -721,7 +722,7 @@ export function CommandPaletteBody({
   const mruSection: Section = { key: "mru", header: searching ? "Sessions" : "Recent sessions", items: mruItems, renderItem: renderMru };
   const wsSection: Section = { key: "workspaces", header: "Workspaces", items: wsItems, renderItem: renderWs };
   const sections: Section[] = [
-    { key: "needs-you", header: "Needs you", items: needsYouItems, renderItem: renderAction },
+    { key: "needs-you", header: NEEDS_YOU, items: needsYouItems, renderItem: renderAction },
     ...(mruFirst ? [mruSection, wsSection] : [wsSection, mruSection]),
     { key: "projects", header: "Projects", items: projectItems, renderItem: renderAction },
     { key: "ghost", header: "Recent", items: ghostItems, renderItem: renderGhost },

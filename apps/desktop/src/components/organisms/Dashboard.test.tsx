@@ -81,15 +81,6 @@ function sessionLeaf(session: MockSession): MockLeaf {
   return { id: session.sessionId, type: "leaf", session };
 }
 
-function metricFor(label: string): HTMLElement {
-  const metric = screen
-    .getAllByTestId("dashboard-metric")
-    .find((el) => el.textContent?.startsWith(label));
-  if (!metric) throw new Error(`No dashboard metric for "${label}"`);
-  return metric;
-}
-
-
 import { Dashboard } from "./Dashboard";
 import { useSshHosts } from "@/store/sshHosts";
 import { useSettings } from "@/store/settings";
@@ -168,7 +159,7 @@ describe("Dashboard with existing projects", () => {
 
   it("renders an h1 heading", () => {
     render(<Dashboard {...DEFAULT_PROPS} />);
-    expect(screen.getByRole("heading", { level: 1, name: "Home" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 1, name: "Nothing running" })).toBeInTheDocument();
   });
 
   it("calls onNewWorkspace when the New workspace button is clicked", async () => {
@@ -461,9 +452,10 @@ describe("Dashboard Live", () => {
     const rows = screen.getAllByRole("row").slice(1);
     expect(rows.map((r) => r.getAttribute("aria-label"))).toEqual([
       "Fix bug, Needs you, Alpha on This machine",
+      null,
       "Busy, Working, Alpha on This machine",
     ]);
-    expect(within(rows[0]).getByText("pnpm test")).toBeInTheDocument();
+    expect(within(rows[1]).getByText("pnpm test")).toBeInTheDocument();
 
     await user.click(within(rows[0]).getByRole("button", { name: "Answer Fix bug" }));
     expect(onAnswerSession).toHaveBeenCalledWith("w1", "s1");
@@ -579,7 +571,7 @@ describe("Dashboard Live", () => {
     expect(onOpenMachines).toHaveBeenCalledTimes(1);
   });
 
-  it("renders the status cards with running, needs-you, project and workspace counts", () => {
+  it("puts the session counts in its title and links to the projects and the sidebar below it", async () => {
     mockProjectsState.projects = [
       { id: "p1", name: "Atelier" },
       { id: "p2", name: "Other" },
@@ -593,27 +585,13 @@ describe("Dashboard Live", () => {
       w1: { root: sessionLeaf({ sessionId: "s1", kind: "agent", status: "working" }), activeSessionId: "s1" },
       w2: { root: sessionLeaf({ sessionId: "s2", kind: "agent", status: "blocked", name: "Fix bug" }), activeSessionId: "s2" },
     };
-
-    render(<Dashboard {...DEFAULT_PROPS} />);
-
-    expect(within(metricFor("Running")).getByText("1")).toBeInTheDocument();
-    expect(within(metricFor("Needs you")).getByText("1")).toBeInTheDocument();
-    expect(within(metricFor("Projects")).getByText("2")).toBeInTheDocument();
-    expect(within(metricFor("Workspaces")).getByText("3")).toBeInTheDocument();
-  });
-
-  it("makes the Needs you and Workspaces cards actionable", async () => {
-    const user = userEvent.setup();
-    const onOpenAttentionQueue = vi.fn();
     const onFocusSidebar = vi.fn();
-    render(
-      <Dashboard {...DEFAULT_PROPS} onOpenAttentionQueue={onOpenAttentionQueue} onFocusSidebar={onFocusSidebar} />,
-    );
+    const user = userEvent.setup();
+    render(<Dashboard {...DEFAULT_PROPS} onFocusSidebar={onFocusSidebar} />);
 
-    await user.click(metricFor("Needs you").closest("button")!);
-    expect(onOpenAttentionQueue).toHaveBeenCalledTimes(1);
-
-    await user.click(metricFor("Workspaces").closest("button")!);
+    expect(screen.getByRole("heading", { level: 1, name: "1 needs you, 1 working" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "2 projects" })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "3 workspaces" }));
     expect(onFocusSidebar).toHaveBeenCalledTimes(1);
   });
 
@@ -648,11 +626,11 @@ describe("Dashboard Resume", () => {
     expect(mockWorkspacesState.open).toHaveBeenCalledWith("w1");
   });
 
-  it("turns on the Projects filter from the Projects card", async () => {
+  it("turns on the Projects filter from the project count", async () => {
     mockWorkspacesState.workspaces = [{ id: "w1", name: "Idle one", projectId: "p1", agentId: "claude" }];
     const user = userEvent.setup();
     render(<Dashboard {...DEFAULT_PROPS} />);
-    await user.click(metricFor("Projects").closest("button")!);
+    await user.click(screen.getByRole("button", { name: "1 project" }));
     expect(within(screen.getByRole("group", { name: "Show" })).getByRole("button", { name: "Projects" })).toHaveAttribute("aria-pressed", "true");
     expect(screen.queryByRole("button", { name: /^Open Idle one/ })).not.toBeInTheDocument();
   });

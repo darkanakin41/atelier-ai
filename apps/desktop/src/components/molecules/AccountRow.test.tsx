@@ -58,4 +58,9 @@ describe("AccountRow", () => {
     expect(screen.getByRole("button", { name: "Delete" })).toBeInTheDocument();
     expect(screen.getByText("Last used 2d ago")).toBeInTheDocument();
   });
+
+  it("names the dot after the account's own state, not a session's", () => {
+    render(<AccountRow label="work" dot={{ status: "blocked" }} placeholder="Not logged in" />);
+    expect(screen.getByRole("img", { name: "Not logged in" })).toBeInTheDocument();
+  });
 });

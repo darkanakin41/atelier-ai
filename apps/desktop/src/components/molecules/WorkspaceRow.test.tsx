@@ -163,12 +163,12 @@ describe("WorkspaceRow", () => {
   it("shows the pluralized blocked-count sentence as tooltip content on hover", async () => {
     render(<WorkspaceRow {...DEFAULT_PROPS} status="blocked" blockedCount={2} />);
     await userEvent.hover(screen.getByText("2"));
-    expect(await screen.findByRole("tooltip")).toHaveTextContent("2 sessions need you");
+    expect(await screen.findByRole("tooltip")).toHaveTextContent("2 need you");
   });
 
   it("singularizes the blocked-count sentence when blockedCount is 1", () => {
     render(<WorkspaceRow {...DEFAULT_PROPS} status="blocked" blockedCount={1} />);
-    expect(screen.getByRole("img", { name: "1 session need you" })).toBeInTheDocument();
+    expect(screen.getByRole("img", { name: "1 needs you" })).toBeInTheDocument();
   });
 
   it("names the row's indicators inside the button instead of making them separate tab stops", () => {
@@ -184,7 +184,7 @@ describe("WorkspaceRow", () => {
     const button = screen.getByRole("button");
     expect(button.querySelector("[tabindex]")).toBeNull();
     expect(container.querySelectorAll("button")).toHaveLength(1);
-    expect(screen.getByRole("img", { name: "2 sessions need you" })).toBeInTheDocument();
+    expect(screen.getByRole("img", { name: "2 need you" })).toBeInTheDocument();
     expect(screen.getByRole("img", { name: "Notifications muted" })).toBeInTheDocument();
     expect(screen.getByRole("img", { name: "Flagged for follow-up" })).toBeInTheDocument();
     expect(screen.getByRole("img", { name: "myserver" })).toBeInTheDocument();

@@ -27,7 +27,8 @@ export function WorkspaceAvatar({ name, status = "idle", size = "sm" }: Props) {
       >
         {initial}
       </div>
-      {(status === "blocked" || status === "done" || status === "working") && (
+      {/* No dot for blocked: the count badge beside the avatar is that signal. */}
+      {(status === "done" || status === "working") && (
         <StatusDot
           status={status}
           className="absolute -bottom-0.5 -right-0.5 outline outline-1 -outline-offset-1 outline-[var(--card)]"

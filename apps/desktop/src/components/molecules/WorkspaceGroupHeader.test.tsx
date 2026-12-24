@@ -22,6 +22,18 @@ describe("WorkspaceGroupHeader", () => {
     expect(container.querySelector(".lucide-chevron-down")).not.toBeInTheDocument();
   });
 
+  it("says a project needs you only while collapsed, and never shows running in amber", () => {
+    const props = { label: "Work", count: 2, onToggle: vi.fn(), blockedCount: 2, workingCount: 1 };
+    const { rerender } = render(<WorkspaceGroupHeader {...props} collapsed />);
+    expect(screen.getByText("2 need you")).toHaveClass("text-signal-amber");
+    expect(screen.getByText("1 running")).toHaveClass("text-pulse");
+    expect(screen.getByText("1 running").closest('[class*="signal-amber"]')).toBeNull();
+
+    rerender(<WorkspaceGroupHeader {...props} collapsed={false} />);
+    expect(screen.queryByText("2 need you")).not.toBeInTheDocument();
+    expect(screen.getByText("1 running")).toBeInTheDocument();
+  });
+
   it("marks the open-project button aria-current only when current", () => {
     const { rerender } = render(
       <WorkspaceGroupHeader label="Work Laptop" count={1} collapsed={false} onToggle={vi.fn()} onOpen={vi.fn()} current />,

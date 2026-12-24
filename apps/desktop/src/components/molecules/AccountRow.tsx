@@ -35,7 +35,7 @@ export function AccountRow({ label, dot, caption, lines, placeholder, errorToolt
   return (
     <div className="flex items-start gap-2 rounded px-2 py-1.5">
       <span className="mt-1">
-        {"tone" in dot ? <StatusDot tone={dot.tone} /> : <StatusDot status={dot.status} />}
+        {"tone" in dot ? <StatusDot tone={dot.tone} /> : <StatusDot status={dot.status} label={placeholder} />}
       </span>
       <div className="flex min-w-0 flex-1 flex-col gap-0.5 leading-tight">
         <div className="flex items-center gap-1.5">

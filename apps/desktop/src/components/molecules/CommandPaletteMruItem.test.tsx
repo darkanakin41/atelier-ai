@@ -76,7 +76,7 @@ describe("CommandPaletteMruItem", () => {
 
   it("shows a status dot reflecting the session's live status", () => {
     render(<CommandPaletteMruItem {...DEFAULT_PROPS} item={makeItem({ status: "blocked" })} />);
-    expect(screen.getByRole("img", { name: "blocked" })).toBeInTheDocument();
+    expect(screen.getByRole("img", { name: "Needs you" })).toBeInTheDocument();
   });
 
   it("sets the full session name (or kind fallback) and workspace name as title attributes", () => {

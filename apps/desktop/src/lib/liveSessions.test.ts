@@ -12,6 +12,7 @@ import {
   hasLiveAgentSession,
   liveSessionSignatures,
   liveSessionsHeadline,
+  liveStatusLine,
   machineLabel,
   sortLiveSessions,
   statsTargetsOf,
@@ -362,5 +363,20 @@ describe("liveSessionsHeadline", () => {
     expect(liveSessionsHeadline([makeLiveSession({ status: "idle" }), makeLiveSession({ status: "idle" })])).toBe(
       "2 sessions · all idle",
     );
+  });
+});
+
+describe("liveStatusLine", () => {
+  it("counts each status present, the ones that need you first", () => {
+    expect(liveStatusLine([])).toBe("Nothing running");
+    expect(
+      liveStatusLine([
+        makeLiveSession({ status: "idle" }),
+        makeLiveSession({ status: "working" }),
+        makeLiveSession({ status: "blocked" }),
+        makeLiveSession({ status: "working" }),
+        makeLiveSession({ status: "blocked" }),
+      ]),
+    ).toBe("2 need you, 2 working, 1 idle");
   });
 });
