@@ -28,6 +28,7 @@ vi.mock("@/store/claudeAccounts", () => ({
 }));
 
 import { useUsageWarning, quotaIndicator } from "./useUsageWarning";
+import { isoDate } from "./usage";
 import type { RateLimitStatus } from "./rateLimits";
 
 const day = (date: string, input: number) => ({
@@ -47,8 +48,8 @@ function mockInvoke(overrides: { localUsage?: unknown; rateLimits?: RateLimitSta
   });
 }
 
-const TODAY = new Date().toISOString().slice(0, 10);
-const RECENTLY = new Date(Date.now() - 5 * 86_400_000).toISOString().slice(0, 10);
+const TODAY = isoDate(Date.now());
+const RECENTLY = isoDate(Date.now() - 5 * 86_400_000);
 
 beforeEach(() => {
   invoke.mockReset();
