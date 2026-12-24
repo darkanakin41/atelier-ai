@@ -406,7 +406,7 @@ describe("WorkspacePanel send review notes", () => {
     mockReadGitDiff.mockResolvedValue([{ path: "src/a.rs", status: "M", hunks: [] }]);
     renderPanel();
     fireEvent.click(screen.getByRole("tab", { name: /^diff$/i }));
-    await screen.findByText("src/a.rs");
+    await screen.findAllByTitle("src/a.rs");
   }
 
   it("writes to the agent session, not the shell that was focused last", async () => {
@@ -466,7 +466,7 @@ describe("WorkspacePanel diff <-> file jump (issue 280)", () => {
       await Promise.resolve();
     });
 
-    fireEvent.click(screen.getByText("src/a.rs"), { ctrlKey: true });
+    fireEvent.click(screen.getAllByTitle("src/a.rs")[0], { ctrlKey: true });
 
     const file = { name: "a.rs", path: "/home/user/project/src/a.rs" };
     await waitFor(() => expect(mockOpenFile).toHaveBeenCalledWith("ws-1", file));
@@ -482,7 +482,7 @@ describe("WorkspacePanel diff <-> file jump (issue 280)", () => {
       await Promise.resolve();
     });
 
-    fireEvent.click(screen.getByText("README.md"), { ctrlKey: true });
+    fireEvent.click(screen.getAllByTitle("README.md")[0], { ctrlKey: true });
 
     const file = { name: "README.md", path: "/home/user/project/README.md" };
     await waitFor(() => expect(mockOpenFile).toHaveBeenCalledWith("ws-1", file));
@@ -507,7 +507,7 @@ describe("WorkspacePanel diff <-> file jump (issue 280)", () => {
       await act(async () => {
         await Promise.resolve();
       });
-      fireEvent.click(screen.getByText(label), { ctrlKey: true });
+      fireEvent.click(screen.getAllByTitle(label)[0], { ctrlKey: true });
     }
 
     it("ctrl-clicking a repo-root-relative diff row opens the file under the workspace folder", async () => {
@@ -1340,7 +1340,7 @@ describe("WorkspacePanel diff tab", () => {
     });
 
     expect(mockReadGitDiff).toHaveBeenCalledWith("/home/user/project", "all");
-    expect(screen.getByText("a.txt")).toBeInTheDocument();
+    expect(screen.getAllByTitle("a.txt")[0]).toBeInTheDocument();
   });
 
   it("fetches via the remote diff reader for a remote workspace", async () => {
@@ -1355,7 +1355,7 @@ describe("WorkspacePanel diff tab", () => {
     });
 
     expect(mockReadRemoteGitDiff).toHaveBeenCalledWith("myserver", "/home/user/project", "all");
-    expect(screen.getByText("b.txt")).toBeInTheDocument();
+    expect(screen.getAllByTitle("b.txt")[0]).toBeInTheDocument();
   });
 
   it("does not fetch the diff before the diff tab is selected", () => {
@@ -1535,7 +1535,7 @@ describe("WorkspacePanel diff tab", () => {
     await act(async () => {
       await Promise.resolve();
     });
-    expect(screen.getByText("new.txt")).toBeInTheDocument();
+    expect(screen.getAllByTitle("new.txt")[0]).toBeInTheDocument();
     expect(screen.queryByText("stale.txt")).not.toBeInTheDocument();
   });
 
@@ -1567,7 +1567,7 @@ describe("WorkspacePanel diff tab", () => {
     await act(async () => {
       await Promise.resolve();
     });
-    expect(screen.getByText("staged.txt")).toBeInTheDocument();
+    expect(screen.getAllByTitle("staged.txt")[0]).toBeInTheDocument();
 
     // The stale "all" request finally resolves — it must not clobber the
     // "staged" result already on screen.
@@ -1577,7 +1577,7 @@ describe("WorkspacePanel diff tab", () => {
       await Promise.resolve();
     });
 
-    expect(screen.getByText("staged.txt")).toBeInTheDocument();
+    expect(screen.getAllByTitle("staged.txt")[0]).toBeInTheDocument();
     expect(screen.queryByText("unstaged.txt")).not.toBeInTheDocument();
   });
 });

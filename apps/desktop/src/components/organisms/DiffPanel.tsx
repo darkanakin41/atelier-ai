@@ -13,6 +13,7 @@ import {
   type ReviewComment,
 } from "@/lib/diffReview";
 import { useDiffReviews } from "@/store/diffReviews";
+import { splitPath } from "@/lib/basename";
 import { copyText } from "@/lib/terminalClipboard";
 import type { SectionState } from "@/components/WorkspacePanel";
 import { CommitBox } from "@/components/molecules/CommitBox";
@@ -42,8 +43,10 @@ const SPLIT_MIN_WIDTH = 700;
 // select and give the diff the full panel width.
 const NARROW_DIFF_WIDTH = 520;
 const FILE_LIST_MIN_WIDTH = 180;
-const FILE_LIST_MAX_WIDTH = 240;
-const FILE_LIST_DEFAULT_WIDTH = 210;
+const FILE_LIST_MAX_WIDTH = 480;
+// Until it is resized, the list grows with the panel, so that file names stay readable.
+const FILE_LIST_DEFAULT_WIDTH = 420;
+const FILE_LIST_DEFAULT_SHARE = 0.45;
 
 type Props = {
   workspaceId: string;
@@ -105,6 +108,12 @@ function buildSelectedHunksPatch(files: FileDiff[], selected: Set<string>): stri
   return blocks.join("\n");
 }
 
+// An option cannot style its text, and a narrow select cuts the end of it.
+function nameThenDirectory(path: string): string {
+  const { name, directory } = splitPath(path);
+  return directory ? `${name} · ${directory}` : name;
+}
+
 function reviewedLabel(rows: ReviewRow[], reviewed: Set<string>): string {
   const reviewable = rows.filter((row) => row.reviewable);
   return `${reviewable.filter((row) => reviewed.has(row.path)).length} of ${reviewable.length} reviewed`;
@@ -152,13 +161,17 @@ export function DiffPanel({ workspaceId, rootKey, files, status, error, scope, o
   const [commentTarget, setCommentTarget] = useState<(CodeAnchor & { path: string; line: number }) | null>(null);
   const [commentDraft, setCommentDraft] = useState("");
   const [layout, setLayout] = useState<"unified" | "split">("unified");
-  const [fileListWidth, setFileListWidth] = useState(FILE_LIST_DEFAULT_WIDTH);
+  const [resizedFileListWidth, setResizedFileListWidth] = useState<number | null>(null);
   const [contentRef, contentWidth] = useElementWidth<HTMLDivElement>();
   // A width of exactly 0 means the content area is hidden (e.g. a background
   // tab) rather than genuinely too narrow — treat it like "unmeasured" so
   // switching tabs doesn't flash split into disabled for a frame.
   const isTooNarrowForSplit = contentWidth !== null && contentWidth > 0 && contentWidth < SPLIT_MIN_WIDTH;
   const isNarrowDiff = contentWidth !== null && contentWidth > 0 && contentWidth < NARROW_DIFF_WIDTH;
+  const fileListMaxWidth = Math.max(FILE_LIST_MIN_WIDTH, Math.min(FILE_LIST_MAX_WIDTH, (contentWidth || Infinity) / 2));
+  const fileListWidth = Math.round(
+    Math.min(fileListMaxWidth, resizedFileListWidth ?? Math.min(FILE_LIST_DEFAULT_WIDTH, (contentWidth || Infinity) * FILE_LIST_DEFAULT_SHARE)),
+  );
   const effectiveLayout = isTooNarrowForSplit ? "unified" : layout;
 
   useEffect(() => {
@@ -598,7 +611,7 @@ export function DiffPanel({ workspaceId, rootKey, files, status, error, scope, o
               >
                 {stats.map(({ file, stat }) => (
                   <option key={file.path} value={file.path}>
-                    {file.path} ({formatAdded(stat)} −{stat.removed})
+                    {nameThenDirectory(file.path)} ({formatAdded(stat)} −{stat.removed})
                   </option>
                 ))}
               </select>
@@ -659,11 +672,13 @@ export function DiffPanel({ workspaceId, rootKey, files, status, error, scope, o
                 <ResizeHandle
                   label="Resize file list"
                   onResize={(delta) =>
-                    setFileListWidth((w) => Math.max(FILE_LIST_MIN_WIDTH, Math.min(FILE_LIST_MAX_WIDTH, w + delta)))
+                    setResizedFileListWidth((w) =>
+                      Math.max(FILE_LIST_MIN_WIDTH, Math.min(fileListMaxWidth, Math.min(w ?? fileListWidth, fileListMaxWidth) + delta)),
+                    )
                   }
                   value={fileListWidth}
                   min={FILE_LIST_MIN_WIDTH}
-                  max={FILE_LIST_MAX_WIDTH}
+                  max={fileListMaxWidth}
                 />
               </>
             )}

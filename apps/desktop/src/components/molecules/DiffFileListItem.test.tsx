@@ -5,7 +5,7 @@ import { DiffFileListItem } from "./DiffFileListItem";
 describe("DiffFileListItem", () => {
   it("renders the path and status badge", () => {
     render(<DiffFileListItem path="src/a.rs" status="M" selected={false} onSelect={() => {}} />);
-    expect(screen.getByText("src/a.rs")).toBeInTheDocument();
+    expect(screen.getByTitle("src/a.rs")).toBeInTheDocument();
     expect(screen.getByText("M")).toBeInTheDocument();
   });
 
@@ -181,7 +181,7 @@ describe("DiffFileListItem", () => {
     );
     const toggle = screen.getByRole("button", { name: "Mark src/a.rs unreviewed" });
     expect(toggle.querySelector("svg")).toHaveClass("lucide-check");
-    const rowButton = screen.getByText("src/a.rs").closest("button")!;
+    const rowButton = screen.getAllByTitle("src/a.rs")[0].closest("button")!;
     expect(rowButton.className.split(" ")).toContain("opacity-60");
   });
 
@@ -189,7 +189,7 @@ describe("DiffFileListItem", () => {
     render(
       <DiffFileListItem path="src/a.rs" status="M" selected={false} onSelect={() => {}} onToggleReviewed={() => {}} reviewed={false} />,
     );
-    const rowButton = screen.getByText("src/a.rs").closest("button")!;
+    const rowButton = screen.getAllByTitle("src/a.rs")[0].closest("button")!;
     expect(rowButton.className.split(" ")).not.toContain("opacity-60");
   });
 

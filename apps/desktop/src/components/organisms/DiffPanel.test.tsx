@@ -127,21 +127,21 @@ describe("DiffPanel", () => {
 
   it("renders the file list and auto-selects the first file's hunks", () => {
     renderWithTooltip(<DiffPanel workspaceId="ws-1" rootKey="root-a" files={files} status="done" error={null} scope="all" onScopeChange={vi.fn()} updatedAt={null} onRefresh={vi.fn()} />);
-    expect(screen.getByText("src/a.rs")).toBeInTheDocument();
-    expect(screen.getByText("src/b.rs")).toBeInTheDocument();
+    expect(screen.getAllByTitle("src/a.rs")[0]).toBeInTheDocument();
+    expect(screen.getAllByTitle("src/b.rs")[0]).toBeInTheDocument();
     expect(screen.getByText("old")).toBeInTheDocument();
     expect(screen.getByText("new")).toBeInTheDocument();
   });
 
   it("keeps showing the existing file list while a background refetch (e.g. scope toggle) is loading", () => {
     renderWithTooltip(<DiffPanel workspaceId="ws-1" rootKey="root-a" files={files} status="loading" error={null} scope="all" onScopeChange={vi.fn()} updatedAt={null} onRefresh={vi.fn()} />);
-    expect(screen.getByText("src/a.rs")).toBeInTheDocument();
+    expect(screen.getAllByTitle("src/a.rs")[0]).toBeInTheDocument();
     expect(screen.queryByText(/loading diff/i)).not.toBeInTheDocument();
   });
 
   it("selecting a different file shows its hunks", () => {
     renderWithTooltip(<DiffPanel workspaceId="ws-1" rootKey="root-a" files={files} status="done" error={null} scope="all" onScopeChange={vi.fn()} updatedAt={null} onRefresh={vi.fn()} />);
-    fireEvent.click(screen.getByText("src/b.rs"));
+    fireEvent.click(screen.getAllByTitle("src/b.rs")[0]);
     expect(screen.getByText("hi")).toBeInTheDocument();
     expect(screen.queryByText("old")).not.toBeInTheDocument();
   });
@@ -190,8 +190,8 @@ describe("DiffPanel", () => {
     expect(total).toHaveTextContent("-1");
 
     // Each row must show its own file's counts, not the aggregate total.
-    const rowA = screen.getByText("src/a.rs").closest("button")!;
-    const rowB = screen.getByText("src/b.rs").closest("button")!;
+    const rowA = screen.getAllByTitle("src/a.rs")[0].closest("button")!;
+    const rowB = screen.getAllByTitle("src/b.rs")[0].closest("button")!;
     expect(rowA).toHaveTextContent("+1");
     expect(rowA).toHaveTextContent("-1");
     expect(rowB).toHaveTextContent("+1");
@@ -252,7 +252,7 @@ describe("DiffPanel", () => {
   it("ctrl-clicking a file row calls onOpenFile with that file's path instead of selecting it", () => {
     const onOpenFile = vi.fn();
     renderWithTooltip(<DiffPanel workspaceId="ws-1" rootKey="root-a" files={files} status="done" error={null} scope="all" onScopeChange={vi.fn()} updatedAt={null} onRefresh={vi.fn()} onOpenFile={onOpenFile} />);
-    fireEvent.click(screen.getByText("src/b.rs"), { ctrlKey: true });
+    fireEvent.click(screen.getAllByTitle("src/b.rs")[0], { ctrlKey: true });
     expect(onOpenFile).toHaveBeenCalledWith("src/b.rs");
     expect(screen.queryByText("hi")).not.toBeInTheDocument();
   });
@@ -260,16 +260,16 @@ describe("DiffPanel", () => {
   it("shows an 'Open file' context-menu item on a row that calls onOpenFile with that file's path", async () => {
     const onOpenFile = vi.fn();
     renderWithTooltip(<DiffPanel workspaceId="ws-1" rootKey="root-a" files={files} status="done" error={null} scope="all" onScopeChange={vi.fn()} updatedAt={null} onRefresh={vi.fn()} onOpenFile={onOpenFile} />);
-    fireEvent.contextMenu(screen.getByText("src/b.rs"));
+    fireEvent.contextMenu(screen.getAllByTitle("src/b.rs")[0]);
     fireEvent.click(await screen.findByText("Open file"));
     expect(onOpenFile).toHaveBeenCalledWith("src/b.rs");
   });
 
   it("does not offer a context menu or ctrl-click open when onOpenFile is not provided", () => {
     renderWithTooltip(<DiffPanel workspaceId="ws-1" rootKey="root-a" files={files} status="done" error={null} scope="all" onScopeChange={vi.fn()} updatedAt={null} onRefresh={vi.fn()} />);
-    fireEvent.contextMenu(screen.getByText("src/b.rs"));
+    fireEvent.contextMenu(screen.getAllByTitle("src/b.rs")[0]);
     expect(screen.queryByText("Open file")).not.toBeInTheDocument();
-    fireEvent.click(screen.getByText("src/b.rs"), { ctrlKey: true });
+    fireEvent.click(screen.getAllByTitle("src/b.rs")[0], { ctrlKey: true });
     expect(screen.getByText("hi")).toBeInTheDocument();
   });
 
@@ -306,7 +306,7 @@ describe("DiffPanel", () => {
     rerender(
       <DiffPanel workspaceId="ws-1" rootKey="root-a" files={afterJumpFetch} status="done" error={null} scope="all" onScopeChange={vi.fn()} updatedAt={null} onRefresh={vi.fn()} selectRequest={selectRequest} />,
     );
-    fireEvent.click(screen.getByText("src/b.rs"));
+    fireEvent.click(screen.getAllByTitle("src/b.rs")[0]);
     expect(screen.getByText("hi")).toBeInTheDocument();
 
     // Render 3: much later, an unrelated refetch happens to add a file at
@@ -441,7 +441,7 @@ describe("DiffPanel", () => {
     const { rerender } = renderWithTooltip(
       <DiffPanel workspaceId="ws-1" rootKey="root-a" files={files} status="done" error={null} scope="all" onScopeChange={vi.fn()} updatedAt={null} onRefresh={vi.fn()} selectRequest={selectRequest} />,
     );
-    fireEvent.click(screen.getByText("src/a.rs"));
+    fireEvent.click(screen.getAllByTitle("src/a.rs")[0]);
     expect(screen.getByText("old")).toBeInTheDocument();
 
     rerender(
@@ -502,20 +502,23 @@ describe("DiffPanel", () => {
     expect(screen.getByRole("button", { name: /split/i })).toHaveAttribute("aria-disabled", "true");
   });
 
-  it("gives the file list a fixed width that a resize handle can adjust within 180-240px", () => {
+  it("grows the file list with the panel until it is resized, between 180px and half the panel", () => {
     renderWithTooltip(<DiffPanel workspaceId="ws-1" rootKey="root-a" files={files} status="done" error={null} scope="all" onScopeChange={vi.fn()} updatedAt={null} onRefresh={vi.fn()} />);
     const fileList = screen.getByTestId("diff-file-list");
-    expect(fileList.style.width).toBe("210px");
+    reportContentWidth(1390);
+    expect(fileList.style.width).toBe("420px");
+    reportContentWidth(800);
+    expect(fileList.style.width).toBe("360px");
 
     const handle = screen.getByRole("separator");
-    fireEvent.mouseDown(handle, { clientX: 0 });
-    fireEvent.mouseMove(window, { clientX: 100 });
-    fireEvent.mouseUp(window);
-    expect(fileList.style.width).toBe("240px");
-
-    fireEvent.mouseDown(handle, { clientX: 0 });
-    fireEvent.mouseMove(window, { clientX: -200 });
-    fireEvent.mouseUp(window);
+    const drag = (delta: number) => {
+      fireEvent.mouseDown(handle, { clientX: 0 });
+      fireEvent.mouseMove(window, { clientX: delta });
+      fireEvent.mouseUp(window);
+    };
+    drag(300);
+    expect(fileList.style.width).toBe("400px");
+    drag(-600);
     expect(fileList.style.width).toBe("180px");
   });
 
@@ -694,7 +697,7 @@ describe("DiffPanel", () => {
       expect(screen.getByText(/^Only the first 256 KB of this new file is shown\./)).toBeInTheDocument();
       expect(screen.getByTestId("diff-reviewed-count")).toHaveTextContent("0 of 1 reviewed");
       expect(screen.queryByRole("button", { name: /Mark big.txt/ })).not.toBeInTheDocument();
-      fireEvent.click(screen.getByText("src/a.rs"));
+      fireEvent.click(screen.getAllByTitle("src/a.rs")[0]);
       expect(screen.queryByText(/^Only the first/)).not.toBeInTheDocument();
     });
 
@@ -1242,8 +1245,8 @@ describe("DiffPanel", () => {
       expect(screen.getByText("Files (2)")).toBeInTheDocument();
       const select = screen.getByLabelText("Select diff file (2 files)");
       expect(select).toHaveValue("src/a.rs");
-      expect(screen.getByText("src/a.rs (+1 −1)")).toBeInTheDocument();
-      expect(screen.getByText("src/b.rs (+1 −0)")).toBeInTheDocument();
+      expect(screen.getByText("a.rs · src (+1 −1)")).toBeInTheDocument();
+      expect(screen.getByText("b.rs · src (+1 −0)")).toBeInTheDocument();
     });
 
     it("switches files from the narrow select", () => {

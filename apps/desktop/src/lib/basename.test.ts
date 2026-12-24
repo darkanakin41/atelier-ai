@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { basename } from "./basename";
+import { basename, splitPath } from "./basename";
 
 describe("basename", () => {
   it("returns the last segment of a unix path", () => {
@@ -22,5 +22,15 @@ describe("basename", () => {
 
   it("returns an empty string for an empty path", () => {
     expect(basename("")).toBe("");
+  });
+});
+
+describe("splitPath", () => {
+  it("splits a path into its name and its directory", () => {
+    expect(splitPath("src/lib/a.ts")).toEqual({ name: "a.ts", directory: "src/lib" });
+  });
+
+  it("has no directory for a bare name", () => {
+    expect(splitPath("a.ts")).toEqual({ name: "a.ts", directory: "" });
   });
 });

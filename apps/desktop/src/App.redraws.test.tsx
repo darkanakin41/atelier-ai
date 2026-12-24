@@ -140,7 +140,7 @@ describe("App redraws on a status event", () => {
     ["the same workspace", "front", "sibling"],
   ])("leaves the panel and the diff alone for a background pane of %s", async (_where, workspaceId, sessionId) => {
     await renderApp();
-    expect(screen.getAllByText("src/a.ts", { exact: false }).length).toBeGreaterThan(0);
+    expect(screen.getAllByTitle("src/a.ts").length).toBeGreaterThan(0);
 
     sendStatus(sessionId, "blocked");
 
