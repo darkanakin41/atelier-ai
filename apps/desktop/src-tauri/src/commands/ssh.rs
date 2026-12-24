@@ -1,10 +1,11 @@
+use crate::commands::agent_sync::lead_process_group;
+use crate::commands::ssh_connection_test::output_with_timeout;
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::io::Read;
 use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Output, Stdio};
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -261,7 +262,7 @@ pub fn validate_ssh_identity_file(path: String) -> Result<(), String> {
 /// are prepended (e.g. `-C`, keepalive tuning) before the shared options. The
 /// host's registered options (hostname/user/port/identity file), if any, are
 /// passed too.
-pub fn ssh_exec_opts(host: &str, remote_cmd: &str, extra_opts: &[&str]) -> Command {
+pub fn ssh_exec_own_connection(host: &str, remote_cmd: &str, extra_opts: &[&str]) -> Command {
     ssh_exec_with_host_options(host, remote_cmd, extra_opts, &configured_host_options(host))
 }
 
@@ -301,22 +302,22 @@ pub fn ssh_exec(host: &str, remote_cmd: &str) -> Command {
 pub fn ssh_exec_shared(host: &str, remote_cmd: &str, extra_opts: &[&str]) -> Command {
     // Never tries on Windows, where ssh can't multiplex: finding that out takes
     // a failed attempt, and a commit or a push must not be run twice.
-    if cfg!(windows) || is_multiplexing_broken() {
-        return ssh_exec_opts(host, remote_cmd, extra_opts);
+    if cfg!(windows) {
+        return ssh_exec_own_connection(host, remote_cmd, extra_opts);
     }
-    SshTarget::current(host).multiplexed(remote_cmd, extra_opts)
+    SshTarget::current(host).command(remote_cmd, extra_opts)
 }
 
 /// Aborts a connection whose server stops answering after it connected
 /// (wedged sshd, tarpit) within about 10 s.
 pub const SERVER_ALIVE_OPTS: [&str; 4] = ["-o", "ServerAliveInterval=5", "-o", "ServerAliveCountMax=2"];
 
-const BATCH_MODE_OPTS: [&str; 2] = ["-o", "BatchMode=yes"];
+pub(crate) const BATCH_MODE_OPTS: [&str; 2] = ["-o", "BatchMode=yes"];
 
 /// An ssh command on its own connection that fails at once rather than
 /// prompting, for a caller with no terminal to answer an auth prompt.
 pub fn ssh_exec_batch(host: &str, remote_cmd: &str) -> Command {
-    ssh_exec_opts(host, remote_cmd, &BATCH_MODE_OPTS)
+    ssh_exec_own_connection(host, remote_cmd, &BATCH_MODE_OPTS)
 }
 
 /// Escape a string for embedding inside single quotes in a POSIX shell command
@@ -370,26 +371,50 @@ pub fn split_git_log_records(text: &str, max_fields: usize) -> impl Iterator<Ite
 
 const CONTROL_PERSIST_OPT: &str = "ControlPersist=30";
 
-/// A host as it was registered when this was read, with the control socket of
-/// its one shared connection. Status polls, git and file calls all use that
-/// socket. Nothing closes the connection explicitly, since another caller may
-/// be using it: it ends 30 s after its last use (`ControlPersist`).
+/// A host as ssh resolved it when this was read, with the control socket of its
+/// one shared connection. Status polls, git and file calls all use that socket.
+/// Nothing closes the connection explicitly, since another caller may be using
+/// it: it ends 30 s after its last use (`ControlPersist`).
 pub struct SshTarget {
     host: String,
     options: HostOptions,
     control_path: PathBuf,
+    can_share: bool,
 }
 
 impl SshTarget {
+    /// May run `ssh -G`, so not for the main thread.
     pub fn current(host: &str) -> Self {
         let options = configured_host_options(host);
-        let config_row = read_ssh_hosts().into_iter().find(|row| row.alias == host);
-        let control_path = control_path_for(host, &options, config_row.as_ref());
-        Self { host: host.to_string(), options, control_path }
+        let mut args = host_option_args(&options);
+        args.extend(["--".to_string(), host.to_string()]);
+        let config = cached_effective_config(args.clone());
+        let dir = control_socket_dir();
+        Self {
+            host: host.to_string(),
+            options,
+            can_share: config.is_some() && dir.is_some(),
+            control_path: dir.unwrap_or_default().join(control_socket_name(&args, config.as_deref())),
+        }
     }
 
     pub fn control_path(&self) -> &Path {
         &self.control_path
+    }
+
+    /// False when no folder can hold the socket, when ssh can't read the host's
+    /// config, or once the socket proved broken (see `BROKEN_SOCKETS`). Every
+    /// call then pays for a connection, so a fixed poll cadence must back off.
+    pub(crate) fn shares_connection(&self) -> bool {
+        self.can_share && !broken_sockets().contains(&self.control_path)
+    }
+
+    fn command(&self, remote_cmd: &str, extra_opts: &[&str]) -> Command {
+        if self.shares_connection() {
+            self.multiplexed(remote_cmd, extra_opts)
+        } else {
+            ssh_exec_with_host_options(&self.host, remote_cmd, extra_opts, &self.options)
+        }
     }
 
     /// Reuses the shared connection, or opens it. ssh removes a stale socket
@@ -410,58 +435,150 @@ impl SshTarget {
     }
 
     /// Runs `remote_cmd` over the shared connection, or over a plain one when
-    /// ControlMaster is broken (see `MULTIPLEXING_BROKEN`). Only for a command
-    /// that may run twice. `BatchMode=yes` both times: no terminal can answer
-    /// an auth prompt here, so it must fail fast rather than block.
+    /// sharing is broken (see `BROKEN_SOCKETS`). Only for a command that may
+    /// run twice. `BatchMode=yes` both times: no terminal can answer an auth
+    /// prompt here, so it must fail fast rather than block.
     pub(crate) fn run(&self, remote_cmd: &str) -> Result<Output, String> {
-        let output_of = |mut cmd: Command| cmd.output().map_err(|e| e.to_string());
-        if is_multiplexing_broken() {
-            return output_of(self.plain(remote_cmd));
+        self.run_with(remote_cmd, |mut cmd| cmd.output().map_err(|e| e.to_string()))
+    }
+
+    /// `run`, but each attempt is killed after `limit`.
+    pub(crate) fn run_within(&self, remote_cmd: &str, limit: Duration) -> Result<Output, String> {
+        self.run_with(remote_cmd, |cmd| limited_output(cmd, limit))
+    }
+
+    fn run_with(&self, remote_cmd: &str, run: impl Fn(Command) -> Result<Output, String>) -> Result<Output, String> {
+        if !self.shares_connection() {
+            return run(self.plain(remote_cmd));
         }
-        let output = output_of(self.multiplexed(remote_cmd, &BATCH_MODE_OPTS))?;
-        if !output.status.success() && is_stale_control_socket_error(&String::from_utf8_lossy(&output.stderr)) {
+        let output = run(self.multiplexed(remote_cmd, &BATCH_MODE_OPTS))?;
+        if is_stale_control_socket_error(&output) {
             // Always fall back to a plain connection: retrying multiplexed can't
             // be assumed to help, since the error text can't distinguish a
             // one-off stale file from an install where multiplexing never works.
-            MULTIPLEXING_BROKEN.store(true, Ordering::Relaxed);
+            broken_sockets().insert(self.control_path.clone());
             let _ = std::fs::remove_file(&self.control_path);
-            return output_of(self.plain(remote_cmd));
+            return run(self.plain(remote_cmd));
         }
         Ok(output)
     }
 }
 
-/// ssh trusts whatever listens on the control socket, so on Linux it must not
-/// be in the world-writable temp dir. On macOS and Windows that dir is the
-/// user's own. ssh fails outright when the folder is missing.
-fn control_socket_dir() -> PathBuf {
-    let private = if cfg!(target_os = "linux") { [dirs::runtime_dir(), dirs::cache_dir()] } else { [None, None] };
-    private.into_iter().flatten().find(|dir| dir.is_dir()).unwrap_or_else(std::env::temp_dir)
+/// The command leads a process group, so its `ProxyCommand` or `Match exec`
+/// children die with it. A remote command that hangs is not killed: it keeps
+/// its session on the shared connection until it ends or the connection does.
+fn limited_output(mut cmd: Command, limit: Duration) -> Result<Output, String> {
+    lead_process_group(&mut cmd);
+    match output_with_timeout(cmd, limit)? {
+        (_, true) => Err(format!("ssh took longer than {} s", limit.as_secs())),
+        (output, false) => Ok(output),
+    }
+}
+
+const EFFECTIVE_CONFIG_TTL: Duration = Duration::from_secs(5);
+/// A `Match exec` command can hang.
+const EFFECTIVE_CONFIG_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// The config ssh itself resolves for these arguments, `Include`, `Match` and
+/// wildcards applied. `None` when ssh can't tell.
+fn effective_config(args: &[String]) -> Option<Vec<u8>> {
+    let mut cmd = ssh_command();
+    cmd.arg("-G").args(args);
+    let output = limited_output(cmd, EFFECTIVE_CONFIG_TIMEOUT).ok()?;
+    output.status.success().then_some(output.stdout)
+}
+
+type CachedConfig = Arc<Mutex<Option<(Instant, Option<Vec<u8>>)>>>;
+
+/// `effective_config` read at most once per `EFFECTIVE_CONFIG_TTL`, so a burst
+/// of calls costs one extra process. Each host has its own lock: a slow
+/// `Match exec` only delays calls to that host.
+fn cached_effective_config(args: Vec<String>) -> Option<Vec<u8>> {
+    static CONFIGS: Mutex<BTreeMap<Vec<String>, CachedConfig>> = Mutex::new(BTreeMap::new());
+    let cached = CONFIGS.lock().unwrap_or_else(|e| e.into_inner()).entry(args.clone()).or_default().clone();
+    read_within_ttl(&cached, EFFECTIVE_CONFIG_TTL, || effective_config(&args))
+}
+
+fn read_within_ttl(cached: &CachedConfig, ttl: Duration, read: impl FnOnce() -> Option<Vec<u8>>) -> Option<Vec<u8>> {
+    let mut cached = cached.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((_, config)) = cached.as_ref().filter(|(read_at, _)| read_at.elapsed() < ttl) {
+        return config.clone();
+    }
+    let read_at = Instant::now();
+    let config = read();
+    *cached = Some((read_at, config.clone()));
+    config
+}
+
+/// ssh trusts whatever listens on the control socket, so it must not be in a
+/// world-writable folder such as `/tmp`. On macOS the temp dir is the user's
+/// own. `None` when no folder will do: ssh fails outright when it can't create
+/// the socket, so connections must then not be shared.
+fn control_socket_dir() -> Option<PathBuf> {
+    static DIR: OnceLock<Option<PathBuf>> = OnceLock::new();
+    DIR.get_or_init(|| {
+        let candidates = if cfg!(target_os = "linux") {
+            [dirs::runtime_dir(), dirs::cache_dir()]
+        } else {
+            [Some(std::env::temp_dir()), None]
+        };
+        first_control_socket_dir(candidates.into_iter().flatten())
+    })
+    .clone()
+}
+
+fn first_control_socket_dir(mut candidates: impl Iterator<Item = PathBuf>) -> Option<PathBuf> {
+    candidates.find(|dir| can_hold_control_sockets(dir))
+}
+
+/// Tries what ssh does: bind a socket, then hard-link it to its final name.
+#[cfg(unix)]
+fn can_hold_control_sockets(dir: &Path) -> bool {
+    use std::os::unix::fs::PermissionsExt;
+    let private = std::fs::metadata(dir).is_ok_and(|meta| meta.is_dir() && meta.permissions().mode() & 0o002 == 0);
+    if !private || !control_paths_fit(dir) {
+        return false;
+    }
+    let socket = dir.join(format!("atelier-ssh-probe-{}", std::process::id()));
+    let link = socket.with_extension("link");
+    let remove = || [&socket, &link].map(|path| std::fs::remove_file(path).is_ok());
+    remove();
+    let usable = std::os::unix::net::UnixListener::bind(&socket).is_ok() && std::fs::hard_link(&socket, &link).is_ok();
+    remove();
+    usable
+}
+
+#[cfg(not(unix))]
+fn can_hold_control_sockets(_dir: &Path) -> bool {
+    true
 }
 
 /// Whether a socket in `dir` stays within the shortest `sun_path` (104 bytes on
 /// macOS), counting the 17 characters ssh appends while it creates the socket.
 /// ssh fails outright on a longer path.
+#[cfg(unix)]
 fn control_paths_fit(dir: &Path) -> bool {
     dir.as_os_str().len() + "/atelier-ssh-0123456789abcdef.sock".len() + 17 < 104
 }
 
-/// The host's registered options and its `~/.ssh/config` entry are part of the
-/// hash, so editing either never reuses a live master pointed at the old
-/// target. Hashed to stay under the AF_UNIX socket path length limit.
-fn control_path_for(host: &str, options: &HostOptions, config_row: Option<&SshHost>) -> PathBuf {
+/// The effective config is part of the hash, so an edit in Settings or anywhere
+/// in the ssh config never reuses a live master pointed at the old target, once
+/// `EFFECTIVE_CONFIG_TTL` has passed. It can't see what ssh doesn't report for
+/// this host: a jump host's own entry, or a DNS change. Hashed to stay under the
+/// AF_UNIX socket path length limit.
+fn control_socket_name(args: &[String], config: Option<&[u8]>) -> String {
     use std::hash::{Hash, Hasher};
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
-    host.hash(&mut hasher);
-    host_option_args(options).hash(&mut hasher);
-    config_row.hash(&mut hasher);
-    control_socket_dir().join(format!("atelier-ssh-{:x}.sock", hasher.finish()))
+    args.hash(&mut hasher);
+    config.hash(&mut hasher);
+    format!("atelier-ssh-{:x}.sock", hasher.finish())
 }
 
 /// ssh's own notes about the shared connection, such as a refused extra
 /// session. ssh then connects on its own, so they never explain a failure.
 fn is_connection_sharing_note(line: &str) -> bool {
     line.starts_with("mux_client_")
+        || line.starts_with("muxclient: ")
         || line.starts_with("Control socket connect(")
         || (line.starts_with("ControlSocket ") && line.ends_with("disabling multiplexing"))
 }
@@ -695,7 +812,7 @@ pub async fn preview_ssh_forward_close(id: String, map: State<'_, SshForwardMap>
     .map_err(|e| e.to_string())
 }
 
-#[derive(Serialize, Debug, PartialEq, Clone, Hash)]
+#[derive(Serialize, Debug, PartialEq, Clone)]
 pub struct SshHost {
     pub alias: String,
     pub hostname: Option<String>,
@@ -812,33 +929,26 @@ fn parse_remote_ls_output(output: &Output, host: &str) -> Result<Vec<String>, St
 ///   getsockname failed: Not a socket
 ///   Read from remote host <host>: Unknown error
 ///
-/// Matches only on `getsockname failed` (ssh's own local diagnostic), not the
-/// generic `not a socket` errno suffix — `stderr` also carries the *remote*
-/// command's output verbatim, so a looser match could be tripped by the
-/// remote host and permanently disable multiplexing process-wide (see
-/// `MULTIPLEXING_BROKEN`), not just cost one unwarranted retry.
-fn is_stale_control_socket_error(stderr: &str) -> bool {
-    stderr.to_lowercase().contains("getsockname failed")
+/// Only ssh's own failure counts: its exit status 255 and a line that starts
+/// with its local diagnostic. `stderr` also carries the *remote* command's
+/// output verbatim, which must not turn sharing off for the host.
+fn is_stale_control_socket_error(output: &Output) -> bool {
+    output.status.code() == Some(255)
+        && String::from_utf8_lossy(&output.stderr)
+            .lines()
+            .any(|line| line.to_lowercase().starts_with("getsockname failed"))
 }
 
-/// Set once `is_stale_control_socket_error` fires, so later multiplexed calls
-/// skip the multiplexed attempt outright instead of paying for a guaranteed-
-/// failing ssh spawn on every navigation click — the same `getsockname
-/// failed` diagnostic covers both a one-off stale file (multiplexing would
-/// work again next time) and an ssh install where AF_UNIX ControlMaster
-/// sockets never work at all, and there's no way to tell those apart from
-/// the error text alone. Process-lifetime, not per-host: the failure is a
-/// property of the local ssh install, not the remote (see #419). Shared by
-/// every `SshTarget::run` caller — `remote_ls` and the per-host poll loop
-/// (#418, #420) alike.
-static MULTIPLEXING_BROKEN: AtomicBool = AtomicBool::new(false);
+/// Sockets on which `is_stale_control_socket_error` fired, so later calls skip
+/// the multiplexed attempt outright instead of paying for a guaranteed-failing
+/// ssh spawn every time. The same diagnostic covers a one-off stale file and an
+/// ssh install where ControlMaster never works (Windows), and nothing tells
+/// those apart, so it holds for the life of the process (#419). Per socket, so
+/// that a one-off costs only its own host.
+static BROKEN_SOCKETS: Mutex<BTreeSet<PathBuf>> = Mutex::new(BTreeSet::new());
 
-/// True once `SshTarget::run` has latched the local ssh install as broken, or
-/// when no usable socket path exists — callers on a fixed poll cadence can use
-/// this to back off, since every subsequent tick pays a full connection
-/// instead of reusing a multiplexed one.
-pub(crate) fn is_multiplexing_broken() -> bool {
-    MULTIPLEXING_BROKEN.load(Ordering::Relaxed) || (cfg!(unix) && !control_paths_fit(&control_socket_dir()))
+fn broken_sockets() -> MutexGuard<'static, BTreeSet<PathBuf>> {
+    BROKEN_SOCKETS.lock().unwrap_or_else(|e| e.into_inner())
 }
 
 fn remote_ls_blocking(host: &str, path: &str) -> Result<Vec<String>, String> {
@@ -998,30 +1108,45 @@ pub(crate) mod tests {
         assert_eq!(err, "sh: find: not found");
     }
 
+    const STALE_SOCKET_STDERR: &str = "getsockname failed: Not a socket\r\nRead from remote host 10.0.10.100: Unknown error\r\n";
+
     #[test]
-    fn is_stale_control_socket_error_detects_getsockname_failure() {
-        assert!(is_stale_control_socket_error(
-            "getsockname failed: Not a socket\r\nRead from remote host 10.0.10.100: Unknown error\r\n"
-        ));
+    fn only_sshs_own_diagnostic_marks_a_control_socket_as_broken() {
+        let stale = |code, stderr: &str| is_stale_control_socket_error(&output(code, "", stderr));
+        assert!(stale(255, STALE_SOCKET_STDERR));
+        assert!(stale(255, "Warning: something\nGETSOCKNAME FAILED: NOT A SOCKET"));
+        assert!(!stale(1, STALE_SOCKET_STDERR), "the remote command's own failure");
+        assert!(!stale(255, "app: getsockname failed: Not a socket\n"));
+        assert!(!stale(255, "find: '/tmp/x': not a socket\n"));
+        assert!(!stale(255, "myhost: Permission denied (publickey).\n"));
     }
 
     #[test]
-    fn is_stale_control_socket_error_is_case_insensitive() {
-        assert!(is_stale_control_socket_error("GETSOCKNAME FAILED: NOT A SOCKET"));
+    fn a_broken_socket_falls_back_to_plain_connections_for_its_host_only() {
+        let target = SshTarget { control_path: "/nonexistent/atelier-broken.sock".into(), ..shared_target() };
+        let shared_attempts = std::cell::RefCell::new(Vec::new());
+        let run = |cmd: Command| {
+            let shared = args_of(&cmd).iter().any(|a| a == "ControlMaster=auto");
+            shared_attempts.borrow_mut().push(shared);
+            Ok(if shared { output(255, "", STALE_SOCKET_STDERR) } else { output(0, "ok", "") })
+        };
+        assert_eq!(target.run_with("true", run).unwrap().stdout, b"ok");
+        assert_eq!(target.run_with("true", run).unwrap().stdout, b"ok");
+        assert_eq!(*shared_attempts.borrow(), [true, false, false]);
+        assert!(!target.shares_connection());
+        assert!(shared_target().shares_connection());
     }
 
     #[test]
-    fn is_stale_control_socket_error_ignores_unrelated_failures() {
-        assert!(!is_stale_control_socket_error("myhost: Permission denied (publickey).\n"));
-        assert!(!is_stale_control_socket_error(""));
-    }
-
-    #[test]
-    fn is_stale_control_socket_error_requires_the_local_ssh_marker() {
-        // "not a socket" alone can come from the *remote* command's stderr
-        // (passed through verbatim) — only ssh's own "getsockname failed"
-        // diagnostic should trigger the control-socket retry.
-        assert!(!is_stale_control_socket_error("find: '/tmp/x': not a socket\n"));
+    fn another_failure_is_returned_without_a_second_attempt() {
+        let attempts = std::cell::Cell::new(0);
+        let run = |_: Command| {
+            attempts.set(attempts.get() + 1);
+            Ok(output(255, "", "ssh: connect to host box port 22: Connection refused"))
+        };
+        assert_eq!(shared_target().run_with("true", run).unwrap().status.code(), Some(255));
+        assert_eq!(attempts.get(), 1);
+        assert!(shared_target().shares_connection());
     }
 
     #[test]
@@ -1051,6 +1176,7 @@ pub(crate) mod tests {
             host: "host".into(),
             options: HostOptions::default(),
             control_path: "/tmp/atelier-ssh-test.sock".into(),
+            can_share: true,
         }
     }
 
@@ -1072,7 +1198,7 @@ pub(crate) mod tests {
     #[test]
     fn a_multiplexed_command_puts_batch_mode_yes_before_the_shared_batch_mode_no() {
         // extra_opts must be prepended ahead of the shared block's `BatchMode=no`
-        // (ssh_exec_opts) so ssh's first-obtained-value `-o` semantics pick
+        // (ssh_exec_own_connection) so ssh's first-obtained-value `-o` semantics pick
         // `yes` — the master-setup call runs from a tty-less poll thread and
         // must fail fast on an auth prompt rather than block indefinitely.
         let cmd = shared_target().multiplexed("echo hi", &BATCH_MODE_OPTS);
@@ -1086,17 +1212,12 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn a_control_path_is_stable_and_distinct_per_host() {
-        let none = HostOptions::default();
-        assert_eq!(control_path_for("a", &none, None), control_path_for("a", &none, None));
-        assert_ne!(control_path_for("a", &none, None), control_path_for("b", &none, None));
-    }
-
-    #[test]
-    fn a_control_path_changes_when_the_hosts_options_or_config_entry_change() {
+    fn a_socket_name_is_stable_and_changes_with_the_options_or_the_config() {
+        let args = |options: &HostOptions| host_option_args(options);
         let options = full_options();
-        let current = control_path_for("prod", &options, None);
-        assert_eq!(current, control_path_for("prod", &full_options(), None));
+        let current = control_socket_name(&args(&options), Some(b"hostname a"));
+        assert_eq!(current, control_socket_name(&args(&full_options()), Some(b"hostname a")));
+        assert_ne!(current, control_socket_name(&args(&options), Some(b"hostname b")));
         let edits = [
             HostOptions { hostname: Some("10.0.0.9".into()), ..options.clone() },
             HostOptions { user: Some("other".into()), ..options.clone() },
@@ -1104,22 +1225,73 @@ pub(crate) mod tests {
             HostOptions { identity_file: None, ..options.clone() },
         ];
         for edited in edits {
-            assert_ne!(current, control_path_for("prod", &edited, None), "{edited:?}");
+            assert_ne!(current, control_socket_name(&args(&edited), Some(b"hostname a")), "{edited:?}");
         }
+        assert!(current.len() <= "atelier-ssh-0123456789abcdef.sock".len(), "{current}");
+    }
 
-        let none = HostOptions::default();
-        let old = config_host("prod", "10.0.0.1", None, None);
-        let moved = config_host("prod", "10.0.0.2", None, None);
-        assert_ne!(control_path_for("prod", &none, Some(&old)), control_path_for("prod", &none, Some(&moved)));
+    #[cfg(unix)]
+    fn private_dir(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("atelier-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        set_mode(&dir, 0o700);
+        dir
+    }
+
+    #[cfg(unix)]
+    fn set_mode(path: &Path, mode: u32) {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)).unwrap();
+    }
+
+    /// The parser of Settings' host list sees none of these edits.
+    #[cfg(unix)]
+    #[test]
+    fn any_edit_of_the_effective_config_gives_a_new_socket() {
+        let dir = private_dir("ssh-config");
+        let (config, included) = (dir.join("config"), dir.join("included"));
+        let args = ["-F".to_string(), config.display().to_string(), "--".to_string(), "box".to_string()];
+        let name = || control_socket_name(&args, Some(&effective_config(&args).expect("ssh -G works")));
+        std::fs::write(&included, "Host box\n  User old\n").unwrap();
+        let write = |rows: &str| std::fs::write(&config, format!("Include {}\n{rows}", included.display())).unwrap();
+
+        let mut names = Vec::new();
+        for rows in [
+            "Host other box\n  HostName 10.0.0.1\n",
+            "Host other box\n  HostName 10.0.0.2\n",
+            "Host box\n  HostName=10.0.0.3\n",
+            "Host box\n  HostName=10.0.0.4\n",
+            "Host b*\n  HostName 10.0.0.5\n",
+            "Match originalhost box\n  HostName 10.0.0.6\n",
+            "Host box\n  ProxyJump bastion\n",
+            "Host box\n  IdentityFile /keys/other\n",
+        ] {
+            write(rows);
+            names.push(name());
+            assert_eq!(names.last(), Some(&name()), "{rows}");
+        }
+        std::fs::write(&included, "Host box\n  User new\n").unwrap();
+        names.push(name());
+        let distinct: BTreeSet<&String> = names.iter().collect();
+        assert_eq!(distinct.len(), names.len(), "{names:?}");
+
+        write("Host box\n  NoSuchOption yes\n");
+        assert_eq!(effective_config(&args), None);
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
-    fn a_control_path_stays_short_regardless_of_the_alias_length() {
-        let path = control_path_for(&"x".repeat(500), &HostOptions::default(), None);
-        let filename = path.file_name().unwrap().to_string_lossy().into_owned();
-        assert!(filename.len() <= "atelier-ssh-0123456789abcdef.sock".len(), "{filename}");
+    fn a_config_is_read_once_until_it_expires_even_when_it_cannot_be_read() {
+        let cached = CachedConfig::default();
+        let hour = Duration::from_secs(3600);
+        assert_eq!(read_within_ttl(&cached, hour, || None), None);
+        assert_eq!(read_within_ttl(&cached, hour, || panic!("read again")), None);
+        assert_eq!(read_within_ttl(&cached, Duration::ZERO, || Some(b"new".to_vec())), Some(b"new".to_vec()));
+        assert_eq!(read_within_ttl(&cached, hour, || panic!("read again")), Some(b"new".to_vec()));
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_folder_too_deep_for_a_socket_path_does_not_fit() {
         assert!(control_paths_fit(Path::new("/run/user/1000")));
@@ -1127,18 +1299,59 @@ pub(crate) mod tests {
         assert!(!control_paths_fit(Path::new(&format!("/home/{}", "x".repeat(60)))));
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(unix)]
     #[test]
-    fn control_sockets_stay_out_of_the_shared_temp_folder() {
-        if dirs::runtime_dir().is_some_and(|dir| dir.is_dir()) || dirs::cache_dir().is_some_and(|dir| dir.is_dir()) {
-            assert_ne!(control_socket_dir(), std::env::temp_dir());
+    fn sockets_go_to_the_first_private_folder_that_can_hold_them() {
+        let dir = private_dir("sockets");
+        let folder = |name: &str, mode| {
+            let path = dir.join(name);
+            std::fs::create_dir(&path).unwrap();
+            set_mode(&path, mode);
+            path
+        };
+        let (shared, read_only, usable) = (folder("shared", 0o777), folder("ro", 0o500), folder("ok", 0o700));
+        let unusable = vec![dir.join("missing"), shared, read_only];
+        // Root can write to a read-only folder.
+        // SAFETY: geteuid(2) takes nothing and can't fail.
+        if unsafe { libc::geteuid() } != 0 {
+            assert_eq!(first_control_socket_dir(unusable.clone().into_iter()), None);
         }
+        let all = [unusable[..2].to_vec(), vec![usable.clone()]].concat();
+        assert_eq!(first_control_socket_dir(all.into_iter()), Some(usable.clone()));
+        assert_eq!(std::fs::read_dir(&usable).unwrap().count(), 0, "the probe must clean up");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn without_a_shareable_connection_every_command_opens_its_own() {
+        let target = SshTarget { can_share: false, ..shared_target() };
+        assert!(!target.shares_connection());
+        let args = args_of(&target.command("git status", &[]));
+        assert!(!args.iter().any(|a| a.starts_with("Control")), "{args:?}");
+        let args = args_of(&shared_target().command("git status", &[]));
+        assert!(args.iter().any(|a| a == "ControlMaster=auto"), "{args:?}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_command_over_its_limit_is_killed_with_its_children() {
+        let dir = private_dir("limited");
+        let survived = dir.join("survived");
+        let mut cmd = Command::new("sh");
+        cmd.args(["-c", &format!("(sleep 2; touch {}) & wait", survived.display())]);
+        assert!(limited_output(cmd, Duration::from_millis(300)).unwrap_err().contains("longer than"));
+        thread::sleep(Duration::from_secs(3));
+        assert!(!survived.exists());
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[cfg(unix)]
     #[test]
     fn git_and_file_commands_use_the_hosts_shared_connection() {
         let target = SshTarget::current("prod");
+        if !target.shares_connection() {
+            return;
+        }
         let control_path = format!("ControlPath={}", target.control_path().display());
         for cmd in [ssh_exec("prod", "git status"), ssh_exec_shared("prod", "cat x", &SERVER_ALIVE_OPTS)] {
             let args = args_of(&cmd);
@@ -1179,6 +1392,9 @@ pub(crate) mod tests {
     fn a_refused_session_does_not_hide_why_git_failed() {
         let stderr = format!("{REFUSED_SESSION_NOTES}fatal: not a git repository\n");
         assert_eq!(without_connection_sharing_notes(&stderr), "fatal: not a git repository");
+        for note in ["muxclient: master hello exchange failed", "Control socket connect(/run/x.sock): Connection refused"] {
+            assert_eq!(without_connection_sharing_notes(&format!("{note}\r\nfatal: bad")), "fatal: bad", "{note}");
+        }
         let lookalike = "remote: ControlSocket docs\nControlSocket is documented here";
         assert_eq!(without_connection_sharing_notes(lookalike), lookalike);
     }
