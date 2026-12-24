@@ -12,6 +12,7 @@ import { RemoteHostIcon } from "@/components/atoms/RemoteHostIcon";
 import { agentLabel } from "@/lib/agents";
 import { workspaceSubtitle } from "@/lib/workspaceType";
 import type { Workspace } from "@/store/workspaces";
+import { onFormEscape } from "@/lib/onFormEscape";
 import { cn } from "@/lib/utils";
 import { FLAGGED_COLOR } from "@/lib/flagColors";
 import { blockedSessionLabel } from "@/lib/blockedSessionLabel";
@@ -76,7 +77,7 @@ export function WorkspaceRow({ workspace, active, sessionCount, status, blockedC
           onChange={(e) => setDraft(e.target.value)}
           onKeyDown={(e) => {
             if (e.key === "Enter") void commit();
-            if (e.key === "Escape") cancel();
+            onFormEscape(cancel)(e);
           }}
           className="h-6 text-xs"
         />

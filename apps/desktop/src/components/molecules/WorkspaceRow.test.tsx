@@ -321,6 +321,18 @@ describe("WorkspaceRow flag indicator", () => {
 });
 
 describe("WorkspaceRow rename mode", () => {
+  it("cancels on Escape without closing the page behind the sidebar", () => {
+    const onWindowKeyDown = vi.fn();
+    window.addEventListener("keydown", onWindowKeyDown);
+    render(<WorkspaceRow {...DEFAULT_PROPS} workspace={makeWorkspace()} />);
+    fireEvent.click(screen.getByTestId("trigger-rename"));
+    fireEvent.keyDown(screen.getByRole("textbox", { name: "Workspace name" }), { key: "Escape" });
+    window.removeEventListener("keydown", onWindowKeyDown);
+    expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
+    expect(onWindowKeyDown).not.toHaveBeenCalled();
+    expect(mockRename).not.toHaveBeenCalled();
+  });
+
   it("clicking Save renames the workspace and exits edit mode", async () => {
     render(<WorkspaceRow {...DEFAULT_PROPS} workspace={makeWorkspace({ name: "My Project" })} />);
     fireEvent.click(screen.getByTestId("trigger-rename"));
