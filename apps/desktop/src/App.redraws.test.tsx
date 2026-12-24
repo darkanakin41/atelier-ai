@@ -84,10 +84,16 @@ const LAYOUTS: Record<string, WorkspaceLayout> = {
 };
 
 async function renderApp(mainView: MainView = { kind: "workspace" }) {
+  renders.WorkspacePanel = renders.DiffPanel = 0;
   useSettings.setState((s) => ({ layout: { ...s.layout, mainView } }));
   render(<App />);
   // Past the panel's deferred git status read.
   await act(() => new Promise<void>((resolve) => setTimeout(resolve, 350)));
+  // Otherwise a mock that wraps nothing would pass for a panel left alone.
+  if (mainView.kind === "workspace") {
+    expect(renders.WorkspacePanel).toBeGreaterThan(0);
+    expect(renders.DiffPanel).toBeGreaterThan(0);
+  }
 }
 
 function sendStatus(sessionId: string, event: string) {
