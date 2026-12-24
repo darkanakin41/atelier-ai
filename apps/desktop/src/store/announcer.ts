@@ -26,7 +26,8 @@ export const useAnnouncer = create<State>((set) => ({
   announce: (text) => {
     const now = performance.now();
     const joins = now - lastAnnouncedAt < JOIN_WITHIN_MS;
-    lastAnnouncedAt = now;
+    // Counted from the first message, so that a long run does not repeat all of it each time.
+    if (!joins) lastAnnouncedAt = now;
     set((s) => ({ message: joins && s.message ? `${s.message} · ${text}` : text, id: s.id + 1 }));
   },
 }));
