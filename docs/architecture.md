@@ -264,7 +264,7 @@ SSH host options and connection test (`src/commands/ssh.rs`, `src/commands/ssh_c
   per set field, so a hand-added alias that isn't in `~/.ssh/config` still
   reaches the machine the user entered) followed by `-i <path> -o
   IdentitiesOnly=yes`. They are applied in `ssh_exec_with_host_options` (so
-  every `ssh_exec`/`ssh_exec_opts`/`SshTarget` caller gets them), in
+  every `ssh_exec`/`ssh_exec_own_connection`/`SshTarget` caller gets them), in
   the preview port forward, and in `pty_start` for `ssh` PTYs
   (agent/terminal/script/log panes), where the host is the argv element after
   `--` that `buildSshWrapArgs` always emits. They sit before ssh's shared `-o`
@@ -296,12 +296,17 @@ SSH host options and connection test (`src/commands/ssh.rs`, `src/commands/ssh_c
   deserialized one by one, so a malformed row only loses its own options.
   **Shared connection.** Status polls, the folder picker, and git and file
   calls (`ssh_exec`, `ssh_exec_shared`) share one connection per host through a
-  ControlMaster socket (`SshTarget`). Its path hashes the alias with the host's
-  resolved option args and its `~/.ssh/config` entry, so distinct hosts never
-  share a socket and an edited host never reuses a live master pointed at its
-  old target. An already-open pane keeps the target and key it connected with.
-  On Linux the socket is in `$XDG_RUNTIME_DIR` (else `~/.cache`), not in the
-  world-writable temp dir, because ssh trusts whatever listens on it. Nothing
+  ControlMaster socket (`SshTarget`). Its path hashes the host's
+  resolved option args and what `ssh -G` prints for them, so distinct hosts never
+  share a socket, and an edit in Settings or anywhere in the ssh config
+  (`Include`, `Match`, wildcards) gives a new one. `ssh -G` runs at most once per
+  5 s and host, so a call can still use the old target that long after an edit.
+  An edit that `ssh -G` doesn't show for this host, such as a jump host's own
+  entry or a DNS change, keeps the old connection until it has been idle for
+  30 s. When `ssh -G` fails, nothing is shared. An already-open pane keeps the target and key it connected with.
+  On Linux the socket is in `$XDG_RUNTIME_DIR` (else `~/.cache`), never in a
+  world-writable folder, because ssh trusts whatever listens on it. The folder
+  is probed once; when none will do, nothing is shared. Nothing
   closes the connection explicitly: `ControlPersist` ends it 30 s after its last
   use, so closing a pane can't cut another caller off. `SERVER_ALIVE_OPTS` ends a
   dead one within about 15 s, and ssh then connects again. ssh also opens a

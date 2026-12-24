@@ -1,6 +1,6 @@
 use crate::commands::process_tree::index_by_ppid;
 use crate::commands::remote_process_tree::{parse_processes, shell_event, RemoteShellEvent};
-use crate::commands::ssh::{check_ssh_output, is_multiplexing_broken, shell_quote, SshTarget};
+use crate::commands::ssh::{check_ssh_output, shell_quote, SshTarget};
 use crate::commands::status_watch::{status_events, StatusEvent};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -26,14 +26,17 @@ pub(crate) enum Slot {
 struct StatusTail {
     path: String,
     offset: u64,
-    /// The first poll empties the file, so a prior run's events don't replay.
+    /// Until a poll is known to have emptied the file, nothing is read from it,
+    /// so a prior run's events don't replay.
     needs_reset: bool,
     /// Tells a restarted watch from the one an in-flight poll was started for.
     serial: u64,
 }
 
 struct SessionWatch {
-    connection: PathBuf,
+    /// `None` until `connect`. Set once, so a host edited between the two
+    /// starts of a pane can't have two poll threads read the same lines.
+    connection: Option<PathBuf>,
     status: Option<StatusTail>,
     root_pid_path: Option<String>,
 }
@@ -77,31 +80,44 @@ impl RemoteWatchMap {
 
     /// Adds `work` to `id`'s entry, creating it if needed; the same kind of
     /// work registered again (a restart without a stop) replaces the first.
-    /// Returns whether the caller must start the connection's poll thread. An
-    /// id stopped before its first start is dropped instead (`pending_stops`,
-    /// consumed under the same lock as the insert).
-    fn register(&self, id: &str, connection: &Path, work: RemoteWork) -> bool {
-        let mut registry = self.lock();
-        if !registry.sessions.contains_key(id) && registry.pending_stops.remove(id) {
+    /// Returns whether the caller must `connect` a new entry. An id stopped
+    /// before its first start is dropped instead (`pending_stops`, consumed
+    /// under the same lock as the insert).
+    fn register(&self, id: &str, work: RemoteWork) -> bool {
+        let mut guard = self.lock();
+        let registry = &mut *guard;
+        let is_new = !registry.sessions.contains_key(id);
+        if is_new && registry.pending_stops.remove(id) {
             return false;
         }
         registry.last_serial += 1;
-        let serial = registry.last_serial;
         let watch = registry.sessions.entry(id.to_string()).or_insert_with(|| SessionWatch {
-            connection: connection.to_path_buf(),
+            connection: None,
             status: None,
             root_pid_path: None,
         });
-        watch.connection = connection.to_path_buf();
-        let wake = matches!(work, RemoteWork::Status(_));
         match work {
             RemoteWork::Status(path) => {
-                watch.status = Some(StatusTail { path, offset: 0, needs_reset: true, serial });
+                watch.status = Some(StatusTail { path, offset: 0, needs_reset: true, serial: registry.last_serial });
+                if let Some(woken) = watch.connection.as_ref().and_then(|connection| registry.pollers.get_mut(connection)) {
+                    *woken = true;
+                    self.0 .1.notify_all();
+                }
             }
             RemoteWork::Shell(path) => watch.root_pid_path = Some(path),
         }
+        is_new
+    }
+
+    /// Puts `id`'s entry on `connection`, unless it stopped since or already has
+    /// one. Returns whether the caller must run the connection's poll loop.
+    fn connect(&self, id: &str, connection: &Path) -> bool {
+        let mut guard = self.lock();
+        let registry = &mut *guard;
+        let Some(watch) = registry.sessions.get_mut(id).filter(|watch| watch.connection.is_none()) else { return false };
+        watch.connection = Some(connection.to_path_buf());
         if let Some(woken) = registry.pollers.get_mut(connection) {
-            *woken |= wake;
+            *woken |= watch.status.is_some();
             self.0 .1.notify_all();
             return false;
         }
@@ -135,14 +151,12 @@ impl RemoteWatchMap {
         let mut registry = self.lock();
         let polls: Vec<SessionPoll> = registry
             .sessions
-            .iter_mut()
-            .filter(|(_, watch)| watch.connection == connection)
-            .map(|(id, watch)| {
-                let status = watch.status.clone();
-                if let Some(tail) = watch.status.as_mut() {
-                    tail.needs_reset = false;
-                }
-                SessionPoll { id: id.clone(), status, root_pid_path: watch.root_pid_path.clone().filter(|_| with_shells) }
+            .iter()
+            .filter(|(_, watch)| watch.connection.as_deref() == Some(connection))
+            .map(|(id, watch)| SessionPoll {
+                id: id.clone(),
+                status: watch.status.clone(),
+                root_pid_path: watch.root_pid_path.clone().filter(|_| with_shells),
             })
             .collect();
         if polls.is_empty() {
@@ -168,7 +182,12 @@ impl RemoteWatchMap {
         let mut registry = self.lock();
         for (i, poll) in polls.iter().enumerate() {
             let Some(watch) = registry.sessions.get_mut(&poll.id) else { continue };
-            let current = watch.status.as_mut().filter(|now| poll.status.as_ref().is_some_and(|then| then.serial == now.serial));
+            let mut current =
+                watch.status.as_mut().filter(|now| poll.status.as_ref().is_some_and(|then| then.serial == now.serial));
+            if let Some(tail) = current.as_mut().filter(|_| frames.contains_key(&format!("N{i}"))) {
+                tail.needs_reset = false;
+            }
+            let current = current.filter(|tail| !tail.needs_reset);
             if let (Some(tail), Some(bytes)) = (current, frames.remove(&format!("S{i}"))) {
                 // Only consume up to the last newline so a line read mid-append
                 // isn't dropped; the rest is reread from the same offset. A full
@@ -203,7 +222,8 @@ const MAX_CHUNK_BYTES: usize = 1024 * 1024;
 /// pass for another session's frame. `echo` ends each frame, so a last line
 /// without a newline stays apart from the next frame and `split_frames` can
 /// restore the exact bytes. The leading blank line does the same for what a
-/// login shell prints first. `-f` keeps a FIFO from blocking the host's poll.
+/// login shell prints first. `-f` keeps a FIFO from blocking the host's poll. An
+/// `N` line says that a new status file was emptied.
 ///
 /// Paths have passed `is_safe_remote_path`, and are double-quoted so `$HOME`
 /// still expands. It runs in `sh` whatever the user's login shell is.
@@ -215,7 +235,7 @@ fn poll_script(polls: &[SessionPoll]) -> String {
     for (i, poll) in polls.iter().enumerate() {
         if let Some(StatusTail { path, offset, needs_reset, .. }) = &poll.status {
             if *needs_reset {
-                script += &format!("mkdir -p \"$(dirname \"{path}\")\"; rm -f \"{path}\"; ( : > \"{path}\" ); ");
+                script += &format!("mkdir -p \"$(dirname \"{path}\")\"; rm -f \"{path}\"; ( : > \"{path}\" ) && printf '\\nN{i} \\n'; ");
             }
             // tail -c +N is 1-based.
             script += &format!("frame S{i} \"{path}\" {}; ", offset + 1);
@@ -245,11 +265,15 @@ fn split_frames(output: &[u8]) -> HashMap<String, Vec<u8>> {
     frames
 }
 
-/// Once multiplexing has latched broken, every poll pays a full connection
-/// and re-auth instead of reusing one, so the cadence backs off (#418, #420).
-fn poll_interval(multiplexing_broken: bool) -> Duration {
-    Duration::from_secs(if multiplexing_broken { 5 } else { 1 })
+/// Without a shared connection, every poll pays a full connection and re-auth
+/// instead of reusing one, so the cadence backs off (#418, #420).
+fn poll_interval(shares_connection: bool) -> Duration {
+    Duration::from_secs(if shares_connection { 1 } else { 5 })
 }
+
+/// A remote read that hangs would otherwise stop the polls of all of the
+/// host's panes for good.
+const POLL_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// A failed poll moves no offset, so the next one reads the same lines again.
 fn poll_until_unused(
@@ -275,17 +299,22 @@ fn poll_until_unused(
 
 /// Watches `work` for pane `id` on `host`'s poll thread, and starts that thread
 /// if the host has none. A pane keeps the target the host had when it started:
-/// after an edit, panes on the old and the new target are polled apart.
+/// after an edit, panes on the old and the new target are polled apart. The
+/// entry is made at once, so a later stop finds it, and the target is resolved
+/// off the caller's thread, which is the main one.
 pub(crate) fn start(app: &AppHandle, id: String, host: &str, work: RemoteWork) {
     let map = app.state::<RemoteWatchMap>().inner().clone();
-    let target = SshTarget::current(host);
-    if !map.register(&id, target.control_path(), work) {
+    if !map.register(&id, work) {
         return;
     }
-    let app = app.clone();
+    let (app, host) = (app.clone(), host.to_string());
     std::thread::spawn(move || {
+        let target = SshTarget::current(&host);
+        if !map.connect(&id, target.control_path()) {
+            return;
+        }
         let run = |script: &str| {
-            let output = target.run(script)?;
+            let output = target.run_within(script, POLL_TIMEOUT)?;
             check_ssh_output(&output)?;
             Ok(output.stdout)
         };
@@ -295,7 +324,7 @@ pub(crate) fn start(app: &AppHandle, id: String, host: &str, work: RemoteWork) {
                 PollEvent::Shell(event) => app.emit("remote-shell-children", event),
             };
         };
-        poll_until_unused(&map, target.control_path(), || poll_interval(is_multiplexing_broken()), run, emit);
+        poll_until_unused(&map, target.control_path(), || poll_interval(target.shares_connection()), run, emit);
     });
 }
 
@@ -314,7 +343,7 @@ mod tests {
     }
 
     fn register(map: &RemoteWatchMap, id: &str, work: RemoteWork) -> bool {
-        map.register(id, Path::new(HOST), work)
+        map.register(id, work) && map.connect(id, Path::new(HOST))
     }
 
     fn polled_ids(map: &RemoteWatchMap, connection: &str) -> Vec<String> {
@@ -346,7 +375,8 @@ mod tests {
         assert!(register(&map, "a", status("a")));
         assert!(!register(&map, "a", shell("a")));
         assert!(!register(&map, "b", status("b")));
-        assert!(map.register("c", Path::new("/run/other.sock"), status("c")));
+        assert!(map.register("c", status("c")));
+        assert!(map.connect("c", Path::new("/run/other.sock")));
         assert_eq!(polled_ids(&map, HOST), ["a", "b"]);
         assert_eq!(polled_ids(&map, "/run/other.sock"), ["c"]);
     }
@@ -388,6 +418,85 @@ mod tests {
     }
 
     #[test]
+    fn a_host_edited_between_a_panes_two_starts_does_not_split_its_polling() {
+        let map = RemoteWatchMap::default();
+        assert!(map.register("a", status("a")));
+        assert!(!map.register("a", shell("a")), "one entry, one connection");
+        assert!(map.connect("a", Path::new(HOST)));
+        assert!(!map.connect("a", Path::new("/run/edited.sock")));
+        assert_eq!(polled_ids(&map, HOST), ["a"]);
+        assert!(polled_ids(&map, "/run/edited.sock").is_empty());
+    }
+
+    #[test]
+    fn a_pane_stopped_before_its_host_is_resolved_starts_no_poll_thread() {
+        let map = RemoteWatchMap::default();
+        assert!(map.register("a", status("a")));
+        map.unregister("a", Slot::Status);
+        assert!(!map.connect("a", Path::new(HOST)));
+        assert!(map.lock().pollers.is_empty());
+    }
+
+    #[test]
+    fn a_poll_answers_the_wake_so_the_loop_waits_again() {
+        let map = RemoteWatchMap::default();
+        register(&map, "a", status("a"));
+        register(&map, "b", status("b"));
+        map.next_polls(Path::new(HOST), true).unwrap();
+        let started = Instant::now();
+        map.wait_for_next_poll(Path::new(HOST), started + Duration::from_millis(50));
+        assert!(started.elapsed() >= Duration::from_millis(50));
+    }
+
+    #[test]
+    fn a_new_status_file_is_polled_early_without_shifting_the_turns_of_the_rest() {
+        let interval = Duration::from_millis(1500);
+        let map = RemoteWatchMap::default();
+        register(&map, "a", shell("a.pid"));
+        let runs = std::cell::RefCell::new(Vec::new());
+        let run = |script: &str| {
+            runs.borrow_mut().push((script.contains("ps -Ao"), Instant::now()));
+            match runs.borrow().len() {
+                1 => drop(register(&map, "b", status("b"))),
+                3 => {
+                    map.unregister("a", Slot::Shell);
+                    map.unregister("b", Slot::Status);
+                }
+                _ => {}
+            }
+            Err("no output".to_string())
+        };
+        poll_until_unused(&map, Path::new(HOST), || interval, run, |_| {});
+        let runs = runs.into_inner();
+        let with_trees: Vec<bool> = runs.iter().map(|(trees, _)| *trees).collect();
+        assert_eq!(with_trees, [true, false, true]);
+        assert!(runs[2].1.duration_since(runs[0].1) >= interval);
+    }
+
+    #[test]
+    fn a_process_tree_watch_stopped_or_changed_during_a_poll_gives_no_event() {
+        let map = RemoteWatchMap::default();
+        for id in ["changed", "kept", "stopped"] {
+            register(&map, id, status(id));
+            register(&map, id, shell(id));
+        }
+        let polls = map.next_polls(Path::new(HOST), true).unwrap();
+        map.unregister("stopped", Slot::Shell);
+        register(&map, "changed", shell("other.pid"));
+
+        let markers: String = (0..3).map(|i| format!("R{i} 100\nR{i} \n")).collect();
+        let events = map.apply(&polls, format!("{markers}P 100 1\n").as_bytes());
+        let ids: Vec<&str> = events
+            .iter()
+            .map(|event| match event {
+                PollEvent::Shell(event) => event.id.as_str(),
+                PollEvent::Status(event) => panic!("{}", event.id),
+            })
+            .collect();
+        assert_eq!(ids, ["kept"]);
+    }
+
+    #[test]
     fn a_poll_ahead_of_time_leaves_out_the_process_trees() {
         let map = RemoteWatchMap::default();
         register(&map, "a", status("a"));
@@ -423,7 +532,7 @@ mod tests {
         register(&map, "again", status("again"));
 
         let line = "{\"event\":\"done\"}";
-        let events = map.apply(&polls, format!("S0 {line}\nS0 \nS1 {line}\nS1 \n").as_bytes());
+        let events = map.apply(&polls, format!("N0 \nN1 \nS0 {line}\nS0 \nS1 {line}\nS1 \n").as_bytes());
         assert!(events.is_empty());
         let tail = map.lock().sessions["again"].status.clone().unwrap();
         assert_eq!((tail.offset, tail.needs_reset), (0, true));
@@ -443,7 +552,7 @@ mod tests {
         let map = RemoteWatchMap::default();
         register(&map, "a", status("a"));
         let polls = map.next_polls(Path::new(HOST), true).unwrap();
-        let output = [b"S0 ".as_slice(), &vec![b'x'; MAX_CHUNK_BYTES], b"\n"].concat();
+        let output = [b"N0 \nS0 ".as_slice(), &vec![b'x'; MAX_CHUNK_BYTES], b"\n"].concat();
         map.apply(&polls, &output);
         assert_eq!(map.lock().sessions["a"].status.as_ref().unwrap().offset, MAX_CHUNK_BYTES as u64);
     }
@@ -457,9 +566,9 @@ mod tests {
     }
 
     #[test]
-    fn the_poll_backs_off_only_when_multiplexing_is_broken() {
-        assert_eq!(poll_interval(false), Duration::from_secs(1));
-        assert_eq!(poll_interval(true), Duration::from_secs(5));
+    fn the_poll_backs_off_only_without_a_shared_connection() {
+        assert_eq!(poll_interval(true), Duration::from_secs(1));
+        assert_eq!(poll_interval(false), Duration::from_secs(5));
     }
 
     /// Runs the poll command in a local shell, as sshd would on the host.
@@ -544,6 +653,29 @@ mod tests {
         }
 
         #[test]
+        fn a_failed_first_poll_does_not_replay_a_prior_run() {
+            let dir = Scratch::new("failed-first");
+            let map = RemoteWatchMap::default();
+            dir.append("a", STARTED);
+            register(&map, "a", status(&dir.path("a")));
+            map.next_polls(Path::new(HOST), true).unwrap();
+            assert!(poll(&map).is_empty());
+            dir.append("a", DONE);
+            assert_eq!(status_names(&poll(&map)), [pair("a", "done")]);
+        }
+
+        #[test]
+        fn a_file_that_cannot_be_emptied_is_not_read() {
+            let dir = Scratch::new("no-reset");
+            let map = RemoteWatchMap::default();
+            register(&map, "a", status(&dir.path("a")));
+            let polls = map.next_polls(Path::new(HOST), true).unwrap();
+            let output = format!("S0 {STARTED}S0 \n");
+            assert!(map.apply(&polls, output.as_bytes()).is_empty());
+            assert!(map.lock().sessions["a"].status.as_ref().unwrap().needs_reset);
+        }
+
+        #[test]
         fn a_missing_unreadable_or_blocking_file_does_not_stop_the_other_sessions() {
             let dir = Scratch::new("bad-files");
             let map = RemoteWatchMap::default();
@@ -610,6 +742,7 @@ mod tests {
         #[test]
         fn the_poll_works_from_any_login_shell() {
             let dir = Scratch::new("login-shells");
+            let mut ran = Vec::new();
             for login in ["sh", "bash", "zsh", "fish", "csh", "tcsh", "dash"] {
                 if Command::new(login).arg("-c").arg("true").output().is_err() {
                     continue;
@@ -617,11 +750,15 @@ mod tests {
                 let map = RemoteWatchMap::default();
                 register(&map, "a", status(&dir.path(login)));
                 let polls = map.next_polls(Path::new(HOST), true).unwrap();
-                run_in(login, &poll_script(&polls)).unwrap();
+                map.apply(&polls, &run_in(login, &poll_script(&polls)).unwrap());
                 dir.append(login, DONE);
                 let polls = map.next_polls(Path::new(HOST), true).unwrap();
                 let events = map.apply(&polls, &run_in(login, &poll_script(&polls)).unwrap());
                 assert_eq!(status_names(&events), [pair("a", "done")], "{login}");
+                ran.push(login);
+            }
+            if cfg!(target_os = "linux") {
+                assert!(ran.contains(&"sh") && ran.contains(&"bash"), "only ran {ran:?}");
             }
         }
 

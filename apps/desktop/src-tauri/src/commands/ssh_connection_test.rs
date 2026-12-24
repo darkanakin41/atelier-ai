@@ -1,10 +1,11 @@
+use crate::commands::agent_sync::kill_tree;
 use crate::commands::ssh::{
     follows_ssh_config, is_valid_port, is_valid_ssh_hostname, is_valid_ssh_user, read_ssh_hosts, shell_quote,
     ssh_exec_with_host_options, validate_identity_file, HostOptions, SshHost,
 };
 use serde::Serialize;
 use std::io::Read;
-use std::process::{Command, ExitStatus, Stdio};
+use std::process::{Command, ExitStatus, Output, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -76,17 +77,28 @@ fn probe_ssh_command(host: &str, options: &HostOptions, agent_binary: &str) -> C
     )
 }
 
-fn read_pipe(pipe: Option<impl Read>) -> String {
+fn read_pipe(pipe: Option<impl Read>) -> Vec<u8> {
     let mut buf = Vec::new();
     if let Some(mut pipe) = pipe {
         let _ = pipe.read_to_end(&mut buf);
     }
-    String::from_utf8_lossy(&buf).into_owned()
+    buf
 }
 
 /// On timeout the child is killed but whatever it printed is kept: a hang
 /// after the SSH_OK marker means auth worked and the remote rc files stalled.
-pub(crate) fn run_with_timeout(mut cmd: Command, timeout: Duration) -> Result<ProbeOutput, String> {
+pub(crate) fn run_with_timeout(cmd: Command, timeout: Duration) -> Result<ProbeOutput, String> {
+    let (output, timed_out) = output_with_timeout(cmd, timeout)?;
+    Ok(ProbeOutput {
+        status: output.status,
+        stdout: String::from_utf8_lossy(&output.stdout).into_owned(),
+        stderr: String::from_utf8_lossy(&output.stderr).into_owned(),
+        timed_out,
+    })
+}
+
+/// The command's exact output, and whether it was killed at `timeout`.
+pub(crate) fn output_with_timeout(mut cmd: Command, timeout: Duration) -> Result<(Output, bool), String> {
     cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
     let mut child = cmd.spawn().map_err(|e| format!("Couldn't start ssh: {e}"))?;
     let stdout = child.stdout.take();
@@ -94,22 +106,24 @@ pub(crate) fn run_with_timeout(mut cmd: Command, timeout: Duration) -> Result<Pr
     let stdout_reader = thread::spawn(move || read_pipe(stdout));
     let stderr_reader = thread::spawn(move || read_pipe(stderr));
     let deadline = Instant::now() + timeout;
+    let mut pause = Duration::from_millis(2);
     let (status, timed_out) = loop {
         if let Some(status) = child.try_wait().map_err(|e| e.to_string())? {
             break (status, false);
         }
         if Instant::now() >= deadline {
-            let _ = child.kill();
+            kill_tree(&mut child);
             break (child.wait().map_err(|e| e.to_string())?, true);
         }
-        thread::sleep(PROBE_POLL_INTERVAL);
+        thread::sleep(pause);
+        pause = (pause * 2).min(PROBE_POLL_INTERVAL);
     };
-    Ok(ProbeOutput {
+    let output = Output {
         status,
         stdout: stdout_reader.join().unwrap_or_default(),
         stderr: stderr_reader.join().unwrap_or_default(),
-        timed_out,
-    })
+    };
+    Ok((output, timed_out))
 }
 
 const AUTHENTICATED_PREFIX: &str = "Authenticated to";
@@ -264,7 +278,7 @@ pub async fn test_ssh_connection(
 mod tests {
     use super::*;
     use crate::commands::ssh::tests::exit_status;
-    use crate::commands::ssh::{TempIdentityFile, SSH_CONNECT_TIMEOUT_SECS};
+use crate::commands::ssh::{TempIdentityFile, SSH_CONNECT_TIMEOUT_SECS};
 
     fn output(code: i32, stdout: &str, stderr: &str) -> ProbeOutput {
         ProbeOutput { status: exit_status(code), stdout: stdout.into(), stderr: stderr.into(), timed_out: false }

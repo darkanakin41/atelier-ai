@@ -16,9 +16,9 @@ type RemoteShellChildrenPayload = { id: string; pids: number[]; rootPid: number 
 // marker lands).
 const BASELINE_SETTLE_MS = 5000;
 
-// The remote poll cadence (commands::remote_process_tree, mirroring
-// status_watch_remote_start) is 1s, backing off to 5s once SSH multiplexing
-// latches broken — faster than local's 3s poll. shellActivityTracker's
+// The remote poll cadence (one poll per host for all of its panes, see
+// commands::remote_watch) is 1s, backing off to 5s when the host's SSH
+// connection can't be shared — faster than local's 3s poll. shellActivityTracker's
 // persistence filter is observation-count-based, not time-based, so a
 // straight default of 2 would only require ~1-2s of survival remotely
 // (routine foreground `git`/`rg`/build calls easily exceed that) instead of
@@ -36,17 +36,16 @@ type TrackedSession = {
 
 // Keyed by ptyId, same lifecycle contract as backgroundShellDetector.ts's
 // local tracker: a pane backgrounding (workspace switched away from)
-// unmounts the React component but leaves the remote poll thread (Rust-
-// owned, see commands::remote_process_tree) running, so tracking must keep
+// unmounts the React component but leaves its watch in the host's poll (Rust-
+// owned, see commands::remote_watch) running, so tracking must keep
 // running too — usePtySession.ts calls stopTracking only once the session
 // is genuinely gone. startTracking is idempotent so a reattach's
 // onConnected can call it again without double-registering.
 const tracked = new Map<string, TrackedSession>();
 
-// Starts (idempotently) the Rust-owned remote poll for `ptyId` (over the
-// same SSH ControlMaster connection status_watch_remote_start already
-// multiplexes onto when one exists, at the same 1s/5s backoff cadence — see
-// commands::remote_process_tree) and reports present/absent "shell"
+// Adds `ptyId` (idempotently) to its host's one Rust-owned poll, which also
+// reads the status files status_watch_remote_start registers (see
+// commands::remote_watch), and reports present/absent "shell"
 // transitions to `onChange`.
 export function startTracking(
   ptyId: string,

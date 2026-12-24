@@ -13,7 +13,7 @@ use serde_json::Value;
 use tauri::{AppHandle, Manager, State};
 
 use super::claude_config_dir::{local_projects_dir, profile_dir, remote_config_home};
-use super::ssh::{check_ssh_output, ssh_exec_opts, SERVER_ALIVE_OPTS};
+use super::ssh::{check_ssh_output, ssh_exec_own_connection, SERVER_ALIVE_OPTS};
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -659,7 +659,7 @@ pub(crate) fn ssh_capture(host: &str, remote_cmd: &str, stdin_data: Option<&str>
 
 pub(crate) fn ssh_capture_bytes(host: &str, remote_cmd: &str, stdin_data: Option<&str>) -> Result<Vec<u8>, String> {
     // `-C` compresses the stream.
-    let mut cmd = ssh_exec_opts(host, remote_cmd, &[&["-C"], SERVER_ALIVE_OPTS.as_slice()].concat());
+    let mut cmd = ssh_exec_own_connection(host, remote_cmd, &[&["-C"], SERVER_ALIVE_OPTS.as_slice()].concat());
     if stdin_data.is_some() {
         cmd.stdin(Stdio::piped());
     }
