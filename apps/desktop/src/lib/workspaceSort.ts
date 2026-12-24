@@ -26,7 +26,7 @@ export function sortWorkspaces(
 }
 
 const ACTIVITY_LABELS: Partial<Record<SessionStatus, string>> = {
-  working: "running",
+  working: "working",
   done: "done",
 };
 
@@ -42,7 +42,7 @@ function activityCounts(
   return counts;
 }
 
-// Terse cross-workspace rollup, e.g. "2 running · 1 done". Blocked workspaces
+// Terse cross-workspace rollup, e.g. "2 working · 1 done". Blocked workspaces
 // are left out: the header pill is the one global signal for those.
 export function activitySummary(
   workspaces: Workspace[],

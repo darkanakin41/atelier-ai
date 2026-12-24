@@ -113,7 +113,7 @@ describe("machineRowDetail", () => {
   const base = { running: 0, blocked: 0, workspaces: [] as { id: string; name: string }[] };
 
   it("prefers the running count, then the workspace count", () => {
-    expect(machineRowDetail({ ...base, running: 2, workspaces: [{ id: "a", name: "a" }] })).toBe("2 running");
+    expect(machineRowDetail({ ...base, running: 2, workspaces: [{ id: "a", name: "a" }] })).toBe("2 working");
     expect(machineRowDetail({ ...base, workspaces: [{ id: "a", name: "a" }] })).toBe("1 workspace");
     expect(machineRowDetail(base)).toBeUndefined();
   });

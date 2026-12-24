@@ -15,7 +15,7 @@ import { useWorkspaces, type Workspace } from "@/store/workspaces";
 import { useProjects } from "@/store/projects";
 import { useSettings } from "@/store/settings";
 import { aggregateStatus, countByStatus, statusDescription, type SessionStatus } from "@/lib/sessionStatus";
-import { LIVE_STATUS_LABEL } from "@/lib/liveSessions";
+import { LIVE_STATUS_LABEL, LIVE_STATUS_TEXT_CLASS } from "@/lib/liveSessions";
 import { collectLeaves } from "@/lib/paneTree";
 import { activitySummary, activityTotal } from "@/lib/workspaceSort";
 import { blockedSessionLabel } from "@/lib/blockedSessionLabel";
@@ -227,7 +227,7 @@ export function Sidebar({
                     "flex w-full items-center gap-2 rounded-md px-2 py-1 text-left text-xs transition-colors focus-ring",
                     isActive
                       ? "bg-muted text-foreground"
-                      : "text-muted-foreground hover:bg-surface-2 hover:text-foreground",
+                      : "text-muted-foreground hover:bg-muted hover:text-foreground",
                     blocked && !isActive && "text-signal-amber",
                   )}
                 >
@@ -237,7 +237,7 @@ export function Sidebar({
                     <span
                       className={cn(
                         "shrink-0 font-mono text-xs",
-                        blocked ? "text-signal-amber" : session.status === "working" ? "text-pulse" : "text-subtle-foreground",
+                        LIVE_STATUS_TEXT_CLASS[session.status],
                       )}
                     >
                       {LIVE_STATUS_LABEL[session.status]}
@@ -303,6 +303,7 @@ export function Sidebar({
       (project?.name.toLowerCase().includes(q) ?? false)
     );
   }
+  const countBlocked = (list: Workspace[]) => list.reduce((sum, ws) => sum + blockedCountOf(ws), 0);
   const visiblePinned = pinned.filter(matchesFilter);
   const isFiltering = q !== "" || scope !== "all";
   const matchCount = [...pinned, ...groups.flatMap((g) => g.workspaces)].filter(matchesFilter).length;
@@ -487,12 +488,15 @@ export function Sidebar({
               // "No matches." state either.
               const forcedOpen = isFiltering && visibleGroupWorkspaces.length > 0;
               const collapsed = collapsedGroups.has(group.key) && !forcedOpen;
+              const blockedWithoutRow = collapsed
+                ? group.blockedCount
+                : countBlocked(group.workspaces.filter((ws) => !matchesFilter(ws)));
               return (
                 <div key={group.key} data-group-key={group.key}>
                   <WorkspaceGroupHeader
                     label={group.label}
                     count={visibleGroupWorkspaces.length}
-                    blockedCount={group.blockedCount}
+                    blockedCount={blockedWithoutRow}
                     workingCount={group.workingCount}
                     collapsed={collapsed}
                     onToggle={() => toggleGroup(group.key)}
