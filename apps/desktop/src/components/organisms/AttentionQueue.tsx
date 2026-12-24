@@ -36,7 +36,7 @@ import {
   type AttentionQueueItem,
   type AttentionQueueStats,
 } from "@/lib/attentionQueue";
-import { attentionAnswers, hasTimeToRead, type AttentionAnswer } from "@/lib/attentionApproval";
+import { PROMPT_NOT_READ, attentionAnswers, hasTimeToRead, type AttentionAnswer } from "@/lib/attentionApproval";
 import { isHeldKeyRepeat } from "@/lib/heldKey";
 import { scrollUnread } from "@/lib/scrollUnread";
 
@@ -595,7 +595,7 @@ export function AttentionQueue({
                     ) : (
                       !active.complete && (
                         <p className="mt-2 text-xs text-signal-amber">
-                          Atelier did not read all of this prompt. Open the pane to read and answer it.
+                          {PROMPT_NOT_READ}
                         </p>
                       )
                     )}

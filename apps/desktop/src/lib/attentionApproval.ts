@@ -10,6 +10,8 @@ const ALLOW_OPTION = /^(?:yes|allow|always allow|approve)\b/i;
 const DENY_OPTION = /^(?:no|deny)\b/i;
 const MAX_OPTIONS = 3;
 
+export const PROMPT_NOT_READ = "Atelier did not read all of this prompt. Open the pane to read and answer it.";
+
 /** How long a prompt shows before one key or click can answer it, so that a press
  * meant for the prompt before it does not. */
 const PROMPT_READ_DELAY_MS = 500;

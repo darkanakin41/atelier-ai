@@ -19,6 +19,13 @@ export const LIVE_STATUS_LABEL: Record<LiveStatus, string> = {
   idle: "Idle",
 };
 
+export const LIVE_STATUS_TEXT_CLASS: Record<LiveStatus, string> = {
+  blocked: "text-signal-amber",
+  working: "text-pulse",
+  done: "text-sky",
+  idle: "text-subtle-foreground",
+};
+
 export const LOCAL_MACHINE = "This machine";
 
 // Above this many sessions, idle ones fold behind a "Show N idle sessions" row.
@@ -78,6 +85,7 @@ export function liveSessionSignatures(layouts: Record<string, WorkspaceLayout>):
           s.agentId ?? "",
           s.attention?.id ?? "",
           s.attention?.capturedAt ?? "",
+          s.attention?.complete ? "c" : "",
           (s.backgroundActivity ?? []).join("+"),
           s.scheduled ? "s" : "",
           s.launchOptions?.accountId ?? "",
