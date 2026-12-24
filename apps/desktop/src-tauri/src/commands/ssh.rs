@@ -413,10 +413,10 @@ impl SshTarget {
         Self::current(&self.host).control_path == self.control_path
     }
 
-    /// Whether a poll that keeps this target reuses a connection. After an edit
-    /// it only does while the old connection lasts (see `poll_opts`).
+    /// Whether polls on this target can count on a shared connection. After an
+    /// edit they only have one while the old connection lasts (see `poll_opts`).
     pub(crate) fn polls_share_connection(&self) -> bool {
-        self.shares_connection() && (self.is_current() || self.control_path.exists())
+        self.shares_connection() && self.is_current()
     }
 
     /// ssh reads the config again whenever it connects. So once the config was
@@ -424,7 +424,7 @@ impl SshTarget {
     /// socket would lead to the new machine, and undoing the edit would send git
     /// and file calls there. ssh keeps the first `ControlMaster` it is given.
     fn poll_opts(&self) -> Vec<&'static str> {
-        let master = if self.is_current() { [].as_slice() } else { &["-o", "ControlMaster=no"] };
+        let master = if !self.shares_connection() || self.is_current() { [].as_slice() } else { &["-o", "ControlMaster=no"] };
         [BATCH_MODE_OPTS.as_slice(), master].concat()
     }
 
@@ -1320,7 +1320,7 @@ pub(crate) mod tests {
     #[test]
     fn a_config_that_takes_longer_to_read_than_it_is_kept_is_still_shared() {
         let cached = CachedConfig::default();
-        let ttl = Duration::from_secs(1);
+        let ttl = Duration::from_secs(3);
         read_within_ttl(&cached, ttl, || {
             thread::sleep(ttl + Duration::from_millis(100));
             None
@@ -1338,9 +1338,8 @@ pub(crate) mod tests {
         assert_eq!(first_master(&current).as_deref(), Some("ControlMaster=auto"));
         let edited = SshTarget { control_path: "/nonexistent/before-the-edit.sock".into(), ..shared_target() };
         assert_eq!(first_master(&edited).as_deref(), Some("ControlMaster=no"));
-        assert!(!edited.polls_share_connection(), "nothing left to share");
-        let connected = SshTarget { control_path: std::env::temp_dir(), ..shared_target() };
-        assert!(connected.polls_share_connection(), "the old connection is still there");
+        assert!(!edited.polls_share_connection());
+        assert_eq!(current.polls_share_connection(), current.shares_connection());
     }
 
     #[cfg(unix)]

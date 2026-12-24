@@ -302,13 +302,14 @@ SSH host options and connection test (`src/commands/ssh.rs`, `src/commands/ssh_c
   resolved option args and what `ssh -G` prints for them, so distinct hosts never
   share a socket, and an edit in Settings or anywhere in the ssh config
   (`Include`, `Match`, wildcards) gives a new one. `ssh -G` runs at most once per
-  5 s and host, so a call can still use the old target that long after an edit.
+  5 s and host, so a call can still use the old target that long after an edit,
+  or open a connection to the new one under the old name.
   An edit that `ssh -G` doesn't show for this host, such as a jump host's own
   entry or a DNS change, keeps the old connection until it has been idle for
   30 s. When `ssh -G` fails, nothing is shared. An already-open pane keeps
-  polling over the connection it has. Once that one ends after an edit, its polls
-  open their own instead of a shared one, because ssh would then connect to the
-  new target under the old socket name.
+  polling over the connection it has, though only every 5 s after an edit. Once
+  that connection ends, its polls open their own instead of a shared one, because
+  ssh would then connect to the new target under the old socket name.
   On Linux the socket is in `$XDG_RUNTIME_DIR` (else `~/.cache`), never in a
   world-writable folder, because ssh trusts whatever listens on it. The folder
   is probed once; when none will do, nothing is shared. Nothing
