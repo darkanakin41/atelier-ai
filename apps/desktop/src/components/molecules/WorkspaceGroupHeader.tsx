@@ -1,5 +1,6 @@
 import { ChevronDown, ChevronRight } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { blockedSessionLabel } from "@/lib/blockedSessionLabel";
 import { ariaControlsWhenExpanded } from "@/lib/disclosure";
 import { MachineIndicator } from "@/components/atoms/MachineIndicator";
 import { Eyebrow } from "@/components/atoms/Eyebrow";
@@ -11,8 +12,8 @@ type Props = {
   count: number;
   collapsed: boolean;
   onToggle: () => void;
-  // "2 blocked · 1 running" rollup for the project's sessions.
-  rollup?: string;
+  blockedCount?: number;
+  workingCount?: number;
   // The host the project's workspaces run on — undefined means the local
   // machine. Rendered as a small indicator next to the label so it's clear
   // at a glance which machine a project belongs to.
@@ -27,7 +28,7 @@ type Props = {
   toggleId?: string;
 };
 
-export function WorkspaceGroupHeader({ label, count, collapsed, onToggle, rollup, host, onOpen, current, nested, panelId, toggleId }: Props) {
+export function WorkspaceGroupHeader({ label, count, collapsed, onToggle, blockedCount = 0, workingCount = 0, host, onOpen, current, nested, panelId, toggleId }: Props) {
   const openRow = (
     <button
       type="button"
@@ -43,12 +44,14 @@ export function WorkspaceGroupHeader({ label, count, collapsed, onToggle, rollup
       <Eyebrow className="truncate font-medium" title={onOpen ? undefined : label}>
         {label}
       </Eyebrow>
-      {rollup && (
-        <Eyebrow className="ml-auto shrink-0 font-medium text-signal-amber">
-          {rollup}
-        </Eyebrow>
-      )}
-      <Eyebrow className={cn("font-medium", !rollup && "ml-auto")}>{count}</Eyebrow>
+      <span className="ml-auto flex shrink-0 items-center gap-2">
+        {/* An open group shows this on its workspace rows. */}
+        {collapsed && blockedCount > 0 && (
+          <Eyebrow className="font-medium text-signal-amber">{blockedSessionLabel(blockedCount)}</Eyebrow>
+        )}
+        {workingCount > 0 && <Eyebrow className="font-medium text-pulse">{workingCount} running</Eyebrow>}
+        <Eyebrow className="font-medium">{count}</Eyebrow>
+      </span>
     </button>
   );
 

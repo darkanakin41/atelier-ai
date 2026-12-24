@@ -151,12 +151,12 @@ describe("App redraws on a status event", () => {
   it("updates the sidebar, the blocked count and the tray for a background pane", async () => {
     await renderApp();
     const sidebar = within(screen.getByRole("navigation", { name: PROJECTS_LANDMARK_LABEL }));
-    expect(sidebar.queryByRole("img", { name: "1 session need you" })).toBeNull();
+    expect(sidebar.queryByRole("img", { name: "1 needs you" })).toBeNull();
 
     sendStatus("hidden", "blocked");
 
     expect(within(screen.getByRole("banner")).getByRole("button", { name: "1 needs you" })).toBeInTheDocument();
-    expect(sidebar.getByRole("img", { name: "1 session need you" })).toBeInTheDocument();
+    expect(sidebar.getByRole("img", { name: "1 needs you" })).toBeInTheDocument();
     expect(tauri.invoke).toHaveBeenLastCalledWith("update_tray_attention_state", {
       sessions: [{ workspaceId: "back", sessionId: "hidden", label: "Back — Hidden pane" }],
     });
@@ -167,7 +167,7 @@ describe("App redraws on a status event", () => {
 
     sendStatus("focused", "blocked");
 
-    expect(tauri.setTitle).toHaveBeenLastCalledWith("Focused [!] · Front");
+    expect(tauri.setTitle).toHaveBeenLastCalledWith("Focused [Needs you] · Front");
   });
 
   it("updates Home", async () => {

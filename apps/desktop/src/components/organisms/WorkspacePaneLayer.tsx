@@ -43,7 +43,6 @@ type Props = {
   handleDragEnd: (event: DragEndEvent) => void;
   launchAgentSession: (wsId: string, opts?: LaunchOptions, agentId?: AgentId) => Promise<void>;
   handleShortcut: (e: KeyboardEvent) => boolean;
-  onOpenAttentionQueue?: () => void;
 };
 
 // Extracted from App's per-workspace render so React.memo can skip the whole
@@ -63,7 +62,6 @@ export const WorkspacePaneLayer = memo(function WorkspacePaneLayer({
   handleDragEnd,
   launchAgentSession,
   handleShortcut,
-  onOpenAttentionQueue,
 }: Props) {
   const addTerminalSession = useWorkspaces((s) => s.addTerminalSession);
   const splitPane = useWorkspaces((s) => s.splitPane);
@@ -121,7 +119,6 @@ export const WorkspacePaneLayer = memo(function WorkspacePaneLayer({
       }),
     [leaves, ws.agentId, statsById],
   );
-  const blockedCount = stripItems.filter((item) => item.status === "blocked").length;
 
   const fsId = leaves.some((l) => l.session.sessionId === fullscreenSessionId)
     ? fullscreenSessionId
@@ -161,8 +158,6 @@ export const WorkspacePaneLayer = memo(function WorkspacePaneLayer({
             onNewAgent={isActiveWs ? (agentId) => void launchAgentSession(wsId, undefined, agentId) : undefined}
             defaultAgentId={ws.agentId}
             onNewTerminal={isActiveWs ? () => addTerminalSession(wsId) : undefined}
-            onOpenQueue={onOpenAttentionQueue}
-            attentionCount={blockedCount}
           />
         )}
         {!layout.root ? (

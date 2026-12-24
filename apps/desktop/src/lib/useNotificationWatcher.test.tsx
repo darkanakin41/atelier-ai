@@ -185,12 +185,13 @@ describe("useNotificationWatcher", () => {
     expect(sendNotification).not.toHaveBeenCalled();
   });
 
-  it("announces every transition to the screen-reader live region", () => {
+  it("leaves a toasted transition to the toast's own live region, so it is spoken once", () => {
     renderHook(() => useNotificationWatcher());
     const { state, prev } = makeTransition();
     fireTransition(state, prev);
 
-    expect(mockAnnounce).toHaveBeenCalledWith("Workspace 2: agent — Needs you");
+    expect(toast).toHaveBeenCalledTimes(1);
+    expect(mockAnnounce).not.toHaveBeenCalled();
   });
 
   it("still announces a transition even when toast/system/sound notifications are all disabled (WCAG 4.1.3 — ungated by shouldNotify)", () => {
@@ -214,6 +215,7 @@ describe("useNotificationWatcher", () => {
   });
 
   it("combines multiple transitions landing in the same store update into a single announcement", () => {
+    setSettings({ toast: false });
     renderHook(() => useNotificationWatcher());
     const root = (status: string) => ({
       id: "split",

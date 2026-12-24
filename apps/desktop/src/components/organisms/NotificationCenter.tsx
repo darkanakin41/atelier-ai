@@ -7,6 +7,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { EmptyState } from "@/components/atoms/EmptyState";
 import { StatusDot } from "@/components/atoms/StatusDot";
 import { TruncatedText } from "@/components/atoms/TruncatedText";
+import { NEEDS_YOU } from "@/lib/blockedSessionLabel";
 import { cn } from "@/lib/utils";
 import { ariaControlsWhenExpanded } from "@/lib/disclosure";
 import { formatRelativeTime } from "@/lib/time";
@@ -27,7 +28,7 @@ type FilterType = "all" | "blocked" | "done" | "exited";
 
 const FILTERS: { value: FilterType; label: string }[] = [
   { value: "all", label: "All" },
-  { value: "blocked", label: "Blocked" },
+  { value: "blocked", label: NEEDS_YOU },
   { value: "done", label: "Done" },
   { value: "exited", label: "Exited" },
 ];
@@ -64,27 +65,6 @@ export function NotificationCenter() {
   // Escape/outside-click/toggle should keep Radix's default restoration.
   const jumpedRef = useRef(false);
   const headingRef = useRef<HTMLHeadingElement>(null);
-
-  // Always mounted (unlike the popover content) so a polite announcement
-  // still reaches a screen reader when toasts are off — the toast watcher's
-  // own announcement path is gated by workspace/session mute, not this one.
-  const liveSummary = useMemo(() => {
-    const sessions = { blocked: new Set<string>(), done: new Set<string>(), exited: new Set<string>() };
-    for (const event of events) {
-      if (!isEventUnread(event, sessionStatusMap, sessionUnreadMap)) continue;
-      const bucket = toStatus(event.type);
-      if (bucket === "blocked" || bucket === "done" || bucket === "exited") {
-        sessions[bucket].add(event.paneId ?? event.id);
-      }
-    }
-    const parts: string[] = [];
-    if (sessions.blocked.size > 0) {
-      parts.push(`${sessions.blocked.size} ${sessions.blocked.size === 1 ? "needs" : "need"} approval`);
-    }
-    if (sessions.done.size > 0) parts.push(`${sessions.done.size} finished`);
-    if (sessions.exited.size > 0) parts.push(`${sessions.exited.size} exited`);
-    return parts.length > 0 ? `Notifications: ${parts.join(", ")}` : "No unread notifications";
-  }, [events, sessionStatusMap, sessionUnreadMap]);
 
   const groups = useMemo(() => {
     const filtered = filter === "all" ? events : events.filter((e) => e.type === filter);
@@ -138,11 +118,7 @@ export function NotificationCenter() {
   }
 
   return (
-    <>
-      <span role="status" aria-live="polite" className="sr-only">
-        {liveSummary}
-      </span>
-      <Popover open={open} onOpenChange={setOpen}>
+    <Popover open={open} onOpenChange={setOpen}>
       <Tooltip>
         <TooltipTrigger asChild>
           <PopoverTrigger asChild>
@@ -332,6 +308,5 @@ export function NotificationCenter() {
         </div>
       </PopoverContent>
     </Popover>
-    </>
   );
 }

@@ -59,17 +59,13 @@ describe("WorkspaceAvatar", () => {
     expect(container.querySelector('[data-status="done"]')).not.toBeInTheDocument();
   });
 
-  it("shows a steady signal-amber dot when status=blocked", () => {
+  it("leaves blocked to the count badge beside the avatar", () => {
     const { container } = render(<WorkspaceAvatar name="test" status="blocked" />);
-    const dot = container.querySelector('[data-status="blocked"]') as HTMLElement | null;
-    expect(dot).toBeInTheDocument();
-    expect(dot).not.toHaveClass("pulse-running");
-    expect(dot!.style.backgroundColor).toContain("--signal-amber");
-    expect(dot!.style.backgroundColor).not.toContain("--pulse");
+    expect(container.querySelector("[data-status]")).toBeNull();
   });
 
   it("shows only one dot regardless of status", () => {
-    const { container } = render(<WorkspaceAvatar name="test" status="blocked" />);
+    const { container } = render(<WorkspaceAvatar name="test" status="working" />);
     const dots = container.querySelectorAll(".absolute.-bottom-0\\.5");
     expect(dots).toHaveLength(1);
   });
@@ -80,10 +76,10 @@ describe("WorkspaceAvatar", () => {
   });
 
   it("keeps the card-colored separator ring visible on every dot state", () => {
-    for (const status of ["working", "blocked", "done"] as const) {
+    for (const status of ["working", "done"] as const) {
       const { container, unmount } = render(<WorkspaceAvatar name="test" status={status} />);
       const dot = container.querySelector(".absolute.-bottom-0\\.5") as HTMLElement;
-      // Regression guard: StatusDot sets an inline boxShadow for these three
+      // Regression guard: StatusDot sets an inline boxShadow for these
       // statuses, which would silently defeat a Tailwind `ring` (also a
       // box-shadow) — the separator must use `outline` instead so it survives.
       expect(dot.className).toContain("outline");
