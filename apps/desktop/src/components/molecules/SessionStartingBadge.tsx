@@ -12,9 +12,9 @@ type Props = {
 // and has to stay visible and interactive throughout.
 export function SessionStartingBadge({ remote }: Props) {
   return (
-    <span className="flex items-center gap-1 font-mono text-xs tracking-wider text-muted-foreground uppercase">
+    <span className="flex shrink-0 items-center gap-1 @max-[9rem]:hidden font-mono text-xs tracking-wider text-muted-foreground uppercase">
       <LoadingSpinner className="size-2.5" />
-      {remote ? "Connecting…" : "Starting…"}
+      <span className="sr-only @[22rem]:not-sr-only">{remote ? "Connecting…" : "Starting…"}</span>
     </span>
   );
 }
