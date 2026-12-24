@@ -1,3 +1,57 @@
+## [2.49.0](https://github.com/darkanakin41/atelier-ai/compare/v2.48.1...v2.49.0) (2026-12-24)
+
+### Features
+
+* **diff:** keep file names readable in the changes list ([b96b98b](https://github.com/darkanakin41/atelier-ai/commit/b96b98bf1f78d7e679dbc1d71e20bb0b930b5e68))
+* **diff:** offer the push where the commit was made ([ee8f4bb](https://github.com/darkanakin41/atelier-ai/commit/ee8f4bb1f8e7bab5c179ea15f2f9a2e0cdedd269))
+* **home:** put live sessions above the counters ([478c612](https://github.com/darkanakin41/atelier-ai/commit/478c612ecd5c84c4785567bb60642113bd7ac362))
+* **review:** use the whole window when it is small ([760fbc8](https://github.com/darkanakin41/atelier-ai/commit/760fbc8f0a7d5c3acb57f135b751e4395d0ae87d))
+
+### Bug Fixes
+
+* **a11y:** raise the faint key hints above 4.5:1 ([4ed1594](https://github.com/darkanakin41/atelier-ai/commit/4ed1594dc8f68af5cf9cd65251d42cee426bb801))
+* **a11y:** speak every status change once, and no muted one ([e19273e](https://github.com/darkanakin41/atelier-ai/commit/e19273e9582942c774ef64c5c7ce21fd2caa7a0c))
+* **a11y:** stop a run of announcements from repeating itself ([2ac5135](https://github.com/darkanakin41/atelier-ai/commit/2ac5135154977d1c717db7635b2d680313419ae9))
+* **diff:** keep the stage buttons whole in a narrow file list ([64d88c6](https://github.com/darkanakin41/atelier-ai/commit/64d88c677a1adb4fb7ac7bbc955d70fd9042ccf2))
+* **git:** keep the push offer and its messages accurate ([0814192](https://github.com/darkanakin41/atelier-ai/commit/0814192c33edcc99c2ed6802290a2ea430086b10))
+* **git:** keep the push offer to the branch and the root it is for ([da6348c](https://github.com/darkanakin41/atelier-ai/commit/da6348cd4d1875b82ca4b1947f7d504d208a9e16))
+* **home:** keep the key that opens the queue out of the queue ([11eb555](https://github.com/darkanakin41/atelier-ai/commit/11eb5552b59ab5069c750d030a4eef24994b6b58))
+* **home:** say when a blocked command is cut or was not fully read ([2a62496](https://github.com/darkanakin41/atelier-ai/commit/2a62496142093ea27230b90fbca70a5ac8d0d834))
+* **panes:** give a pane the keyboard when a page closes onto it ([e293b3e](https://github.com/darkanakin41/atelier-ai/commit/e293b3e369a6dc052f725b5f62bf17ee7614e78d))
+* **panes:** keep the focus and the reading delay when the panes change ([2966746](https://github.com/darkanakin41/atelier-ai/commit/29667468aaab417f9f275c8a67635b9d99346b2c))
+* **panes:** keep the pane title on one line at every width ([fa0488c](https://github.com/darkanakin41/atelier-ai/commit/fa0488cac678cc018f5aa7dc1ce67d2c95563934))
+* **review:** give the panel its width back when another workspace replaces a review ([b51aa7a](https://github.com/darkanakin41/atelier-ai/commit/b51aa7a5ce4a746a686004ea2bab34027a12edc4))
+* **review:** keep focus, layers and widths right around a full-window review ([23aca88](https://github.com/darkanakin41/atelier-ai/commit/23aca8873366c315580686289a95fbfdf7072162))
+* **review:** lock the panes in the same frame that a review covers them ([fcf6343](https://github.com/darkanakin41/atelier-ai/commit/fcf6343b9d566c7a735581e185aac613d93304ba))
+* **sidebar:** count the agents that need you behind a filter ([b1ec4df](https://github.com/darkanakin41/atelier-ai/commit/b1ec4df8a953d0026aed05ae1a5cdb99df1ac260))
+* **sidebar:** keep the Escape that cancels a rename from closing the page ([a3c60fc](https://github.com/darkanakin41/atelier-ai/commit/a3c60fc6d836c9fc5b686a852b5cd5637865e7e4))
+* **status:** say "Needs you" everywhere for a blocked agent ([f737f81](https://github.com/darkanakin41/atelier-ai/commit/f737f81a6b9adb46627886950183ce1d02ee6108))
+* **status:** show a blocked agent once globally and once per place ([737c65c](https://github.com/darkanakin41/atelier-ai/commit/737c65ca627baf38203b4999b1da4f645f5bd057))
+* **ui:** give every icon button a real 24px box ([5de6934](https://github.com/darkanakin41/atelier-ai/commit/5de69347a30e918122b393e45db53de20fafb62b))
+* **ui:** start every page title at the same left edge ([22c1b70](https://github.com/darkanakin41/atelier-ai/commit/22c1b7062d6ac6df8e1971bf4f04bb0965bb8b52))
+
+### Documentation
+
+* **architecture:** describe the current status signals ([b2ec663](https://github.com/darkanakin41/atelier-ai/commit/b2ec663b1ce55a29afe92384d7eae9ffd0ba68b5))
+* **architecture:** describe the full-window review and the commit bar ([e60b1ec](https://github.com/darkanakin41/atelier-ai/commit/e60b1ec8968a5523d536ec310bfe5b830e50eb9a))
+* **architecture:** describe the push offer and the way out of a review ([8b59cec](https://github.com/darkanakin41/atelier-ai/commit/8b59cecf643799d4a058b72edbf365abaf5dfeed))
+* **changelog:** sync v2.48.1 [skip ci] ([73c6a7c](https://github.com/darkanakin41/atelier-ai/commit/73c6a7c853cd53ad52a427dd506cfd1ac77230bc))
+
+### Code Refactors
+
+* **diff:** remove the hunk checkboxes ([b863957](https://github.com/darkanakin41/atelier-ai/commit/b863957eefd79140450b0d6c8f6215f0bc11c5bd))
+* **git:** use plural for the ahead and behind counts ([cb5bc3b](https://github.com/darkanakin41/atelier-ai/commit/cb5bc3b07f7790bb565e4017f053b0aee19e8e92))
+* **review:** move the state of a review out of WorkspacePanel ([c7184fa](https://github.com/darkanakin41/atelier-ai/commit/c7184faa2a7cad252e8cd68510280ce4aa750a1d))
+
+### Tests
+
+* **accounts:** keep the session wording off a signed-out account ([329630b](https://github.com/darkanakin41/atelier-ai/commit/329630b1f30c2327da2e17c81c637fc741feb12e))
+* **e2e:** cover a full-window review over a fullscreen pane, at another scale and in a growing window ([31d9088](https://github.com/darkanakin41/atelier-ai/commit/31d90884c3e162d2afa26711cc5c14770a6195d5))
+* **e2e:** follow Home's status line title and the focus of a narrowed header ([65a195c](https://github.com/darkanakin41/atelier-ai/commit/65a195c2de9e7973392d07645c6ec34861f26c6c))
+* **git:** look for a commit's files by name and directory ([fa039ff](https://github.com/darkanakin41/atelier-ai/commit/fa039ffdd87cae1f40ea02a05ef4a295fe461e9b))
+* **review:** cover the shortcuts that would focus a hidden pane ([c1182c0](https://github.com/darkanakin41/atelier-ai/commit/c1182c051e4dcf417bfe71f9f4ef121199254e24))
+* **status:** count two blocked sessions in the status line ([5514649](https://github.com/darkanakin41/atelier-ai/commit/5514649ebab41cc9c5065b36616bd225564ebbf8))
+
 ## [2.48.1](https://github.com/darkanakin41/atelier-ai/compare/v2.48.0...v2.48.1) (2026-12-24)
 
 ### Bug Fixes
