@@ -10,6 +10,8 @@ import { useSettings } from "@/store/settings";
 import { useAttentionSnooze } from "@/store/attentionSnooze";
 import { useWorkspaceGitSummary } from "@/store/workspaceGitSummary";
 import { revealWorkspacePanelTab } from "@/lib/workspacePanelTab";
+import type { FinishedSession } from "@/lib/finishedSessions";
+import { makeFinishedSession } from "@/test/finishedSessionFixtures";
 import { registerPromptAnswer, registerTerminalBuffer, type AnswerOutcome } from "@/lib/terminalBufferRegistry";
 
 // --- Tauri stubs ---
@@ -106,6 +108,8 @@ const mockStore = vi.hoisted(() => ({
   focusNextBlockedSession: vi.fn(),
   focusPreviousBlockedSession: vi.fn(),
   jumpToSession: vi.fn(),
+  clearFinished: vi.fn(),
+  restorable: {} as Record<string, unknown>,
   blockedSessionCount: 0,
   blockedQueue: [] as { workspaceId: string; sessionId: string }[],
 }));
@@ -302,6 +306,8 @@ const dashboardApi = vi.hoisted(() => ({
     onOpenFolder: () => void;
     onAddSshHost: () => void;
     onAnswerSession: (workspaceId: string, sessionId: string) => void;
+    onOpenFinished: (session: FinishedSession) => void;
+    onReviewFinished: (session: FinishedSession, root?: string) => void;
   },
 }));
 vi.mock("@/components/organisms/Dashboard", () => ({
@@ -1130,6 +1136,35 @@ describe("header — needs-you chip", () => {
     const queue = screen.getByTestId("attention-queue");
     expect(within(queue).getAllByText("Claude wants to run a Bash command").length).toBeGreaterThan(0);
     expect(within(queue).getAllByText("pnpm test:e2e").length).toBeGreaterThan(0);
+  });
+
+  it.each([
+    ["Review", "diff", "/other"],
+    ["Open", undefined, undefined],
+  ] as const)("%s on a finished agent takes it off the list and shows its pane", (action, tab, root) => {
+    mockStore.workspaces = [WORKBENCH];
+    mockStore.activeId = WORKBENCH.id;
+    mockStore.layouts = {
+      [WORKBENCH.id]: {
+        activeSessionId: "s1",
+        root: { id: "r", type: "leaf", session: { sessionId: "s1", kind: "agent", status: "idle", scrollbackId: "sb1" } },
+      },
+    };
+    renderApp();
+    fireEvent.click(screen.getAllByRole("button", { name: "Home" })[0]);
+    const session = makeFinishedSession({ workspaceId: WORKBENCH.id, scrollbackId: "sb1" });
+    act(() => {
+      if (action === "Review") dashboardApi.props!.onReviewFinished(session, root);
+      else dashboardApi.props!.onOpenFinished(session);
+    });
+
+    expect(mockStore.clearFinished).toHaveBeenCalledWith([{ workspaceId: WORKBENCH.id, scrollbackId: "sb1" }]);
+    expect(mockStore.jumpToSession).toHaveBeenCalledWith(WORKBENCH.id, "s1");
+    expect(paneFocusApi.focusPaneOnceUncovered).toHaveBeenCalledWith("s1");
+    expect(screen.queryByTestId("dashboard")).not.toBeInTheDocument();
+    const { layout } = useSettings.getState();
+    expect(layout.panelActiveTabByWorkspace[WORKBENCH.id]).toBe(tab);
+    expect(layout.panelActiveRootByWorkspace[WORKBENCH.id]).toBe(root);
   });
 
   it("returns from the Dashboard overlay to the workspace view when the jump succeeds", () => {

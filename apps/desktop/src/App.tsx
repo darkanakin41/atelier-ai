@@ -29,6 +29,7 @@ import { useSessionStats } from "@/store/sessionStats";
 import { WorkspacePaneLayer } from "@/components/organisms/WorkspacePaneLayer";
 import { computeDropZone } from "@/lib/dropZone";
 import { useConfirmedPaneClose } from "@/lib/useConfirmedPaneClose";
+import { takeFinishedSession, type FinishedSession } from "@/lib/finishedSessions";
 import { PANEL_REVEAL_EVENT, revealWorkspacePanelTab, type PanelRevealDetail } from "@/lib/workspacePanelTab";
 import { ErrorBoundary } from "@/components/atoms/ErrorBoundary";
 import { LoadingState } from "@/components/atoms/LoadingState";
@@ -504,14 +505,22 @@ function App() {
     closeMainView();
     focusPaneOnceUncovered(activeSessionId);
   }, [activeId, activeSessionId, closeMainView]);
-  const openAttentionItem = useCallback((item: AttentionQueueItem) => {
+  const openAttentionItem = useCallback((item: Pick<AttentionQueueItem, "workspaceId" | "sessionId">) => {
     setMainView({ kind: "workspace" });
     jumpAndFocusSession(item.workspaceId, item.sessionId);
   }, [setMainView]);
-  const reviewAttentionItem = useCallback((item: AttentionQueueItem) => {
+  const reviewAttentionItem = useCallback((item: Pick<AttentionQueueItem, "workspaceId" | "sessionId">, root?: string) => {
     openAttentionItem(item);
-    revealWorkspacePanelTab(item.workspaceId, "diff");
+    revealWorkspacePanelTab(item.workspaceId, "diff", root);
   }, [openAttentionItem]);
+  const openFinishedSession = useCallback((session: FinishedSession) => {
+    const sessionId = takeFinishedSession(session);
+    if (sessionId) openAttentionItem({ workspaceId: session.workspaceId, sessionId });
+  }, [openAttentionItem]);
+  const reviewFinishedSession = useCallback((session: FinishedSession, root?: string) => {
+    const sessionId = takeFinishedSession(session);
+    if (sessionId) reviewAttentionItem({ workspaceId: session.workspaceId, sessionId }, root);
+  }, [reviewAttentionItem]);
   const handoffAttentionItem = useCallback((item: AttentionQueueItem) => {
     handleOpenWorkspace(item.workspaceId);
     addSession(item.workspaceId, undefined, buildAttentionHandoffPrompt(item));
@@ -1236,6 +1245,8 @@ function App() {
                       onOpenMachines={openMachines}
                       onOpenAttentionQueue={openAttentionQueue}
                       onAnswerSession={openAttentionQueueAt}
+                      onOpenFinished={openFinishedSession}
+                      onReviewFinished={reviewFinishedSession}
                       onFocusSidebar={focusSidebar}
                     />
                   </div>
