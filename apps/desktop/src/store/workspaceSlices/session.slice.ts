@@ -3,11 +3,15 @@ import { resolveLaunchOptions, type AgentId, type LaunchOptions } from "@/lib/ag
 import { resolveInheritedLaunchDefaults } from "@/lib/resolveInheritedConfig";
 import { useSettings } from "../settings";
 import { useProjects } from "../projects";
+import { useClosedPanes, type ClosedPane } from "../closedPanes";
 import { reduceStatus, addBackgroundSource, removeBackgroundSource, type BackgroundSource } from "@/lib/sessionStatus";
 import { TRIGGERS } from "@/lib/notifications";
 import { ptyIdFor, type Session, type SplitDirection, type WorkspaceLayout, type PaneNode } from "@/lib/workspaceTypes";
 import { teardownPtySession } from "@/lib/ptySessionTeardown";
-import { collectLeaves, makeLeaf, splitLeaf, removeLeaf, replaceSession, findLeaf, appendRootSplit } from "@/lib/paneTree";
+import { collectLeaves, makeLeaf, splitLeaf, removeLeaf, replaceSession, findLeaf, appendRootSplit, placeOf, restoreLeaf } from "@/lib/paneTree";
+import { rehydrate, toBlueprint } from "@/lib/sessionRestore";
+import { sessionAgentId } from "@/lib/sessionAgent";
+import { sessionLabel } from "@/lib/sessionLabel";
 import type { State } from "./state";
 import {
   persistCache,
@@ -45,6 +49,29 @@ function splitOrSeed(
   session: Session,
 ): PaneNode {
   return layout.root ? splitLeaf(layout.root, targetSessionId, direction, session) : makeLeaf(session);
+}
+
+// Script, log and file panes are left out: the first two would run their command
+// again, and a file pane opens again from the file itself.
+function closedPaneOf(state: State, workspaceId: string, sessionId: string): ClosedPane | undefined {
+  const root = state.layouts[workspaceId]?.root;
+  const workspace = state.workspaces.find((w) => w.id === workspaceId);
+  const leaves = collectLeaves(root ?? null);
+  const index = leaves.findIndex((l) => l.session.sessionId === sessionId);
+  const place = root ? placeOf(root, sessionId) : undefined;
+  if (!workspace || !place) return undefined;
+  const leaf = leaves[index];
+  const { kind } = leaf.session;
+  if (kind !== "agent" && kind !== "terminal") return undefined;
+  return {
+    id: sessionId,
+    workspaceId,
+    label: sessionLabel(leaf.session, index),
+    agentId: kind === "agent" ? sessionAgentId(leaf.session, workspace.agentId) : undefined,
+    closedAt: Date.now(),
+    blueprint: toBlueprint({ root: leaf, activeSessionId: sessionId }),
+    place,
+  };
 }
 
 // Shared by clearSessionsUnread/restoreSessionsUnread below — same
@@ -191,6 +218,7 @@ export function createSessionSlice(
   | "openFile"
   | "splitPane"
   | "closeSession"
+  | "reopenSession"
   | "focusSession"
   | "applySessionEvent"
   | "clearSessionUnread"
@@ -302,6 +330,7 @@ export function createSessionSlice(
       let nextLayouts: Record<string, WorkspaceLayout> | undefined;
       let nextWorkspaces: State["workspaces"] | undefined;
       const scrollbackId = scrollbackIdOf(get().layouts, workspaceId, sessionId);
+      const closed = closedPaneOf(get(), workspaceId, sessionId);
       // The pane for this session may not be mounted (App.tsx only
       // mounts the pane trees of recent workspaces), so usePtySession's unmount-cleanup teardown may never run.
       // Tear down here too, at the point the session actually leaves the
@@ -340,9 +369,33 @@ export function createSessionSlice(
       });
       if (nextLayouts) {
         void persistSessions(nextLayouts, get().restorable);
-        clearScrollback(scrollbackId);
+        if (closed) useClosedPanes.getState().add(closed);
+        else clearScrollback(scrollbackId);
       }
       if (nextWorkspaces) void persistCache(nextWorkspaces);
+    },
+
+    reopenSession: (closed, conversation) => {
+      const { workspaceId } = closed;
+      const layout = get().layouts[workspaceId];
+      const [restored] = collectLeaves(rehydrate(closed.blueprint).root);
+      if (!layout || !restored) return undefined;
+      const session: Session = {
+        ...restored.session,
+        agentId: closed.agentId,
+        claudeSessionStarted: undefined,
+        agentSessionStarted: undefined,
+        ...conversation,
+      };
+      const root =
+        restoreLeaf(layout.root, closed.place, session) ??
+        splitOrSeed(layout, layout.activeSessionId, "horizontal", session);
+      set((s) => ({
+        layouts: { ...s.layouts, [workspaceId]: { root, activeSessionId: session.sessionId } },
+        workspaces: s.workspaces.map((w) => (w.id === workspaceId ? { ...w, sessionCount: sessionCountOf(root) } : w)),
+      }));
+      get().jumpToSession(workspaceId, session.sessionId);
+      return session.sessionId;
     },
 
     focusSession: (workspaceId, sessionId) => {

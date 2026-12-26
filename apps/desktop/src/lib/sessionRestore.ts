@@ -138,6 +138,15 @@ export function rehydrate(bp: RestorableLayout): { root: PaneNode | null; active
   return { root, activeSessionId };
 }
 
+function nodeScrollbackIds(node: RestorableNode): string[] {
+  if (node.type === "split") return node.children.flatMap(nodeScrollbackIds);
+  return node.scrollbackId ? [node.scrollbackId] : [];
+}
+
+export function scrollbackIdsOf(bp: RestorableLayout): string[] {
+  return bp.root ? nodeScrollbackIds(bp.root) : [];
+}
+
 function isLegacy(bp: unknown): bp is LegacyRestorableLayout {
   return !!bp && typeof bp === "object" && Array.isArray((bp as { sessions?: unknown }).sessions);
 }

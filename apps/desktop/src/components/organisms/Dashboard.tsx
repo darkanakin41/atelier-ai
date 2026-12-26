@@ -32,6 +32,7 @@ import { useLiveStatsRefresh } from "@/lib/useLiveStatsRefresh";
 import { useFiveHourWindows } from "@/lib/useFiveHourWindows";
 import { useMachineReachability } from "@/lib/useMachineReachability";
 import { sendToSession } from "@/lib/sendToSession";
+import { closePane } from "@/lib/closePane";
 import { jumpAndFocusSession } from "@/lib/jumpAndFocusSession";
 import { findLeaf } from "@/lib/paneTree";
 import {
@@ -75,12 +76,10 @@ export function Dashboard({ onClose, onOpenProject, onOpenFolder, onOpenRemoteFo
   const layouts = useLiveLayouts();
   const createWorkspace = useWorkspaces((s) => s.create);
   const openWorkspace = useWorkspaces((s) => s.open);
-  const closeSession = useWorkspaces((s) => s.closeSession);
   const recentHistory = useRecentHistory(openWorkspace);
   const defaultAgentId = useSettings((s) => s.defaultAgentId);
   const profilesByHost = useClaudeAccounts((s) => s.profiles) ?? NO_PROFILES;
   const statsById = useSessionStats((s) => s.byId);
-  const forgetSessionStats = useSessionStats((s) => s.forget);
   const { confirm, confirmDialogJsx } = useConfirm();
   const [rootRef, rootWidth] = useElementWidth<HTMLDivElement>();
   const compact = rootWidth !== null && rootWidth < COMPACT_BELOW_PX;
@@ -149,12 +148,6 @@ export function Dashboard({ onClose, onOpenProject, onOpenFolder, onOpenRemoteFo
     sendToSession(session, ESCAPE).catch(() =>
       toast.error(`Couldn't interrupt ${row.sessionName}`, { description: "Open the workspace and press Esc there." }),
     );
-  }
-
-  function kill(row: LiveSession) {
-    const session = sessionOf(row);
-    closeSession(row.workspaceId, row.sessionId);
-    if (session?.claudeSessionId) forgetSessionStats(session.claudeSessionId);
   }
 
   function openResumeItem(item: ResumeItem) {
@@ -247,7 +240,7 @@ export function Dashboard({ onClose, onOpenProject, onOpenFolder, onOpenRemoteFo
       onOpenSession={(row) => jumpAndFocusSession(row.workspaceId, row.sessionId)}
       onAnswer={answer}
       onInterrupt={interrupt}
-      onKill={kill}
+      onKill={(row) => closePane(row.workspaceId, row.sessionId)}
     />
   );
   const resume = (

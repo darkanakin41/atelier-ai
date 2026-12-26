@@ -64,6 +64,7 @@ export const SHORTCUTS = [
   { id: "fullscreen-pane", label: "Toggle fullscreen pane", scope: "panes", keys: ["Ctrl+Shift+M"] },
   { id: "pane-by-index", label: "Jump to the Nth pane in the active workspace", scope: "panes", keys: ["Ctrl+Alt+1…9"], displayOnly: true },
   { id: "close-pane", label: "Close pane", scope: "panes", keys: ["Ctrl+Shift+W"] },
+  { id: "reopen-pane", label: "Reopen the last closed pane", scope: "panes", keys: ["Ctrl+Shift+Z"] },
   { id: "resize-mode", label: "Toggle pane resize mode", scope: "panes", keys: ["Ctrl+Shift+R"] },
 
   { id: "toggle-panel", label: "Toggle workspace panel", scope: "panel", keys: ["Ctrl+Shift+B"] },

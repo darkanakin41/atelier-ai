@@ -1,11 +1,13 @@
 import type { LucideIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { highlightMatch } from "@/lib/highlightMatch";
+import { TruncatedText } from "@/components/atoms/TruncatedText";
 
 type ActionItem = {
   kind: "action";
   id: string;
   label: string;
+  detail?: string;
   hint: string;
   icon: LucideIcon;
   onSelect: () => void;
@@ -33,13 +35,14 @@ export function CommandPaletteActionItem({ item, isActive, matchIndices, onHover
     >
       <Icon className="size-3 shrink-0 text-subtle-foreground" />
       <span
-        className="flex-1 text-sm"
+        className={cn("text-sm", item.detail ? "max-w-[60%] shrink-0 truncate" : "flex-1")}
         style={{ color: isActive ? "var(--primary)" : undefined }}
       >
         {highlightMatch(item.label, matchIndices)}
       </span>
+      {item.detail && <TruncatedText value={item.detail} className="min-w-0 flex-1 text-xs text-muted-foreground" />}
       {item.hint && (
-        <kbd className="rounded-md border border-border px-1.5 font-mono text-micro text-subtle-foreground">
+        <kbd className="shrink-0 rounded-md border border-border px-1.5 font-mono text-micro text-subtle-foreground">
           {item.hint}
         </kbd>
       )}

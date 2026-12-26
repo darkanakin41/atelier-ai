@@ -8,6 +8,7 @@ import {
   SplitSquareHorizontal,
   SplitSquareVertical,
   X,
+  Undo2,
   CircleHelp,
   ArrowRightCircle,
   FolderKanban,
@@ -43,6 +44,9 @@ import { useProjects } from "@/store/projects";
 import { useRecentFiles, type RecentFile } from "@/store/recentFiles";
 import { useWorkspaceFileIndex } from "@/store/workspaceFileIndex";
 import { NEEDS_YOU } from "@/lib/blockedSessionLabel";
+import { reopenPane, startsNewConversation } from "@/lib/closePane";
+import { formatRelativeTime } from "@/lib/time";
+import { useClosedPanes } from "@/store/closedPanes";
 import { fuzzyMatch } from "@/lib/fuzzyMatch";
 import { matchesShortcut, shortcutHint } from "@/lib/shortcuts";
 import { revealWorkspacePanelTab } from "@/lib/workspacePanelTab";
@@ -107,7 +111,7 @@ export type CommandPaletteBodyProps = {
 };
 
 type GhostItem = { kind: "ghost"; id: string; name: string; folder: string; remoteHost?: string; agentId: string; projectId?: string };
-type ActionItem = { kind: "action"; id: string; label: string; hint: string; icon: LucideIcon; onSelect: () => void };
+type ActionItem = { kind: "action"; id: string; label: string; detail?: string; hint: string; icon: LucideIcon; onSelect: () => void };
 type Item = WorkspaceItem | GhostItem | ActionItem | MruItem;
 
 const MRU_VISIBLE_LIMIT = 8;
@@ -213,6 +217,7 @@ export function CommandPaletteBody({
   const runScript = useWorkspaces((s) => s.runScript);
   const openFile = useWorkspaces((s) => s.openFile);
   const openPreviewPane = useWorkspaces((s) => s.openPreviewPane);
+  const closedPanes = useClosedPanes((s) => s.panes);
   const mruEntries = useSessionMru((s) => s.entries);
   const projects = useProjects((s) => s.projects);
   // Stable fallback reference — `?? []` would otherwise allocate a new empty
@@ -594,6 +599,19 @@ export function CommandPaletteBody({
     mkAction(`settings-${tab.id}`, `Settings: ${tab.label}`, "", tab.icon, () => onOpenSettings(tab.id)),
   );
 
+  const reopenActions: ActionItem[] = closedPanes.map((closed) => {
+    const workspace = workspaces.find((w) => w.id === closed.workspaceId);
+    const detail = [
+      workspace?.remoteHost ? `${workspace.name} on ${workspace.remoteHost}` : workspace?.name,
+      closed.agentId && AGENTS[closed.agentId]?.label,
+      startsNewConversation(closed) && "new conversation",
+    ].filter(Boolean).join(", ");
+    return {
+      ...mkAction(`reopen-${closed.id}`, `Reopen ${closed.label}`, `closed ${formatRelativeTime(closed.closedAt)}`, Undo2, () => void reopenPane(closed.id)),
+      detail,
+    };
+  });
+
   const allActions: ActionItem[] = [
     mkAction("settings", "Open Settings", shortcutHint("settings"), Settings, onOpenSettings),
     mkAction("dashboard", "Home", shortcutHint("dashboard"), LayoutDashboard, onOpenDashboard),
@@ -628,6 +646,7 @@ export function CommandPaletteBody({
     ...(sessionActionsEnabled && canReorganizeLayout
       ? [mkAction("reorganize-layout", "Reorganize panes", "", LayoutGrid, onReorganizeLayout)]
       : []),
+    ...reopenActions,
     mkAction("shortcuts", "Show Keyboard Shortcuts", shortcutHint("show-shortcuts"), CircleHelp, onShowShortcuts),
     ...workspaceActions,
     ...settingsActions,

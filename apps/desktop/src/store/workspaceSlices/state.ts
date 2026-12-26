@@ -9,6 +9,7 @@ import type { BackgroundSource, SessionEvent } from "@/lib/sessionStatus";
 import { toBlueprint, type RestorableLayout } from "@/lib/sessionRestore";
 import { ptyIdFor, type Session, type SessionAttention, type SplitDirection, type WorkspaceLayout, type PaneNode, type DropZone, type PaneCommandSpec } from "@/lib/workspaceTypes";
 import { collectLeaves, pruneKind, findLeaf } from "@/lib/paneTree";
+import type { ClosedPane, ReopenedConversation } from "../closedPanes";
 
 export type StepResizeFn = (workspaceId: string, sessionId: string, axis: SplitDirection, direction: 1 | -1) => void;
 
@@ -269,6 +270,8 @@ export type State = {
     override?: LaunchOptions,
   ) => void;
   closeSession: (workspaceId: string, sessionId: string) => void;
+  // Returns the new session's id, or undefined when the workspace is gone.
+  reopenSession: (closed: ClosedPane, conversation: ReopenedConversation) => string | undefined;
   focusSession: (workspaceId: string, sessionId: string) => void;
   dropSession: (workspaceId: string, sourceId: string, targetId: string, zone: DropZone) => void;
   resizePane: (workspaceId: string, splitId: string, index: number, deltaPx: number, containerPx: number) => void;

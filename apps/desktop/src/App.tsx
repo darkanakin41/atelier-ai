@@ -1,4 +1,4 @@
-import { useEffect, useCallback, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useCallback, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import {
   KeyboardSensor,
@@ -22,6 +22,7 @@ import { ATTENTION_BUTTON_CLASSES } from "@/lib/attentionButtonClasses";
 import { WorkspacePanel } from "@/components/WorkspacePanel";
 import { ResizeHandle } from "@/components/atoms/ResizeHandle";
 import { useThemeVars } from "@/lib/useThemeVars";
+import { closePane } from "@/lib/closePane";
 import { collectLeaves, findLeaf, resolveActiveModel } from "@/lib/paneTree";
 import { statsSessionId } from "@/lib/sessionStats";
 import { sessionAgentId } from "@/lib/sessionAgent";
@@ -144,7 +145,6 @@ function App() {
   const loadWorkspaces = useWorkspaces((s) => s.load);
   const addSession = useWorkspaces((s) => s.addSession);
   const addTerminalSession = useWorkspaces((s) => s.addTerminalSession);
-  const closeSession = useWorkspaces((s) => s.closeSession);
   const splitPane = useWorkspaces((s) => s.splitPane);
   const reorganizeLayout = useWorkspaces((s) => s.reorganizeLayout);
   const dropSession = useWorkspaces((s) => s.dropSession);
@@ -585,6 +585,16 @@ function App() {
   useEffect(() => {
     if (openRequest) closeMainView();
   }, [openRequest, closeMainView]);
+  // The pane an opened workspace focuses must not stay hidden behind another one
+  // in fullscreen. In a layout effect, so that it is on screen before it gets the focus.
+  useLayoutEffect(() => {
+    if (!openRequest) return;
+    const { activeId: opened, layouts: current } = useWorkspaces.getState();
+    const openedLayout = opened ? current[opened] : undefined;
+    setFullscreenSessionId((cur) =>
+      cur && cur !== openedLayout?.activeSessionId && findLeaf(openedLayout?.root ?? null, cur) ? undefined : cur,
+    );
+  }, [openRequest]);
   // Only reachable via the breadcrumb's "Settings" segment, which itself
   // only renders while mainView.kind === "settings" — no guard needed here.
   const resetSettingsTab = useCallback(() => {
@@ -754,7 +764,7 @@ function App() {
     openWorkspace: handleOpenWorkspace,
     splitPane,
     focusAdjacentPane,
-    closeSession,
+    closeSession: closePane,
     requestClosePane,
     focusNextBlockedSession,
     focusPreviousBlockedSession,
@@ -868,7 +878,7 @@ function App() {
     if (!session) return;
     requestClosePane(session.status, () => {
       setFullscreenSessionId((cur) => (cur === sessionId ? undefined : cur));
-      closeSession(wsId, sessionId);
+      closePane(wsId, sessionId);
     });
   });
 

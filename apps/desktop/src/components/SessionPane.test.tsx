@@ -673,13 +673,12 @@ describe("SessionPane header controls", () => {
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
   });
 
-  it("close button opens a confirmation dialog when done", () => {
+  it("close button closes immediately without a dialog when done", () => {
     const onClose = vi.fn();
     render(<SessionPane {...baseProps} onClose={onClose} session={makeSession({ status: "done" })} />);
     fireEvent.click(screen.getByRole("button", { name: "Close session" }));
-    expect(onClose).not.toHaveBeenCalled();
-    expect(screen.getByRole("alertdialog")).toBeInTheDocument();
-    expect(screen.getByText("Close finished session?")).toBeInTheDocument();
+    expect(onClose).toHaveBeenCalledOnce();
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
   });
 
   it("close button closes immediately without a dialog when exited", () => {
