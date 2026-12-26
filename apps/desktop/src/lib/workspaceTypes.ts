@@ -52,6 +52,12 @@ export type Session = {
   flagged?: boolean; // persisted to the restore blueprint; cleared as undefined (not false) to keep blueprints clean
   muted?: boolean; // persisted to the restore blueprint; cleared as undefined (not false) to keep blueprints clean
   handoffNote?: string; // persisted to the restore blueprint; cleared as undefined (not "") to keep blueprints clean
+  // When this agent last finished a turn that nobody reviewed or dismissed yet.
+  // Persisted to the restore blueprint; cleared as undefined.
+  finishedAt?: number;
+  // A turn was submitted to this process. Until then a "done" only says that the
+  // agent started and waits, so it is not finished work. Runtime-only.
+  turnStarted?: boolean;
   unread?: boolean;
   name?: string;
   epoch?: number;

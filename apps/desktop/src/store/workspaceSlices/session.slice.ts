@@ -8,6 +8,7 @@ import { TRIGGERS } from "@/lib/notifications";
 import { ptyIdFor, type Session, type SplitDirection, type WorkspaceLayout, type PaneNode } from "@/lib/workspaceTypes";
 import { teardownPtySession } from "@/lib/ptySessionTeardown";
 import { collectLeaves, makeLeaf, splitLeaf, removeLeaf, replaceSession, findLeaf, appendRootSplit } from "@/lib/paneTree";
+import { clearBlueprintFinished } from "@/lib/sessionRestore";
 import type { State } from "./state";
 import {
   persistCache,
@@ -64,6 +65,10 @@ function setSessionsUnread(
     next[workspaceId] = { ...layout, root };
   }
   return next;
+}
+
+function hasTurn(session: Session): boolean {
+  return Boolean(session.turnStarted || session.initialPrompt);
 }
 
 function toggleSessionField<F extends "flagged" | "muted" | "handoffNote">(
@@ -199,6 +204,7 @@ export function createSessionSlice(
   | "updateLiveCwd"
   | "markShellReady"
   | "setSessionBackgroundActivity"
+  | "clearFinished"
   | "setSessionScheduled"
   | "setSessionAttention"
   | "renameSession"
@@ -369,6 +375,7 @@ export function createSessionSlice(
     },
 
     applySessionEvent: (workspaceId, sessionId, event, exitCode) => {
+      let finishedChanged = false;
       set((s) => {
         const layout = s.layouts[workspaceId];
         if (!layout || !layout.root) return s;
@@ -414,12 +421,23 @@ export function createSessionSlice(
         // A status-file "exited" line carries no code — keep one a real PTY
         // exit already recorded rather than erasing it.
         const nextExitCode = nextStatus !== "exited" ? undefined : (exitCode ?? existing.exitCode);
+        // Before its first turn, an agent that starts or resumes can already report
+        // "started" and "done", read from the replayed screen: neither may drop the
+        // entry kept from before the restart, nor add one.
+        const submits = event === "submitted" && nextStatus === "working";
+        const turnStarted = existing.turnStarted || (existing.kind === "agent" && submits) || undefined;
+        const startsTurn = submits || (event === "started" && hasTurn(existing));
+        const finishes = isTransition && nextStatus === "done" && hasTurn(existing);
+        const finishedAt = finishes ? Date.now() : startsTurn ? undefined : existing.finishedAt;
+        finishedChanged = finishedAt !== existing.finishedAt;
         if (
           nextStatus === existing.status &&
           unread === existing.unread &&
           backgroundActivity === existing.backgroundActivity &&
           scheduled === existing.scheduled &&
           doneHeldByShell === existing.doneHeldByShell &&
+          turnStarted === existing.turnStarted &&
+          !finishedChanged &&
           nextExitCode === existing.exitCode &&
           attention === existing.attention
         ) {
@@ -434,10 +452,13 @@ export function createSessionSlice(
           doneHeldByShell,
           attention,
           exitCode: nextExitCode,
+          turnStarted,
+          finishedAt,
         }));
         if (root === layout.root) return s;
         return { layouts: { ...s.layouts, [workspaceId]: { ...layout, root } } };
       });
+      if (finishedChanged) void persistSessions(get().layouts, get().restorable);
     },
 
     // Lets the notification bell (a projection of this same unread state, see
@@ -494,11 +515,12 @@ export function createSessionSlice(
 
     setSessionBackgroundActivity: (workspaceId, sessionId, source: BackgroundSource, present) => {
       // Runtime-only, like updateLiveCwd/markShellReady — not persisted to the
-      // restore blueprint. addBackgroundSource/removeBackgroundSource return the
+      // restore blueprint (only a finishedAt that it clears is). addBackgroundSource/removeBackgroundSource return the
       // same array reference on a no-op, so replaceSession's identity check
       // below skips a re-render when a detector reports no change.
       const before = get().layouts[workspaceId]?.root;
       const heldDone = before ? findLeaf(before, sessionId)?.session.doneHeldByShell : undefined;
+      let finishedCleared = false;
       set((s) => {
         const layout = s.layouts[workspaceId];
         if (!layout || !layout.root) return s;
@@ -509,13 +531,15 @@ export function createSessionSlice(
           // The detector sees a shell a few seconds after it starts, so the
           // turn that started it may already have reported done.
           const resumes = source === "shell" && present && (sess.status === "done" || sess.status === "idle");
-          return resumes
-            ? { ...sess, backgroundActivity: next, status: "working" as const, doneHeldByShell: true }
-            : { ...sess, backgroundActivity: next };
+          if (!resumes) return { ...sess, backgroundActivity: next };
+          const finishedAt = hasTurn(sess) ? undefined : sess.finishedAt;
+          finishedCleared = finishedAt !== sess.finishedAt;
+          return { ...sess, backgroundActivity: next, status: "working" as const, doneHeldByShell: true, finishedAt };
         });
         if (root === layout.root) return s;
         return { layouts: { ...s.layouts, [workspaceId]: { ...layout, root } } };
       });
+      if (finishedCleared) void persistSessions(get().layouts, get().restorable);
       if (source === "shell" && !present && heldDone) get().applySessionEvent(workspaceId, sessionId, "done");
     },
 
@@ -621,6 +645,8 @@ export function createSessionSlice(
           backgroundActivity: undefined,
           scheduled: undefined,
           doneHeldByShell: undefined,
+          turnStarted: undefined,
+          finishedAt: undefined,
           exitCode: undefined,
           attention: undefined,
           // The fresh epoch's pty hasn't sent its own OSC 777 ready marker yet —
@@ -657,6 +683,26 @@ export function createSessionSlice(
 
     setHandoffNote: (workspaceId, sessionId, note) =>
       toggleSessionField(get, set, workspaceId, sessionId, "handoffNote", note, (v) => v?.trim() || undefined),
+
+    clearFinished: (panes) => {
+      set((s) => {
+        const layouts = { ...s.layouts };
+        const restorable = { ...s.restorable };
+        for (const { workspaceId, scrollbackId } of panes) {
+          const blueprint = restorable[workspaceId];
+          if (blueprint?.root) {
+            restorable[workspaceId] = { ...blueprint, root: clearBlueprintFinished(blueprint.root, scrollbackId) };
+          }
+          const layout = layouts[workspaceId];
+          const leaf = collectLeaves(layout?.root ?? null).find((l) => l.session.scrollbackId === scrollbackId);
+          if (!layout?.root || !leaf) continue;
+          const root = replaceSession(layout.root, leaf.session.sessionId, (sess) => ({ ...sess, finishedAt: undefined }));
+          layouts[workspaceId] = { ...layout, root };
+        }
+        return { layouts, restorable };
+      });
+      void persistSessions(get().layouts, get().restorable);
+    },
 
     markClaudeSessionStarted: (workspaceId, sessionId) =>
       markSessionFlagOnce(get, set, workspaceId, sessionId, "claudeSessionStarted"),

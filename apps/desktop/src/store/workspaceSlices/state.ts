@@ -292,6 +292,9 @@ export type State = {
   applyDerivedTitle: (workspaceId: string, sessionId: string, title: string) => void;
   resetSession: (workspaceId: string, sessionId: string) => void;
   flagSession: (workspaceId: string, sessionId: string, flagged: boolean) => void;
+  // Takes finished agents off the "To review" list. Named by scrollbackId, the
+  // one id that a pane keeps from its restore blueprint to its open workspace.
+  clearFinished: (panes: { workspaceId: string; scrollbackId: string }[]) => void;
   muteSession: (workspaceId: string, sessionId: string, muted: boolean) => void;
   setHandoffNote: (workspaceId: string, sessionId: string, note: string) => void;
   markClaudeSessionStarted: (workspaceId: string, sessionId: string) => void;

@@ -180,6 +180,17 @@ describe("sessionRestore tree blueprints", () => {
     expect(leaf.session.claudeSessionStarted).toBeUndefined();
   });
 
+  it("keeps when an agent finished, and starts it without a turn", () => {
+    const finished: LeafNode = {
+      id: "n-a",
+      type: "leaf",
+      session: { sessionId: "a", kind: "agent", status: "idle", finishedAt: 42, turnStarted: true },
+    };
+    const { root } = rehydrate(toBlueprint({ root: finished, activeSessionId: "a" }));
+    expect((root as LeafNode).session).toMatchObject({ finishedAt: 42, status: "working" });
+    expect((root as LeafNode).session.turnStarted).toBeUndefined();
+  });
+
   it("round-trips a flagged session", () => {
     const flaggedLeaf: LeafNode = {
       id: "n-a", type: "leaf",
