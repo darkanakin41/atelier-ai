@@ -1,3 +1,4 @@
+import type { Ref } from "react";
 import { StatusDot } from "@/components/atoms/StatusDot";
 import { InlineBanner } from "@/components/molecules/InlineBanner";
 import { Button } from "@/components/ui/button";
@@ -11,9 +12,10 @@ type Props = {
   overlapping: number;
   onCompare: () => void;
   onDismiss: () => void;
+  dismissRef: Ref<HTMLButtonElement>;
 };
 
-export function SharedFileWarning({ leftName, rightName, projectName, shared, overlapping, onCompare, onDismiss }: Props) {
+export function SharedFileWarning({ leftName, rightName, projectName, shared, overlapping, onCompare, onDismiss, dismissRef }: Props) {
   const names = `${leftName} and ${rightName}`;
   return (
     <InlineBanner tone="attention" className="flex-wrap gap-x-3 rounded-md border px-3 py-2">
@@ -29,7 +31,7 @@ export function SharedFileWarning({ leftName, rightName, projectName, shared, ov
       <Button size="xs" variant="outline" onClick={onCompare} aria-label={`Compare ${names}`}>
         Compare
       </Button>
-      <Button size="xs" variant="ghost" onClick={onDismiss} aria-label={`Dismiss the warning about ${names}`}>
+      <Button ref={dismissRef} size="xs" variant="ghost" onClick={onDismiss} aria-label={`Dismiss the warning about ${names}`}>
         Dismiss
       </Button>
     </InlineBanner>

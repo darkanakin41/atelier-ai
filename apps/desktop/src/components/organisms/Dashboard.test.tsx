@@ -711,5 +711,7 @@ describe("Dashboard files changed by two agents", () => {
     expect(compare.compareDocumentPosition(live) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     await user.click(compare);
     expect(DEFAULT_PROPS.onCompare).toHaveBeenCalledWith("a", "b", answer.base);
+    await user.click(screen.getByRole("button", { name: /^Dismiss the warning/ }));
+    expect(screen.getByRole("heading", { level: 1 })).toHaveFocus();
   });
 });

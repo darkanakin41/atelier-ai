@@ -89,6 +89,7 @@ export function Dashboard({ onClose, onOpenProject, onOpenFolder, onOpenRemoteFo
   const wide = rootWidth !== null && rootWidth >= WIDE_FROM_PX;
 
   const [creating, setCreating] = useState(false);
+  const titleRef = useRef<HTMLHeadingElement>(null);
   const newProjectInputRef = useRef<HTMLInputElement>(null);
   useEffect(() => {
     if (creating) newProjectInputRef.current?.focus();
@@ -274,6 +275,8 @@ export function Dashboard({ onClose, onOpenProject, onOpenFolder, onOpenRemoteFo
         className={compact ? "flex-col" : undefined}
         eyebrow="Home"
         title={liveStatusLine(liveSessions)}
+        titleRef={titleRef}
+        titleTabIndex={-1}
         meta={
           <>
             <Button size="xs" variant="ghost" className="-ml-2" onClick={showProjects}>
@@ -349,6 +352,7 @@ export function Dashboard({ onClose, onOpenProject, onOpenFolder, onOpenRemoteFo
         layouts={layouts}
         projectNameById={projectNameById}
         onCompare={onCompare}
+        onLastDismissed={() => titleRef.current?.focus()}
       />
       {wide ? (
         <div className="grid grid-cols-[minmax(0,1fr)_27.5rem] items-start gap-6">

@@ -8,6 +8,7 @@ import { SharedFileWarnings } from "./SharedFileWarnings";
 
 const check = vi.fn();
 const onCompare = vi.fn();
+const onLastDismissed = vi.fn();
 const base = "a".repeat(40);
 const pair = folderPair("/a", "/b");
 const workspaces = [
@@ -33,6 +34,7 @@ function show(...ids: string[]) {
       layouts={Object.fromEntries(ids.map((id) => [id, layout]))}
       projectNameById={new Map([["p1", "storefront"]])}
       onCompare={onCompare}
+      onLastDismissed={onLastDismissed}
     />,
   );
 }
@@ -40,6 +42,7 @@ function show(...ids: string[]) {
 beforeEach(() => {
   check.mockReset();
   onCompare.mockReset();
+  onLastDismissed.mockReset();
   useSharedChanges.setState({ byPair: {}, ignored: {}, dismissed: {}, check });
   show("a", "b");
 });
@@ -84,4 +87,17 @@ it("prints one line for a folder that several agents share", async () => {
   show("a", "b", "b2");
   share(file("a.ts", true));
   expect(screen.getByRole("listitem")).toHaveTextContent("Refactor billing and Migrate search / Search tests both change 1 file");
+});
+
+it("moves the focus to the next Dismiss, and hands it over after the last one", async () => {
+  show("a", "b", "c");
+  const changes = { base, leftBranch: null, rightBranch: null, files: [file("a.ts", true)] };
+  act(() => useSharedChanges.setState({ byPair: { [pair.key]: changes, [folderPair("/b", "/c").key]: changes } }));
+  const dismissButtons = () => screen.getAllByRole("button", { name: /^Dismiss/ });
+  await userEvent.click(dismissButtons()[0]);
+  expect(dismissButtons()).toHaveLength(1);
+  expect(dismissButtons()[0]).toHaveFocus();
+  expect(onLastDismissed).not.toHaveBeenCalled();
+  await userEvent.click(dismissButtons()[0]);
+  expect(onLastDismissed).toHaveBeenCalledOnce();
 });
