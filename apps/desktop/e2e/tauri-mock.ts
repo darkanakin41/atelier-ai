@@ -17,6 +17,10 @@ export type MockPty = {
   startedIds: string[];
   /** Recorded output that a pane replays when it mounts. */
   recorded: string;
+  /** The command line of each session, by id. */
+  startedWith: Record<string, string>;
+  /** Ids of the saved outputs the app deleted. */
+  clearedScrollbacks: string[];
   /** Every text the app put on the clipboard. */
   copied: string[];
   emit: (text: string) => void;
@@ -89,6 +93,8 @@ export async function installTauriMock(page: Page, seed: TauriMockSeed = {}): Pr
       writesTo: {},
       startedIds: [],
       recorded: "",
+      startedWith: {},
+      clearedScrollbacks: [],
       copied: [],
       emit: () => {
         throw new Error("no pty has started");
@@ -151,7 +157,9 @@ export async function installTauriMock(page: Page, seed: TauriMockSeed = {}): Pr
             callbacks[channel.id]({ index: index++, message });
           };
           pty.started = true;
-          pty.startedIds.push((payload.args as { id: string }).id);
+          const start = payload.args as { id: string; command: string; args: string[] };
+          pty.startedIds.push(start.id);
+          pty.startedWith[start.id] = [start.command, ...start.args].join(" ");
           return null;
         }
         case "pty_detach":
@@ -167,6 +175,9 @@ export async function installTauriMock(page: Page, seed: TauriMockSeed = {}): Pr
           (pty.writesTo[payload.id as string] ??= []).push(payload.data as string);
           return null;
 
+        case "scrollback_clear":
+          pty.clearedScrollbacks.push(payload.id as string);
+          return null;
         case "scrollback_read":
           return btoa(pty.recorded);
         case "plugin:clipboard-manager|write_text":
