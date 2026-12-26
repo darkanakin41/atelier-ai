@@ -84,6 +84,7 @@ describe("files shared with another agent", () => {
   const twoFiles: FileDiff[] = [files[0], { ...files[0], path: "src/b.rs" }];
   const shared = (path: string, overlaps: boolean, folder = "/other"): SharedFileView => ({
     pair: folderPair("/own", folder),
+    base: "0",
     file: { leftPath: path, rightPath: path, overlaps },
     path,
     folder: "/own",

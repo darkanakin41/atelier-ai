@@ -1,15 +1,15 @@
 import { useEffect, useMemo } from "react";
-import { useShallow } from "zustand/react/shallow";
-import { liveAgentWorkspaces, partnersOf, viewFrom, withoutIgnored, type SharedFileView } from "@/lib/sharedChanges";
+import { agentFolders, partnersOf, viewFrom, withoutIgnored, type AgentFolder, type SharedFileView } from "@/lib/sharedChanges";
 import { useSharedChanges } from "@/store/sharedChanges";
 import { useWorkspaces } from "@/store/workspaces";
 
 /** The files that `folder`, a root of this workspace, shares with other agents. Checked again each time `visible` turns true. */
 export function useSharedFiles(workspaceId: string, folder: string, visible: boolean): SharedFileView[] {
-  const live = useWorkspaces(useShallow((s) => liveAgentWorkspaces(s.workspaces, s.layouts)));
+  // Text, so that a status or a `cd` in a pane renders nothing.
+  const agents = useWorkspaces((s) => JSON.stringify(agentFolders(s.workspaces, s.layouts)));
   const byPair = useSharedChanges((s) => s.byPair);
   const ignored = useSharedChanges((s) => s.ignored);
-  const partners = useMemo(() => partnersOf(live, workspaceId, folder), [live, workspaceId, folder]);
+  const partners = useMemo(() => partnersOf(JSON.parse(agents) as AgentFolder[], workspaceId, folder), [agents, workspaceId, folder]);
   const pairKeys = partners.map(({ folders }) => folders.key).join("\n");
 
   useEffect(() => {

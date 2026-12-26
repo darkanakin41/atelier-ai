@@ -25,7 +25,7 @@ beforeEach(() => {
   useSharedChanges.setState({
     check,
     ignored: {},
-    byPair: { [pair.key]: { leftBranch: "main", rightBranch: "feat/b", files: [file] } },
+    byPair: { [pair.key]: { base: "0", leftBranch: "main", rightBranch: "feat/b", files: [file] } },
   });
   useWorkspaces.setState({
     workspaces: ["a", "b"].map((id) => ({ id, name: id.toUpperCase(), folder: `/${id}`, projectId: "p1" }) as Workspace),

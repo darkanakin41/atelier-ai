@@ -302,7 +302,7 @@ const dashboardApi = vi.hoisted(() => ({
     onOpenFolder: () => void;
     onAddSshHost: () => void;
     onAnswerSession: (workspaceId: string, sessionId: string) => void;
-    onCompare: (leftWorkspaceId: string, rightWorkspaceId: string) => void;
+    onCompare: (leftWorkspaceId: string, rightWorkspaceId: string, base: string) => void;
   },
 }));
 vi.mock("@/components/organisms/Dashboard", () => ({
@@ -2782,8 +2782,21 @@ describe("navbar — Settings and version buttons", () => {
     mockStore.layouts = { [WORKBENCH.id]: LAYOUT };
     renderApp();
     fireEvent.click(within(screen.getByRole("banner")).getByRole("button", { name: "Home" }));
-    act(() => dashboardApi.props?.onCompare("ws2", "ws3"));
-    expect(useSettings.getState().layout.mainView).toEqual({ kind: "compare", leftWorkspaceId: "ws2", rightWorkspaceId: "ws3" });
+    act(() => dashboardApi.props?.onCompare("ws2", "ws3", "abc"));
+    expect(useSettings.getState().layout.mainView).toEqual({ kind: "compare", leftWorkspaceId: "ws2", rightWorkspaceId: "ws3", base: "abc" });
+    expect(screen.getByText("Changes since the commit both branches share")).toBeInTheDocument();
+  });
+
+  it.each(["Left", "Right"])("counts from the last commits again when another %s workspace is picked", (side) => {
+    mockStore.workspaces = [WORKBENCH, { ...WORKBENCH, id: "ws2", name: "Two" }, { ...WORKBENCH, id: "ws3", name: "Three" }];
+    mockStore.activeId = WORKBENCH.id;
+    mockStore.layouts = { [WORKBENCH.id]: LAYOUT };
+    renderApp();
+    fireEvent.click(within(screen.getByRole("banner")).getByRole("button", { name: "Home" }));
+    act(() => dashboardApi.props?.onCompare("ws2", "ws3", "abc"));
+    fireEvent.change(screen.getByRole("combobox", { name: `${side} workspace` }), { target: { value: WORKBENCH.id } });
+    expect(useSettings.getState().layout.mainView).toMatchObject({ kind: "compare", base: undefined });
+    expect(screen.getByText("Left vs right · same project")).toBeInTheDocument();
   });
 
   it("sends a confirmed approval keystroke to the blocked pane", async () => {

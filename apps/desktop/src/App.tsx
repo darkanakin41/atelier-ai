@@ -1239,7 +1239,7 @@ function App() {
                       onOpenAttentionQueue={openAttentionQueue}
                       onAnswerSession={openAttentionQueueAt}
                       onFocusSidebar={focusSidebar}
-                      onCompare={(leftWorkspaceId, rightWorkspaceId) => setMainView({ kind: "compare", leftWorkspaceId, rightWorkspaceId })}
+                      onCompare={(leftWorkspaceId, rightWorkspaceId, base) => setMainView({ kind: "compare", leftWorkspaceId, rightWorkspaceId, base })}
                     />
                   </div>
                 )}
@@ -1255,9 +1255,10 @@ function App() {
                     <WorkspaceCompare
                       leftWorkspaceId={mainView.leftWorkspaceId}
                       rightWorkspaceId={mainView.rightWorkspaceId}
+                      base={mainView.base}
                       onClose={leaveToPreviousView}
-                      onPickLeft={(id) => setMainView((v) => (v.kind === "compare" ? { ...v, leftWorkspaceId: id } : v))}
-                      onPickRight={(id) => setMainView((v) => (v.kind === "compare" ? { ...v, rightWorkspaceId: id } : v))}
+                      onPickLeft={(id) => setMainView((v) => (v.kind === "compare" ? { ...v, leftWorkspaceId: id, base: undefined } : v))}
+                      onPickRight={(id) => setMainView((v) => (v.kind === "compare" ? { ...v, rightWorkspaceId: id, base: undefined } : v))}
                     />
                   </div>
                 )}

@@ -17,8 +17,10 @@ vi.mock("@tanstack/react-virtual", async () => {
 });
 
 const pair = folderPair("/a", "/b");
+const base = "a".repeat(40);
 const view = (extra: Partial<SharedFileView> = {}, overlaps = true): SharedFileView => ({
   pair,
+  base,
   file: { leftPath: "a.ts", rightPath: "a.ts", overlaps },
   path: "a.ts",
   folder: "/a",
@@ -73,14 +75,17 @@ it("shows both versions side by side, each under its own path, and gives the foc
   const dialog = screen.getByRole("dialog");
   expect(await within(dialog).findByText("own change")).toBeInTheDocument();
   expect(await within(dialog).findByText("their change")).toBeInTheDocument();
-  expect(within(dialog).queryByText(/already committed/)).not.toBeInTheDocument();
+  expect(mockReadGitDiff.mock.calls).toEqual([["/a", "all", base], ["/b", "all", base]]);
+  expect(dialog).toHaveAccessibleDescription("Both change the same lines. Each side shows the changes since the commit both branches share.");
+  expect(within(dialog).getByText("Migrate search · b.ts")).toBeInTheDocument();
   await userEvent.keyboard("{Escape}");
   await waitFor(() => expect(button).toHaveFocus());
 });
 
-it("says so when the other changes are committed and so not in the diff", async () => {
+it("says so when the other change is not in the diff", async () => {
   mockReadGitDiff.mockImplementation((folder: string) => Promise.resolve(folder === "/a" ? [diffOf("a.ts", "own")] : [diffOf("x.ts", "x")]));
   render(<SharedFileNotices shared={[view()]} onIgnored={vi.fn()} />);
   await userEvent.click(screen.getByRole("button", { name: /^See its changes/ }));
-  expect(await screen.findByText(/What Migrate search changed is already committed, or is outside its workspace folder/)).toBeInTheDocument();
+  expect(await screen.findByText(/What Migrate search changed is outside its workspace folder, or was undone since/)).toBeInTheDocument();
+  expect(screen.getByText("This workspace has no change to this file.")).toBeInTheDocument();
 });

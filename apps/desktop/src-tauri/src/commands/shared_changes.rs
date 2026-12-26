@@ -1,5 +1,5 @@
 use crate::commands::git_backend::{discover_repo, if_exists, remote_git_output, remote_git_text};
-use crate::commands::git_diff::{parse_diff_header_path, parse_index_line_content_id, unquote_git_path, DIFF_CONFIG, DIFF_TEXT_ARGS};
+use crate::commands::git_diff::{is_undone, parse_diff_header_path, parse_index_line_content_id, unquote_git_path, CommitId, DIFF_CONFIG, DIFF_TEXT_ARGS};
 use crate::commands::ssh::{remote_path_arg, shell_quote};
 use crate::AppError;
 use serde::Serialize;
@@ -47,6 +47,8 @@ pub struct SharedFile {
 #[derive(Serialize, Clone, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct SharedChanges {
+    /// The commit that both sides are compared with.
+    pub base: CommitId,
     /// `None` when no branch is checked out.
     pub left_branch: Option<String>,
     pub right_branch: Option<String>,
@@ -221,21 +223,25 @@ fn paths_of(deltas: &[Delta]) -> HashSet<&str> {
     deltas.iter().flat_map(|d| [d.old_path.as_str(), d.path.as_str()]).collect()
 }
 
-fn read_change(diff: &git2::Diff, delta: &Delta) -> Result<Change, git2::Error> {
+// `None` when the worktree undoes what is committed or staged.
+fn read_change(diff: &git2::Diff, delta: &Delta) -> Result<Option<Change>, git2::Error> {
     use git2::Delta as D;
     let patch = git2::Patch::from_diff(diff, delta.index)?;
     // Only now, as loading the content is what fills the id in.
+    if diff.get_delta(delta.index).is_some_and(|delta| is_undone(&delta)) {
+        return Ok(None);
+    }
     let (old_id, new_id) = diff.get_delta(delta.index).map_or((git2::Oid::zero(), git2::Oid::zero()), |d| (d.old_file().id(), d.new_file().id()));
     let content_id = (delta.status == D::Deleted || !new_id.is_zero()).then(|| new_id.to_string());
     let (path, base_path) = (delta.path.clone(), delta.old_path.clone());
-    Ok(match delta.status {
+    Ok(Some(match delta.status {
         D::Added | D::Untracked => Change { base_path: None, path, content_id, edit: Edit::Whole },
         D::Deleted | D::Typechange | D::Conflicted => Change { base_path: Some(base_path), path, content_id, edit: Edit::Whole },
         _ => {
             let hunks = patch.as_ref().map(read_hunks).transpose()?.unwrap_or_default();
             Change::edited(base_path, path, content_id, old_id != new_id, hunks)
         }
-    })
+    }))
 }
 
 fn read_hunks(patch: &git2::Patch) -> Result<Vec<Hunk>, git2::Error> {
@@ -275,12 +281,13 @@ pub(crate) fn read_shared_changes_blocking(left: &str, right: &str) -> Result<Op
         let others = paths_of(others);
         let mut changes = Vec::new();
         for delta in deltas.iter().filter(|d| others.contains(d.path.as_str()) || others.contains(d.old_path.as_str())) {
-            changes.push(read_change(diff, delta)?);
+            changes.extend(read_change(diff, delta)?);
         }
         Ok(changes)
     };
     let branch_of = |head: &git2::Reference| head.shorthand().filter(|_| head.is_branch()).map(str::to_string);
     Ok(Some(SharedChanges {
+        base: CommitId::parse(&base.to_string())?,
         left_branch: branch_of(&left_head),
         right_branch: branch_of(&right_head),
         files: shared_files(
@@ -350,7 +357,7 @@ fn build_remote_shared_changes_command(left: &str, right: &str) -> String {
              printf '%s\\n' \"$others\" | while IFS= read -r f; do if hashable \"$1\" \"$f\"; then printf '%s\\n' \"$f\"; fi; done \
                  | git -C \"$1\" hash-object --stdin-paths; \
          }}; \
-         side \"$left\" 1 && side \"$right\" 2",
+         echo \"$base\"; side \"$left\" 1 && side \"$right\" 2",
         left = remote_path_arg(left),
         right = remote_path_arg(right),
         awk = shell_quote(PICK_SHARED_AWK),
@@ -465,8 +472,8 @@ fn parse_untracked(records: &[u8], changes: &mut Vec<Change>) -> Result<(), AppE
 
 fn parse_remote_shared_changes(text: &[u8]) -> Result<Option<SharedChanges>, AppError> {
     let parts = split_at_marker(text, SIDE_MARKER);
-    let (left, right) = match parts[..] {
-        [_, left, right] => (left, right),
+    let (head, left, right) = match parts[..] {
+        [head, left, right] => (head, left, right),
         [only] if only.ends_with(format!("{NOT_COMPARABLE}\n").as_bytes()) => return Ok(None),
         _ => return Err(AppError::parse("the shared changes are incomplete")),
     };
@@ -480,8 +487,10 @@ fn parse_remote_shared_changes(text: &[u8]) -> Result<Option<SharedChanges>, App
         }
         Ok((Some(branch).filter(|b| !b.is_empty()), changes))
     };
+    let head = String::from_utf8_lossy(head);
+    let base = CommitId::parse(head.lines().last().unwrap_or_default())?;
     let ((left_branch, left), (right_branch, right)) = (parse_side(left)?, parse_side(right)?);
-    Ok(Some(SharedChanges { left_branch, right_branch, files: shared_files(left, right) }))
+    Ok(Some(SharedChanges { base, left_branch, right_branch, files: shared_files(left, right) }))
 }
 
 fn remote_shared_changes_from(output: &std::process::Output) -> Result<Option<SharedChanges>, AppError> {
@@ -648,9 +657,21 @@ mod tests {
         assert_eq!(pair.same_path(), [("a.txt".to_string(), true), ("b.txt".to_string(), false)]);
 
         let shared = read_both(&pair.left, &pair.right).unwrap().unwrap();
+        let fork_point = git2::Repository::open(&pair.right).unwrap().head().unwrap().target().unwrap().to_string();
+        assert_eq!(shared.base, CommitId::parse(&fork_point).unwrap());
         assert_eq!(shared.right_branch.as_deref(), Some("feat/other"));
         run_git(&pair.right, &["checkout", "-q", "--detach"]);
         assert_eq!(read_both(&pair.left, &pair.right).unwrap().unwrap().right_branch, None);
+    }
+
+    #[test]
+    fn a_change_that_the_worktree_undoes_is_not_shared() {
+        let pair = Pair::new("undone", &[("a.txt", "one\n")]);
+        write(&pair.left, "a.txt", "left\n");
+        commit_all(&pair.left);
+        write(&pair.left, "a.txt", "one\n");
+        write(&pair.right, "a.txt", "right\n");
+        assert_eq!(pair.same_path(), []);
     }
 
     #[test]
@@ -849,9 +870,9 @@ mod tests {
 
     #[test]
     fn a_remote_answer_that_was_cut_short_is_an_error() {
-        let whole = format!("\n{SIDE_MARKER}\nmain\n\n{SIDE_MARKER}\nother\n\n{UNTRACKED_MARKER}\na.txt\0f\0\0{}\n", "1".repeat(40));
+        let whole = format!("{}\n\n{SIDE_MARKER}\nmain\n\n{SIDE_MARKER}\nother\n\n{UNTRACKED_MARKER}\na.txt\0f\0\0{}\n", "2".repeat(40), "1".repeat(40));
         assert!(parse_remote_shared_changes(whole.as_bytes()).unwrap().is_some());
-        for end in ["", "not compar", &whole[..whole.len() / 4], &whole[..whole.len() - 42], &whole[..whole.len() - 45]] {
+        for end in ["", "not compar", &whole[..whole.len() / 4], &whole[..whole.len() - 42], &whole[..whole.len() - 45], &whole[1..]] {
             assert!(parse_remote_shared_changes(end.as_bytes()).is_err(), "{end:?}");
         }
     }

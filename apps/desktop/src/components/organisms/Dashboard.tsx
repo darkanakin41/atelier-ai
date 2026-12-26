@@ -66,7 +66,7 @@ type Props = {
   onOpenAttentionQueue?: () => void;
   onAnswerSession?: (workspaceId: string, sessionId: string) => void;
   onFocusSidebar?: () => void;
-  onCompare: (leftWorkspaceId: string, rightWorkspaceId: string) => void;
+  onCompare: (leftWorkspaceId: string, rightWorkspaceId: string, base: string) => void;
 };
 
 export function Dashboard({ onClose, onOpenProject, onOpenFolder, onOpenRemoteFolder, onAddSshHost, onNewWorkspace, onOpenMachines, onOpenAttentionQueue, onAnswerSession, onFocusSidebar, onCompare }: Props) {
@@ -344,7 +344,12 @@ export function Dashboard({ onClose, onOpenProject, onOpenFolder, onOpenRemoteFo
       )}
       </div>
 
-      <SharedFileWarnings workspaces={allWorkspaces} layouts={layouts} projectNameById={projectNameById} onCompare={onCompare} />
+      <SharedFileWarnings
+        workspaces={allWorkspaces}
+        layouts={layouts}
+        projectNameById={projectNameById}
+        onCompare={onCompare}
+      />
       {wide ? (
         <div className="grid grid-cols-[minmax(0,1fr)_27.5rem] items-start gap-6">
           {live}

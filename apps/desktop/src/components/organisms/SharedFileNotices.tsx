@@ -5,7 +5,7 @@ import type { SharedFileView } from "@/lib/sharedChanges";
 import { useSharedChanges } from "@/store/sharedChanges";
 
 type Props = {
-  /** The pairs that share the file on screen. */
+  /** The file on screen, once for each folder that it is shared with. */
   shared: SharedFileView[];
   onIgnored: () => void;
 };

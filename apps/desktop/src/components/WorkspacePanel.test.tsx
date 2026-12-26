@@ -2608,7 +2608,7 @@ describe("files shared with an agent in another worktree", () => {
     mockLayouts.current = { "ws-1": agent, "ws-2": agent };
     useSharedChanges.setState({ byPair: {}, ignored: {} });
     mockReadGitDiff.mockResolvedValue([{ path: "sub/a.ts", status: "M", staged: false, hunks: [] }]);
-    const answer = { leftBranch: "main", rightBranch: "feat/search", files: [{ leftPath: "sub/a.ts", rightPath: "sub/a.ts", overlaps: true }] };
+    const answer = { base: "0", leftBranch: "main", rightBranch: "feat/search", files: [{ leftPath: "sub/a.ts", rightPath: "sub/a.ts", overlaps: true }] };
     mockInvoke.mockImplementation((cmd: string) => Promise.resolve(cmd === "read_shared_changes" ? answer : []));
 
     renderPanel();

@@ -154,3 +154,19 @@ describe("compareSummary", () => {
     });
   });
 });
+
+describe("compareWorkspaceFiles with renamed files", () => {
+  const row = (path: string) => ({ path, status: "M", added: 1, removed: 0, contentId: null });
+
+  it("pairs the two paths of one file", () => {
+    const { both, leftOnly, rightOnly } = compareWorkspaceFiles([row("old.ts")], [row("new.ts")], new Map([["old.ts", "new.ts"]]));
+    expect(both).toMatchObject([{ path: "old.ts", left: { path: "old.ts" }, right: { path: "new.ts" } }]);
+    expect([...leftOnly, ...rightOnly]).toEqual([]);
+  });
+
+  it("prefers the file that has the same path on both sides", () => {
+    const { both, leftOnly } = compareWorkspaceFiles([row("old.ts"), row("new.ts")], [row("new.ts")], new Map([["old.ts", "new.ts"]]));
+    expect(both.map((file) => file.right?.path)).toEqual(["new.ts"]);
+    expect(leftOnly.map((file) => file.path)).toEqual(["old.ts"]);
+  });
+});

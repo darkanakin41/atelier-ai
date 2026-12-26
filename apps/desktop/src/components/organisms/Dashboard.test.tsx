@@ -702,7 +702,7 @@ describe("Dashboard files changed by two agents", () => {
       ["a", "b"].map((id) => [id, { root: sessionLeaf({ sessionId: id, kind: "agent", status: "idle" }), activeSessionId: id }]),
     );
     useSharedChanges.setState({ byPair: {}, ignored: {}, dismissed: {} });
-    const answer = { leftBranch: null, rightBranch: null, files: [{ leftPath: "a.ts", rightPath: "a.ts", overlaps: true }] };
+    const answer = { base: "a".repeat(40), leftBranch: null, rightBranch: null, files: [{ leftPath: "a.ts", rightPath: "a.ts", overlaps: true }] };
     mockInvoke.mockImplementation((cmd: string) => (cmd === "read_shared_changes" ? Promise.resolve(answer) : defaultInvoke(cmd)));
     const user = userEvent.setup();
     render(<Dashboard {...DEFAULT_PROPS} />);
@@ -710,6 +710,6 @@ describe("Dashboard files changed by two agents", () => {
     const live = screen.getByRole("heading", { name: /^Live/ });
     expect(compare.compareDocumentPosition(live) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     await user.click(compare);
-    expect(DEFAULT_PROPS.onCompare).toHaveBeenCalledWith("a", "b");
+    expect(DEFAULT_PROPS.onCompare).toHaveBeenCalledWith("a", "b", answer.base);
   });
 });

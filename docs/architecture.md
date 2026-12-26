@@ -226,17 +226,21 @@ Files that two agents change (`commands/shared_changes.rs`, `lib/sharedChanges.t
   lock file (`LOCK_FILES`). Only files changed on both sides have their content read.
 - The local command uses libgit2. The remote one is a single `bash` script (with `awk` and `xargs`). The
   comparison is the same code, and each Rust test reads its repository both ways.
-- A pair is two workspaces of one project and one machine, in separate folders, each with a running
-  agent. It is checked when one of its agents finishes a turn (`lib/useSharedChangeChecks.ts`), when Home
-  opens and when the Diff tab of one of them opens; there is no timer. At most two checks run at once. A
-  failed check keeps the last result. A turn and Home use each workspace's primary folder, the Diff tab
-  the root on screen.
+- A pair is two folders of one project on one machine, each with a running agent. Agents that share a
+  folder count as one side, named after the workspace, or after the agent when it is alone there
+  (`agentFolders`). A pair is checked when one of its agents finishes a turn
+  (`lib/useSharedChangeChecks.ts`), when Home opens and when the Diff tab of one of them opens; there is
+  no timer. At most two checks run at once. A failed check keeps the last result. A turn and Home use
+  each workspace's primary folder, the Diff tab the root on screen.
 - Home shows one line for each pair with overlapping lines (`organisms/SharedFileWarnings.tsx`). Dismiss
   hides it until the pair shares another file. The Diff tab tags every shared file and explains it above
   the diff (`organisms/SharedFileNotices.tsx`). Both views leave out an ignored file. Dismissed pairs and
   ignored files are kept in memory only.
-- "Compare" and "See its changes" show each side since its own last commit, so a change that is already
-  committed is not in them.
+- The answer holds the merge base (`base`). "Compare" and "See its changes" pass it to `read_git_diff` or
+  its remote twin, which then count from that commit instead of `HEAD`: committed, uncommitted and
+  untracked changes, without stage state. Only a full commit id is accepted, and only in the "all" scope.
+  The Compare page opened in another way, or after another workspace is picked, counts from each side's
+  last commit.
 
 Git paths when the workspace folder is a subdirectory of the repo (`GitRepoInfo.repoPrefix`, e.g. `apps/web/`):
 

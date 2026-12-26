@@ -1,6 +1,6 @@
 import { useEffect } from "react";
 import { forEachChangedSession } from "@/lib/notifications";
-import { agentPairs, liveAgentWorkspaces } from "@/lib/sharedChanges";
+import { agentFolders, agentPairs, type AgentPair } from "@/lib/sharedChanges";
 import { useSharedChanges } from "@/store/sharedChanges";
 import { useWorkspaces } from "@/store/workspaces";
 import type { Session } from "@/lib/workspaceTypes";
@@ -18,10 +18,9 @@ export function useSharedChangeChecks() {
           if (session.status === "done" || session.status === "idle") finished.add(workspaceId);
         });
         if (finished.size === 0) return;
-        const pairs = agentPairs(liveAgentWorkspaces(useWorkspaces.getState().workspaces, layouts));
-        useSharedChanges
-          .getState()
-          .check(pairs.filter(({ left, right }) => finished.has(left.id) || finished.has(right.id)).map((pair) => pair.folders));
+        const pairs = agentPairs(agentFolders(useWorkspaces.getState().workspaces, layouts));
+        const isConcerned = ({ left, right }: AgentPair) => [...left.workspaceIds, ...right.workspaceIds].some((id) => finished.has(id));
+        useSharedChanges.getState().check(pairs.filter(isConcerned).map((pair) => pair.folders));
       }),
     [],
   );

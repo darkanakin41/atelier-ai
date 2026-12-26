@@ -11,7 +11,7 @@ vi.mock("@/lib/sharedChanges", async (importOriginal) => ({
 const pairs = ["/b", "/c", "/d"].map((folder) => folderPair("/a", folder));
 const [pair] = pairs;
 const file = { leftPath: "a.ts", rightPath: "a.ts", overlaps: true };
-const changes: SharedChanges = { leftBranch: "main", rightBranch: "feat", files: [file] };
+const changes: SharedChanges = { base: "0", leftBranch: "main", rightBranch: "feat", files: [file] };
 
 let answers: { resolve: (changes: SharedChanges | null) => void; reject: (e: Error) => void }[];
 const settle = async (index: number, result: SharedChanges | null | Error) => {
