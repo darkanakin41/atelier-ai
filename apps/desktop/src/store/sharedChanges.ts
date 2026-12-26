@@ -1,12 +1,13 @@
 import { create } from "zustand";
+import { queueHostRead } from "@/lib/hostReads";
 import { readSharedChanges, sharedFileId, type FolderPair, type SharedChanges, type SharedFile } from "@/lib/sharedChanges";
 import { omitKey } from "@/lib/omitKey";
 
-const MAX_PARALLEL_CHECKS = 2;
+const MAX_PARALLEL_LOCAL_CHECKS = 2;
 
 type State = {
   byPair: Record<string, SharedChanges>;
-  /** For each pair, the ids of its files that the user does not want to hear about. */
+  /** For each pair, the ids of its files that the user does not want to hear about. See `isSilenced`. */
   ignored: Record<string, string[]>;
   /** For each pair, the ids of the files it shared when its line on Home was dismissed. */
   dismissed: Record<string, string[]>;
@@ -15,18 +16,24 @@ type State = {
   dismiss: (key: string) => void;
 };
 
+// Asked for, and not read since.
 const waiting = new Map<string, FolderPair>();
-const running = new Set<string>();
+// Being read, or in line behind the other reads of its host.
+const started = new Map<string, FolderPair>();
 
 export const useSharedChanges = create<State>((set) => {
   async function run(pair: FolderPair) {
+    const read = () => {
+      waiting.delete(pair.key);
+      return readSharedChanges(pair);
+    };
     try {
-      const changes = await readSharedChanges(pair);
+      const changes = await (pair.host ? queueHostRead(pair.host, read) : read());
       set((s) => ({ byPair: changes ? { ...s.byPair, [pair.key]: changes } : omitKey(s.byPair, pair.key) }));
     } catch (e) {
       console.warn("Could not check for shared files; keeping the last result", e);
     }
-    running.delete(pair.key);
+    started.delete(pair.key);
     startNext();
   }
 
@@ -34,10 +41,9 @@ export const useSharedChanges = create<State>((set) => {
   // have read the files before the change behind the second request.
   function startNext() {
     for (const [key, pair] of waiting) {
-      if (running.size >= MAX_PARALLEL_CHECKS) return;
-      if (running.has(key)) continue;
-      waiting.delete(key);
-      running.add(key);
+      if (started.has(key)) continue;
+      if (!pair.host && [...started.values()].filter(({ host }) => !host).length >= MAX_PARALLEL_LOCAL_CHECKS) continue;
+      started.set(key, pair);
       void run(pair);
     }
   }

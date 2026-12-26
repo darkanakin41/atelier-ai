@@ -83,6 +83,30 @@ it("stays dismissed until the pair shares a further file", async () => {
   expect(screen.getByRole("listitem")).toBeInTheDocument();
 });
 
+it("comes back when a file starts to overlap after it was dismissed, and not when one stops", async () => {
+  share(file("a.ts", true), file("b.ts", false));
+  await userEvent.click(screen.getByRole("button", { name: /^Dismiss/ }));
+  share(file("a.ts", false), file("b.ts", false));
+  share(file("a.ts", true), file("b.ts", false));
+  expect(screen.queryByRole("list")).not.toBeInTheDocument();
+  share(file("a.ts", true), file("b.ts", true));
+  expect(screen.getByRole("listitem")).toHaveTextContent("The same lines in 2 of them.");
+});
+
+it("stays dismissed when one of its files stops overlapping", async () => {
+  share(file("a.ts", true), file("b.ts", true));
+  await userEvent.click(screen.getByRole("button", { name: /^Dismiss/ }));
+  share(file("a.ts", false), file("b.ts", true));
+  expect(screen.queryByRole("list")).not.toBeInTheDocument();
+});
+
+it("counts an ignored file again once it overlaps", () => {
+  share(file("a.ts", false));
+  act(() => useSharedChanges.getState().ignoreFile(pair.key, file("a.ts", false)));
+  share(file("a.ts", true));
+  expect(screen.getByRole("listitem")).toHaveTextContent("both change 1 file");
+});
+
 it("prints one line for a folder that several agents share", async () => {
   show("a", "b", "b2");
   share(file("a.ts", true));

@@ -1,5 +1,6 @@
-import { useEffect, useMemo } from "react";
+import { useMemo } from "react";
 import { agentFolders, partnersOf, viewFrom, withoutIgnored, type AgentFolder, type SharedFileView } from "@/lib/sharedChanges";
+import { useCheckPairs } from "@/lib/useCheckPairs";
 import { useSharedChanges } from "@/store/sharedChanges";
 import { useWorkspaces } from "@/store/workspaces";
 
@@ -10,12 +11,7 @@ export function useSharedFiles(workspaceId: string, folder: string, visible: boo
   const byPair = useSharedChanges((s) => s.byPair);
   const ignored = useSharedChanges((s) => s.ignored);
   const partners = useMemo(() => partnersOf(JSON.parse(agents) as AgentFolder[], workspaceId, folder), [agents, workspaceId, folder]);
-  const pairKeys = partners.map(({ folders }) => folders.key).join("\n");
-
-  useEffect(() => {
-    if (visible) useSharedChanges.getState().check(partners.map(({ folders }) => folders));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [visible, pairKeys]);
+  useCheckPairs(partners.map(({ folders }) => folders), visible);
 
   return useMemo(
     () =>

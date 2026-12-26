@@ -55,6 +55,23 @@ it("names the other workspace and its branch, until the file is ignored or its a
   expect(result.current).toEqual([]);
 });
 
+it("shows an ignored file again once it overlaps, and not when it stops", () => {
+  const share = (overlaps: boolean) =>
+    act(() => useSharedChanges.setState({ byPair: { [pair.key]: { base: "0", leftBranch: null, rightBranch: null, files: [{ ...file, overlaps }] } } }));
+  const ignore = (overlaps: boolean) => act(() => useSharedChanges.getState().ignoreFile(pair.key, { ...file, overlaps }));
+  const { result } = renderHook(() => useSharedFiles("a", "/a", true));
+  share(false);
+  ignore(false);
+  expect(result.current).toEqual([]);
+  share(true);
+  expect(result.current).toHaveLength(1);
+  ignore(true);
+  share(false);
+  expect(result.current).toEqual([]);
+  share(true);
+  expect(result.current).toEqual([]);
+});
+
 it("follows the root on screen, not the workspace's own folder", () => {
   const { result } = renderHook(() => useSharedFiles("a", "/second root", true));
   expect(check).toHaveBeenCalledExactlyOnceWith([folderPair("/second root", "/b")]);

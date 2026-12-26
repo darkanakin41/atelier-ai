@@ -1,5 +1,5 @@
 import type { Ref } from "react";
-import { StatusDot } from "@/components/atoms/StatusDot";
+import { OverlapMarker } from "@/components/atoms/OverlapMarker";
 import { InlineBanner } from "@/components/molecules/InlineBanner";
 import { Button } from "@/components/ui/button";
 import { plural } from "@/lib/machineList";
@@ -19,9 +19,7 @@ export function SharedFileWarning({ leftName, rightName, projectName, shared, ov
   const names = `${leftName} and ${rightName}`;
   return (
     <InlineBanner tone="attention" className="flex-wrap gap-x-3 rounded-md border px-3 py-2">
-      <span aria-hidden="true" className="flex">
-        <StatusDot status="blocked" />
-      </span>
+      <OverlapMarker />
       <p className="min-w-0 flex-1 basis-64 break-words text-xs text-muted-foreground">
         <strong className="font-semibold text-foreground">
           {names} both change {plural(shared, "file")}

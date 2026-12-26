@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { HOST_READ_TIMEOUT_MS, queueHostRead } from "@/lib/hostReads";
 import { folderPair, type SharedChanges } from "@/lib/sharedChanges";
 import { useSharedChanges } from "./sharedChanges";
 
@@ -39,6 +40,49 @@ describe("check", () => {
     await settle(2, changes);
     expect(mockRead).toHaveBeenCalledTimes(3);
     expect(Object.keys(useSharedChanges.getState().byPair)).toEqual([pairs[0].key, pairs[2].key]);
+  });
+
+  it("reads one pair of a host at a time, which holds no local pair back", async () => {
+    const [first, second] = ["/b", "/c"].map((folder) => folderPair("/a", folder, "host-queue"));
+    check([first, second, ...pairs]);
+    await settle(1, null);
+    expect(mockRead.mock.calls.map(([read]) => read)).toEqual([pairs[0], pairs[1], first, pairs[2]]);
+    check([second]);
+    await settle(2, changes);
+    expect(mockRead.mock.calls.slice(4).map(([read]) => read)).toEqual([second]);
+    await settle(4, null);
+    await settle(0, null);
+    await settle(3, null);
+    expect(mockRead).toHaveBeenCalledTimes(5);
+  });
+
+  it("waits for the other background reads of the host", async () => {
+    let finish!: () => void;
+    const other = queueHostRead("host-shared", () => new Promise<void>((resolve) => { finish = resolve; }));
+    check([folderPair("/a", "/b", "host-shared")]);
+    await new Promise((resolve) => setTimeout(resolve));
+    expect(mockRead).not.toHaveBeenCalled();
+    finish();
+    await other;
+    await new Promise((resolve) => setTimeout(resolve));
+    expect(mockRead).toHaveBeenCalledOnce();
+    await settle(0, null);
+  });
+
+  it("keeps the last result when a host hangs, and can check the pair again", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    vi.useFakeTimers();
+    const remote = folderPair("/a", "/b", "host-hangs");
+    useSharedChanges.setState({ byPair: { [remote.key]: changes } });
+    check([remote]);
+    await vi.advanceTimersByTimeAsync(HOST_READ_TIMEOUT_MS);
+    expect(useSharedChanges.getState().byPair[remote.key]).toBe(changes);
+    check([remote]);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(mockRead).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(HOST_READ_TIMEOUT_MS);
+    vi.useRealTimers();
+    warn.mockRestore();
   });
 
   it("reads a pair once more when it is asked for during its own check", async () => {

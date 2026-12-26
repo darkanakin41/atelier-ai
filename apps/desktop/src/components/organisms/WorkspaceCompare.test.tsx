@@ -1,11 +1,12 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { renderWithTooltip as render } from "@/test/renderWithProviders";
 import type { DiffLine, FileDiff } from "@/lib/gitDiff";
 import type { Workspace } from "@/store/workspaces";
 
-const { mockReadGitDiff, mockReadRemoteGitDiff, mockReadGitRepoInfo } = vi.hoisted(() => ({
+const { mockReadGitDiff, mockReadRemoteGitDiff, mockReadGitRepoInfo, mockReadSharedChanges } = vi.hoisted(() => ({
+  mockReadSharedChanges: vi.fn(),
   mockReadGitDiff: vi.fn(),
   mockReadRemoteGitDiff: vi.fn(),
   mockReadGitRepoInfo: vi.fn(),
@@ -15,6 +16,11 @@ vi.mock("@/lib/gitDiff", async () => {
   const actual = await vi.importActual<typeof import("@/lib/gitDiff")>("@/lib/gitDiff");
   return { ...actual, readGitDiff: mockReadGitDiff, readRemoteGitDiff: mockReadRemoteGitDiff };
 });
+
+vi.mock("@/lib/sharedChanges", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/sharedChanges")>()),
+  readSharedChanges: mockReadSharedChanges,
+}));
 
 vi.mock("@/lib/gitRepoInfo", () => ({ readGitRepoInfo: mockReadGitRepoInfo }));
 
@@ -36,7 +42,7 @@ vi.mock("@/store/projects", () => ({
   useProjects: (selector: (state: typeof mockStore) => unknown) => selector(mockStore),
 }));
 
-import { folderPair } from "@/lib/sharedChanges";
+import { folderPair, type SharedFile } from "@/lib/sharedChanges";
 import { useSharedChanges } from "@/store/sharedChanges";
 import { WorkspaceCompare } from "./WorkspaceCompare";
 
@@ -90,6 +96,8 @@ beforeEach(() => {
   mockReadGitDiff.mockResolvedValue([]);
   mockReadRemoteGitDiff.mockResolvedValue([]);
   mockReadGitRepoInfo.mockResolvedValue({ isRepo: true });
+  mockReadSharedChanges.mockResolvedValue(null);
+  useSharedChanges.setState({ byPair: {} });
 });
 
 function mockSides(left: FileDiff[], right: FileDiff[]) {
@@ -345,6 +353,49 @@ describe("WorkspaceCompare", () => {
 
 describe("WorkspaceCompare from the commit both branches share", () => {
   const base = "a".repeat(40);
+  const pair = folderPair("/repo-left", "/repo-right");
+  const sharedFrom = (commit: string, files: SharedFile[] = []) => ({ base: commit, leftBranch: null, rightBranch: null, files });
+  const settled = () => act(async () => { await new Promise((resolve) => setTimeout(resolve)); });
+
+  it("reads remote sides from that commit too", async () => {
+    mockStore.workspaces = [workspace("w1", "Left repo", "/repo-left", "buildbox"), workspace("w2", "Right repo", "/repo-right", "buildbox")];
+    render(<WorkspaceCompare {...PROPS} base={base} />);
+    await settled();
+    expect(mockReadRemoteGitDiff.mock.calls).toEqual([["buildbox", "/repo-left", "all", base], ["buildbox", "/repo-right", "all", base]]);
+    expect(mockReadSharedChanges.mock.calls).toEqual([[folderPair("/repo-left", "/repo-right", "buildbox")]]);
+  });
+
+  it("checks the pair once, and reads both sides again when the shared commit moved", async () => {
+    const moved = "b".repeat(40);
+    mockReadSharedChanges.mockResolvedValue(sharedFrom(moved));
+    render(<WorkspaceCompare {...PROPS} base={base} />);
+    await settled();
+    expect(mockReadGitDiff.mock.calls.map(([, , from]) => from)).toEqual([base, base, moved, moved]);
+    act(() => useSharedChanges.setState({ byPair: { [pair.key]: sharedFrom("c".repeat(40)) } }));
+    await settled();
+    expect(mockReadSharedChanges).toHaveBeenCalledOnce();
+    expect(mockReadGitDiff).toHaveBeenCalledTimes(4);
+  });
+
+  it.each([
+    ["the pair is no longer comparable", () => Promise.resolve(null)],
+    ["the check fails", () => Promise.reject(new Error("offline"))],
+  ])("keeps its commit when %s", async (_when, answer) => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    useSharedChanges.setState({ byPair: { [pair.key]: sharedFrom(base) } });
+    mockReadSharedChanges.mockImplementation(answer);
+    render(<WorkspaceCompare {...PROPS} base={base} />);
+    await settled();
+    expect(mockReadSharedChanges).toHaveBeenCalledOnce();
+    expect(mockReadGitDiff.mock.calls.map(([, , from]) => from)).toEqual([base, base]);
+    warn.mockRestore();
+  });
+
+  it("checks nothing when it was opened in the ordinary way", async () => {
+    render(<WorkspaceCompare {...PROPS} />);
+    await settled();
+    expect(mockReadSharedChanges).not.toHaveBeenCalled();
+  });
 
   it("reads both sides from that commit and says so", async () => {
     mockSides(LEFT_FILES, RIGHT_FILES);
@@ -362,12 +413,11 @@ describe("WorkspaceCompare from the commit both branches share", () => {
   });
 
   it.each([["Left", "old.ts"], ["Right", "new.ts"]] as const)("opens both sides of a renamed file from the %s list", async (side, path) => {
-    const pair = folderPair("/repo-left", "/repo-right");
-    const files = [{ leftPath: "old.ts", rightPath: "new.ts", overlaps: true }];
-    useSharedChanges.setState({ byPair: { [pair.key]: { base, leftBranch: null, rightBranch: null, files } } });
+    // As after a restart: nothing is known about the pair until it is checked.
+    mockReadSharedChanges.mockResolvedValue(sharedFrom(base, [{ leftPath: "old.ts", rightPath: "new.ts", overlaps: true }]));
     mockSides([file("old.ts", "M", 1, 0, "aaa")], [file("new.ts", "R", 2, 0, "bbb")]);
     render(<WorkspaceCompare {...PROPS} base={base} />);
-    expect(await screen.findByTestId("compare-summary-shared")).toHaveTextContent("1 shared");
+    await waitFor(() => expect(screen.getByTestId("compare-summary-shared")).toHaveTextContent("1 shared"));
     const { dialog } = await openRow(side, path);
     expect(within(dialog).queryByText(/no change to this file/)).not.toBeInTheDocument();
     expect(within(dialog).getAllByTestId("diff-line-unified")).toHaveLength(3);

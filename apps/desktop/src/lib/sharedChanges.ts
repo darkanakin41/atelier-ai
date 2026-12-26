@@ -40,8 +40,13 @@ export function folderPair(a: string, b: string, host?: string): FolderPair {
   return { key: JSON.stringify([host ?? "", left, right]), left, right, host };
 }
 
-export function sharedFileId(file: SharedFile): string {
-  return JSON.stringify([file.leftPath, file.rightPath]);
+export function sharedFileId({ leftPath, rightPath, overlaps }: SharedFile): string {
+  return JSON.stringify([leftPath, rightPath, overlaps]);
+}
+
+/** Whether `ids`, of files dismissed or ignored, cover this one: what was silenced without overlapping counts again once it overlaps. */
+export function isSilenced(file: SharedFile, ids: string[]): boolean {
+  return ids.includes(sharedFileId({ ...file, overlaps: true })) || ids.includes(sharedFileId(file));
 }
 
 /** The folders where agents run, one entry for each, with what to call it. */
@@ -99,7 +104,7 @@ export function renamedPaths(folder: string, pair: FolderPair, changes: SharedCh
 }
 
 export function withoutIgnored(files: SharedFile[], ignored: string[] = []): SharedFile[] {
-  return files.filter((file) => !ignored.includes(sharedFileId(file)));
+  return files.filter((file) => !isSilenced(file, ignored));
 }
 
 export function viewFrom(folder: string, pair: FolderPair, changes: SharedChanges, file: SharedFile, otherName: string): SharedFileView {
