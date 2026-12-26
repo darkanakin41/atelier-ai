@@ -63,13 +63,11 @@ function deltaBetween(left: CompareFile | null, right: CompareFile | null): Comp
   };
 }
 
-const NO_RENAMES: ReadonlyMap<string, string> = new Map();
-
 /** `renamed` gives the right path of a file that has another path on the left. */
 export function compareWorkspaceFiles(
   left: CompareFile[],
   right: CompareFile[],
-  renamed: ReadonlyMap<string, string> = NO_RENAMES,
+  renamed: ReadonlyMap<string, string>,
 ): WorkspaceComparison {
   const leftIndex = indexByPath(left);
   const rightIndex = indexByPath(right);

@@ -1,26 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { readGitDiff, readRemoteGitDiff } from "@/lib/gitDiff";
 import type { FolderChanges, FolderRead } from "@/lib/finishedSessions";
-import { withTimeout } from "@/lib/withTimeout";
+import { queueHostRead } from "@/lib/hostReads";
 import { summarizeFileDiff, type WorkspaceGitSummary } from "@/store/workspaceGitSummary";
-
-export const REMOTE_READ_TIMEOUT_MS = 30_000;
-
-// Shared by every visit to Home: a host answers one read at a time.
-const lastReadByHost = new Map<string, Promise<unknown>>();
-
-function afterHostReads<T>(host: string, read: () => Promise<T>): Promise<T> {
-  const previous = lastReadByHost.get(host) ?? Promise.resolve();
-  const next = previous.then(read, read);
-  lastReadByHost.set(host, next);
-  return next;
-}
 
 async function readChanges({ host, folder }: FolderRead, isCurrent: () => boolean): Promise<WorkspaceGitSummary | null> {
   const files = host
-    ? await afterHostReads(host, async () =>
-        isCurrent() ? withTimeout(readRemoteGitDiff(host, folder), REMOTE_READ_TIMEOUT_MS) : null,
-      )
+    ? await queueHostRead(host, async () => (isCurrent() ? readRemoteGitDiff(host, folder) : null))
     : await readGitDiff(folder);
   if (!files) return null;
   if (files.untrackedError && files.length === 0) throw new Error(files.untrackedError);

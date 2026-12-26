@@ -11,8 +11,8 @@ import { PageHeader } from "@/components/molecules/PageHeader";
 import { CompareFileDialog } from "@/components/organisms/CompareFileDialog";
 import { SCROLLABLE_LIST } from "@/lib/consoleStyles";
 import { formatAdded, sumDiffStats } from "@/lib/gitDiff";
-import { folderPair, renamedPaths } from "@/lib/sharedChanges";
 import { useFolderDiff } from "@/lib/useFolderDiff";
+import { useSharedCommit } from "@/lib/useSharedCommit";
 import { cn } from "@/lib/utils";
 import {
   compareSummary,
@@ -23,7 +23,6 @@ import {
   type CompareMatch,
   type DiffLoad,
 } from "@/lib/workspaceCompare";
-import { useSharedChanges } from "@/store/sharedChanges";
 import { useProjects } from "@/store/projects";
 import { useWorkspaces, type Workspace } from "@/store/workspaces";
 
@@ -55,7 +54,7 @@ function signed(value: number): string {
   return value > 0 ? `+${value}` : `${value}`;
 }
 
-export function WorkspaceCompare({ leftWorkspaceId, rightWorkspaceId, base, onClose, onPickLeft, onPickRight }: Props) {
+export function WorkspaceCompare({ leftWorkspaceId, rightWorkspaceId, base: givenBase, onClose, onPickLeft, onPickRight }: Props) {
   const idBase = useId();
   const workspaces = useWorkspaces((s) => s.workspaces);
   const projects = useProjects((s) => s.projects);
@@ -66,6 +65,7 @@ export function WorkspaceCompare({ leftWorkspaceId, rightWorkspaceId, base, onCl
 
   const leftWorkspace = workspaces.find((workspace) => workspace.id === leftWorkspaceId);
   const rightWorkspace = workspaces.find((workspace) => workspace.id === rightWorkspaceId);
+  const { base, renamed } = useSharedCommit(leftWorkspace, rightWorkspace, givenBase);
   const leftDiff = useFolderDiff(leftWorkspace?.folder, leftWorkspace?.remoteHost, leftReload, base);
   const rightDiff = useFolderDiff(rightWorkspace?.folder, rightWorkspace?.remoteHost, rightReload, base);
 
@@ -74,12 +74,6 @@ export function WorkspaceCompare({ leftWorkspaceId, rightWorkspaceId, base, onCl
   const bothComplete = bothReady && !leftDiff.files.untrackedError && !rightDiff.files.untrackedError;
   const leftRows = useMemo(() => leftDiff.files.map(summarizeDiffFile), [leftDiff.files]);
   const rightRows = useMemo(() => rightDiff.files.map(summarizeDiffFile), [rightDiff.files]);
-  const sharedChanges = useSharedChanges((s) => s.byPair);
-  const renamed = useMemo(() => {
-    if (!base || !leftWorkspace || !rightWorkspace) return undefined;
-    const pair = folderPair(leftWorkspace.folder, rightWorkspace.folder, leftWorkspace.remoteHost);
-    return renamedPaths(leftWorkspace.folder, pair, sharedChanges[pair.key]);
-  }, [base, leftWorkspace, rightWorkspace, sharedChanges]);
   const comparison = useMemo(() => compareWorkspaceFiles(leftRows, rightRows, renamed), [leftRows, rightRows, renamed]);
   const summary = useMemo(() => compareSummary(comparison), [comparison]);
   const sharedNotIdentical = useMemo(() => comparison.both.filter((file) => file.match !== "identical"), [comparison]);

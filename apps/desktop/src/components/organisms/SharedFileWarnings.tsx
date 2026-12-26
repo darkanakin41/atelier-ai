@@ -1,6 +1,7 @@
-import { useEffect, useMemo, useRef } from "react";
+import { useMemo, useRef } from "react";
 import { SharedFileWarning } from "@/components/molecules/SharedFileWarning";
-import { agentFolders, agentPairs, sharedFileId, withoutIgnored } from "@/lib/sharedChanges";
+import { agentFolders, agentPairs, isSilenced, withoutIgnored } from "@/lib/sharedChanges";
+import { useCheckPairs } from "@/lib/useCheckPairs";
 import { useSharedChanges } from "@/store/sharedChanges";
 import type { Workspace, WorkspaceLayout } from "@/store/workspaces";
 
@@ -15,22 +16,17 @@ type Props = {
 
 /** One line for each pair of folders whose agents change the same lines. Files changed in separate parts are only marked in the review. */
 export function SharedFileWarnings({ workspaces, layouts, projectNameById, onCompare, onLastDismissed }: Props) {
-  const { byPair, ignored, dismissed, check, dismiss } = useSharedChanges();
+  const { byPair, ignored, dismissed, dismiss } = useSharedChanges();
   const pairs = useMemo(() => agentPairs(agentFolders(workspaces, layouts)), [workspaces, layouts]);
   const dismissButtons = useRef(new Map<string, HTMLButtonElement>());
-  const pairKeys = pairs.map(({ folders }) => folders.key).join("\n");
-
-  useEffect(() => {
-    check(pairs.map(({ folders }) => folders));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pairKeys, check]);
+  useCheckPairs(pairs.map(({ folders }) => folders));
 
   const warnings = pairs.flatMap(({ left, right, folders: { key } }) => {
     const changes = byPair[key];
     if (!changes) return [];
     const files = withoutIgnored(changes.files, ignored[key]);
     const overlapping = files.filter((file) => file.overlaps).length;
-    const isDismissed = dismissed[key] && files.every((file) => dismissed[key].includes(sharedFileId(file)));
+    const isDismissed = dismissed[key] && files.every((file) => isSilenced(file, dismissed[key]));
     return overlapping === 0 || isDismissed ? [] : [{ left, right, key, base: changes.base, shared: files.length, overlapping }];
   });
   if (warnings.length === 0) return null;

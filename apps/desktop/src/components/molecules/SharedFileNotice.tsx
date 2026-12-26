@@ -1,5 +1,5 @@
 import type { MouseEvent } from "react";
-import { StatusDot } from "@/components/atoms/StatusDot";
+import { OverlapMarker } from "@/components/atoms/OverlapMarker";
 import { InlineBanner } from "@/components/molecules/InlineBanner";
 import { Button } from "@/components/ui/button";
 import type { SharedFileView } from "@/lib/sharedChanges";
@@ -15,11 +15,7 @@ export function SharedFileNotice({ shared, onShowChanges, onIgnore }: Props) {
   const { overlaps } = shared.file;
   return (
     <InlineBanner tone={overlaps ? "attention" : "neutral"} className="flex-wrap gap-x-3 px-3 py-2">
-      {overlaps && (
-        <span aria-hidden="true" className="flex">
-          <StatusDot status="blocked" />
-        </span>
-      )}
+      {overlaps && <OverlapMarker />}
       <div className="min-w-0 flex-1 basis-56 break-words text-xs text-muted-foreground">
         <p className={overlaps ? "font-semibold text-foreground" : undefined}>
           {overlaps ? `${otherName} is changing this file too` : `${otherName} changes another part of this file.`}

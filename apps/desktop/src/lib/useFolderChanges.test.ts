@@ -10,7 +10,8 @@ vi.mock("@/lib/gitDiff", async (importOriginal) => ({
   readRemoteGitDiff: git.remote,
 }));
 
-import { REMOTE_READ_TIMEOUT_MS, useFolderChanges } from "./useFolderChanges";
+import { HOST_READ_TIMEOUT_MS } from "./hostReads";
+import { useFolderChanges } from "./useFolderChanges";
 import { useWorkspaceGitSummary } from "@/store/workspaceGitSummary";
 
 function diff(files: number, untrackedError?: string): GitDiff {
@@ -89,7 +90,7 @@ describe("useFolderChanges", () => {
     const { result } = setup([folder("/a", 1, "h1"), folder("/b", 1, "h1"), folder("/c", 1, "h2")]);
     await flush();
     expect(git.remote.mock.calls).toEqual([["h1", "/a"], ["h2", "/c"]]);
-    await act(async () => { await vi.advanceTimersByTimeAsync(REMOTE_READ_TIMEOUT_MS); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(HOST_READ_TIMEOUT_MS); });
     expect(result.current.byFolder["h1|/a"]).toEqual({ status: "failed" });
     expect(result.current.byFolder["h1|/b"].status).toBe("ready");
   });

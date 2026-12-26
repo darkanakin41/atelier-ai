@@ -222,25 +222,31 @@ Files that two agents change (`commands/shared_changes.rs`, `lib/sharedChanges.t
   the folder is a subfolder.
 - Each side is compared with the merge base: committed, staged, unstaged and untracked changes. The line
   ranges are those of the base, so both sides count alike. Like in a git merge, changes that touch
-  overlap unless they are identical, and a file that is the same on both sides is left out. So is a
-  lock file (`LOCK_FILES`). Only files changed on both sides have their content read.
+  overlap unless they are identical, and a file that is the same on both sides is left out. A file with
+  an unresolved merge conflict overlaps with any change. One taken out of the index counts as deleted,
+  also when it is still on disk. A lock file is left out (`LOCK_FILES`). Only files changed on both sides
+  have their content read.
 - The local command uses libgit2. The remote one is a single `bash` script (with `awk` and `xargs`). The
   comparison is the same code, and each Rust test reads its repository both ways.
 - A pair is two folders of one project on one machine, each with a running agent. Agents that share a
   folder count as one side, named after the workspace, or after the agent when it is alone there
   (`agentFolders`). A pair is checked when one of its agents finishes a turn
   (`lib/useSharedChangeChecks.ts`), when Home opens and when the Diff tab of one of them opens; there is
-  no timer. At most two checks run at once. A failed check keeps the last result. A turn and Home use
-  each workspace's primary folder, the Diff tab the root on screen.
+  no timer. At most two local checks run at once. A remote one waits for the other background reads of
+  its host (`lib/hostReads.ts`, also used by Home's To review list) and is given up after 30 s. A failed
+  check keeps the last result. A turn and Home use each workspace's primary folder, the Diff tab the
+  root on screen.
 - Home shows one line for each pair with overlapping lines (`organisms/SharedFileWarnings.tsx`). Dismiss
-  hides it until the pair shares another file. The Diff tab tags every shared file and explains it above
-  the diff (`organisms/SharedFileNotices.tsx`). Both views leave out an ignored file. Dismissed pairs and
+  hides it until the pair shares another file, or overlaps in one that did not overlap then. The Diff tab
+  tags every shared file and explains it above the diff (`organisms/SharedFileNotices.tsx`). Both views
+  leave out an ignored file, until it overlaps if it did not when it was ignored. Dismissed pairs and
   ignored files are kept in memory only.
 - The answer holds the merge base (`base`). "Compare" and "See its changes" pass it to `read_git_diff` or
   its remote twin, which then count from that commit instead of `HEAD`: committed, uncommitted and
   untracked changes, without stage state. Only a full commit id is accepted, and only in the "all" scope.
   The Compare page opened in another way, or after another workspace is picked, counts from each side's
-  last commit.
+  last commit. The page checks its pair once when it opens, since a restart keeps its commit but not the
+  results, and follows the shared commit if it moved (`lib/useSharedCommit.ts`).
 
 Git paths when the workspace folder is a subdirectory of the repo (`GitRepoInfo.repoPrefix`, e.g. `apps/web/`):
 
