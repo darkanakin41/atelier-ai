@@ -51,6 +51,7 @@ const {
   useActiveSessionAccountId,
 } = await import("./workspaces");
 const { useProjects } = await import("./projects");
+const { useClosedPanes } = await import("./closedPanes");
 
 const layoutOf = (wsId: string) => useWorkspaces.getState().layouts[wsId];
 const leavesOf = (wsId: string) => collectLeaves(layoutOf(wsId).root);
@@ -1383,16 +1384,157 @@ describe("tree layout actions", () => {
     expect(layoutOf(id).activeSessionId).toBe("");
   });
 
-  it("closeSession clears the closed pane's scrollback file", () => {
-    const id = seedActiveWorkspace();
-    useWorkspaces.getState().addSession(id);
-    const sid = leavesOf(id)[0].session.sessionId;
-    const scrollbackId = leavesOf(id)[0].session.scrollbackId;
-    mockInvoke.mockClear();
+  describe("closed panes", () => {
+    const closedPanes = () => useClosedPanes.getState().panes;
+    const clearedScrollbacks = () =>
+      mockInvoke.mock.calls.filter(([cmd]) => cmd === "scrollback_clear").map(([, args]) => args.id);
 
-    useWorkspaces.getState().closeSession(id, sid);
+    beforeEach(() => {
+      useClosedPanes.setState({ panes: [] });
+      mockInvoke.mockClear();
+    });
 
-    expect(mockInvoke).toHaveBeenCalledWith("scrollback_clear", { id: scrollbackId });
+    function closeNewAgent(id: string) {
+      useWorkspaces.getState().addSession(id);
+      const { session } = findLeaf(layoutOf(id).root, layoutOf(id).activeSessionId)!;
+      useWorkspaces.getState().closeSession(id, session.sessionId);
+      return session;
+    }
+
+    it("closeSession keeps an agent or terminal pane and its scrollback for a reopen", () => {
+      const id = seedActiveWorkspace();
+      const agent = closeNewAgent(id);
+      useWorkspaces.getState().addTerminalSession(id);
+      const terminal = leavesOf(id)[0].session;
+      useWorkspaces.getState().closeSession(id, terminal.sessionId);
+
+      expect(closedPanes()).toMatchObject([
+        { id: terminal.sessionId, workspaceId: id, label: "SHELL", agentId: undefined },
+        { id: agent.sessionId, workspaceId: id, label: "#01", agentId: "claude" },
+      ]);
+      expect(clearedScrollbacks()).toEqual([]);
+    });
+
+    it.each(["script", "log"] as const)("closeSession discards a %s pane, which would run its command again", (kind) => {
+      const id = seedActiveWorkspace();
+      const leaf = makeLeaf({ sessionId: "s1", kind, status: "idle", scrollbackId: "sb1" });
+      useWorkspaces.setState({ layouts: { [id]: { root: leaf, activeSessionId: "s1" } } });
+      useWorkspaces.getState().closeSession(id, "s1");
+      expect(closedPanes()).toEqual([]);
+      expect(clearedScrollbacks()).toEqual(["sb1"]);
+    });
+
+    it("keeps the last ten and deletes the scrollback of the one that falls off", () => {
+      const id = seedActiveWorkspace();
+      const sessions = Array.from({ length: 11 }, () => closeNewAgent(id));
+      expect(closedPanes().map((p) => p.id)).toEqual(sessions.slice(1).reverse().map((s) => s.sessionId));
+      expect(clearedScrollbacks()).toEqual([sessions[0].scrollbackId]);
+    });
+
+    it("gives a closed pane to one caller only", () => {
+      const { sessionId } = closeNewAgent(seedActiveWorkspace());
+      expect(useClosedPanes.getState().take(sessionId)?.id).toBe(sessionId);
+      expect(useClosedPanes.getState().take(sessionId)).toBeUndefined();
+    });
+
+    it("forgets the closed panes of a deleted workspace and adds none for its open ones", () => {
+      const id = seedActiveWorkspace();
+      const closed = closeNewAgent(id);
+      useWorkspaces.getState().addSession(id);
+      const open = leavesOf(id)[0].session;
+      useWorkspaces.getState().remove(id);
+      expect(closedPanes()).toEqual([]);
+      expect(clearedScrollbacks().sort()).toEqual([closed.scrollbackId, open.scrollbackId].sort());
+    });
+
+    it("resetSession adds no closed pane", () => {
+      const id = seedActiveWorkspace();
+      useWorkspaces.getState().addSession(id);
+      useWorkspaces.getState().resetSession(id, leavesOf(id)[0].session.sessionId);
+      expect(closedPanes()).toEqual([]);
+    });
+
+    it("reopenSession puts the pane back where it was, active, without its first prompt", () => {
+      const id = seedActiveWorkspace();
+      const other = makeWs();
+      const root: SplitNode = {
+        id: "split", type: "split", direction: "vertical", sizes: [0.7, 0.3],
+        children: [
+          makeLeaf({
+            sessionId: "s1", kind: "agent", status: "working", name: "api tests", agentId: "codex", flagged: true, muted: true,
+            launchOptions: { model: "gpt" }, handoffNote: "note", scrollbackId: "sb1", initialPrompt: "run them",
+          }),
+          makeLeaf({ sessionId: "s2", kind: "terminal", status: "idle" }),
+        ],
+      };
+      useWorkspaces.setState((s) => ({
+        workspaces: [...s.workspaces, other], layouts: { [id]: { root, activeSessionId: "s1" } },
+      }));
+      useWorkspaces.getState().closeSession(id, "s1");
+      useWorkspaces.getState().open(other.id);
+
+      const closed = useClosedPanes.getState().take("s1")!;
+      const reopened = useWorkspaces.getState().reopenSession(closed, {});
+
+      expect(useWorkspaces.getState().activeId).toBe(id);
+      expect(layoutOf(id).activeSessionId).toBe(reopened);
+      expect(reopened).not.toBe("s1");
+      expect(layoutOf(id).root).toMatchObject({ direction: "vertical", children: [{}, { session: { sessionId: "s2" } }] });
+      const { session } = findLeaf(layoutOf(id).root, reopened!)!;
+      expect(session).toMatchObject({
+        kind: "agent", name: "api tests", agentId: "codex", flagged: true, muted: true,
+        launchOptions: { model: "gpt" }, handoffNote: "note", scrollbackId: "sb1",
+      });
+      expect(session.initialPrompt).toBeUndefined();
+      expect(useWorkspaces.getState().workspaces.find((w) => w.id === id)?.sessionCount).toBe(2);
+    });
+
+    it("keeps a finished agent to review through a close and a reopen", () => {
+      const id = seedActiveWorkspace();
+      const leaf = makeLeaf({ sessionId: "s1", kind: "agent", status: "working", scrollbackId: "sb1" });
+      useWorkspaces.setState({ layouts: { [id]: { root: leaf, activeSessionId: "s1" } } });
+      useWorkspaces.getState().applySessionEvent(id, "s1", "submitted");
+      useWorkspaces.getState().applySessionEvent(id, "s1", "done");
+      const { finishedAt } = findLeaf(layoutOf(id).root, "s1")!.session;
+      expect(finishedAt).toBeDefined();
+
+      useWorkspaces.getState().closeSession(id, "s1");
+      const reopened = useWorkspaces.getState().reopenSession(useClosedPanes.getState().panes[0], {});
+      expect(findLeaf(layoutOf(id).root, reopened!)!.session.finishedAt).toBe(finishedAt);
+    });
+
+    it("reopenSession splits the active pane when its old place is gone", () => {
+      const id = seedActiveWorkspace();
+      closeNewAgent(id);
+      useWorkspaces.getState().addTerminalSession(id);
+      const active = layoutOf(id).activeSessionId;
+      const closed = useClosedPanes.getState().take(closedPanes()[0].id)!;
+      const reopened = useWorkspaces.getState().reopenSession(closed, {});
+      expect(layoutOf(id).root).toMatchObject({ type: "split", direction: "horizontal" });
+      expect(leavesOf(id).map((l) => l.session.sessionId)).toEqual([active, reopened]);
+    });
+
+    it("reopenSession does nothing for a deleted workspace", () => {
+      const id = seedActiveWorkspace();
+      const { sessionId } = closeNewAgent(id);
+      const closed = useClosedPanes.getState().take(sessionId)!;
+      useWorkspaces.getState().remove(id);
+      expect(useWorkspaces.getState().reopenSession(closed, {})).toBeUndefined();
+      expect(layoutOf(id)).toBeUndefined();
+    });
+
+    it("load prunes the scrollback files that no saved pane names", async () => {
+      const ws = makeWs();
+      const leaf = (scrollbackId: string) => ({ type: "leaf", kind: "terminal", scrollbackId });
+      seedStore({
+        workspaces: [ws],
+        "saved-sessions": {
+          [ws.id]: { root: { type: "split", direction: "horizontal", sizes: [0.5, 0.5], children: [leaf("a"), leaf("b")] } },
+        },
+      });
+      await useWorkspaces.getState().load();
+      expect(mockInvoke).toHaveBeenCalledWith("scrollback_prune", { keep: ["a", "b"] });
+    });
   });
 
   it("closeSession tears down the Rust PTY and status watcher for a session whose workspace isn't the active one, without any pane ever mounting (#455)", () => {

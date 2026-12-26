@@ -101,8 +101,8 @@ describe("needsCloseConfirm", () => {
   it("does not require confirmation when idle", () => {
     expect(needsCloseConfirm("idle")).toBe(false);
   });
-  it("requires confirmation when done (output may still be useful)", () => {
-    expect(needsCloseConfirm("done")).toBe(true);
+  it("does not require confirmation when done", () => {
+    expect(needsCloseConfirm("done")).toBe(false);
   });
   it("does not require confirmation when exited", () => {
     expect(needsCloseConfirm("exited")).toBe(false);
@@ -124,15 +124,8 @@ describe("closeConfirmCopy", () => {
     });
   });
 
-  it("uses a distinct title and discards-output warning for done", () => {
-    expect(closeConfirmCopy("done")).toEqual({
-      title: "Close finished session?",
-      description: "The agent has finished, but its output may still be useful. Closing the pane discards it.",
-    });
-  });
-
   it("falls back to the generic copy for statuses that don't confirm", () => {
-    for (const status of ["idle", "exited"] as SessionStatus[]) {
+    for (const status of ["idle", "done", "exited"] as SessionStatus[]) {
       expect(closeConfirmCopy(status)).toEqual({
         title: "Close running session?",
         description: "The agent process will be terminated.",

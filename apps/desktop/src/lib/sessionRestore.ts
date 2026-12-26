@@ -155,6 +155,10 @@ export function clearBlueprintFinished(node: RestorableNode, scrollbackId: strin
   return node.scrollbackId === scrollbackId ? { ...node, finishedAt: undefined } : node;
 }
 
+export function scrollbackIdsOf(bp: RestorableLayout): string[] {
+  return collectBlueprintLeaves(bp.root).flatMap((leaf) => leaf.scrollbackId ?? []);
+}
+
 function isLegacy(bp: unknown): bp is LegacyRestorableLayout {
   return !!bp && typeof bp === "object" && Array.isArray((bp as { sessions?: unknown }).sessions);
 }

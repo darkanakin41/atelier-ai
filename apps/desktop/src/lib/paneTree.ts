@@ -98,6 +98,10 @@ export function replaceSession(
   return changed ? { ...node, children } : node;
 }
 
+function insertAt<T>(items: T[], index: number, item: T): T[] {
+  return [...items.slice(0, index), item, ...items.slice(index)];
+}
+
 // Split sizes[idx] into two equal halves at idx and idx+1; other panes untouched.
 function halveSizeAt(sizes: number[], idx: number): number[] {
   const half = sizes[idx] / 2;
@@ -194,13 +198,13 @@ function findParentSplit(node: PaneNode, sessionId: string): SplitNode | null {
   return null;
 }
 
-// Rebuild the tree, replacing the split identified by `splitId` with `replacement`.
-function replaceSplit(node: PaneNode, splitId: string, replacement: PaneNode): PaneNode {
+// Rebuild the tree, replacing the node identified by `nodeId` with `replacement`.
+function replaceNode(node: PaneNode, nodeId: string, replacement: PaneNode): PaneNode {
+  if (node.id === nodeId) return replacement;
   if (node.type === "leaf") return node;
-  if (node.id === splitId) return replacement;
   let changed = false;
   const children = node.children.map((c) => {
-    const next = replaceSplit(c, splitId, replacement);
+    const next = replaceNode(c, nodeId, replacement);
     if (next !== c) changed = true;
     return next;
   });
@@ -238,7 +242,7 @@ function insertBeside(
   );
   children.splice(before ? targetIdx : targetIdx + 1, 0, source);
   const rebuilt: SplitNode = { ...parent, children, sizes: equalSizes(children.length) };
-  return replaceSplit(tree, parent.id, rebuilt);
+  return replaceNode(tree, parent.id, rebuilt);
 }
 
 export function dropLeaf(root: PaneNode, sourceId: string, targetId: string, zone: DropZone): PaneNode {
@@ -302,6 +306,56 @@ export function dropLeaf(root: PaneNode, sourceId: string, targetId: string, zon
 // proportionally — used by dropLeaf so the source row redistributes evenly.
 function removeForMove(root: PaneNode, sessionId: string): PaneNode | null {
   return removeLeafWith(root, sessionId, true);
+}
+
+function findNode(node: PaneNode, nodeId: string): PaneNode | undefined {
+  if (node.id === nodeId) return node;
+  if (node.type === "leaf") return undefined;
+  for (const c of node.children) {
+    const found = findNode(c, nodeId);
+    if (found) return found;
+  }
+  return undefined;
+}
+
+/** Where a pane was: its split as it was then, or none when the pane was alone. */
+export type PanePlace = { leafId: string; split?: SplitNode; index: number };
+
+export function placeOf(root: PaneNode, sessionId: string): PanePlace | undefined {
+  const leaf = findLeaf(root, sessionId);
+  if (!leaf) return undefined;
+  const split = findParentSplit(root, sessionId) ?? undefined;
+  return { leafId: leaf.id, split, index: split ? split.children.indexOf(leaf) : 0 };
+}
+
+/** Undoes removeLeaf, also after other changes. Null when the place is gone. */
+export function restoreLeaf(root: PaneNode | null, place: PanePlace, session: Session): PaneNode | null {
+  const leaf: LeafNode = { id: place.leafId, type: "leaf", session };
+  if (!root) return leaf;
+  const { split, index } = place;
+  if (!split) return null;
+  const size = split.sizes[index];
+
+  const parent = findNode(root, split.id);
+  if (parent?.type === "split") {
+    const before = new Set(split.children.slice(0, index).flatMap(collectLeaves).map((l) => l.id));
+    const holdsBefore = parent.children.map((c) => collectLeaves(c).some((l) => before.has(l.id)));
+    const at = holdsBefore.lastIndexOf(true) + 1;
+    const children = insertAt<PaneNode>(parent.children, at, leaf);
+    const sizes = insertAt(parent.sizes.map((s) => s * (1 - size)), at, size);
+    return replaceNode(root, parent.id, { ...parent, children, sizes });
+  }
+
+  // A split left with one child is replaced by that child.
+  const siblingIndex = split.children.findIndex((c, i) => i !== index && findNode(root, c.id));
+  if (siblingIndex === -1) return null;
+  const sibling = findNode(root, split.children[siblingIndex].id)!;
+  const first = index < siblingIndex;
+  return replaceNode(root, sibling.id, {
+    ...split,
+    children: first ? [leaf, sibling] : [sibling, leaf],
+    sizes: first ? [size, 1 - size] : [1 - size, size],
+  });
 }
 
 export function pruneKind(root: PaneNode | null, kind: Session["kind"]): PaneNode | null {

@@ -5,6 +5,8 @@ import { useWorkspaces, type SplitDirection } from "@/store/workspaces";
 import { useCommandPaletteStore } from "@/store/commandPalette";
 import { useProjects } from "@/store/projects";
 import { useSettings } from "@/store/settings";
+import { reopenLastClosedPane } from "@/lib/closePane";
+import { isHeldKeyRepeat } from "@/lib/heldKey";
 import { focusActivePane } from "@/lib/paneFocusRegistry";
 import { matchesShortcut, paneIndexFromEvent, workspaceIndexFromEvent, type ShortcutId } from "@/lib/shortcuts";
 import { PROJECTS_LANDMARK_LABEL } from "@/lib/projectsLandmark";
@@ -235,6 +237,11 @@ export function useGlobalShortcuts({
         };
         requestClosePane(activeSession.status, closeFocusedPane);
         return true;
+      }
+      if (is("reopen-pane")) {
+        if (isHeldKeyRepeat(e)) return true;
+        if (canLaunchHere && panesCovered) return unavailable("Go back to the panes first");
+        return reopenLastClosedPane() || unavailable("No closed pane to reopen");
       }
       return false;
     },

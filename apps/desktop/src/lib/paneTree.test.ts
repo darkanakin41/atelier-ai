@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
-import type { LeafNode, SplitNode, Session } from "@/lib/workspaceTypes";
-import { makeLeaf, collectLeaves, findLeaf, findLeafByPtyId, findSessionByPtyId, findInputTarget, findAgentTarget, replaceSession, splitLeaf, removeLeaf, dropLeaf, resizeChild, pruneKind, appendRootSplit, resolveActiveModel, reorganizeLayout } from "@/lib/paneTree";
+import type { LeafNode, PaneNode, SplitNode, Session } from "@/lib/workspaceTypes";
+import { makeLeaf, collectLeaves, findLeaf, findLeafByPtyId, findSessionByPtyId, findInputTarget, findAgentTarget, replaceSession, splitLeaf, removeLeaf, dropLeaf, resizeChild, pruneKind, appendRootSplit, resolveActiveModel, reorganizeLayout, placeOf, restoreLeaf } from "@/lib/paneTree";
 
 function session(id: string, kind: Session["kind"] = "agent"): Session {
   return { sessionId: id, kind, status: "working" };
@@ -220,6 +220,45 @@ describe("splitLeaf", () => {
     expect(newInner.direction).toBe("vertical");
     expect(newInner.children.map((c) => (c as LeafNode).session.sessionId)).toEqual(["a", "b", "d"]);
     expect((next.children[1] as LeafNode).session.sessionId).toBe("c");
+  });
+});
+
+describe("restoreLeaf", () => {
+  const reopened = session("new");
+  const tree: SplitNode = {
+    ...split("horizontal", [leaf("a"), { ...split("vertical", [leaf("b"), leaf("c"), leaf("d")]), sizes: [0.5, 0.3, 0.2] }]),
+    sizes: [0.6, 0.4],
+  };
+  // The tree with the reopened session in place of the closed one.
+  const expected = (id: string) => replaceSession(tree, id, () => reopened);
+  const close = (id: string, from: PaneNode | null = tree) => ({ place: placeOf(from!, id)!, root: removeLeaf(from!, id) });
+  const rounded = (node: PaneNode | null): PaneNode | null =>
+    node?.type === "split"
+      ? { ...node, sizes: node.sizes.map((s) => +s.toFixed(6)), children: node.children.map((c) => rounded(c)!) }
+      : node;
+
+  it.each(["a", "b", "c", "d"])("undoes the close of %s", (id) => {
+    const { place, root } = close(id);
+    expect(rounded(restoreLeaf(root, place, reopened))).toEqual(expected(id));
+  });
+
+  it("undoes closes in reverse order down to an empty workspace", () => {
+    const [d, c, b, a] = ["d", "c", "b", "a"].reduce<ReturnType<typeof close>[]>(
+      (done, id) => [...done, close(id, done.length ? done[done.length - 1].root : tree)], []);
+    expect(a.root).toBeNull();
+    const root = [[a, "a"], [b, "b"], [c, "c"], [d, "d"]].reduce<PaneNode | null>(
+      (r, [closed, id]) => restoreLeaf(r, (closed as typeof a).place, session(id as string)), null);
+    expect(rounded(root)).toEqual(tree);
+  });
+
+  it("keeps the order when a neighbour was closed after it", () => {
+    const { place, root } = close("c");
+    const restored = restoreLeaf(removeLeaf(root!, "b"), place, reopened);
+    expect(collectLeaves(restored).map((l) => l.session.sessionId)).toEqual(["a", "new", "d"]);
+  });
+
+  it("gives up when nothing that was beside it is left", () => {
+    expect(restoreLeaf(leaf("other"), close("a").place, reopened)).toBeNull();
   });
 });
 

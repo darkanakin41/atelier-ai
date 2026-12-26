@@ -357,6 +357,7 @@ pub fn run() {
             commands::preview::detect_edge_path,
             commands::scrollback::scrollback_read,
             commands::scrollback::scrollback_clear,
+            commands::scrollback::scrollback_prune,
             commands::pi_session::discover_pi_session,
             commands::tray::update_tray_attention_state,
         ])
