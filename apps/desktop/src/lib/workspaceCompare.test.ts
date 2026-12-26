@@ -52,15 +52,18 @@ describe("summarizeDiffFile", () => {
   });
 });
 
+const NO_RENAMES = new Map<string, string>();
+
 describe("compareWorkspaceFiles", () => {
   it("returns empty groups for two empty diffs", () => {
-    expect(compareWorkspaceFiles([], [])).toEqual({ both: [], leftOnly: [], rightOnly: [] });
+    expect(compareWorkspaceFiles([], [], NO_RENAMES)).toEqual({ both: [], leftOnly: [], rightOnly: [] });
   });
 
   it("puts paths present on both sides into both with per-side stats", () => {
     const result = compareWorkspaceFiles(
       [row("src/a.ts", "M", 4, 1)],
       [row("src/a.ts", "M", 2, 3)],
+      NO_RENAMES,
     );
 
     expect(result.both).toEqual([
@@ -80,6 +83,7 @@ describe("compareWorkspaceFiles", () => {
     const result = compareWorkspaceFiles(
       [row("z.ts", "M", 1, 0), row("a.ts", "M", 2, 0)],
       [row("m.ts", "A", 0, 3)],
+      NO_RENAMES,
     );
 
     expect(result.both).toEqual([]);
@@ -95,6 +99,7 @@ describe("compareWorkspaceFiles", () => {
     const result = compareWorkspaceFiles(
       [row("same.ts", "M", 5, 5), row("differs.ts", "M", 1, 2)],
       [row("same.ts", "M", 5, 5), row("differs.ts", "M", 4, 0)],
+      NO_RENAMES,
     );
 
     expect(result.both.find((entry) => entry.path === "same.ts")).toMatchObject({
@@ -109,7 +114,7 @@ describe("compareWorkspaceFiles", () => {
 
 describe("compareWorkspaceFiles match", () => {
   function matchOf(left: CompareFile, right: CompareFile) {
-    return compareWorkspaceFiles([left], [right]).both[0].match;
+    return compareWorkspaceFiles([left], [right], NO_RENAMES).both[0].match;
   }
 
   it("tells apart two changes with the same line counts", () => {
@@ -131,6 +136,7 @@ describe("compareSummary", () => {
     const comparison = compareWorkspaceFiles(
       [row("shared.ts", "M", 1, 2, "a"), row("same.ts", "M", 1, 0, "s"), row("big.ts", "?", 1, 0), row("left.ts", "M", 3, 4)],
       [row("shared.ts", "M", 2, 1, "b"), row("same.ts", "M", 1, 0, "s"), row("big.ts", "?", 1, 0), row("right.ts", "A", 5, 0)],
+      NO_RENAMES,
     );
 
     expect(compareSummary(comparison)).toEqual({
@@ -144,7 +150,7 @@ describe("compareSummary", () => {
   });
 
   it("returns zeroed totals for an empty comparison", () => {
-    expect(compareSummary(compareWorkspaceFiles([], []))).toEqual({
+    expect(compareSummary(compareWorkspaceFiles([], [], NO_RENAMES))).toEqual({
       left: { files: 0, added: 0, removed: 0 },
       right: { files: 0, added: 0, removed: 0 },
       shared: 0,
@@ -152,5 +158,21 @@ describe("compareSummary", () => {
       different: 0,
       unknown: 0,
     });
+  });
+});
+
+describe("compareWorkspaceFiles with renamed files", () => {
+  const row = (path: string) => ({ path, status: "M", added: 1, removed: 0, contentId: null });
+
+  it("pairs the two paths of one file", () => {
+    const { both, leftOnly, rightOnly } = compareWorkspaceFiles([row("old.ts")], [row("new.ts")], new Map([["old.ts", "new.ts"]]));
+    expect(both).toMatchObject([{ path: "old.ts", left: { path: "old.ts" }, right: { path: "new.ts" } }]);
+    expect([...leftOnly, ...rightOnly]).toEqual([]);
+  });
+
+  it("prefers the file that has the same path on both sides", () => {
+    const { both, leftOnly } = compareWorkspaceFiles([row("old.ts"), row("new.ts")], [row("new.ts")], new Map([["old.ts", "new.ts"]]));
+    expect(both.map((file) => file.right?.path)).toEqual(["new.ts"]);
+    expect(leftOnly.map((file) => file.path)).toEqual(["old.ts"]);
   });
 });

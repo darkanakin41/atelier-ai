@@ -1,7 +1,6 @@
 import { useCallback } from "react";
 import { useConfirm } from "@/lib/useConfirm";
-import { closeConfirmCopy, needsCloseConfirm, type SessionStatus } from "@/lib/sessionStatus";
-import { useAnnouncer } from "@/store/announcer";
+import { closeConfirmCopy, isInTurn, type SessionStatus } from "@/lib/sessionStatus";
 
 type UseConfirmedPaneCloseReturn = {
   requestClose: (status: SessionStatus, onConfirmedClose: () => void) => void;
@@ -13,16 +12,13 @@ export function useConfirmedPaneClose(paneShown = true): UseConfirmedPaneCloseRe
 
   const requestClose = useCallback(
     (status: SessionStatus, onConfirmedClose: () => void) => {
-      if (needsCloseConfirm(status)) {
+      if (isInTurn(status)) {
         void confirm({
           ...closeConfirmCopy(status),
           confirmLabel: "Close",
           destructive: true,
         }).then((ok) => {
-          if (ok) {
-            onConfirmedClose();
-            useAnnouncer.getState().announce("Session closed");
-          }
+          if (ok) onConfirmedClose();
         });
       } else {
         onConfirmedClose();

@@ -13,6 +13,7 @@ export type RestorableNode =
       flagged?: boolean;
       muted?: boolean;
       handoffNote?: string;
+      finishedAt?: number;
       launchOptions?: LaunchOptions;
       agentId?: AgentId;
       claudeSessionId?: string;
@@ -34,6 +35,8 @@ export type RestorableNode =
       logFolder?: string;
     }
   | { type: "split"; direction: SplitDirection; sizes: number[]; children: RestorableNode[] };
+
+type RestorableLeaf = Extract<RestorableNode, { type: "leaf" }>;
 
 export type RestorableLayout = {
   root: RestorableNode | null;
@@ -58,6 +61,7 @@ function nodeToBlueprint(node: PaneNode): RestorableNode {
       flagged: node.session.flagged,
       muted: node.session.muted,
       handoffNote: node.session.handoffNote,
+      finishedAt: node.session.finishedAt,
       launchOptions: node.session.launchOptions,
       agentId: node.session.agentId,
       claudeSessionId: node.session.claudeSessionId,
@@ -97,6 +101,7 @@ function blueprintToNode(bp: RestorableNode): PaneNode {
       flagged: bp.flagged,
       muted: bp.muted,
       handoffNote: bp.handoffNote,
+      finishedAt: bp.finishedAt,
       epoch: 0,
       launchOptions: bp.launchOptions,
       agentId: bp.agentId,
@@ -136,6 +141,22 @@ export function rehydrate(bp: RestorableLayout): { root: PaneNode | null; active
   const i = bp.activeIndex;
   const activeSessionId = i >= 0 && i < leaves.length ? leaves[i].session.sessionId : "";
   return { root, activeSessionId };
+}
+
+export function collectBlueprintLeaves(node: RestorableNode | null): RestorableLeaf[] {
+  if (!node) return [];
+  return node.type === "leaf" ? [node] : node.children.flatMap(collectBlueprintLeaves);
+}
+
+export function clearBlueprintFinished(node: RestorableNode, scrollbackId: string): RestorableNode {
+  if (node.type === "split") {
+    return { ...node, children: node.children.map((c) => clearBlueprintFinished(c, scrollbackId)) };
+  }
+  return node.scrollbackId === scrollbackId ? { ...node, finishedAt: undefined } : node;
+}
+
+export function scrollbackIdsOf(bp: RestorableLayout): string[] {
+  return collectBlueprintLeaves(bp.root).flatMap((leaf) => leaf.scrollbackId ?? []);
 }
 
 function isLegacy(bp: unknown): bp is LegacyRestorableLayout {

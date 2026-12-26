@@ -13,13 +13,14 @@ export type MainView =
   | { kind: "usage" }
   | { kind: "attention" }
   | { kind: "machines" }
-  | { kind: "compare"; leftWorkspaceId: string; rightWorkspaceId: string };
+  // With `base`, the commit both branches share, each side counts from it.
+  | { kind: "compare"; leftWorkspaceId: string; rightWorkspaceId: string; base?: string };
 
 export function isSameMainView(a: MainView, b: MainView): boolean {
   if (a.kind === "project" && b.kind === "project") return a.projectId === b.projectId;
   if (a.kind === "settings" && b.kind === "settings") return a.tab === b.tab;
   if (a.kind === "compare" && b.kind === "compare") {
-    return a.leftWorkspaceId === b.leftWorkspaceId && a.rightWorkspaceId === b.rightWorkspaceId;
+    return a.leftWorkspaceId === b.leftWorkspaceId && a.rightWorkspaceId === b.rightWorkspaceId && a.base === b.base;
   }
   return a.kind === b.kind;
 }

@@ -4,6 +4,8 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { DiffPanel } from "./DiffPanel";
 import type { FileDiff } from "@/lib/gitDiff";
 import { commitDrafts } from "@/lib/commitDrafts";
+import { folderPair, type SharedFileView } from "@/lib/sharedChanges";
+import { useSharedChanges } from "@/store/sharedChanges";
 import { useDiffReviews } from "@/store/diffReviews";
 
 vi.mock("@tauri-apps/plugin-store", () => ({
@@ -77,6 +79,54 @@ const files: FileDiff[] = [
   },
   { path: "src/b.rs", status: "A", staged: false, hunks: [{ header: "@@ -0,0 +1,1 @@", lines: [{ origin: "+", content: "hi", oldLineno: null, newLineno: 1 }] }] },
 ];
+
+describe("files shared with another agent", () => {
+  const twoFiles: FileDiff[] = [files[0], { ...files[0], path: "src/b.rs" }];
+  const shared = (path: string, overlaps: boolean, folder = "/other"): SharedFileView => ({
+    pair: folderPair("/own", folder),
+    base: "0",
+    file: { leftPath: path, rightPath: path, overlaps },
+    path,
+    folder: "/own",
+    otherName: `Agent in ${folder}`,
+    otherPath: path,
+    otherFolder: folder,
+    otherBranch: "feat/other",
+  });
+  const renderShared = (sharedFiles: SharedFileView[]) =>
+    renderWithTooltip(
+      <DiffPanel workspaceId="ws-1" rootKey="/own:" files={twoFiles} status="done" error={null} scope="all" onScopeChange={vi.fn()} updatedAt={null} onRefresh={vi.fn()} sharedFiles={sharedFiles} />,
+    );
+
+  it("tags the shared files in the list, and explains the selected one", () => {
+    renderShared([shared("src/b.rs", true), shared("src/b.rs", false, "/third"), shared("src/gone.rs", true)]);
+    expect(screen.getAllByText(/^\d agents$/)).toHaveLength(1);
+    expect(screen.getByText("3 agents")).toHaveAttribute("data-tone", "warning");
+    expect(screen.queryByText(/is changing this file too/)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByText("3 agents"));
+    expect(screen.getByText("Agent in /other is changing this file too")).toBeInTheDocument();
+    expect(screen.getByText("Agent in /third changes another part of this file.")).toBeInTheDocument();
+  });
+
+  it("keeps the tag quiet when the agents change separate parts", () => {
+    renderShared([shared("src/a.rs", false)]);
+    expect(screen.getByText("2 agents")).toHaveAttribute("data-tone", "neutral");
+  });
+
+  it("moves the focus to the file list when the file is ignored", () => {
+    useSharedChanges.setState({ ignored: {} });
+    renderShared([shared("src/a.rs", true)]);
+    fireEvent.click(screen.getByRole("button", { name: /^Ignore this file/ }));
+    expect(screen.getByTestId("diff-file-items")).toHaveFocus();
+  });
+
+  it("says it in the file select of a narrow panel", () => {
+    renderShared([shared("src/a.rs", true)]);
+    reportContentWidth(400);
+    expect(screen.getByRole("option", { name: /a\.rs .* · 2 agents$/ })).toBeInTheDocument();
+    expect(screen.getByRole("option", { name: /b\.rs/ })).not.toHaveTextContent("agents");
+  });
+});
 
 describe("DiffPanel", () => {
   it("shows a 'no changes' state when files is empty and the fetch is done", () => {

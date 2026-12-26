@@ -3,11 +3,15 @@ import { resolveLaunchOptions, type AgentId, type LaunchOptions } from "@/lib/ag
 import { resolveInheritedLaunchDefaults } from "@/lib/resolveInheritedConfig";
 import { useSettings } from "../settings";
 import { useProjects } from "../projects";
+import { useClosedPanes, type ClosedPane } from "../closedPanes";
 import { reduceStatus, addBackgroundSource, removeBackgroundSource, type BackgroundSource } from "@/lib/sessionStatus";
 import { TRIGGERS } from "@/lib/notifications";
 import { ptyIdFor, type Session, type SplitDirection, type WorkspaceLayout, type PaneNode } from "@/lib/workspaceTypes";
 import { teardownPtySession } from "@/lib/ptySessionTeardown";
-import { collectLeaves, makeLeaf, splitLeaf, removeLeaf, replaceSession, findLeaf, appendRootSplit } from "@/lib/paneTree";
+import { collectLeaves, makeLeaf, splitLeaf, removeLeaf, replaceSession, findLeaf, appendRootSplit, placeOf, restoreLeaf } from "@/lib/paneTree";
+import { clearBlueprintFinished, rehydrate, toBlueprint } from "@/lib/sessionRestore";
+import { sessionAgentId } from "@/lib/sessionAgent";
+import { sessionLabel } from "@/lib/sessionLabel";
 import type { State } from "./state";
 import {
   persistCache,
@@ -47,6 +51,29 @@ function splitOrSeed(
   return layout.root ? splitLeaf(layout.root, targetSessionId, direction, session) : makeLeaf(session);
 }
 
+// Script, log and file panes are left out: the first two would run their command
+// again, and a file pane opens again from the file itself.
+function closedPaneOf(state: State, workspaceId: string, sessionId: string): ClosedPane | undefined {
+  const root = state.layouts[workspaceId]?.root;
+  const workspace = state.workspaces.find((w) => w.id === workspaceId);
+  const leaves = collectLeaves(root ?? null);
+  const index = leaves.findIndex((l) => l.session.sessionId === sessionId);
+  const place = root ? placeOf(root, sessionId) : undefined;
+  if (!workspace || !place) return undefined;
+  const leaf = leaves[index];
+  const { kind } = leaf.session;
+  if (kind !== "agent" && kind !== "terminal") return undefined;
+  return {
+    id: sessionId,
+    workspaceId,
+    label: sessionLabel(leaf.session, index),
+    agentId: kind === "agent" ? sessionAgentId(leaf.session, workspace.agentId) : undefined,
+    closedAt: Date.now(),
+    blueprint: toBlueprint({ root: leaf, activeSessionId: sessionId }),
+    place,
+  };
+}
+
 // Shared by clearSessionsUnread/restoreSessionsUnread below — same
 // walk/copy-on-write shape, only the target `unread` value differs.
 function setSessionsUnread(
@@ -64,6 +91,10 @@ function setSessionsUnread(
     next[workspaceId] = { ...layout, root };
   }
   return next;
+}
+
+function hasTurn(session: Session): boolean {
+  return Boolean(session.turnStarted || session.initialPrompt);
 }
 
 function toggleSessionField<F extends "flagged" | "muted" | "handoffNote">(
@@ -191,6 +222,7 @@ export function createSessionSlice(
   | "openFile"
   | "splitPane"
   | "closeSession"
+  | "reopenSession"
   | "focusSession"
   | "applySessionEvent"
   | "clearSessionUnread"
@@ -199,6 +231,7 @@ export function createSessionSlice(
   | "updateLiveCwd"
   | "markShellReady"
   | "setSessionBackgroundActivity"
+  | "clearFinished"
   | "setSessionScheduled"
   | "setSessionAttention"
   | "renameSession"
@@ -302,6 +335,7 @@ export function createSessionSlice(
       let nextLayouts: Record<string, WorkspaceLayout> | undefined;
       let nextWorkspaces: State["workspaces"] | undefined;
       const scrollbackId = scrollbackIdOf(get().layouts, workspaceId, sessionId);
+      const closed = closedPaneOf(get(), workspaceId, sessionId);
       // The pane for this session may not be mounted (App.tsx only
       // mounts the pane trees of recent workspaces), so usePtySession's unmount-cleanup teardown may never run.
       // Tear down here too, at the point the session actually leaves the
@@ -340,9 +374,33 @@ export function createSessionSlice(
       });
       if (nextLayouts) {
         void persistSessions(nextLayouts, get().restorable);
-        clearScrollback(scrollbackId);
+        if (closed) useClosedPanes.getState().add(closed);
+        else clearScrollback(scrollbackId);
       }
       if (nextWorkspaces) void persistCache(nextWorkspaces);
+    },
+
+    reopenSession: (closed, conversation) => {
+      const { workspaceId } = closed;
+      const layout = get().layouts[workspaceId];
+      const [restored] = collectLeaves(rehydrate(closed.blueprint).root);
+      if (!layout || !restored) return undefined;
+      const session: Session = {
+        ...restored.session,
+        agentId: closed.agentId,
+        claudeSessionStarted: undefined,
+        agentSessionStarted: undefined,
+        ...conversation,
+      };
+      const root =
+        restoreLeaf(layout.root, closed.place, session) ??
+        splitOrSeed(layout, layout.activeSessionId, "horizontal", session);
+      set((s) => ({
+        layouts: { ...s.layouts, [workspaceId]: { root, activeSessionId: session.sessionId } },
+        workspaces: s.workspaces.map((w) => (w.id === workspaceId ? { ...w, sessionCount: sessionCountOf(root) } : w)),
+      }));
+      get().jumpToSession(workspaceId, session.sessionId);
+      return session.sessionId;
     },
 
     focusSession: (workspaceId, sessionId) => {
@@ -369,6 +427,7 @@ export function createSessionSlice(
     },
 
     applySessionEvent: (workspaceId, sessionId, event, exitCode) => {
+      let finishedChanged = false;
       set((s) => {
         const layout = s.layouts[workspaceId];
         if (!layout || !layout.root) return s;
@@ -380,7 +439,9 @@ export function createSessionSlice(
         // itself is blurred must still light the dot/badge, matching shouldNotify
         // firing a system notification for exactly that case.
         const isFocusedSession = s.activeId === workspaceId && layout.activeSessionId === sessionId && s.windowFocused;
-        const reduced = reduceStatus(existing.status, event, existing.kind);
+        // Before the first message, "done" means that the launch prompt is gone.
+        const leavesLaunchPrompt = event === "done" && existing.status === "blocked" && !hasTurn(existing);
+        const reduced = leavesLaunchPrompt ? "idle" : reduceStatus(existing.status, event, existing.kind);
         // A background shell outlives the turn that started it: the turn's
         // "done" waits until setSessionBackgroundActivity sees the shell exit.
         const holdsDone = reduced === "done" && Boolean(existing.backgroundActivity?.includes("shell"));
@@ -414,12 +475,25 @@ export function createSessionSlice(
         // A status-file "exited" line carries no code — keep one a real PTY
         // exit already recorded rather than erasing it.
         const nextExitCode = nextStatus !== "exited" ? undefined : (exitCode ?? existing.exitCode);
+        // Before its first turn, an agent that starts or resumes can already report
+        // "started" and "done", read from the replayed screen: neither may drop the
+        // entry kept from before the restart, nor add one.
+        // Enter can also answer a prompt of the launch itself, such as folder trust.
+        const answersLaunchPrompt = existing.status === "blocked" && !hasTurn(existing);
+        const submits = event === "submitted" && nextStatus === "working" && !answersLaunchPrompt;
+        const turnStarted = existing.turnStarted || (existing.kind === "agent" && submits) || undefined;
+        const startsTurn = submits || (event === "started" && hasTurn(existing));
+        const finishes = isTransition && nextStatus === "done" && hasTurn(existing);
+        const finishedAt = finishes ? Date.now() : startsTurn ? undefined : existing.finishedAt;
+        finishedChanged = finishedAt !== existing.finishedAt;
         if (
           nextStatus === existing.status &&
           unread === existing.unread &&
           backgroundActivity === existing.backgroundActivity &&
           scheduled === existing.scheduled &&
           doneHeldByShell === existing.doneHeldByShell &&
+          turnStarted === existing.turnStarted &&
+          !finishedChanged &&
           nextExitCode === existing.exitCode &&
           attention === existing.attention
         ) {
@@ -434,10 +508,13 @@ export function createSessionSlice(
           doneHeldByShell,
           attention,
           exitCode: nextExitCode,
+          turnStarted,
+          finishedAt,
         }));
         if (root === layout.root) return s;
         return { layouts: { ...s.layouts, [workspaceId]: { ...layout, root } } };
       });
+      if (finishedChanged) void persistSessions(get().layouts, get().restorable);
     },
 
     // Lets the notification bell (a projection of this same unread state, see
@@ -494,11 +571,13 @@ export function createSessionSlice(
 
     setSessionBackgroundActivity: (workspaceId, sessionId, source: BackgroundSource, present) => {
       // Runtime-only, like updateLiveCwd/markShellReady — not persisted to the
-      // restore blueprint. addBackgroundSource/removeBackgroundSource return the
-      // same array reference on a no-op, so replaceSession's identity check
-      // below skips a re-render when a detector reports no change.
+      // restore blueprint, except when it clears finishedAt.
+      // addBackgroundSource/removeBackgroundSource return the same array reference
+      // on a no-op, so replaceSession's identity check below skips a re-render
+      // when a detector reports no change.
       const before = get().layouts[workspaceId]?.root;
       const heldDone = before ? findLeaf(before, sessionId)?.session.doneHeldByShell : undefined;
+      let finishedCleared = false;
       set((s) => {
         const layout = s.layouts[workspaceId];
         if (!layout || !layout.root) return s;
@@ -509,13 +588,15 @@ export function createSessionSlice(
           // The detector sees a shell a few seconds after it starts, so the
           // turn that started it may already have reported done.
           const resumes = source === "shell" && present && (sess.status === "done" || sess.status === "idle");
-          return resumes
-            ? { ...sess, backgroundActivity: next, status: "working" as const, doneHeldByShell: true }
-            : { ...sess, backgroundActivity: next };
+          if (!resumes) return { ...sess, backgroundActivity: next };
+          const finishedAt = hasTurn(sess) ? undefined : sess.finishedAt;
+          finishedCleared = finishedAt !== sess.finishedAt;
+          return { ...sess, backgroundActivity: next, status: "working" as const, doneHeldByShell: true, finishedAt };
         });
         if (root === layout.root) return s;
         return { layouts: { ...s.layouts, [workspaceId]: { ...layout, root } } };
       });
+      if (finishedCleared) void persistSessions(get().layouts, get().restorable);
       if (source === "shell" && !present && heldDone) get().applySessionEvent(workspaceId, sessionId, "done");
     },
 
@@ -621,6 +702,8 @@ export function createSessionSlice(
           backgroundActivity: undefined,
           scheduled: undefined,
           doneHeldByShell: undefined,
+          turnStarted: undefined,
+          finishedAt: undefined,
           exitCode: undefined,
           attention: undefined,
           // The fresh epoch's pty hasn't sent its own OSC 777 ready marker yet —
@@ -657,6 +740,26 @@ export function createSessionSlice(
 
     setHandoffNote: (workspaceId, sessionId, note) =>
       toggleSessionField(get, set, workspaceId, sessionId, "handoffNote", note, (v) => v?.trim() || undefined),
+
+    clearFinished: (panes) => {
+      set((s) => {
+        const layouts = { ...s.layouts };
+        const restorable = { ...s.restorable };
+        for (const { workspaceId, scrollbackId } of panes) {
+          const blueprint = restorable[workspaceId];
+          if (blueprint?.root) {
+            restorable[workspaceId] = { ...blueprint, root: clearBlueprintFinished(blueprint.root, scrollbackId) };
+          }
+          const layout = layouts[workspaceId];
+          const leaf = collectLeaves(layout?.root ?? null).find((l) => l.session.scrollbackId === scrollbackId);
+          if (!layout?.root || !leaf) continue;
+          const root = replaceSession(layout.root, leaf.session.sessionId, (sess) => ({ ...sess, finishedAt: undefined }));
+          layouts[workspaceId] = { ...layout, root };
+        }
+        return { layouts, restorable };
+      });
+      void persistSessions(get().layouts, get().restorable);
+    },
 
     markClaudeSessionStarted: (workspaceId, sessionId) =>
       markSessionFlagOnce(get, set, workspaceId, sessionId, "claudeSessionStarted"),

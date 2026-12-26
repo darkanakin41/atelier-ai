@@ -2,6 +2,7 @@ import { Check, Circle, FileText, Square, SquareCheck, SquareMinus, Undo2 } from
 import { cn } from "@/lib/utils";
 import { STAGE_ACTION_LABEL, STAGE_STATE_LABEL, type StageAction, type StageState } from "@/lib/gitDiff";
 import { GitStatusChip } from "@/components/atoms/GitStatusChip";
+import { Chip } from "@/components/atoms/Chip";
 import { DiffStatCounts } from "@/components/atoms/DiffStatCounts";
 import { IconButton } from "@/components/atoms/IconButton";
 import { FilePath } from "@/components/atoms/FilePath";
@@ -26,9 +27,11 @@ type Props = {
   onDiscard?: () => void;
   reviewed?: boolean;
   onToggleReviewed?: () => void;
+  /** Set when agents in other worktrees change this file too. */
+  shared?: { agents: number; overlaps: boolean };
 };
 
-export function DiffFileListItem({ path, status, selected, onSelect, onOpenFile, added, removed, atLeast, stageState = "unstaged", stageAction = "stage", onToggleStage, onDiscard, reviewed = false, onToggleReviewed }: Props) {
+export function DiffFileListItem({ path, status, selected, onSelect, onOpenFile, added, removed, atLeast, stageState = "unstaged", stageAction = "stage", onToggleStage, onDiscard, reviewed = false, onToggleReviewed, shared }: Props) {
   // The stage/unstage toggle is its own `<button>`, so it can't live inside
   // the row's select `<button>` (nesting interactive elements is invalid
   // HTML) — the divider lives on the wrapping div, while the select
@@ -54,6 +57,11 @@ export function DiffFileListItem({ path, status, selected, onSelect, onOpenFile,
       >
         <GitStatusChip status={status} />
         <FilePath path={path} className="flex-1" />
+        {shared && (
+          <Chip tone={shared.overlaps ? "warning" : "neutral"} className="min-h-0 py-0">
+            {shared.agents} agents
+          </Chip>
+        )}
         <DiffStatCounts added={added ?? 0} removed={removed ?? 0} atLeast={atLeast} className="shrink-0" />
       </button>
       {onToggleReviewed && (

@@ -49,7 +49,6 @@ const mockWorkspacesStore = vi.hoisted(() => ({
   activeId: "ws1",
   addTerminalSession: vi.fn(),
   splitPane: vi.fn(),
-  closeSession: vi.fn(),
   focusSession: vi.fn(),
   applySessionEvent: vi.fn(),
   renameSession: vi.fn(),
@@ -75,8 +74,9 @@ vi.mock("@/store/claudeAccounts", () => ({
 vi.mock("@/store/settings", () => ({
   useSettings: (sel: (s: { terminalFontSize: number }) => unknown) => sel({ terminalFontSize: 13 }),
 }));
+const mockClosePane = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/closePane", () => ({ closePane: mockClosePane }));
 import { WorkspacePaneLayer } from "./WorkspacePaneLayer";
-import { useSessionStats } from "@/store/sessionStats";
 
 const leaf = {
   id: "l1",
@@ -324,14 +324,7 @@ describe("WorkspacePaneLayer", () => {
       const setFullscreen = vi.fn();
       renderLeafClosure({ setFullscreenSessionId: setFullscreen })(leaf).props.onClose();
       expect(setFullscreen).toHaveBeenCalled();
-      expect(mockWorkspacesStore.closeSession).toHaveBeenCalledWith("ws1", "s1");
-    });
-
-    it("drops the closed session's cached stats (#529)", () => {
-      useSessionStats.setState({ byId: { "cs-close": null, other: null } });
-      const withClaude = { ...leaf, session: { ...leaf.session, claudeSessionId: "cs-close" } };
-      renderLeafClosure()(withClaude).props.onClose();
-      expect(Object.keys(useSessionStats.getState().byId)).toEqual(["other"]);
+      expect(mockClosePane).toHaveBeenCalledWith("ws1", "s1");
     });
 
     it("forwards session events", () => {

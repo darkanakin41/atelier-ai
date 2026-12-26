@@ -12,12 +12,14 @@ import {
   type PlacedComment,
   type ReviewComment,
 } from "@/lib/diffReview";
+import type { SharedFileView } from "@/lib/sharedChanges";
 import { useDiffReviews } from "@/store/diffReviews";
 import { splitPath } from "@/lib/basename";
 import { copyText } from "@/lib/terminalClipboard";
 import type { SectionState } from "@/components/WorkspacePanel";
 import { CommitBox } from "@/components/molecules/CommitBox";
 import { DiffFileListItem } from "@/components/molecules/DiffFileListItem";
+import { SharedFileNotices } from "@/components/organisms/SharedFileNotices";
 import { DiffHunkList } from "@/components/molecules/DiffHunkList";
 import { SegmentedControl } from "@/components/molecules/SegmentedControl";
 import { PanelHeader } from "@/components/molecules/PanelHeader";
@@ -90,7 +92,10 @@ type Props = {
   reviewMode?: boolean;
   coversPanes?: boolean;
   onToggleReview?: () => void;
+  sharedFiles?: SharedFileView[];
 };
+
+const NOT_SHARED: SharedFileView[] = [];
 
 const SCOPE_OPTIONS = ["all", "staged", "unstaged"] as const;
 const SCOPE_LABELS: Record<DiffScope, string> = { all: "All", staged: "Staged", unstaged: "Unstaged" };
@@ -131,7 +136,7 @@ function buildReviewBrief(
   ].join("\n");
 }
 
-export function DiffPanel({ workspaceId, rootKey, files, status, error, scope, onScopeChange, updatedAt, onRefresh, refreshing = false, onOpenFile, selectRequest, onToggleStage, onStageAll, onUnstageAll, onDiscard, hasStagedChanges = false, onCommit, onSendReview, reviewTarget = null, unpushed = 0, branch, committedSummary, onPush, reviewMode = false, coversPanes = false, onToggleReview }: Props) {
+export function DiffPanel({ workspaceId, rootKey, files, status, error, scope, onScopeChange, updatedAt, onRefresh, refreshing = false, onOpenFile, selectRequest, onToggleStage, onStageAll, onUnstageAll, onDiscard, hasStagedChanges = false, onCommit, onSendReview, reviewTarget = null, unpushed = 0, branch, committedSummary, onPush, reviewMode = false, coversPanes = false, onToggleReview, sharedFiles = NOT_SHARED }: Props) {
   const { confirm, confirmDialogJsx } = useConfirm();
   const list = useMemo(() => files ?? [], [files]);
   const [selectedPath, setSelectedPath] = useState<string | null>(list[0]?.path ?? null);
@@ -238,6 +243,17 @@ export function DiffPanel({ workspaceId, rootKey, files, status, error, scope, o
 
   const selected = list.find((f) => f.path === selectedPath) ?? list[0];
   const stats = useMemo(() => list.map((file) => ({ file, stat: computeDiffStat(file) })), [list]);
+  const sharedByPath = useMemo(() => {
+    const byPath = new Map<string, SharedFileView[]>();
+    for (const shared of sharedFiles) byPath.set(shared.path, [...(byPath.get(shared.path) ?? []), shared]);
+    return byPath;
+  }, [sharedFiles]);
+  const sharedTag = (path: string) => {
+    const shared = sharedByPath.get(path);
+    if (!shared) return undefined;
+    return { agents: new Set(shared.map((s) => s.pair.key)).size + 1, overlaps: shared.some((s) => s.file.overlaps) };
+  };
+  const fileItemsRef = useRef<HTMLDivElement>(null);
   const reviewRows = useMemo(
     () => stats.map(({ file, stat }) => ({ path: file.path, status: file.status, ...stat, reviewable: isReviewable(file) })),
     [stats],
@@ -528,11 +544,14 @@ export function DiffPanel({ workspaceId, rootKey, files, status, error, scope, o
                 onChange={(event) => setSelectedPath(event.target.value)}
                 className="min-w-0 flex-1 rounded-sm border border-border bg-background px-1.5 py-1 font-mono text-xs text-foreground outline-none focus-ring"
               >
-                {stats.map(({ file, stat }) => (
-                  <option key={file.path} value={file.path}>
-                    {nameThenDirectory(file.path)} ({formatAdded(stat)} −{stat.removed})
-                  </option>
-                ))}
+                {stats.map(({ file, stat }) => {
+                  const shared = sharedTag(file.path);
+                  return (
+                    <option key={file.path} value={file.path}>
+                      {nameThenDirectory(file.path)} ({formatAdded(stat)} −{stat.removed}){shared && ` · ${shared.agents} agents`}
+                    </option>
+                  );
+                })}
               </select>
               <DiffStatCounts {...totals} data-testid="diff-total-stat" />
               {canStageAll && <IconButton icon={ListPlus} label="Stage all" size="sm" onClick={onStageAll} />}
@@ -559,6 +578,7 @@ export function DiffPanel({ workspaceId, rootKey, files, status, error, scope, o
                       (a listbox would need per-row option roles). */}
                   {/* eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions */}
                   <div
+                    ref={fileItemsRef}
                     data-testid="diff-file-items"
                     role="group"
                     aria-label="Diff files"
@@ -584,6 +604,7 @@ export function DiffPanel({ workspaceId, rootKey, files, status, error, scope, o
                         onDiscard={onDiscard && file.status !== "R" ? () => void handleDiscard(file) : undefined}
                         reviewed={reviewed.has(file.path)}
                         onToggleReviewed={isReviewable(file) ? () => toggleReviewed(file) : undefined}
+                        shared={sharedTag(file.path)}
                       />
                     ))}
                   </div>
@@ -612,6 +633,7 @@ export function DiffPanel({ workspaceId, rootKey, files, status, error, scope, o
                   disabledReason="Panel too narrow for split view"
                 />
               </ConsoleCardHeader>
+              <SharedFileNotices shared={sharedByPath.get(selected.path) ?? NOT_SHARED} onIgnored={() => fileItemsRef.current?.focus()} />
               {selected.hunks.length === 0 ? (
                 <div className="flex-1 overflow-y-auto">
                   <p className="px-4 py-3 font-mono text-xs text-subtle-foreground">No hunks (rename, binary or mode change only, or unstaged changes that undo the staged ones), so this file can't be marked as reviewed.</p>

@@ -2,6 +2,8 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen, fireEvent, act, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { Workspace, WorkspaceSnapshot } from "@/store/workspaces";
+import { TooltipProvider } from "@/components/ui/tooltip";
+import { useClosedPanes, type ClosedPane } from "@/store/closedPanes";
 import { LOGIN_SHELL_HANDOFF } from "@/test/loginShellHandoff";
 
 const toastError = vi.hoisted(() => vi.fn());
@@ -20,6 +22,12 @@ const mockState = vi.hoisted(() => ({
   runScript: vi.fn(),
   openFile: vi.fn(),
   openPreviewPane: vi.fn(),
+}));
+
+const mockReopenPane = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/closePane", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/closePane")>()),
+  reopenPane: mockReopenPane,
 }));
 
 const mockFindOrCreateProjectByFolder = vi.hoisted(() => vi.fn().mockResolvedValue("p1"));
@@ -145,6 +153,7 @@ function makeSnapshot(overrides: Partial<WorkspaceSnapshot> = {}): WorkspaceSnap
 
 beforeEach(() => {
   useAgentAvailability.setState({ availability: {}, checked: false });
+  useClosedPanes.setState({ panes: [] });
   mockState.workspaces = [];
   mockState.layouts = {};
   mockState.history = [];
@@ -1749,5 +1758,31 @@ describe("CommandPalette", () => {
       await act(async () => { await Promise.resolve(); });
       expect(screen.getByText('No matches for "!"')).toBeInTheDocument();
     });
+  });
+
+  it("reopens a closed pane, told apart by its workspace, machine and agent", () => {
+    mockState.workspaces = [
+      makeWorkspace({ id: "ws-1", name: "storefront" }),
+      makeWorkspace({ id: "ws-2", name: "checkout", remoteHost: "buildbox" }),
+    ];
+    const closed = (id: string, over: Partial<ClosedPane>): ClosedPane => ({
+      id, workspaceId: "ws-1", label: "api tests", agentId: "claude", closedAt: Date.now() - 60_000,
+      blueprint: { root: null, activeIndex: -1 }, place: { leafId: id, index: 0 }, ...over,
+    });
+    useClosedPanes.setState({
+      panes: [closed("a", {}), closed("b", { workspaceId: "ws-2", agentId: "codex" }), closed("c", { label: "SHELL", agentId: undefined })],
+    });
+    render(<TooltipProvider><CommandPalette {...DEFAULT_PROPS} /></TooltipProvider>);
+    fireEvent.change(screen.getByRole("combobox", { name: "Search commands, workspaces, files, and actions" }), {
+      target: { value: ">reopen" },
+    });
+    const rows = screen.getAllByRole("option", { name: /reopen/i });
+    expect(rows.map((row) => row.textContent)).toEqual([
+      "Reopen api testsstorefront, Claude Codeclosed 1m ago",
+      "Reopen api testscheckout on buildbox, Codex, new conversationclosed 1m ago",
+      "Reopen SHELLstorefrontclosed 1m ago",
+    ]);
+    fireEvent.click(within(rows[1]).getByRole("button"));
+    expect(mockReopenPane).toHaveBeenCalledExactlyOnceWith("b");
   });
 });

@@ -37,6 +37,9 @@ vi.mock("@/lib/paneFocusRegistry", () => ({
   registerPaneFocus: vi.fn(() => vi.fn()),
 }));
 
+const reopenLastClosedPane = vi.hoisted(() => vi.fn(() => true));
+vi.mock("@/lib/closePane", () => ({ reopenLastClosedPane }));
+
 function makeOptions(overrides: Partial<Parameters<typeof useGlobalShortcuts>[0]> = {}) {
   return {
     activeId: "ws1" as string | undefined,
@@ -334,6 +337,51 @@ describe("useGlobalShortcuts", () => {
     expect(options.requestClosePane).toHaveBeenCalledWith("idle", expect.any(Function));
     vi.mocked(options.requestClosePane).mock.calls[0][1]();
     expect(options.closeSession).toHaveBeenCalledWith("ws1", "s1");
+  });
+
+  describe("Ctrl+Shift+Z", () => {
+    const press = (init: KeyboardEventInit = {}) => {
+      const { result } = render();
+      return result.current(keydown({ key: "Z", ctrlKey: true, shiftKey: true, ...init }));
+    };
+    beforeEach(() => reopenLastClosedPane.mockClear());
+
+    it("reopens the last closed pane, also from Home", () => {
+      options.canLaunchHere = false;
+      expect(press()).toBe(true);
+      expect(reopenLastClosedPane).toHaveBeenCalledOnce();
+      expect(toastMock).not.toHaveBeenCalled();
+    });
+
+    it("reopens one pane for a held key", () => {
+      expect(press({ repeat: true })).toBe(true);
+      expect(reopenLastClosedPane).not.toHaveBeenCalled();
+    });
+
+    it("explains itself when there is nothing to reopen", () => {
+      reopenLastClosedPane.mockReturnValueOnce(false);
+      expect(press()).toBe(true);
+      expect(toastMock).toHaveBeenCalledWith("No closed pane to reopen", { id: "shortcut-unavailable" });
+    });
+
+    it("does not reopen behind a review", () => {
+      options.panesCovered = true;
+      expect(press()).toBe(true);
+      expect(reopenLastClosedPane).not.toHaveBeenCalled();
+      expect(toastMock).toHaveBeenCalledWith("Go back to the panes first", { id: "shortcut-unavailable" });
+    });
+
+    it("leaves redo to a text field", () => {
+      render();
+      const input = document.createElement("input");
+      document.body.append(input);
+      input.focus();
+      const event = new KeyboardEvent("keydown", { key: "Z", ctrlKey: true, shiftKey: true, bubbles: true, cancelable: true });
+      input.dispatchEvent(event);
+      input.remove();
+      expect(event.defaultPrevented).toBe(false);
+      expect(reopenLastClosedPane).not.toHaveBeenCalled();
+    });
   });
 
   it("gives feedback instead of silently swallowing a pane shortcut with no focused pane", () => {

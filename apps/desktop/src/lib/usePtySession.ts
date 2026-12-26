@@ -445,6 +445,7 @@ export function usePtySession(
       // session the whole file is the replay. Best-effort: a read failure just
       // leaves the pane blank, same as a pane that's never had output persisted.
       if (options.scrollbackId) {
+        let replayed = false;
         try {
           const stored = await invoke<string>("scrollback_read", {
             id: options.scrollbackId,
@@ -470,6 +471,7 @@ export function usePtySession(
             if (replayingRef) replayingRef.current = true;
             try {
               await new Promise<void>((resolve) => term.write(fromBase64(stored), () => resolve()));
+              replayed = true;
             } finally {
               if (replayingRef) replayingRef.current = false;
             }
@@ -481,6 +483,12 @@ export function usePtySession(
         if (!attached) {
           const screen = readScreen(term);
           promptTracker.ignoreReplayed(extractAttention(screen.text, screen.wrapped));
+          // The recorded program may have been killed with the alternate screen,
+          // mouse reports or a hidden cursor on. The new one starts without them.
+          if (replayed) {
+            if (term.buffer.active.type === "alternate") term.write("\x1b[?1049l");
+            term.write("\x1b[!p\x1b[?1000l\x1b[?1002l\x1b[?1003l");
+          }
         }
       }
 

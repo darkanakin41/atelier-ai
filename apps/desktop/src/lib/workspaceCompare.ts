@@ -17,6 +17,7 @@ export type CompareMatch = "identical" | "different" | "unknown";
 export type CompareDelta = { added: number; removed: number };
 
 export type ComparedFile = {
+  /** The path on the left when the sides differ. */
   path: string;
   left: CompareFile | null;
   right: CompareFile | null;
@@ -62,9 +63,21 @@ function deltaBetween(left: CompareFile | null, right: CompareFile | null): Comp
   };
 }
 
-export function compareWorkspaceFiles(left: CompareFile[], right: CompareFile[]): WorkspaceComparison {
+/** `renamed` gives the right path of a file that has another path on the left. */
+export function compareWorkspaceFiles(
+  left: CompareFile[],
+  right: CompareFile[],
+  renamed: ReadonlyMap<string, string>,
+): WorkspaceComparison {
   const leftIndex = indexByPath(left);
   const rightIndex = indexByPath(right);
+  for (const [leftPath, rightPath] of renamed) {
+    const file = rightIndex.get(rightPath);
+    // A path that both sides have is one file, whatever else was renamed.
+    if (!file || !leftIndex.has(leftPath) || leftIndex.has(rightPath) || rightIndex.has(leftPath)) continue;
+    rightIndex.delete(rightPath);
+    rightIndex.set(leftPath, file);
+  }
   const both: ComparedFile[] = [];
   const leftOnly: ComparedFile[] = [];
   const rightOnly: ComparedFile[] = [];

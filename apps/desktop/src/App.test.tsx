@@ -10,6 +10,8 @@ import { useSettings } from "@/store/settings";
 import { useAttentionSnooze } from "@/store/attentionSnooze";
 import { useWorkspaceGitSummary } from "@/store/workspaceGitSummary";
 import { revealWorkspacePanelTab } from "@/lib/workspacePanelTab";
+import type { FinishedSession } from "@/lib/finishedSessions";
+import { makeFinishedSession } from "@/test/finishedSessionFixtures";
 import { registerPromptAnswer, registerTerminalBuffer, type AnswerOutcome } from "@/lib/terminalBufferRegistry";
 
 // --- Tauri stubs ---
@@ -106,6 +108,8 @@ const mockStore = vi.hoisted(() => ({
   focusNextBlockedSession: vi.fn(),
   focusPreviousBlockedSession: vi.fn(),
   jumpToSession: vi.fn(),
+  clearFinished: vi.fn(),
+  restorable: {} as Record<string, unknown>,
   blockedSessionCount: 0,
   blockedQueue: [] as { workspaceId: string; sessionId: string }[],
 }));
@@ -302,6 +306,9 @@ const dashboardApi = vi.hoisted(() => ({
     onOpenFolder: () => void;
     onAddSshHost: () => void;
     onAnswerSession: (workspaceId: string, sessionId: string) => void;
+    onOpenFinished: (session: FinishedSession) => void;
+    onReviewFinished: (session: FinishedSession, root?: string) => void;
+    onCompare: (leftWorkspaceId: string, rightWorkspaceId: string, base: string) => void;
   },
 }));
 vi.mock("@/components/organisms/Dashboard", () => ({
@@ -1130,6 +1137,49 @@ describe("header — needs-you chip", () => {
     const queue = screen.getByTestId("attention-queue");
     expect(within(queue).getAllByText("Claude wants to run a Bash command").length).toBeGreaterThan(0);
     expect(within(queue).getAllByText("pnpm test:e2e").length).toBeGreaterThan(0);
+  });
+
+  it.each([
+    ["Review", "diff", "/other"],
+    ["Open", undefined, undefined],
+  ] as const)("%s on a finished agent takes it off the list and shows its pane", (action, tab, root) => {
+    mockStore.workspaces = [WORKBENCH];
+    mockStore.activeId = WORKBENCH.id;
+    mockStore.layouts = {
+      [WORKBENCH.id]: {
+        activeSessionId: "s1",
+        root: { id: "r", type: "leaf", session: { sessionId: "s1", kind: "agent", status: "idle", scrollbackId: "sb1" } },
+      },
+    };
+    renderApp();
+    fireEvent.click(screen.getAllByRole("button", { name: "Home" })[0]);
+    const session = makeFinishedSession({ workspaceId: WORKBENCH.id, scrollbackId: "sb1" });
+    act(() => {
+      if (action === "Review") dashboardApi.props!.onReviewFinished(session, root);
+      else dashboardApi.props!.onOpenFinished(session);
+    });
+
+    expect(mockStore.clearFinished).toHaveBeenCalledWith([{ workspaceId: WORKBENCH.id, scrollbackId: "sb1" }]);
+    expect(mockStore.jumpToSession).toHaveBeenCalledWith(WORKBENCH.id, "s1");
+    expect(paneFocusApi.focusPaneOnceUncovered).toHaveBeenCalledWith("s1");
+    expect(screen.queryByTestId("dashboard")).not.toBeInTheDocument();
+    const { layout } = useSettings.getState();
+    expect(layout.panelActiveTabByWorkspace[WORKBENCH.id]).toBe(tab);
+    expect(layout.panelActiveRootByWorkspace[WORKBENCH.id]).toBe(root);
+  });
+
+  it("stays on Home when the pane of a finished agent is gone", () => {
+    mockStore.workspaces = [WORKBENCH];
+    mockStore.activeId = WORKBENCH.id;
+    mockStore.layouts = { [WORKBENCH.id]: { activeSessionId: "s1", root: leafRoot("idle") } };
+    renderApp();
+    fireEvent.click(screen.getAllByRole("button", { name: "Home" })[0]);
+    mockStore.jumpToSession.mockClear();
+    const gone = makeFinishedSession({ workspaceId: WORKBENCH.id, scrollbackId: "gone" });
+    act(() => dashboardApi.props!.onOpenFinished(gone));
+    act(() => dashboardApi.props!.onReviewFinished(gone));
+    expect(mockStore.jumpToSession).not.toHaveBeenCalled();
+    expect(screen.getByTestId("dashboard")).toBeInTheDocument();
   });
 
   it("returns from the Dashboard overlay to the workspace view when the jump succeeds", () => {
@@ -2773,6 +2823,29 @@ describe("navbar — Settings and version buttons", () => {
     act(() => { commandPaletteApi.props?.onOpenCompare(); });
     expect(useSettings.getState().layout.mainView.kind).toBe("compare");
     expect(screen.getByTestId("workspace-compare")).toBeInTheDocument();
+  });
+
+  it("compares the two workspaces that Home names", () => {
+    mockStore.workspaces = [WORKBENCH, { ...WORKBENCH, id: "ws2", name: "Two" }, { ...WORKBENCH, id: "ws3", name: "Three" }];
+    mockStore.activeId = WORKBENCH.id;
+    mockStore.layouts = { [WORKBENCH.id]: LAYOUT };
+    renderApp();
+    fireEvent.click(within(screen.getByRole("banner")).getByRole("button", { name: "Home" }));
+    act(() => dashboardApi.props?.onCompare("ws2", "ws3", "abc"));
+    expect(useSettings.getState().layout.mainView).toEqual({ kind: "compare", leftWorkspaceId: "ws2", rightWorkspaceId: "ws3", base: "abc" });
+    expect(screen.getByText("Changes since the commit both branches share")).toBeInTheDocument();
+  });
+
+  it.each(["Left", "Right"])("counts from the last commits again when another %s workspace is picked", (side) => {
+    mockStore.workspaces = [WORKBENCH, { ...WORKBENCH, id: "ws2", name: "Two" }, { ...WORKBENCH, id: "ws3", name: "Three" }];
+    mockStore.activeId = WORKBENCH.id;
+    mockStore.layouts = { [WORKBENCH.id]: LAYOUT };
+    renderApp();
+    fireEvent.click(within(screen.getByRole("banner")).getByRole("button", { name: "Home" }));
+    act(() => dashboardApi.props?.onCompare("ws2", "ws3", "abc"));
+    fireEvent.change(screen.getByRole("combobox", { name: `${side} workspace` }), { target: { value: WORKBENCH.id } });
+    expect(useSettings.getState().layout.mainView).toMatchObject({ kind: "compare", base: undefined });
+    expect(screen.getByText("Left vs right · same project")).toBeInTheDocument();
   });
 
   it("sends a confirmed approval keystroke to the blocked pane", async () => {

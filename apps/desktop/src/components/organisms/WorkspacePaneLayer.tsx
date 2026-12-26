@@ -8,6 +8,7 @@ import { PaneTreeView } from "@/components/organisms/PaneTreeView";
 import { SessionPane } from "@/components/SessionPane";
 import { SessionStrip, type SessionStripItem } from "@/components/organisms/SessionStrip";
 import { basename } from "@/lib/basename";
+import { closePane } from "@/lib/closePane";
 import { sessionLabel } from "@/lib/sessionLabel";
 import { collectLeaves } from "@/lib/paneTree";
 import { deriveSessionTitle } from "@/lib/sessionTitle";
@@ -67,8 +68,6 @@ export const WorkspacePaneLayer = memo(function WorkspacePaneLayer({
 }: Props) {
   const addTerminalSession = useWorkspaces((s) => s.addTerminalSession);
   const splitPane = useWorkspaces((s) => s.splitPane);
-  const closeSession = useWorkspaces((s) => s.closeSession);
-  const forgetSessionStats = useSessionStats((s) => s.forget);
   const focusSession = useWorkspaces((s) => s.focusSession);
   const applySessionEvent = useWorkspaces((s) => s.applySessionEvent);
   const renameSession = useWorkspaces((s) => s.renameSession);
@@ -245,8 +244,7 @@ export const WorkspacePaneLayer = memo(function WorkspacePaneLayer({
                     setFullscreenSessionId((cur) =>
                       cur === session.sessionId ? undefined : cur,
                     );
-                    closeSession(wsId, session.sessionId);
-                    if (session.claudeSessionId) forgetSessionStats(session.claudeSessionId);
+                    closePane(wsId, session.sessionId);
                   }}
                   onExit={(code, elapsedMs) => {
                     applySessionEvent(wsId, session.sessionId, "exited", code);

@@ -1,4 +1,4 @@
-import { useEffect, useCallback, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useCallback, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import {
   KeyboardSensor,
@@ -22,6 +22,7 @@ import { ATTENTION_BUTTON_CLASSES } from "@/lib/attentionButtonClasses";
 import { WorkspacePanel } from "@/components/WorkspacePanel";
 import { ResizeHandle } from "@/components/atoms/ResizeHandle";
 import { useThemeVars } from "@/lib/useThemeVars";
+import { closePane } from "@/lib/closePane";
 import { collectLeaves, findLeaf, resolveActiveModel } from "@/lib/paneTree";
 import { statsSessionId } from "@/lib/sessionStats";
 import { sessionAgentId } from "@/lib/sessionAgent";
@@ -29,6 +30,7 @@ import { useSessionStats } from "@/store/sessionStats";
 import { WorkspacePaneLayer } from "@/components/organisms/WorkspacePaneLayer";
 import { computeDropZone } from "@/lib/dropZone";
 import { useConfirmedPaneClose } from "@/lib/useConfirmedPaneClose";
+import { takeFinishedSession, type FinishedSession } from "@/lib/finishedSessions";
 import { PANEL_REVEAL_EVENT, revealWorkspacePanelTab, type PanelRevealDetail } from "@/lib/workspacePanelTab";
 import { ErrorBoundary } from "@/components/atoms/ErrorBoundary";
 import { LoadingState } from "@/components/atoms/LoadingState";
@@ -53,6 +55,7 @@ import { UpdateNotice } from "@/components/molecules/UpdateNotice";
 import { useUsageWarning } from "@/lib/useUsageWarning";
 import { needsYouCountAfterFall } from "@/lib/notifications";
 import { useNotificationWatcher } from "@/lib/useNotificationWatcher";
+import { useSharedChangeChecks } from "@/lib/useSharedChangeChecks";
 import { useGlobalStatusListener } from "@/lib/globalStatusListener";
 import { useGlobalExitListener } from "@/lib/globalExitListener";
 import { useResizeMode } from "@/lib/useResizeMode";
@@ -134,6 +137,7 @@ function App() {
   const announcement = useAnnouncer((s) => s.message);
   const announcementId = useAnnouncer((s) => s.id);
   useNotificationWatcher();
+  useSharedChangeChecks();
   useGlobalStatusListener();
   useGlobalExitListener();
   const workspaces = useWorkspaces((s) => s.workspaces);
@@ -144,7 +148,6 @@ function App() {
   const loadWorkspaces = useWorkspaces((s) => s.load);
   const addSession = useWorkspaces((s) => s.addSession);
   const addTerminalSession = useWorkspaces((s) => s.addTerminalSession);
-  const closeSession = useWorkspaces((s) => s.closeSession);
   const splitPane = useWorkspaces((s) => s.splitPane);
   const reorganizeLayout = useWorkspaces((s) => s.reorganizeLayout);
   const dropSession = useWorkspaces((s) => s.dropSession);
@@ -504,14 +507,22 @@ function App() {
     closeMainView();
     focusPaneOnceUncovered(activeSessionId);
   }, [activeId, activeSessionId, closeMainView]);
-  const openAttentionItem = useCallback((item: AttentionQueueItem) => {
+  const openAttentionItem = useCallback((item: Pick<AttentionQueueItem, "workspaceId" | "sessionId">) => {
     setMainView({ kind: "workspace" });
     jumpAndFocusSession(item.workspaceId, item.sessionId);
   }, [setMainView]);
-  const reviewAttentionItem = useCallback((item: AttentionQueueItem) => {
+  const reviewAttentionItem = useCallback((item: Pick<AttentionQueueItem, "workspaceId" | "sessionId">, root?: string) => {
     openAttentionItem(item);
-    revealWorkspacePanelTab(item.workspaceId, "diff");
+    revealWorkspacePanelTab(item.workspaceId, "diff", root);
   }, [openAttentionItem]);
+  const openFinishedSession = useCallback((session: FinishedSession) => {
+    const sessionId = takeFinishedSession(session);
+    if (sessionId) openAttentionItem({ workspaceId: session.workspaceId, sessionId });
+  }, [openAttentionItem]);
+  const reviewFinishedSession = useCallback((session: FinishedSession, root?: string) => {
+    const sessionId = takeFinishedSession(session);
+    if (sessionId) reviewAttentionItem({ workspaceId: session.workspaceId, sessionId }, root);
+  }, [reviewAttentionItem]);
   const handoffAttentionItem = useCallback((item: AttentionQueueItem) => {
     handleOpenWorkspace(item.workspaceId);
     addSession(item.workspaceId, undefined, buildAttentionHandoffPrompt(item));
@@ -585,6 +596,16 @@ function App() {
   useEffect(() => {
     if (openRequest) closeMainView();
   }, [openRequest, closeMainView]);
+  // The pane an opened workspace focuses must not stay hidden behind another one
+  // in fullscreen. In a layout effect, so that it is on screen before it gets the focus.
+  useLayoutEffect(() => {
+    if (!openRequest) return;
+    const { activeId: opened, layouts: current } = useWorkspaces.getState();
+    const openedLayout = opened ? current[opened] : undefined;
+    setFullscreenSessionId((cur) =>
+      cur && cur !== openedLayout?.activeSessionId && findLeaf(openedLayout?.root ?? null, cur) ? undefined : cur,
+    );
+  }, [openRequest]);
   // Only reachable via the breadcrumb's "Settings" segment, which itself
   // only renders while mainView.kind === "settings" — no guard needed here.
   const resetSettingsTab = useCallback(() => {
@@ -754,7 +775,7 @@ function App() {
     openWorkspace: handleOpenWorkspace,
     splitPane,
     focusAdjacentPane,
-    closeSession,
+    closeSession: closePane,
     requestClosePane,
     focusNextBlockedSession,
     focusPreviousBlockedSession,
@@ -868,7 +889,7 @@ function App() {
     if (!session) return;
     requestClosePane(session.status, () => {
       setFullscreenSessionId((cur) => (cur === sessionId ? undefined : cur));
-      closeSession(wsId, sessionId);
+      closePane(wsId, sessionId);
     });
   });
 
@@ -1236,7 +1257,10 @@ function App() {
                       onOpenMachines={openMachines}
                       onOpenAttentionQueue={openAttentionQueue}
                       onAnswerSession={openAttentionQueueAt}
+                      onOpenFinished={openFinishedSession}
+                      onReviewFinished={reviewFinishedSession}
                       onFocusSidebar={focusSidebar}
+                      onCompare={(leftWorkspaceId, rightWorkspaceId, base) => setMainView({ kind: "compare", leftWorkspaceId, rightWorkspaceId, base })}
                     />
                   </div>
                 )}
@@ -1252,9 +1276,10 @@ function App() {
                     <WorkspaceCompare
                       leftWorkspaceId={mainView.leftWorkspaceId}
                       rightWorkspaceId={mainView.rightWorkspaceId}
+                      base={mainView.base}
                       onClose={leaveToPreviousView}
-                      onPickLeft={(id) => setMainView((v) => (v.kind === "compare" ? { ...v, leftWorkspaceId: id } : v))}
-                      onPickRight={(id) => setMainView((v) => (v.kind === "compare" ? { ...v, rightWorkspaceId: id } : v))}
+                      onPickLeft={(id) => setMainView((v) => (v.kind === "compare" ? { ...v, leftWorkspaceId: id, base: undefined } : v))}
+                      onPickRight={(id) => setMainView((v) => (v.kind === "compare" ? { ...v, rightWorkspaceId: id, base: undefined } : v))}
                     />
                   </div>
                 )}

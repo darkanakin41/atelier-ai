@@ -2345,6 +2345,31 @@ describe("usePtySession", () => {
       expect(term.write).toHaveBeenNthCalledWith(1, REPLAY_BYTES, expect.any(Function));
     });
 
+    it.each([
+      ["leaves the alternate screen", "alternate", ["\x1b[?1049l", "\x1b[!p\x1b[?1000l\x1b[?1002l\x1b[?1003l"]],
+      ["resets the modes only", "normal", ["\x1b[!p\x1b[?1000l\x1b[?1002l\x1b[?1003l"]],
+    ])("%s of a killed program before a new one starts", async (_name, type, expected) => {
+      readReturns(REPLAY_B64);
+      const term = makeFakeTerm();
+      Object.assign(term.buffer.active, { type });
+      renderHook(() =>
+        usePtySession("s1", { current: term } as any, { agentId: "claude", agentSession: false, command: "pwsh", args: [], scrollbackId: "sb-1" }),
+      );
+      await act(async () => {});
+      expect(term.write.mock.calls.slice(1).map((call) => call[0])).toEqual(expected);
+    });
+
+    it("keeps the modes of a program that still runs", async () => {
+      attachResolves(3);
+      readReturns(REPLAY_B64);
+      const term = makeFakeTerm();
+      renderHook(() =>
+        usePtySession("s1", { current: term } as any, { agentId: "claude", agentSession: true, command: "pwsh", args: [], scrollbackId: "sb-1" }),
+      );
+      await act(async () => {});
+      expect(term.write).toHaveBeenCalledTimes(1);
+    });
+
     it("marks the replay only while it is parsed", async () => {
       readReturns(REPLAY_B64);
       const term = makeFakeTerm();

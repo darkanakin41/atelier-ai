@@ -1,10 +1,11 @@
 use super::id_validation::is_safe_id;
 use crate::AppError;
 use base64::{engine::general_purpose::STANDARD, Engine};
+use std::collections::HashSet;
 use std::fs::{File, OpenOptions};
 use std::io::{BufWriter, Write};
 use std::path::{Path, PathBuf};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 use tauri::{AppHandle, Manager};
 
 // A session's writer flushes lazily on its own next write once this much time
@@ -41,7 +42,6 @@ type WriterSlot = std::sync::Arc<tokio::sync::Mutex<Option<ScrollbackWriter>>>;
 // same-id operations complete in invocation order. Different ids never
 // contend. Mirrors the Mutex-guarded managed-state pattern used by
 // PtyMap / WatcherMap, swapped to an async-aware primitive for the reason above.
-#[derive(Default)]
 pub struct ScrollbackLocks {
     // Each entry pairs its lock (which also holds the session's open, buffered
     // writer — None until the first append) with the generation it was
@@ -51,6 +51,18 @@ pub struct ScrollbackLocks {
     // the same address as one just freed, making address inequality flaky.
     map: std::sync::Mutex<std::collections::HashMap<String, (WriterSlot, u64)>>,
     next_generation: std::sync::atomic::AtomicU64,
+    // scrollback_prune skips the files written since then, and shortly before.
+    started_at: SystemTime,
+}
+
+impl Default for ScrollbackLocks {
+    fn default() -> Self {
+        Self {
+            map: Default::default(),
+            next_generation: Default::default(),
+            started_at: SystemTime::now(),
+        }
+    }
 }
 
 impl ScrollbackLocks {
@@ -131,6 +143,10 @@ fn scrollback_path(app: &AppHandle, id: &str) -> Result<PathBuf, AppError> {
     if !is_safe_id(id) {
         return Err(AppError::io("invalid scrollback id"));
     }
+    Ok(scrollback_dir(app)?.join(format!("{id}.bin")))
+}
+
+fn scrollback_dir(app: &AppHandle) -> Result<PathBuf, AppError> {
     let dir = app.path().app_cache_dir().map_err(AppError::io)?.join("scrollback");
     std::fs::create_dir_all(&dir).map_err(AppError::io)?;
     // Scrollback can contain secrets echoed in the terminal; keep the dir
@@ -140,7 +156,7 @@ fn scrollback_path(app: &AppHandle, id: &str) -> Result<PathBuf, AppError> {
         use std::os::unix::fs::PermissionsExt;
         std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700)).map_err(AppError::io)?;
     }
-    Ok(dir.join(format!("{id}.bin")))
+    Ok(dir)
 }
 
 // True when the file has grown far enough past the cap to be worth a full
@@ -403,9 +419,69 @@ pub async fn scrollback_clear(
     result
 }
 
+// Deletes the files of earlier runs that no saved pane names: those of panes that
+// were closed, or never saved, before a quit or a crash. The margin spares what a
+// second running copy of the app may still reopen.
+const LEFTOVER_MARGIN: Duration = Duration::from_secs(24 * 60 * 60);
+
+fn prune_dir(dir: &Path, keep: &HashSet<String>, started_at: SystemTime) -> Result<(), AppError> {
+    let leftover_before = started_at - LEFTOVER_MARGIN;
+    for entry in std::fs::read_dir(dir).map_err(AppError::io)?.flatten() {
+        let path = entry.path();
+        let is_scrollback = path.extension().is_some_and(|ext| ext == "bin");
+        let kept = path.file_stem().is_some_and(|id| keep.contains(&*id.to_string_lossy()));
+        let recent = !entry.metadata().and_then(|m| m.modified()).is_ok_and(|at| at < leftover_before);
+        if is_scrollback && !kept && !recent {
+            let _ = std::fs::remove_file(path);
+        }
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn scrollback_prune(
+    app: AppHandle,
+    locks: tauri::State<'_, ScrollbackLocks>,
+    keep: HashSet<String>,
+) -> Result<(), AppError> {
+    let dir = scrollback_dir(&app)?;
+    let started_at = locks.started_at;
+    tauri::async_runtime::spawn_blocking(move || prune_dir(&dir, &keep, started_at))
+        .await
+        .map_err(AppError::io)?
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // Only leftovers go: not a saved pane's file, not one written in the last day,
+    // and nothing that is not a scrollback file.
+    #[test]
+    fn prune_deletes_only_old_unnamed_files() {
+        let dir = std::env::temp_dir().join(format!("atelier-scrollback-test-prune-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let started_at = SystemTime::now();
+        let write = |name: &str, modified: SystemTime| {
+            let file = File::create(dir.join(name)).unwrap();
+            file.set_modified(modified).unwrap();
+        };
+        let earlier = started_at - LEFTOVER_MARGIN - Duration::from_secs(60);
+        write("leftover.bin", earlier);
+        write("saved.bin", earlier);
+        write("new.bin", started_at + Duration::from_secs(1));
+        write("recent.bin", started_at - Duration::from_secs(60));
+        write("notes.txt", earlier);
+
+        prune_dir(&dir, &HashSet::from(["saved".to_string()]), started_at).unwrap();
+
+        let mut left: Vec<_> =
+            std::fs::read_dir(&dir).unwrap().map(|e| e.unwrap().file_name().into_string().unwrap()).collect();
+        left.sort();
+        assert_eq!(left, ["new.bin", "notes.txt", "recent.bin", "saved.bin"]);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     // is_safe_id's own charset behavior is tested in id_validation.rs, where
     // it now lives — nothing scrollback-specific to re-test here.

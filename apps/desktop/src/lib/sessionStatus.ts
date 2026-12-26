@@ -78,8 +78,8 @@ export function statusDescription(status: SessionStatus, exitCode?: number): str
   }
 }
 
-export function needsCloseConfirm(status: SessionStatus): boolean {
-  return status === "working" || status === "blocked" || status === "done";
+export function isInTurn(status: SessionStatus): boolean {
+  return status === "working" || status === "blocked";
 }
 
 // Copy for the pane-close confirmation, shared by useConfirmedPaneClose so the
@@ -90,11 +90,6 @@ export function closeConfirmCopy(status: SessionStatus): { title: string; descri
       return { title: "Close running session?", description: "The agent is still working. Closing will terminate it." };
     case "blocked":
       return { title: "Close running session?", description: "The agent needs you. Closing will terminate it." };
-    case "done":
-      return {
-        title: "Close finished session?",
-        description: "The agent has finished, but its output may still be useful. Closing the pane discards it.",
-      };
     default:
       return { title: "Close running session?", description: "The agent process will be terminated." };
   }

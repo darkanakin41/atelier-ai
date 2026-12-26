@@ -41,7 +41,7 @@ export function accountWindowKey(host: string | undefined, configDir: string | u
   return `${hostKeyFor(host)}|${configDir ?? ""}`;
 }
 
-type LiveSessionTarget = {
+export type LiveSessionTarget = {
   workspace: Workspace;
   session: Session & { status: LiveStatus };
   index: number;
@@ -90,6 +90,8 @@ export function liveSessionSignatures(layouts: Record<string, WorkspaceLayout>):
           s.scheduled ? "s" : "",
           s.launchOptions?.accountId ?? "",
           s.claudeSessionId ?? "",
+          s.scrollbackId ?? "",
+          s.finishedAt ?? "",
         ].join(":"),
       )
       .join(",");
@@ -263,12 +265,15 @@ export function foldIdleSessions(
   return { visible, foldedIdle: rows.length - visible.length };
 }
 
-// "2 need you, 3 working, 1 done": the title of Home.
-export function liveStatusLine(rows: LiveSession[]): string {
+// "2 need you, 3 working, 1 to review, 4 idle": the title of Home.
+export function liveStatusLine(rows: LiveSession[], toReview = 0): string {
   const parts = (Object.keys(LIVE_STATUS_LABEL) as LiveStatus[]).flatMap((status) => {
     const count = countByStatus(rows, status);
-    if (count === 0) return [];
-    return [status === "blocked" ? blockedSessionLabel(count) : `${count} ${LIVE_STATUS_LABEL[status].toLowerCase()}`];
+    const label = status === "blocked" ? blockedSessionLabel(count) : `${count} ${LIVE_STATUS_LABEL[status].toLowerCase()}`;
+    return [
+      ...(count > 0 ? [label] : []),
+      ...(status === "working" && toReview > 0 ? [`${toReview} to review`] : []),
+    ];
   });
   return parts.length > 0 ? parts.join(", ") : "Nothing running";
 }

@@ -2,7 +2,7 @@ import { describe, it, expect } from "vitest";
 import {
   reduceStatus,
   aggregateStatus,
-  needsCloseConfirm,
+  isInTurn,
   closeConfirmCopy,
   statusAccentColor,
   statusDescription,
@@ -91,21 +91,21 @@ describe("aggregateStatus", () => {
   });
 });
 
-describe("needsCloseConfirm", () => {
-  it("requires confirmation while working", () => {
-    expect(needsCloseConfirm("working")).toBe(true);
+describe("isInTurn", () => {
+  it("is true while working", () => {
+    expect(isInTurn("working")).toBe(true);
   });
-  it("requires confirmation while blocked", () => {
-    expect(needsCloseConfirm("blocked")).toBe(true);
+  it("is true while blocked", () => {
+    expect(isInTurn("blocked")).toBe(true);
   });
-  it("does not require confirmation when idle", () => {
-    expect(needsCloseConfirm("idle")).toBe(false);
+  it("is false when idle", () => {
+    expect(isInTurn("idle")).toBe(false);
   });
-  it("requires confirmation when done (output may still be useful)", () => {
-    expect(needsCloseConfirm("done")).toBe(true);
+  it("is false when done", () => {
+    expect(isInTurn("done")).toBe(false);
   });
-  it("does not require confirmation when exited", () => {
-    expect(needsCloseConfirm("exited")).toBe(false);
+  it("is false when exited", () => {
+    expect(isInTurn("exited")).toBe(false);
   });
 });
 
@@ -124,15 +124,8 @@ describe("closeConfirmCopy", () => {
     });
   });
 
-  it("uses a distinct title and discards-output warning for done", () => {
-    expect(closeConfirmCopy("done")).toEqual({
-      title: "Close finished session?",
-      description: "The agent has finished, but its output may still be useful. Closing the pane discards it.",
-    });
-  });
-
   it("falls back to the generic copy for statuses that don't confirm", () => {
-    for (const status of ["idle", "exited"] as SessionStatus[]) {
+    for (const status of ["idle", "done", "exited"] as SessionStatus[]) {
       expect(closeConfirmCopy(status)).toEqual({
         title: "Close running session?",
         description: "The agent process will be terminated.",

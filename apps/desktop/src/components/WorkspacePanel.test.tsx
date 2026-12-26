@@ -7,6 +7,7 @@ import React from "react";
 import { commitDrafts } from "@/lib/commitDrafts";
 import { revealWorkspacePanelTab, takeReviewRequest } from "@/lib/workspacePanelTab";
 import type { WorkspaceLayout } from "@/lib/workspaceTypes";
+import { useSharedChanges } from "@/store/sharedChanges";
 
 // DiffPanel's file/hunk lists are virtualized (@tanstack/react-virtual), which
 // renders nothing in jsdom's 0x0 layout — mock it to render every item, same
@@ -2594,5 +2595,28 @@ describe("multi-root workspace panel (#288)", () => {
     });
 
     expect(mockReadGitDiff).toHaveBeenCalledWith("/home/user/other-root", "all");
+  });
+});
+
+describe("files shared with an agent in another worktree", () => {
+  it("checks when the review opens, and marks the shared file", async () => {
+    const agent = { root: { id: "l", type: "leaf", session: { sessionId: "s", kind: "agent", status: "working" } }, activeSessionId: "s" };
+    mockWorkspaces.current = [
+      { id: "ws-1", name: "Billing", folder: "/home/user/project" },
+      { id: "ws-2", name: "Search", folder: "/home/user/search" },
+    ];
+    mockLayouts.current = { "ws-1": agent, "ws-2": agent };
+    useSharedChanges.setState({ byPair: {}, ignored: {} });
+    mockReadGitDiff.mockResolvedValue([{ path: "sub/a.ts", status: "M", staged: false, hunks: [] }]);
+    const answer = { base: "0", leftBranch: "main", rightBranch: "feat/search", files: [{ leftPath: "sub/a.ts", rightPath: "sub/a.ts", overlaps: true }] };
+    mockInvoke.mockImplementation((cmd: string) => Promise.resolve(cmd === "read_shared_changes" ? answer : []));
+
+    renderPanel();
+    expect(mockInvoke).not.toHaveBeenCalledWith("read_shared_changes", expect.anything());
+    fireEvent.click(screen.getByRole("tab", { name: /Diff/ }));
+
+    expect(await screen.findByText("Search is changing this file too")).toBeInTheDocument();
+    expect(screen.getByText("2 agents")).toBeInTheDocument();
+    expect(mockInvoke).toHaveBeenCalledWith("read_shared_changes", { left: "/home/user/project", right: "/home/user/search" });
   });
 });

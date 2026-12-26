@@ -380,4 +380,11 @@ describe("liveStatusLine", () => {
       ]),
     ).toBe("2 need you, 2 working, 1 idle");
   });
+
+  it("counts the agents to review after those that work", () => {
+    expect(liveStatusLine([makeLiveSession({ status: "idle" }), makeLiveSession({ status: "working" })], 3)).toBe(
+      "1 working, 3 to review, 1 idle",
+    );
+    expect(liveStatusLine([], 1)).toBe("1 to review");
+  });
 });

@@ -10,6 +10,8 @@ import { PageFrame } from "@/components/molecules/PageFrame";
 import { PageHeader } from "@/components/molecules/PageHeader";
 import { ButtonWithReason } from "@/components/molecules/ButtonWithReason";
 import { LiveSessions } from "@/components/organisms/LiveSessions";
+import { FinishedSessions } from "@/components/organisms/FinishedSessions";
+import { SharedFileWarnings } from "@/components/organisms/SharedFileWarnings";
 import { ResumeList } from "@/components/organisms/ResumeList";
 import { useProjects } from "@/store/projects";
 import { useWorkspaces, findOrCreateProjectByFolder } from "@/store/workspaces";
@@ -32,6 +34,8 @@ import { useLiveStatsRefresh } from "@/lib/useLiveStatsRefresh";
 import { useFiveHourWindows } from "@/lib/useFiveHourWindows";
 import { useMachineReachability } from "@/lib/useMachineReachability";
 import { sendToSession } from "@/lib/sendToSession";
+import { isInTurn } from "@/lib/sessionStatus";
+import { closePane } from "@/lib/closePane";
 import { jumpAndFocusSession } from "@/lib/jumpAndFocusSession";
 import { findLeaf } from "@/lib/paneTree";
 import {
@@ -43,6 +47,8 @@ import {
   statsTargetsOf,
   type LiveSession,
 } from "@/lib/liveSessions";
+import { collectFinishedSessions, foldersToRead, isToReview, type FinishedSession } from "@/lib/finishedSessions";
+import { useFolderChanges } from "@/lib/useFolderChanges";
 import { plural } from "@/lib/machineList";
 import { buildResumeItems, type ResumeFilter, type ResumeItem } from "@/lib/resumeItems";
 
@@ -64,29 +70,34 @@ type Props = {
   onOpenMachines: () => void;
   onOpenAttentionQueue?: () => void;
   onAnswerSession?: (workspaceId: string, sessionId: string) => void;
+  onOpenFinished?: (session: FinishedSession) => void;
+  onReviewFinished?: (session: FinishedSession, root?: string) => void;
   onFocusSidebar?: () => void;
+  onCompare: (leftWorkspaceId: string, rightWorkspaceId: string, base: string) => void;
 };
 
-export function Dashboard({ onClose, onOpenProject, onOpenFolder, onOpenRemoteFolder, onAddSshHost, onNewWorkspace, onOpenMachines, onOpenAttentionQueue, onAnswerSession, onFocusSidebar }: Props) {
+export function Dashboard({ onClose, onOpenProject, onOpenFolder, onOpenRemoteFolder, onAddSshHost, onNewWorkspace, onOpenMachines, onOpenAttentionQueue, onAnswerSession, onOpenFinished, onReviewFinished, onFocusSidebar, onCompare }: Props) {
   const projects = useProjects((s) => s.projects);
   const createProject = useProjects((s) => s.create);
   const allWorkspaces = useWorkspaces((s) => s.workspaces);
   const history = useWorkspaces((s) => s.history);
   const layouts = useLiveLayouts();
+  const restorable = useWorkspaces((s) => s.restorable);
+  const clearFinished = useWorkspaces((s) => s.clearFinished);
+  const activeRoots = useSettings((s) => s.layout.panelActiveRootByWorkspace);
   const createWorkspace = useWorkspaces((s) => s.create);
   const openWorkspace = useWorkspaces((s) => s.open);
-  const closeSession = useWorkspaces((s) => s.closeSession);
   const recentHistory = useRecentHistory(openWorkspace);
   const defaultAgentId = useSettings((s) => s.defaultAgentId);
   const profilesByHost = useClaudeAccounts((s) => s.profiles) ?? NO_PROFILES;
   const statsById = useSessionStats((s) => s.byId);
-  const forgetSessionStats = useSessionStats((s) => s.forget);
   const { confirm, confirmDialogJsx } = useConfirm();
   const [rootRef, rootWidth] = useElementWidth<HTMLDivElement>();
   const compact = rootWidth !== null && rootWidth < COMPACT_BELOW_PX;
   const wide = rootWidth !== null && rootWidth >= WIDE_FROM_PX;
 
   const [creating, setCreating] = useState(false);
+  const titleRef = useRef<HTMLHeadingElement>(null);
   const newProjectInputRef = useRef<HTMLInputElement>(null);
   useEffect(() => {
     if (creating) newProjectInputRef.current?.focus();
@@ -100,14 +111,19 @@ export function Dashboard({ onClose, onOpenProject, onOpenFolder, onOpenRemoteFo
 
   const projectNameById = useMemo(() => new Map(projects.map((p) => [p.id, p.name])), [projects]);
   const liveTargets = useMemo(
-    () => collectLiveSessionTargets(allWorkspaces, layouts),
+    () => collectLiveSessionTargets(allWorkspaces, layouts).filter((target) => !isToReview(target.session)),
     [allWorkspaces, layouts],
   );
+  const finishedSessions = useMemo(
+    () => collectFinishedSessions({ workspaces: allWorkspaces, layouts, restorable, projectNameById, activeRoots }),
+    [allWorkspaces, layouts, restorable, projectNameById, activeRoots],
+  );
+  const { byFolder, read: readFolderChanges } = useFolderChanges(foldersToRead(finishedSessions));
   const statsTargets = useMemo(() => statsTargetsOf(liveTargets, profilesByHost), [liveTargets, profilesByHost]);
   useLiveStatsRefresh(statsTargets);
   const accountTargets = useMemo(() => accountTargetsOf(liveTargets, profilesByHost), [liveTargets, profilesByHost]);
   const windowPctByAccount = useFiveHourWindows(accountTargets);
-  const ticking = liveTargets.some((t) => t.session.status === "working" || t.session.status === "blocked");
+  const ticking = liveTargets.some((t) => isInTurn(t.session.status));
   const now = useNow(ticking ? 1_000 : 30_000);
   const liveSessions = useMemo(
     () =>
@@ -149,12 +165,6 @@ export function Dashboard({ onClose, onOpenProject, onOpenFolder, onOpenRemoteFo
     sendToSession(session, ESCAPE).catch(() =>
       toast.error(`Couldn't interrupt ${row.sessionName}`, { description: "Open the workspace and press Esc there." }),
     );
-  }
-
-  function kill(row: LiveSession) {
-    const session = sessionOf(row);
-    closeSession(row.workspaceId, row.sessionId);
-    if (session?.claudeSessionId) forgetSessionStats(session.claudeSessionId);
   }
 
   function openResumeItem(item: ResumeItem) {
@@ -247,7 +257,19 @@ export function Dashboard({ onClose, onOpenProject, onOpenFolder, onOpenRemoteFo
       onOpenSession={(row) => jumpAndFocusSession(row.workspaceId, row.sessionId)}
       onAnswer={answer}
       onInterrupt={interrupt}
-      onKill={kill}
+      onKill={(row) => closePane(row.workspaceId, row.sessionId)}
+    />
+  );
+  const finished = (
+    <FinishedSessions
+      sessions={finishedSessions}
+      byFolder={byFolder}
+      compact={compact}
+      onReview={(session, root) => onReviewFinished?.(session, root)}
+      onOpen={(session) => onOpenFinished?.(session)}
+      onRetry={(session) => foldersToRead([session]).forEach(readFolderChanges)}
+      onDismiss={clearFinished}
+      onEmptied={() => titleRef.current?.focus()}
     />
   );
   const resume = (
@@ -271,7 +293,9 @@ export function Dashboard({ onClose, onOpenProject, onOpenFolder, onOpenRemoteFo
       <PageHeader
         className={compact ? "flex-col" : undefined}
         eyebrow="Home"
-        title={liveStatusLine(liveSessions)}
+        title={liveStatusLine(liveSessions, finishedSessions.length)}
+        titleRef={titleRef}
+        titleTabIndex={-1}
         meta={
           <>
             <Button size="xs" variant="ghost" className="-ml-2" onClick={showProjects}>
@@ -342,14 +366,25 @@ export function Dashboard({ onClose, onOpenProject, onOpenFolder, onOpenRemoteFo
       )}
       </div>
 
+      <SharedFileWarnings
+        workspaces={allWorkspaces}
+        layouts={layouts}
+        projectNameById={projectNameById}
+        onCompare={onCompare}
+        onLastDismissed={() => titleRef.current?.focus()}
+      />
       {wide ? (
         <div className="grid grid-cols-[minmax(0,1fr)_27.5rem] items-start gap-6">
-          {live}
+          <div className="flex min-w-0 flex-col gap-8">
+            {live}
+            {finished}
+          </div>
           {resume}
         </div>
       ) : (
         <>
           {live}
+          {finished}
           {resume}
         </>
       )}

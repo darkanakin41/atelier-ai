@@ -1,13 +1,15 @@
 import type { StoreApi } from "zustand";
+import { invoke } from "@tauri-apps/api/core";
 import { omitKey } from "@/lib/omitKey";
 import { parseError } from "@/lib/error";
 import { getPersisted } from "@/lib/lazyStorePersist";
 import { addAndPersist } from "@/lib/addAndPersist";
 import { useDiffReviews } from "../diffReviews";
 import { useRecentFiles } from "../recentFiles";
+import { useClosedPanes } from "../closedPanes";
 import { useSettings } from "../settings";
 import { collectLeaves, findLeaf, replaceSession } from "@/lib/paneTree";
-import { rehydrate, migrateBlueprint, assignPaneAgents, type RestorableLayout } from "@/lib/sessionRestore";
+import { rehydrate, migrateBlueprint, assignPaneAgents, scrollbackIdsOf, type RestorableLayout } from "@/lib/sessionRestore";
 import { ptyIdFor } from "@/lib/workspaceTypes";
 import { teardownPtySession } from "@/lib/ptySessionTeardown";
 import type { Workspace, WorkspaceLayout, WorkspaceSnapshot, State } from "./state";
@@ -121,6 +123,11 @@ export function createWorkspaceSlice(
           }
         }
 
+        // Closed panes keep their output for a reopen, but no list of them outlives a quit or a crash.
+        // An empty list can also be a damaged store file, whose output must stay recoverable.
+        const keep = Object.values(restorable).flatMap(scrollbackIdsOf);
+        if (keep.length > 0) void invoke("scrollback_prune", { keep }).catch(() => {});
+
         set({ workspaces: cached, history, layouts, restorable, loaded: true });
         if (savedActiveId && cached.some((w) => w.id === savedActiveId)) get().open(savedActiveId);
       } catch (err) {
@@ -200,6 +207,7 @@ export function createWorkspaceSlice(
       // the app's lifetime, re-copied on every add() for any other live workspace.
       useRecentFiles.getState().clear(id);
       useDiffReviews.getState().clear(id);
+      useClosedPanes.getState().dropWorkspace(id);
       void useSettings.getState().clearWorkspaceLayout(id);
       // A removed workspace may not be mounted — App.tsx only mounts the pane
       // trees of recent workspaces. Then no Terminal exists for its sessions and usePtySession's unmount-cleanup teardown never
