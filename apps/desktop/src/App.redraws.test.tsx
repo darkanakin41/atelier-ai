@@ -195,6 +195,10 @@ describe("App announces a falling needs-you count", () => {
   const { applySessionEvent, closeSession, muteSession } = useWorkspaces.getState();
   const spoken = () => document.querySelector('[aria-live="polite"][aria-atomic="true"]')?.textContent;
 
+  // Messages join when they are close in time, which a slow render must not change.
+  beforeEach(() => void vi.spyOn(performance, "now").mockReturnValue(0));
+  afterEach(() => void vi.mocked(performance.now).mockRestore());
+
   async function renderBlocked(...blocked: [workspaceId: string, sessionId: string][]) {
     await renderApp();
     act(() => blocked.forEach(([ws, id]) => applySessionEvent(ws, id, "blocked")));
