@@ -2145,6 +2145,22 @@ describe("tree layout actions", () => {
       expect(finishedAt(id)).toBeUndefined();
     });
 
+    it("counts the first message after a launch prompt that went away without Enter", () => {
+      const { id, sid } = agent();
+      for (const e of ["blocked", "done"] as const) event(id, sid, e);
+      expect(sessionStatusOf(id, sid)).toBe("idle");
+      for (const e of ["submitted", "started", "done"] as const) event(id, sid, e);
+      expect(finishedAt(id)).toEqual(expect.any(Number));
+    });
+
+    it("clears the entry of a restored agent on the first message after such a prompt", () => {
+      const { id, sid } = restored()();
+      for (const e of ["blocked", "done"] as const) event(id, sid, e);
+      expect(finishedAt(id)).toBe(42);
+      event(id, sid, "submitted");
+      expect(finishedAt(id)).toBeUndefined();
+    });
+
     it("clears when Enter answers a prompt after a turn", () => {
       const { id, sid } = agent({ finished: true });
       for (const e of ["blocked", "submitted"] as const) event(id, sid, e);

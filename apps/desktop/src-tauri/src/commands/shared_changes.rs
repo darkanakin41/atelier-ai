@@ -312,7 +312,7 @@ const SIDE_MARKER: &str = "===ATELIER_SIDE===";
 const UNMERGED_MARKER: &str = "===ATELIER_UNMERGED===";
 const UNTRACKED_MARKER: &str = "===ATELIER_UNTRACKED===";
 
-const UNMERGED_ARGS: &str = "--no-ext-diff --name-only --diff-filter=U -z";
+const UNMERGED_ARGS: &str = "--no-ext-diff --name-only --ignore-submodules=dirty --diff-filter=U -z";
 
 // Reads both sides' changed names, split by a `/` line, and prints those of side
 // `want` that the other side changed too, a rename with its old name. Each side is
@@ -479,8 +479,8 @@ fn parse_untracked(records: &[u8], changes: &mut Vec<Change>) -> Result<(), AppE
         }
         untracked.push((path, fields.next().ok_or_else(incomplete)?));
     }
-    // Taken out of the index but kept on disk: a deletion, as libgit2 lists it.
-    let deleted: HashSet<String> = changes.iter().filter(|c| c.content_id.as_deref().is_some_and(is_zero_id)).map(|c| c.path.clone()).collect();
+    // Taken out of the index but kept on disk: deleted or renamed, as libgit2 lists it.
+    let base_paths: HashSet<String> = changes.iter().filter_map(|c| c.base_path.clone()).collect();
     let ids = String::from_utf8_lossy(fields.next().ok_or_else(incomplete)?);
     let mut ids = ids.lines();
     for (path, tag) in untracked {
@@ -491,7 +491,7 @@ fn parse_untracked(records: &[u8], changes: &mut Vec<Change>) -> Result<(), AppE
             _ => None,
         };
         let path = String::from_utf8_lossy(path).replace('\u{1}', "\n");
-        if !deleted.contains(&path) {
+        if !base_paths.contains(&path) {
             changes.push(Change { base_path: None, path, content_id, edit: Edit::Whole });
         }
     }
@@ -778,6 +778,33 @@ mod tests {
         std::fs::remove_file(pair.right.join("gone.txt")).unwrap();
         let expected = ["committed.txt", "edited.txt", "ignored.txt", "kept.txt", "same.txt"].map(|name| (name.to_string(), true));
         assert_eq!(pair.same_path(), expected);
+    }
+
+    #[test]
+    fn a_file_renamed_in_the_index_but_kept_on_disk_is_only_renamed() {
+        let pair = Pair::new("renamed-kept", &[("config.txt", &lines_with(&[]))]);
+        write(&pair.left, "example.txt", lines_with(&[]));
+        run_git(&pair.left, &["rm", "-q", "--cached", "config.txt"]);
+        run_git(&pair.left, &["add", "example.txt"]);
+        write(&pair.right, "config.txt", lines_with(&[(5, "right\n")]));
+        assert_eq!(pair.shared(), [("example.txt".to_string(), "config.txt".to_string(), false)]);
+    }
+
+    #[test]
+    fn a_broken_submodule_does_not_stop_the_check() {
+        let pair = Pair::new("submodule", &[("a.txt", &lines_with(&[]))]);
+        let sub = pair.left.join("sub");
+        std::fs::create_dir(&sub).unwrap();
+        run_git(&sub, &["init", "-q"]);
+        run_git(&sub, &["-c", "user.name=T", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", "c"]);
+        run_git(&pair.left, &["add", "sub"]);
+        run_git(&pair.left, &["commit", "-q", "-m", "change"]);
+        std::fs::rename(sub.join(".git"), sub.join("moved")).unwrap();
+        write(&sub, ".git", "gitdir: /missing\n");
+        for side in [&pair.left, &pair.right] {
+            write(side, "a.txt", lines_with(&[(5, &format!("{}\n", side.display()))]));
+        }
+        assert_eq!(pair.same_path(), [("a.txt".to_string(), true)]);
     }
 
     #[test]

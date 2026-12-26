@@ -34,6 +34,7 @@ import { useLiveStatsRefresh } from "@/lib/useLiveStatsRefresh";
 import { useFiveHourWindows } from "@/lib/useFiveHourWindows";
 import { useMachineReachability } from "@/lib/useMachineReachability";
 import { sendToSession } from "@/lib/sendToSession";
+import { isInTurn } from "@/lib/sessionStatus";
 import { closePane } from "@/lib/closePane";
 import { jumpAndFocusSession } from "@/lib/jumpAndFocusSession";
 import { findLeaf } from "@/lib/paneTree";
@@ -122,7 +123,7 @@ export function Dashboard({ onClose, onOpenProject, onOpenFolder, onOpenRemoteFo
   useLiveStatsRefresh(statsTargets);
   const accountTargets = useMemo(() => accountTargetsOf(liveTargets, profilesByHost), [liveTargets, profilesByHost]);
   const windowPctByAccount = useFiveHourWindows(accountTargets);
-  const ticking = liveTargets.some((t) => t.session.status === "working" || t.session.status === "blocked");
+  const ticking = liveTargets.some((t) => isInTurn(t.session.status));
   const now = useNow(ticking ? 1_000 : 30_000);
   const liveSessions = useMemo(
     () =>

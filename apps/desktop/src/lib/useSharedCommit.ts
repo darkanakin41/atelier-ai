@@ -7,7 +7,7 @@ import type { Workspace } from "@/store/workspaces";
 /**
  * The commit to compare two workspaces from, and the files that one side renamed.
  * `base` may be old, as it is kept across a restart, so the pair is checked once.
- * Later checks do not move the commit: the page would load again under the user.
+ * Checks after the first answer do not move the commit: the page would load again under the user.
  */
 export function useSharedCommit(left: Workspace | undefined, right: Workspace | undefined, base: string | undefined) {
   const pair = useMemo(

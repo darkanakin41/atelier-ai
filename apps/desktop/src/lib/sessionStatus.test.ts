@@ -92,19 +92,19 @@ describe("aggregateStatus", () => {
 });
 
 describe("isInTurn", () => {
-  it("requires confirmation while working", () => {
+  it("is true while working", () => {
     expect(isInTurn("working")).toBe(true);
   });
-  it("requires confirmation while blocked", () => {
+  it("is true while blocked", () => {
     expect(isInTurn("blocked")).toBe(true);
   });
-  it("does not require confirmation when idle", () => {
+  it("is false when idle", () => {
     expect(isInTurn("idle")).toBe(false);
   });
-  it("does not require confirmation when done", () => {
+  it("is false when done", () => {
     expect(isInTurn("done")).toBe(false);
   });
-  it("does not require confirmation when exited", () => {
+  it("is false when exited", () => {
     expect(isInTurn("exited")).toBe(false);
   });
 });

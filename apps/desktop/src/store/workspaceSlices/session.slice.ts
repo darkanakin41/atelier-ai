@@ -439,7 +439,9 @@ export function createSessionSlice(
         // itself is blurred must still light the dot/badge, matching shouldNotify
         // firing a system notification for exactly that case.
         const isFocusedSession = s.activeId === workspaceId && layout.activeSessionId === sessionId && s.windowFocused;
-        const reduced = reduceStatus(existing.status, event, existing.kind);
+        // No late Stop hook can come before the first turn: the launch prompt is gone.
+        const leavesLaunchPrompt = event === "done" && existing.status === "blocked" && !hasTurn(existing);
+        const reduced = leavesLaunchPrompt ? "idle" : reduceStatus(existing.status, event, existing.kind);
         // A background shell outlives the turn that started it: the turn's
         // "done" waits until setSessionBackgroundActivity sees the shell exit.
         const holdsDone = reduced === "done" && Boolean(existing.backgroundActivity?.includes("shell"));
