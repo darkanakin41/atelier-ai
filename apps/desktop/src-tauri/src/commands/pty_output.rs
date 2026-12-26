@@ -56,6 +56,7 @@ struct Sink<C> {
     parsed: u64,
     last_answer: Instant,
     ended: bool,
+    closed: bool,
 }
 
 impl<C: SinkChannel> Sink<C> {
@@ -113,6 +114,7 @@ impl<C> Output<C> {
                 parsed: 0,
                 last_answer: Instant::now(),
                 ended: false,
+                closed: false,
             }),
             changed: Condvar::new(),
         }
@@ -140,6 +142,19 @@ impl<C> Output<C> {
             sink.set_channel(None);
             self.changed.notify_all();
         }
+    }
+
+    /// Its pane was closed or restarted. Whatever the program still prints while it
+    /// goes down is dropped: the scrollback file may belong to a new session by then.
+    pub fn close(&self) {
+        let mut sink = self.lock();
+        sink.closed = true;
+        sink.set_channel(None);
+        self.changed.notify_all();
+    }
+
+    pub fn is_closed(&self) -> bool {
+        self.lock().closed
     }
 
     /// What a pane has received and parsed since it attached. Ignored from a pane

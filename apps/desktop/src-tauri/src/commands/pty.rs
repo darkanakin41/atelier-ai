@@ -91,10 +91,11 @@ impl PtyMap {
 // thread and block other panes. kill() still fires so a child ignoring the closed
 // pipe is reaped by the reader thread blocked in child.wait().
 fn close_session_detached(mut session: PtySession) {
+    // Here and not on the thread: nothing read once pty_kill has returned is saved.
+    // It also lets a paused reader go on, since on Windows the drop below waits
+    // until the output is drained.
+    session.output.close();
     thread::spawn(move || {
-        // A paused reader has to go on first: on Windows the drop waits until
-        // the output is drained.
-        session.output.detach(|_| true);
         let _ = session.killer.kill();
         drop(session);
     });
@@ -125,6 +126,7 @@ fn read_output<C: SinkChannel>(
     loop {
         match reader.read(&mut buf) {
             Ok(0) | Err(_) => break,
+            Ok(_) if output.is_closed() => {}
             Ok(n) => {
                 // Raw bytes, no UTF-8 decode: a multi-byte char split across reads
                 // stays intact for xterm's streaming decoder to reassemble.
@@ -362,7 +364,8 @@ pub fn pty_start(
         // lifetime — a pane that's fully closed may never hit another flush
         // point (read/clear/app-exit), and every session would otherwise pin
         // an open handle forever.
-        if let Some(sb_id) = scrollback_id.as_deref() {
+        // Not after a close: the writer may serve the pane's next session by now.
+        if let Some(sb_id) = scrollback_id.as_deref().filter(|_| !reader_output.is_closed()) {
             let locks = app_handle.state::<ScrollbackLocks>();
             close_blocking(&locks, sb_id);
         }
@@ -758,6 +761,17 @@ mod pty_flow_tests {
             session.reader.is_finished()
         });
         session.child.wait().unwrap();
+    }
+
+    #[test]
+    fn what_a_closed_program_still_prints_is_not_saved() {
+        let mut session = start("trap 'echo bye; exit' HUP; echo ready; while :; do sleep 0.05; done");
+        wait_until(|| session.persisted.load(Ordering::Relaxed) > 0);
+        let saved = session.persisted.load(Ordering::Relaxed);
+        close_session_detached(session.pty);
+        session.child.wait().unwrap();
+        session.reader.join().unwrap();
+        assert_eq!(session.persisted.load(Ordering::Relaxed), saved);
     }
 
     #[test]
