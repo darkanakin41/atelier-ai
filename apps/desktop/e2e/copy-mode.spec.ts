@@ -59,6 +59,37 @@ test("copy mode stays on its line when a full history drops the oldest ones", as
   await expect.poll(() => page.evaluate(() => window.__mockPty.copied)).toEqual(["line 12000."]);
 });
 
+test("copy mode copies what is left of a selection that a full history cuts", async ({ page }) => {
+  await openPane(page, "copy-cut-selection");
+  await page.evaluate((text) => window.__mockPty.emit(text), numberedLines(1, 12_000));
+  await page.waitForTimeout(1000);
+  await enterCopyMode(page);
+  for (const key of ["g", "v", "j", "j", "j", "j", "j", "$"]) await page.keyboard.press(key);
+  await page.evaluate((text) => window.__mockPty.emit(text), numberedLines(12_001, 12_003));
+  await page.waitForTimeout(300);
+  await page.keyboard.press("y");
+  await expect.poll(() => page.evaluate(() => window.__mockPty.copied.length)).toBe(1);
+  const lines = (await page.evaluate(() => window.__mockPty.copied[0])).split("\n");
+  expect(lines).toHaveLength(3);
+});
+
+test("copy mode stays in place when the program redraws its screen", async ({ page }) => {
+  await openPane(page, "copy-redraw");
+  await page.evaluate((text) => window.__mockPty.emit(text), numberedLines(1, 300));
+  await page.waitForTimeout(300);
+  await enterCopyMode(page);
+  await page.keyboard.press("k");
+  await page.keyboard.press("v");
+  await page.evaluate((text) => window.__mockPty.emit(text), `\x1b[H\x1b[J${"redrawn\r\n".repeat(80)}`);
+  await page.waitForTimeout(300);
+  await page.keyboard.press("k");
+  await page.keyboard.press("y");
+  await expect.poll(() => page.evaluate(() => window.__mockPty.copied.length)).toBe(1);
+  const copied = await page.evaluate(() => window.__mockPty.copied[0]);
+  expect(copied.split("\n")).toHaveLength(2);
+  expect(copied).not.toContain("line 1.");
+});
+
 test("text composed with an input method stays out of the program in copy mode", async ({ page }) => {
   await openPane(page, "copy-composed");
   const input = await page.context().newCDPSession(page);

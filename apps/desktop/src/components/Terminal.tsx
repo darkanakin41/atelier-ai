@@ -482,6 +482,9 @@ export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
       const { baseY, cursorY } = term.buffer.active;
       return term.registerMarker(row - baseY - cursorY);
     };
+    // A marker is gone once its row is erased, as in a redraw.
+    const markedRow = (marker: IMarker | undefined, row: number) =>
+      marker && !marker.isDisposed ? marker.line : row;
     const setCopyState = (state: CopyModeState) => {
       copyRef.current = state;
       cursorMarker?.dispose();
@@ -493,8 +496,8 @@ export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
       const { cursor, anchor } = copyRef.current;
       return {
         active: true,
-        cursor: { ...cursor, row: cursorMarker?.line ?? cursor.row },
-        anchor: anchor && { ...anchor, row: anchorMarker?.line ?? anchor.row },
+        cursor: { ...cursor, row: markedRow(cursorMarker, cursor.row) },
+        anchor: anchor && { ...anchor, row: markedRow(anchorMarker, anchor.row) },
       };
     };
     const copyGrid = () => ({ rows: term.buffer.active.length, cols: term.cols });
@@ -519,7 +522,11 @@ export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
         const copies = (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "c";
         const action = copies ? "yank" : mapCopyKey(e.key);
         if (action) {
-          if (action === "yank") copyText(term.getSelection());
+          if (action === "yank") {
+            // xterm keeps the length of a selection whose first lines are dropped.
+            if (copyRef.current.anchor) renderCopySelection(currentCopyState());
+            copyText(term.getSelection());
+          }
           const { state, exit } = reduceCopyMode(currentCopyState(), action, copyGrid());
           setCopyState(state);
           if (exit) {
