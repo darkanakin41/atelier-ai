@@ -50,10 +50,10 @@ pub async fn read_git_commit_diff(folder: String, hash: String) -> Result<Vec<Fi
 }
 
 // What `parse_git_diff_text` expects, whatever the host's git config says.
-const DIFF_TEXT_ARGS: &str =
+pub(crate) const DIFF_TEXT_ARGS: &str =
     "--no-color --no-ext-diff --no-textconv --submodule=short --src-prefix=a/ --dst-prefix=b/ -M -U3";
 // Settings with no option, or only one that git before 2.28 rejects.
-const DIFF_CONFIG: &str = "-c diff.relative=false -c diff.suppressBlankEmpty=false \
+pub(crate) const DIFF_CONFIG: &str = "-c diff.relative=false -c diff.suppressBlankEmpty=false \
      -c log.diffMerges=separate -c log.showRoot=true";
 
 // `-m --first-parent` matches the local git2 path's `commit.parent(0)`: without
@@ -157,14 +157,14 @@ fn parse_hunk_header_start(header: &str) -> (u32, u32) {
 
 // Reads the new id of `<old>..<new>[ <mode>]`. Only `--full-index` prints it
 // whole, and an abbreviated one proves nothing about the content.
-fn parse_index_line_content_id(ids: &str) -> Option<String> {
+pub(crate) fn parse_index_line_content_id(ids: &str) -> Option<String> {
     let new_id = ids.split_whitespace().next()?.split_once("..")?.1;
     (new_id.len() >= 40).then(|| new_id.to_string())
 }
 
 // Git quotes a path that holds a quote, a backslash, a control character or, by
 // default, a non-ASCII one, with C escapes and octal bytes.
-fn unquote_git_path(text: &str) -> String {
+pub(crate) fn unquote_git_path(text: &str) -> String {
     let Some(quoted) = text.strip_prefix('"') else { return text.to_string() };
     let mut path = Vec::new();
     let mut bytes = quoted.bytes();
@@ -190,7 +190,7 @@ fn unquote_git_path(text: &str) -> String {
 
 // The path of `a/<path> b/<path>`. Both halves are the same but for a rename or
 // a copy, whose path is on a line of its own.
-fn parse_diff_header_path(names: &str) -> String {
+pub(crate) fn parse_diff_header_path(names: &str) -> String {
     let old = if names.starts_with('"') { names } else { names.get(..names.len() / 2).unwrap_or(names) };
     let path = unquote_git_path(old);
     path.strip_prefix("a/").map(str::to_string).unwrap_or(path)

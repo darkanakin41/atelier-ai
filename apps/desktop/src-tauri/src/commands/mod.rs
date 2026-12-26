@@ -40,6 +40,7 @@ pub mod remote_watch;
 pub mod scrollback;
 pub mod session_stats;
 pub mod session_title;
+pub mod shared_changes;
 pub mod ssh;
 pub mod ssh_connection_test;
 pub mod status_hook_relay;
