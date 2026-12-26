@@ -70,7 +70,7 @@ vi.mock("@xterm/xterm", () => ({
       },
     };
     unicode = { activeVersion: "" };
-    buffer = { active: { length: 0, baseY: 0, getLine: (i: number) => h.getLine(i) } };
+    buffer = { active: { length: 0, baseY: 0, cursorY: 0, viewportY: 0, getLine: (i: number) => h.getLine(i) } };
     options = {} as Record<string, unknown>;
     rows = h.termRows;
     cols = h.termCols;
@@ -83,6 +83,8 @@ vi.mock("@xterm/xterm", () => ({
     focus() { h.focus(); }
     select() {}
     clearSelection() {}
+    registerMarker(offset: number) { return { line: offset, dispose() {} }; }
+    scrollLines() {}
     getSelection() { return h.selection; }
     hasSelection() { return h.selection !== ""; }
     onSelectionChange(cb: () => void) {
@@ -1493,6 +1495,38 @@ describe("Terminal copy mode and digit-row shortcuts", () => {
       expect(screen.queryByText(/COPY MODE/)).not.toBeInTheDocument();
     },
   );
+
+  describe("composed text", () => {
+    const COPY_MODE = { ctrlKey: true, shiftKey: true, key: " ", code: "Space" };
+    const compose = (...types: string[]) => {
+      const host = screen.getByRole("application");
+      const input = host.appendChild(document.createElement("textarea"));
+      const reached: string[] = [];
+      types.forEach((type) => input.addEventListener(type, () => reached.push(type)));
+      types.forEach((type) => input.dispatchEvent(new Event(type, { bubbles: true })));
+      input.remove();
+      return reached;
+    };
+
+    it("stays away from xterm in copy mode, and reaches it again after", () => {
+      render(<Terminal {...baseProps} />);
+      pressKey(COPY_MODE);
+      const events = ["compositionstart", "compositionupdate", "compositionend", "input"];
+      expect(compose(...events)).toEqual([]);
+      pressKey({ key: "Escape" });
+      expect(compose(...events)).toEqual(events);
+    });
+
+    it("is kept or dropped as a whole when copy mode changes meanwhile", () => {
+      render(<Terminal {...baseProps} />);
+      expect(compose("compositionstart")).toEqual(["compositionstart"]);
+      pressKey(COPY_MODE);
+      expect(compose("compositionend")).toEqual(["compositionend"]);
+      expect(compose("compositionstart")).toEqual([]);
+      pressKey({ key: "Escape" });
+      expect(compose("compositionend")).toEqual([]);
+    });
+  });
 
   it("hands AZERTY Ctrl+Digit6 ('-') to the workspace switch instead of zooming out", () => {
     const onShortcut = vi.fn(() => true);
