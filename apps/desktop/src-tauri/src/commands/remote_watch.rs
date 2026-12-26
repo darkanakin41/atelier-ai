@@ -351,22 +351,6 @@ mod tests {
         ids
     }
 
-    fn status_names(events: &[PollEvent]) -> Vec<(String, String)> {
-        let mut names: Vec<_> = events
-            .iter()
-            .filter_map(|event| match event {
-                PollEvent::Status(event) => Some((event.id.clone(), event.event.clone())),
-                PollEvent::Shell(_) => None,
-            })
-            .collect();
-        names.sort();
-        names
-    }
-
-    fn pair(id: &str, event: &str) -> (String, String) {
-        (id.into(), event.into())
-    }
-
     #[test]
     fn only_the_first_work_on_a_host_starts_a_poll_thread() {
         let map = RemoteWatchMap::default();
@@ -576,6 +560,22 @@ mod tests {
         use std::cell::Cell;
         use std::io::Write;
         use std::process::Command;
+
+        fn status_names(events: &[PollEvent]) -> Vec<(String, String)> {
+            let mut names: Vec<_> = events
+                .iter()
+                .filter_map(|event| match event {
+                    PollEvent::Status(event) => Some((event.id.clone(), event.event.clone())),
+                    PollEvent::Shell(_) => None,
+                })
+                .collect();
+            names.sort();
+            names
+        }
+
+        fn pair(id: &str, event: &str) -> (String, String) {
+            (id.into(), event.into())
+        }
 
         const DONE: &str = "{\"event\":\"done\"}\n";
         const STARTED: &str = "{\"event\":\"started\"}\n";

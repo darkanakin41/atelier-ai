@@ -13,6 +13,7 @@ use tauri::State;
 use tauri_plugin_store::{Store, StoreExt};
 
 pub fn ssh_command() -> Command {
+    #[allow(unused_mut)]
     let mut cmd = Command::new("ssh");
     #[cfg(target_os = "windows")]
     {

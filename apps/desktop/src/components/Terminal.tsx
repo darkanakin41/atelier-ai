@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, useCallback, forwardRef, useImperativeHandle } from "react";
-import { Terminal as XTerm } from "@xterm/xterm";
+import { Terminal as XTerm, type IMarker } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
 import { SearchAddon } from "@xterm/addon-search";
 import { UnicodeGraphemesAddon } from "@xterm/addon-unicode-graphemes";
@@ -28,7 +28,8 @@ import { computeTerminalLinks, computeTerminalFileLinks, embeddedLinkTarget, spl
 import {
   enterCopyMode,
   reduceCopyMode,
-  xtermSelectArgs,
+  linesToReveal,
+  selectionRange,
   mapCopyKey,
   INACTIVE,
   type CopyModeState,
@@ -473,13 +474,40 @@ export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
       return true;
     });
 
+    // Rows are numbered from the oldest line kept, so they move once the history
+    // is full. xterm's markers stay on their line.
+    let cursorMarker: IMarker | undefined;
+    let anchorMarker: IMarker | undefined;
+    const markRow = (row: number) => {
+      const { baseY, cursorY } = term.buffer.active;
+      return term.registerMarker(row - baseY - cursorY);
+    };
+    // A marker is gone once its row is erased, as in a redraw.
+    // shortcut: a line dropped from a full history looks the same, so a selection can
+    // lose lines; tell them apart if users select while a lot is printed.
+    const markedRow = (marker: IMarker | undefined, row: number) =>
+      marker && !marker.isDisposed ? marker.line : row;
+    const setCopyState = (state: CopyModeState) => {
+      copyRef.current = state;
+      cursorMarker?.dispose();
+      anchorMarker?.dispose();
+      cursorMarker = state.active ? markRow(state.cursor.row) : undefined;
+      anchorMarker = state.anchor ? markRow(state.anchor.row) : undefined;
+    };
+    const currentCopyState = (): CopyModeState => {
+      const { cursor, anchor } = copyRef.current;
+      return {
+        active: true,
+        cursor: { ...cursor, row: markedRow(cursorMarker, cursor.row) },
+        anchor: anchor && { ...anchor, row: markedRow(anchorMarker, anchor.row) },
+      };
+    };
+    const copyGrid = () => ({ rows: term.buffer.active.length, cols: term.cols });
     const renderCopySelection = (state: CopyModeState) => {
-      const { col, row, length } = xtermSelectArgs(
-        state,
-        { rows: term.rows, cols: term.cols },
-        term.buffer.active.baseY,
-      );
-      term.select(col, row, length);
+      const { startRow, startCol, length } = selectionRange(state, copyGrid());
+      term.select(startCol, startRow, length);
+      const lines = linesToReveal(state.cursor.row, term.buffer.active.viewportY, term.rows);
+      if (lines !== 0) term.scrollLines(lines);
     };
 
     const passesToProgram = (e: KeyboardEvent): boolean => {
@@ -496,12 +524,13 @@ export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
         const copies = (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "c";
         const action = copies ? "yank" : mapCopyKey(e.key);
         if (action) {
-          if (action === "yank") copyText(term.getSelection());
-          const { state, exit } = reduceCopyMode(copyRef.current, action, {
-            rows: term.rows,
-            cols: term.cols,
-          });
-          copyRef.current = state;
+          if (action === "yank") {
+            // xterm keeps the length of a selection whose first lines are dropped.
+            if (copyRef.current.anchor) renderCopySelection(currentCopyState());
+            copyText(term.getSelection());
+          }
+          const { state, exit } = reduceCopyMode(currentCopyState(), action, copyGrid());
+          setCopyState(state);
           if (exit) {
             term.clearSelection();
             setCopyMode(false);
@@ -518,8 +547,8 @@ export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
 
       if (matchesShortcut("copy-mode", e)) {
         e.preventDefault();
-        const state = enterCopyMode({ rows: term.rows, cols: term.cols });
-        copyRef.current = state;
+        const state = enterCopyMode(term.buffer.active.viewportY + term.rows - 1);
+        setCopyState(state);
         setCopyMode(true);
         renderCopySelection(state);
         return false;
@@ -567,6 +596,17 @@ export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
     let typedKey: string | null = null;
     const forgetTypedKey = () => { typedKey = null; };
     container.addEventListener("focusout", forgetTypedKey);
+
+    // xterm reads composed text from these events, apart from the key handler. One
+    // composition is kept or dropped as a whole, or xterm would wait for its end.
+    let dropsComposition = false;
+    const dropComposedText = (e: Event) => {
+      if (e.type === "compositionstart") dropsComposition = copyRef.current.active;
+      const drops = e.type === "input" ? copyRef.current.active : dropsComposition;
+      if (drops) e.stopPropagation();
+    };
+    const composedTextEvents = ["compositionstart", "compositionupdate", "compositionend", "input"];
+    composedTextEvents.forEach((type) => container.addEventListener(type, dropComposedText, true));
     term.attachCustomKeyEventHandler((e) => {
       if (e.type !== "keydown") return true;
       if (!passesToProgram(e)) {
@@ -636,6 +676,7 @@ export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
       unregisterTerminalInput();
       window.removeEventListener(`insert-text:${sessionId}`, insertTextHandler);
       container.removeEventListener("focusout", forgetTypedKey);
+      composedTextEvents.forEach((type) => container.removeEventListener(type, dropComposedText, true));
       rendererPool.unregister(ptyId);
       osc52Handler.dispose();
       linkProvider.dispose();

@@ -1,5 +1,5 @@
-// Pure state machine for the terminal's keyboard copy mode, over an abstract
-// viewport grid. `xtermSelectArgs` is the only coordinate bridge to xterm.
+// Pure state machine for the terminal's keyboard copy mode. The grid is the whole
+// buffer, history included, so a row is an xterm buffer row.
 export type Cell = { row: number; col: number };
 export type Grid = { rows: number; cols: number };
 
@@ -30,8 +30,13 @@ export const INACTIVE: CopyModeState = {
   anchor: null,
 };
 
-export function enterCopyMode(grid: Grid): CopyModeState {
-  return { active: true, cursor: { row: grid.rows - 1, col: 0 }, anchor: null };
+export function enterCopyMode(row: number): CopyModeState {
+  return { active: true, cursor: { row, col: 0 }, anchor: null };
+}
+
+/** How many lines to scroll a view of `viewRows` rows from `viewTop` to show `row`. */
+export function linesToReveal(row: number, viewTop: number, viewRows: number): number {
+  return Math.min(0, row - viewTop) + Math.max(0, row - (viewTop + viewRows - 1));
 }
 
 const clamp = (n: number, max: number) => Math.max(0, Math.min(max, n));
@@ -47,7 +52,7 @@ export function reduceCopyMode(state: CopyModeState, action: CopyAction, grid: G
     yank: false,
     exit: false,
   });
-  // Re-clamp both axes every action so a viewport resize can't leave a stale
+  // Re-clamp both axes every action so a resize can't leave a stale
   // out-of-bounds cursor.
   const { row, col } = clampCell(state.cursor, grid);
   const maxRow = grid.rows - 1;
@@ -128,15 +133,4 @@ export function selectionRange(
   const [start, end] = aIndex <= bIndex ? [a, b] : [b, a];
   const length = (end.row - start.row) * grid.cols + (end.col - start.col) + 1;
   return { startRow: start.row, startCol: start.col, length };
-}
-
-// Bridge to xterm: absolute select() args for the current selection, given the
-// buffer's viewport top (term.buffer.active.baseY).
-export function xtermSelectArgs(
-  state: CopyModeState,
-  grid: Grid,
-  baseY: number,
-): { col: number; row: number; length: number } {
-  const { startRow, startCol, length } = selectionRange(state, grid);
-  return { col: startCol, row: baseY + startRow, length };
 }

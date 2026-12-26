@@ -3,7 +3,7 @@ import {
   enterCopyMode,
   reduceCopyMode,
   selectionRange,
-  xtermSelectArgs,
+  linesToReveal,
   mapCopyKey,
   INACTIVE,
 } from "./copyMode";
@@ -11,10 +11,10 @@ import {
 const grid = { rows: 10, cols: 20 };
 
 describe("enterCopyMode", () => {
-  it("activates with the cursor at the bottom-left of the viewport and no anchor", () => {
-    const s = enterCopyMode(grid);
+  it("activates with the cursor at the start of the given row and no anchor", () => {
+    const s = enterCopyMode(9);
     expect(s.active).toBe(true);
-    expect(s.cursor).toEqual({ row: grid.rows - 1, col: 0 });
+    expect(s.cursor).toEqual({ row: 9, col: 0 });
     expect(s.anchor).toBeNull();
   });
 });
@@ -29,8 +29,8 @@ describe("reduceCopyMode motions", () => {
     expect(reduceCopyMode(mid, "down", grid).state.cursor).toEqual({ row: 6, col: 5 });
   });
 
-  it("re-clamps a stale out-of-bounds cursor after the viewport shrinks", () => {
-    // Cursor was valid in a taller/wider viewport; grid is now 10x20.
+  it("re-clamps a stale out-of-bounds cursor after the buffer shrinks", () => {
+    // Cursor was valid in a longer/wider buffer; grid is now 10x20.
     const stale = { active: true, cursor: { row: 40, col: 99 }, anchor: null };
     expect(reduceCopyMode(stale, "left", grid).state.cursor).toEqual({ row: 9, col: 18 });
   });
@@ -40,7 +40,7 @@ describe("reduceCopyMode motions", () => {
     expect(reduceCopyMode(visual, "down", grid).state.anchor).toEqual({ row: 1, col: 1 });
   });
 
-  it("clamps at the viewport edges", () => {
+  it("clamps at the buffer edges", () => {
     const tl = { active: true, cursor: { row: 0, col: 0 }, anchor: null };
     expect(reduceCopyMode(tl, "up", grid).state.cursor).toEqual({ row: 0, col: 0 });
     expect(reduceCopyMode(tl, "left", grid).state.cursor).toEqual({ row: 0, col: 0 });
@@ -130,9 +130,13 @@ describe("selectionRange", () => {
   });
 });
 
-describe("xtermSelectArgs", () => {
-  it("offsets the start row by the buffer's viewport top (baseY)", () => {
-    const s = { active: true, cursor: { row: 2, col: 3 }, anchor: { row: 2, col: 6 } };
-    expect(xtermSelectArgs(s, grid, 100)).toEqual({ col: 3, row: 102, length: 4 });
+describe("linesToReveal", () => {
+  it.each([
+    ["above the view", 4, -6],
+    ["on its first row", 10, 0],
+    ["on its last row", 33, 0],
+    ["below it", 35, 2],
+  ])("scrolls just enough for a row %s", (_, row, lines) => {
+    expect(linesToReveal(row, 10, 24)).toBe(lines);
   });
 });
