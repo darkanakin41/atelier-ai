@@ -476,7 +476,9 @@ export function createSessionSlice(
         // Before its first turn, an agent that starts or resumes can already report
         // "started" and "done", read from the replayed screen: neither may drop the
         // entry kept from before the restart, nor add one.
-        const submits = event === "submitted" && nextStatus === "working";
+        // Enter can also answer a prompt of the launch itself, such as folder trust.
+        const answersLaunchPrompt = existing.status === "blocked" && !hasTurn(existing);
+        const submits = event === "submitted" && nextStatus === "working" && !answersLaunchPrompt;
         const turnStarted = existing.turnStarted || (existing.kind === "agent" && submits) || undefined;
         const startsTurn = submits || (event === "started" && hasTurn(existing));
         const finishes = isTransition && nextStatus === "done" && hasTurn(existing);
@@ -567,9 +569,10 @@ export function createSessionSlice(
 
     setSessionBackgroundActivity: (workspaceId, sessionId, source: BackgroundSource, present) => {
       // Runtime-only, like updateLiveCwd/markShellReady — not persisted to the
-      // restore blueprint (only a finishedAt that it clears is). addBackgroundSource/removeBackgroundSource return the
-      // same array reference on a no-op, so replaceSession's identity check
-      // below skips a re-render when a detector reports no change.
+      // restore blueprint, except when it clears finishedAt.
+      // addBackgroundSource/removeBackgroundSource return the same array reference
+      // on a no-op, so replaceSession's identity check below skips a re-render
+      // when a detector reports no change.
       const before = get().layouts[workspaceId]?.root;
       const heldDone = before ? findLeaf(before, sessionId)?.session.doneHeldByShell : undefined;
       let finishedCleared = false;

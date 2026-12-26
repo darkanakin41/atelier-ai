@@ -124,8 +124,9 @@ export function createWorkspaceSlice(
         }
 
         // Closed panes keep their output for a reopen, but no list of them outlives a quit or a crash.
+        // An empty list can also be a damaged store file, whose output must stay recoverable.
         const keep = Object.values(restorable).flatMap(scrollbackIdsOf);
-        void invoke("scrollback_prune", { keep }).catch(() => {});
+        if (keep.length > 0) void invoke("scrollback_prune", { keep }).catch(() => {});
 
         set({ workspaces: cached, history, layouts, restorable, loaded: true });
         if (savedActiveId && cached.some((w) => w.id === savedActiveId)) get().open(savedActiveId);

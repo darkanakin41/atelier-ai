@@ -78,7 +78,7 @@ export function statusDescription(status: SessionStatus, exitCode?: number): str
   }
 }
 
-export function needsCloseConfirm(status: SessionStatus): boolean {
+export function isInTurn(status: SessionStatus): boolean {
   return status === "working" || status === "blocked";
 }
 

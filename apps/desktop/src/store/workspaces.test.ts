@@ -51,7 +51,7 @@ const {
   useActiveSessionAccountId,
 } = await import("./workspaces");
 const { useProjects } = await import("./projects");
-const { useClosedPanes } = await import("./closedPanes");
+const { closedPaneToastId, useClosedPanes } = await import("./closedPanes");
 
 const layoutOf = (wsId: string) => useWorkspaces.getState().layouts[wsId];
 const leavesOf = (wsId: string) => collectLeaves(layoutOf(wsId).root);
@@ -1535,6 +1535,30 @@ describe("tree layout actions", () => {
       await useWorkspaces.getState().load();
       expect(mockInvoke).toHaveBeenCalledWith("scrollback_prune", { keep: ["a", "b"] });
     });
+
+    it.each([
+      ["cannot be read", () => Promise.reject(new Error("disk broke"))],
+      ["is empty", () => Promise.resolve(null)],
+    ])("load prunes nothing when the saved list %s", async (_, readSaved) => {
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      mockGet.mockImplementation((key: string) =>
+        key === "saved-sessions" ? readSaved() : Promise.resolve(key === "workspaces" ? [makeWs()] : null),
+      );
+      await useWorkspaces.getState().load();
+      expect(mockInvoke).not.toHaveBeenCalledWith("scrollback_prune", expect.anything());
+    });
+
+    it("dismisses the toasts of the panes that leave the list", () => {
+      const id = seedActiveWorkspace();
+      const { sessionId: oldest } = closeNewAgent(id);
+      mockToast.dismiss.mockClear();
+      for (let i = 0; i < 10; i++) closeNewAgent(id);
+      expect(closedPanes()).toHaveLength(10);
+      expect(mockToast.dismiss).toHaveBeenCalledExactlyOnceWith(closedPaneToastId(oldest));
+      useWorkspaces.getState().remove(id);
+      expect(closedPanes()).toEqual([]);
+      expect(mockToast.dismiss).toHaveBeenCalledTimes(11);
+    });
   });
 
   it("closeSession tears down the Rust PTY and status watcher for a session whose workspace isn't the active one, without any pane ever mounting (#455)", () => {
@@ -2108,6 +2132,22 @@ describe("tree layout actions", () => {
       shell(false);
       expect(finishedAt(id)).toBe(42);
       event(id, sid, "submitted");
+      expect(finishedAt(id)).toBeUndefined();
+    });
+
+    it("keeps the entry of a restored agent when Enter answers a prompt of its launch", () => {
+      const { id, sid } = restored()();
+      for (const e of ["blocked", "submitted"] as const) event(id, sid, e);
+      expect(sessionStatusOf(id, sid)).toBe("working");
+      event(id, sid, "done");
+      expect(finishedAt(id)).toBe(42);
+      event(id, sid, "submitted");
+      expect(finishedAt(id)).toBeUndefined();
+    });
+
+    it("clears when Enter answers a prompt after a turn", () => {
+      const { id, sid } = agent({ finished: true });
+      for (const e of ["blocked", "submitted"] as const) event(id, sid, e);
       expect(finishedAt(id)).toBeUndefined();
     });
 

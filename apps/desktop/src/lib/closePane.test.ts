@@ -24,6 +24,8 @@ const focus = vi.hoisted(() => ({ focusActivePane: vi.fn(), focusPaneOnceUncover
 vi.mock("@/lib/paneFocusRegistry", () => focus);
 
 const { closePane, reopenPane, reopenLastClosedPane } = await import("./closePane");
+const { collectFinishedSessions } = await import("./finishedSessions");
+const { agentFolders } = await import("./sharedChanges");
 const { useAnnouncer } = await import("@/store/announcer");
 const { useClaudeAccounts } = await import("@/store/claudeAccounts");
 const { useClosedPanes } = await import("@/store/closedPanes");
@@ -68,6 +70,19 @@ beforeEach(() => {
   sessionStats.readSessionStats.mockResolvedValue({ kind: "missing" });
 });
 afterEach(() => vi.useRealTimers());
+
+it("takes a finished agent off the review list, and its folder off the shared file checks, until it is reopened", async () => {
+  open({ finishedAt: 42, scrollbackId: "sb1" });
+  const listed = () => {
+    const { workspaces, layouts, restorable } = useWorkspaces.getState();
+    return [collectFinishedSessions({ workspaces, layouts, restorable, projectNameById: new Map(), activeRoots: {} }).length, agentFolders(workspaces, layouts).length];
+  };
+  expect(listed()).toEqual([1, 1]);
+  await close();
+  expect(listed()).toEqual([0, 0]);
+  await reopened();
+  expect(listed()).toEqual([1, 1]);
+});
 
 describe("closePane", () => {
   const KEPT = "Its conversation is kept.";

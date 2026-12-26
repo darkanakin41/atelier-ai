@@ -1168,6 +1168,20 @@ describe("header — needs-you chip", () => {
     expect(layout.panelActiveRootByWorkspace[WORKBENCH.id]).toBe(root);
   });
 
+  it("stays on Home when the pane of a finished agent is gone", () => {
+    mockStore.workspaces = [WORKBENCH];
+    mockStore.activeId = WORKBENCH.id;
+    mockStore.layouts = { [WORKBENCH.id]: { activeSessionId: "s1", root: leafRoot("idle") } };
+    renderApp();
+    fireEvent.click(screen.getAllByRole("button", { name: "Home" })[0]);
+    mockStore.jumpToSession.mockClear();
+    const gone = makeFinishedSession({ workspaceId: WORKBENCH.id, scrollbackId: "gone" });
+    act(() => dashboardApi.props!.onOpenFinished(gone));
+    act(() => dashboardApi.props!.onReviewFinished(gone));
+    expect(mockStore.jumpToSession).not.toHaveBeenCalled();
+    expect(screen.getByTestId("dashboard")).toBeInTheDocument();
+  });
+
   it("returns from the Dashboard overlay to the workspace view when the jump succeeds", () => {
     mockStore.workspaces = [WORKBENCH];
     mockStore.activeId = WORKBENCH.id;

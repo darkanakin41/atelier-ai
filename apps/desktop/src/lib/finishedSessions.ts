@@ -86,7 +86,7 @@ export function collectFinishedSessions(sources: FinishedSources): FinishedSessi
 
 export type FolderRead = { key: string; host?: string; folder: string; finishedAt: number };
 
-export function folderKey(host: string | undefined, folder: string): string {
+function folderKey(host: string | undefined, folder: string): string {
   return `${host ?? ""}|${folder}`;
 }
 

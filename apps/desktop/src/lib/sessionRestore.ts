@@ -36,7 +36,7 @@ export type RestorableNode =
     }
   | { type: "split"; direction: SplitDirection; sizes: number[]; children: RestorableNode[] };
 
-export type RestorableLeaf = Extract<RestorableNode, { type: "leaf" }>;
+type RestorableLeaf = Extract<RestorableNode, { type: "leaf" }>;
 
 export type RestorableLayout = {
   root: RestorableNode | null;

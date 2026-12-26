@@ -1,17 +1,14 @@
 import type { GitWorktreeInfo } from "@/lib/gitRepoInfo";
 import { collectLiveSessionTargets } from "@/lib/liveSessions";
 import { collectLeaves } from "@/lib/paneTree";
+import { isInTurn } from "@/lib/sessionStatus";
 import { isFolderWithin, isSameFolderPath, repoRootOf } from "@/lib/worktreePath";
-import type { Session, WorkspaceLayout } from "@/lib/workspaceTypes";
+import type { WorkspaceLayout } from "@/lib/workspaceTypes";
 import type { Workspace } from "@/store/workspaces";
-
-function isRunning(session: Session): boolean {
-  return session.status === "working" || session.status === "blocked";
-}
 
 // Quitting or restarting the app terminates these, so both ask first.
 export function hasRunningAgents(layouts: Record<string, WorkspaceLayout>): boolean {
-  return Object.values(layouts).some((l) => collectLeaves(l.root).some((leaf) => isRunning(leaf.session)));
+  return Object.values(layouts).some((l) => collectLeaves(l.root).some((leaf) => isInTurn(leaf.session.status)));
 }
 
 /** One git working tree, as seen from a workspace folder that may sit deeper inside it. */
@@ -37,7 +34,7 @@ export function runningAgentsInCheckout(
   return collectLiveSessionTargets(workspaces, layouts)
     .filter(({ workspace, session }) => {
       const folders = [workspace.folder, ...(workspace.folders ?? []), ...(session.liveCwd ? [session.liveCwd] : [])];
-      return isRunning(session) && workspace.remoteHost === remoteHost && folders.some(isAffected);
+      return isInTurn(session.status) && workspace.remoteHost === remoteHost && folders.some(isAffected);
     })
     .map(({ workspace }) => workspace);
 }

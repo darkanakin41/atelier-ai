@@ -51,7 +51,7 @@ pub struct ScrollbackLocks {
     // the same address as one just freed, making address inequality flaky.
     map: std::sync::Mutex<std::collections::HashMap<String, (WriterSlot, u64)>>,
     next_generation: std::sync::atomic::AtomicU64,
-    // Files written since then belong to this run, so scrollback_prune skips them.
+    // scrollback_prune skips the files written since then, and shortly before.
     started_at: SystemTime,
 }
 
@@ -420,14 +420,18 @@ pub async fn scrollback_clear(
 }
 
 // Deletes the files of earlier runs that no saved pane names: those of panes that
-// were closed, or never saved, before a quit or a crash.
+// were closed, or never saved, before a quit or a crash. The margin spares what a
+// second running copy of the app may still reopen.
+const LEFTOVER_MARGIN: Duration = Duration::from_secs(24 * 60 * 60);
+
 fn prune_dir(dir: &Path, keep: &HashSet<String>, started_at: SystemTime) -> Result<(), AppError> {
+    let leftover_before = started_at - LEFTOVER_MARGIN;
     for entry in std::fs::read_dir(dir).map_err(AppError::io)?.flatten() {
         let path = entry.path();
         let is_scrollback = path.extension().is_some_and(|ext| ext == "bin");
         let kept = path.file_stem().is_some_and(|id| keep.contains(&*id.to_string_lossy()));
-        let of_this_run = !entry.metadata().and_then(|m| m.modified()).is_ok_and(|at| at < started_at);
-        if is_scrollback && !kept && !of_this_run {
+        let recent = !entry.metadata().and_then(|m| m.modified()).is_ok_and(|at| at < leftover_before);
+        if is_scrollback && !kept && !recent {
             let _ = std::fs::remove_file(path);
         }
     }
@@ -451,10 +455,10 @@ pub async fn scrollback_prune(
 mod tests {
     use super::*;
 
-    // Only leftovers of an earlier run go: not a saved pane's file, not one this
-    // run has written, and nothing that is not a scrollback file.
+    // Only leftovers go: not a saved pane's file, not one written in the last day,
+    // and nothing that is not a scrollback file.
     #[test]
-    fn prune_deletes_only_unnamed_files_of_earlier_runs() {
+    fn prune_deletes_only_old_unnamed_files() {
         let dir = std::env::temp_dir().join(format!("atelier-scrollback-test-prune-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
@@ -463,10 +467,11 @@ mod tests {
             let file = File::create(dir.join(name)).unwrap();
             file.set_modified(modified).unwrap();
         };
-        let earlier = started_at - Duration::from_secs(60);
+        let earlier = started_at - LEFTOVER_MARGIN - Duration::from_secs(60);
         write("leftover.bin", earlier);
         write("saved.bin", earlier);
         write("new.bin", started_at + Duration::from_secs(1));
+        write("recent.bin", started_at - Duration::from_secs(60));
         write("notes.txt", earlier);
 
         prune_dir(&dir, &HashSet::from(["saved".to_string()]), started_at).unwrap();
@@ -474,7 +479,7 @@ mod tests {
         let mut left: Vec<_> =
             std::fs::read_dir(&dir).unwrap().map(|e| e.unwrap().file_name().into_string().unwrap()).collect();
         left.sort();
-        assert_eq!(left, ["new.bin", "notes.txt", "saved.bin"]);
+        assert_eq!(left, ["new.bin", "notes.txt", "recent.bin", "saved.bin"]);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

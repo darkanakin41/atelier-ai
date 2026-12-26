@@ -2,7 +2,7 @@ import { describe, it, expect } from "vitest";
 import {
   reduceStatus,
   aggregateStatus,
-  needsCloseConfirm,
+  isInTurn,
   closeConfirmCopy,
   statusAccentColor,
   statusDescription,
@@ -91,21 +91,21 @@ describe("aggregateStatus", () => {
   });
 });
 
-describe("needsCloseConfirm", () => {
+describe("isInTurn", () => {
   it("requires confirmation while working", () => {
-    expect(needsCloseConfirm("working")).toBe(true);
+    expect(isInTurn("working")).toBe(true);
   });
   it("requires confirmation while blocked", () => {
-    expect(needsCloseConfirm("blocked")).toBe(true);
+    expect(isInTurn("blocked")).toBe(true);
   });
   it("does not require confirmation when idle", () => {
-    expect(needsCloseConfirm("idle")).toBe(false);
+    expect(isInTurn("idle")).toBe(false);
   });
   it("does not require confirmation when done", () => {
-    expect(needsCloseConfirm("done")).toBe(false);
+    expect(isInTurn("done")).toBe(false);
   });
   it("does not require confirmation when exited", () => {
-    expect(needsCloseConfirm("exited")).toBe(false);
+    expect(isInTurn("exited")).toBe(false);
   });
 });
 

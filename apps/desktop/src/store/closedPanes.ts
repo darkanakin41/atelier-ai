@@ -20,7 +20,7 @@ export type ClosedPane = {
 /** How a reopened agent starts: without `claudeSessionStarted`, in a new conversation. */
 export type ReopenedConversation = { claudeSessionId?: string; claudeSessionStarted?: true };
 
-export const CLOSED_PANES_LIMIT = 10;
+const CLOSED_PANES_LIMIT = 10;
 
 export function closedPaneToastId(id: string): string {
   return `closed-pane:${id}`;
