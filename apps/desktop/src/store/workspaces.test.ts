@@ -1866,6 +1866,127 @@ describe("tree layout actions", () => {
     expect(useWorkspaces.getState().layouts).toBe(before);
   });
 
+  describe("finished work to review", () => {
+    const event = (id: string, sid: string, e: SessionEvent) => useWorkspaces.getState().applySessionEvent(id, sid, e);
+    const finishedAt = (id: string) => leavesOf(id)[0].session.finishedAt;
+    const savedFinishedAt = (id: string) => lastSavedSessions()?.[id].root.finishedAt;
+
+    function agent({ finished = false, prompt }: { finished?: boolean; prompt?: string } = {}) {
+      const id = seedActiveWorkspace();
+      useWorkspaces.getState().addSession(id, undefined, prompt);
+      const sid = leavesOf(id)[0].session.sessionId;
+      if (finished) {
+        event(id, sid, "submitted");
+        event(id, sid, "done");
+      }
+      return { id, sid };
+    }
+
+    function restored() {
+      const ws = makeWs({ id: "ws-1" });
+      const root = { type: "leaf" as const, kind: "agent" as const, scrollbackId: "sb", finishedAt: 42 };
+      useWorkspaces.setState({
+        workspaces: [ws],
+        layouts: { "ws-1": { root: null, activeSessionId: "" } },
+        restorable: { "ws-1": { root, activeIndex: 0 } },
+      });
+      return () => {
+        useWorkspaces.getState().open("ws-1");
+        return { id: "ws-1", sid: leavesOf("ws-1")[0].session.sessionId };
+      };
+    }
+
+    it("records and saves the end of a turn, and keeps it when the pane is focused or exits", () => {
+      const { id, sid } = agent({ finished: true });
+      expect(finishedAt(id)).toEqual(expect.any(Number));
+      expect(savedFinishedAt(id)).toBe(finishedAt(id));
+      event(id, sid, "focused");
+      expect(sessionStatusOf(id, sid)).toBe("idle");
+      expect(finishedAt(id)).toEqual(expect.any(Number));
+      event(id, sid, "exited");
+      event(id, sid, "submitted");
+      expect(finishedAt(id)).toEqual(expect.any(Number));
+    });
+
+    it("records the end of a turn that the launch prompt started", () => {
+      const { id, sid } = agent({ prompt: "Fix it" });
+      event(id, sid, "done");
+      expect(finishedAt(id)).toEqual(expect.any(Number));
+    });
+
+    it("does not record an agent that starts and waits", () => {
+      const { id, sid } = agent();
+      event(id, sid, "started");
+      event(id, sid, "done");
+      expect(sessionStatusOf(id, sid)).toBe("done");
+      expect(finishedAt(id)).toBeUndefined();
+    });
+
+    it("does not record a terminal", () => {
+      const id = seedActiveWorkspace();
+      useWorkspaces.getState().addTerminalSession(id);
+      const sid = leavesOf(id)[0].session.sessionId;
+      event(id, sid, "submitted");
+      event(id, sid, "done");
+      expect(finishedAt(id)).toBeUndefined();
+    });
+
+    it.each(["submitted", "started"] as const)("clears and saves on %s", (e) => {
+      const { id, sid } = agent({ finished: true });
+      event(id, sid, e);
+      expect(finishedAt(id)).toBeUndefined();
+      expect(savedFinishedAt(id)).toBeUndefined();
+    });
+
+    it("clears on a reset", () => {
+      const { id, sid } = agent({ finished: true });
+      useWorkspaces.getState().resetSession(id, sid);
+      expect(finishedAt(id)).toBeUndefined();
+      expect(leavesOf(id)[0].session.turnStarted).toBeUndefined();
+    });
+
+    it("waits for a background shell, also one that is seen after the turn", () => {
+      const { id, sid } = agent({ finished: true });
+      const shell = (present: boolean) =>
+        useWorkspaces.getState().setSessionBackgroundActivity(id, sid, "shell", present);
+      shell(true);
+      expect(finishedAt(id)).toBeUndefined();
+      expect(savedFinishedAt(id)).toBeUndefined();
+      shell(false);
+      expect(finishedAt(id)).toEqual(expect.any(Number));
+      expect(savedFinishedAt(id)).toBe(finishedAt(id));
+    });
+
+    it("keeps the entry of a restored agent through every event of its launch", () => {
+      const { id, sid } = restored()();
+      const shell = (present: boolean) =>
+        useWorkspaces.getState().setSessionBackgroundActivity(id, sid, "shell", present);
+      for (const e of ["done", "started", "done", "focused"] as const) event(id, sid, e);
+      shell(true);
+      shell(false);
+      expect(finishedAt(id)).toBe(42);
+      event(id, sid, "submitted");
+      expect(finishedAt(id)).toBeUndefined();
+    });
+
+    it("clears an entry in an open workspace", () => {
+      const { id } = agent({ finished: true });
+      const scrollbackId = leavesOf(id)[0].session.scrollbackId!;
+      useWorkspaces.getState().clearFinished([{ workspaceId: id, scrollbackId }]);
+      expect(finishedAt(id)).toBeUndefined();
+      expect(savedFinishedAt(id)).toBeUndefined();
+    });
+
+    it("clears an entry in a workspace that was not opened yet, without opening it", () => {
+      const open = restored();
+      useWorkspaces.getState().clearFinished([{ workspaceId: "ws-1", scrollbackId: "sb" }]);
+      expect(savedFinishedAt("ws-1")).toBeUndefined();
+      expect(layoutOf("ws-1").root).toBeNull();
+      open();
+      expect(finishedAt("ws-1")).toBeUndefined();
+    });
+  });
+
   describe("a background shell holds an agent session's done", () => {
     function startedSession() {
       const id = seedActiveWorkspace();

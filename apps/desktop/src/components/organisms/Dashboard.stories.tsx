@@ -31,7 +31,8 @@ const LIVE: Live[] = [
   ["gitops-main", "gitops", undefined, "argocd-sync", "blocked", { attention: { id: "prompt-1", complete: true, tool: "Edit", command: "charts/vigil/values.yaml", options: [], summary: "Allow Edit", capturedAt: NOW - 38_000 } }],
   ["home-v3", "atelier", undefined, "dashboard-rework", "working", { backgroundActivity: ["subagent"] }],
   ["ingest", "cistern", "forge", "ingest-retry", "working", { backgroundActivity: ["shell", "monitor"] }],
-  ["release", "atelier", undefined, "changelog-sync", "done"],
+  ["release", "atelier", undefined, "changelog-sync", "done", { scrollbackId: "sb-release", finishedAt: NOW - 18 * MIN }],
+  ["probe", "cistern", "forge", "retry-policy", "idle", { scrollbackId: "sb-probe", finishedAt: NOW - 120 * MIN }],
   ["nightly", "foundry", "forge", "e2e-nightly", "idle", { scheduled: true }],
   ["deps", "gitops", "studio-mac", "renovate-batch", "idle"],
 ];
@@ -62,6 +63,13 @@ function seed(live: Live[]) {
   return { workspaces, layouts, byId, history };
 }
 
+const SAMPLE_FILE = {
+  path: "CHANGELOG.md",
+  status: "M",
+  staged: false,
+  hunks: [{ header: "@@ -1 +1,2 @@", lines: [{ origin: "+", content: "## 2.45", oldLineno: null, newLineno: 1 }] }],
+};
+
 function sessionStats(i: number) {
   return {
     startedAt: iso(NOW - (20 + i * 17) * MIN),
@@ -78,7 +86,7 @@ function home(windowWidth: number, live: Live[] = LIVE, unreachableHost?: string
   return (Story: () => ReactElement) => {
     const { workspaces, layouts, byId, history } = seed(live);
     useProjects.setState({ projects: PROJECTS });
-    useWorkspaces.setState({ workspaces, layouts, history });
+    useWorkspaces.setState({ workspaces, layouts, history, restorable: {} });
     useSessionStats.setState({ byId });
     useClaudeAccounts.setState({ profiles: {} });
     mockTauriInvoke({
@@ -86,6 +94,8 @@ function home(windowWidth: number, live: Live[] = LIVE, unreachableHost?: string
       read_remote_session_stats: () => ({ kind: "unchanged" }),
       read_local_rate_limits: () => ({ status: "available", fiveHour: { percent: 41, resetsAt: null }, sevenDay: null }),
       read_remote_rate_limits: () => ({ status: "available", fiveHour: { percent: 63, resetsAt: null }, sevenDay: null }),
+      read_git_diff: () => ({ files: [SAMPLE_FILE], untrackedError: null }),
+      read_remote_git_diff: () => ({ files: [], untrackedError: null }),
       read_remote_claude_account: (args) => {
         if (args?.host === unreachableHost) throw new Error("ssh: connect to host nas port 22: Operation timed out");
         return { status: "ok", email: null, organizationName: null, displayName: null };
@@ -113,6 +123,8 @@ const meta = {
     onOpenMachines: fn(),
     onOpenAttentionQueue: fn(),
     onAnswerSession: fn(),
+    onOpenFinished: fn(),
+    onReviewFinished: fn(),
     onFocusSidebar: fn(),
   },
 } satisfies Meta<typeof Dashboard>;

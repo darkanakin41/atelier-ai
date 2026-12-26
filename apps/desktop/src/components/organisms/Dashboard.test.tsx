@@ -51,16 +51,18 @@ vi.mock("@/store/projects", () => ({
 }));
 
 type MockAttention = { tool?: string; command?: string; options: string[]; summary: string; capturedAt: number };
-type MockSession = { sessionId: string; kind: string; status: string; name?: string; attention?: MockAttention };
+type MockSession = { sessionId: string; kind: string; status: string; name?: string; attention?: MockAttention; scrollbackId?: string; finishedAt?: number };
 type MockLeaf = { id: string; type: "leaf"; session: MockSession };
 type MockSplit = { id: string; type: "split"; direction: string; children: (MockLeaf | MockSplit)[] };
 type MockLayout = { root: MockLeaf | MockSplit | null; activeSessionId: string };
-type MockWorkspace = { id: string; name?: string; projectId: string; agentId: string; lastOpenedAt?: number; pinned?: boolean; remoteHost?: string };
+type MockWorkspace = { id: string; name?: string; folder?: string; projectId: string; agentId: string; lastOpenedAt?: number; pinned?: boolean; remoteHost?: string };
 type MockSnapshot = { id: string; name: string; folder: string; agentId: string; remoteHost?: string; projectId?: string; lastOpenedAt: number };
 const mockWorkspacesState = vi.hoisted(() => ({
   workspaces: [] as MockWorkspace[],
   history: [] as MockSnapshot[],
   layouts: {} as Record<string, MockLayout>,
+  restorable: {} as Record<string, unknown>,
+  clearFinished: vi.fn(),
   create: vi.fn(),
   open: vi.fn(),
   jumpToSession: vi.fn(),
@@ -97,6 +99,7 @@ beforeEach(async () => {
   mockWorkspacesState.workspaces = [];
   mockWorkspacesState.history = [];
   mockWorkspacesState.layouts = {};
+  mockWorkspacesState.restorable = {};
   mockFindOrCreateProjectByFolder.mockReset();
   toastError.mockReset();
   toastWarning.mockReset();
@@ -689,5 +692,89 @@ describe("Dashboard Resume", () => {
     render(<Dashboard {...DEFAULT_PROPS} />);
     fireEvent.keyDown(screen.getByRole("button", { name: /^Recreate Atelier session/ }), { key: "Delete" });
     expect(mockWorkspacesState.removeHistoryEntry).toHaveBeenCalledWith("h1");
+  });
+});
+
+describe("Dashboard To review", () => {
+  const diff = (path: string) => ({
+    files: [{ path, status: "M", staged: false, hunks: [{ header: "@@", lines: [{ origin: "+", content: "x", oldLineno: null, newLineno: 1 }] }] }],
+    untrackedError: null,
+  });
+
+  beforeEach(() => {
+    mockProjectsState.projects = [{ id: "p1", name: "Atelier" }];
+    mockWorkspacesState.workspaces = [{ id: "w1", name: "home-v3", folder: "/src/a", projectId: "p1", agentId: "claude" }];
+    mockWorkspacesState.layouts = {
+      w1: {
+        root: {
+          id: "root",
+          type: "split",
+          direction: "horizontal",
+          children: [
+            sessionLeaf({ sessionId: "s1", kind: "agent", status: "working", name: "busy" }),
+            sessionLeaf({ sessionId: "s2", kind: "agent", status: "idle", name: "ready", scrollbackId: "sb2", finishedAt: Date.now() - 60_000 }),
+          ],
+        },
+        activeSessionId: "s1",
+      },
+    };
+    mockInvoke.mockImplementation((cmd: string) => (cmd === "read_git_diff" ? Promise.resolve(diff("a.ts")) : defaultInvoke(cmd)));
+  });
+
+  it("moves a finished agent from the Live table to its own list, and counts it in the title", async () => {
+    render(<Dashboard {...DEFAULT_PROPS} />);
+    expect(screen.getByRole("heading", { level: 1, name: "1 working, 1 to review" })).toBeInTheDocument();
+    const list = screen.getByRole("region", { name: "To review" });
+    expect(within(list).getByText("ready")).toBeInTheDocument();
+    expect(within(list).getByText("Seen, not reviewed")).toBeInTheDocument();
+    expect(await within(list).findByText("+1")).toBeInTheDocument();
+    expect(within(screen.getByRole("region", { name: "Live" })).queryByText("ready")).not.toBeInTheDocument();
+  });
+
+  it("lists an agent of a workspace that was not opened since the restart", () => {
+    mockWorkspacesState.layouts = { w1: { root: null, activeSessionId: "" } };
+    mockWorkspacesState.restorable = {
+      w1: { root: { type: "leaf", kind: "agent", name: "before", scrollbackId: "sb9", finishedAt: 5 }, activeIndex: 0 },
+    };
+    render(<Dashboard {...DEFAULT_PROPS} />);
+    expect(within(screen.getByRole("region", { name: "To review" })).getByText("before")).toBeInTheDocument();
+  });
+
+  it("shows no section when nothing finished", () => {
+    mockWorkspacesState.layouts = {};
+    render(<Dashboard {...DEFAULT_PROPS} />);
+    expect(screen.queryByRole("region", { name: "To review" })).not.toBeInTheDocument();
+  });
+
+  it("reviews in the folder that changed", async () => {
+    const onReviewFinished = vi.fn();
+    const user = userEvent.setup();
+    render(<Dashboard {...DEFAULT_PROPS} onReviewFinished={onReviewFinished} />);
+    await screen.findByText("+1");
+    await user.click(screen.getByRole("button", { name: "Review ready" }));
+    expect(onReviewFinished).toHaveBeenCalledWith(expect.objectContaining({ scrollbackId: "sb2" }), "/src/a");
+  });
+
+  it("reads the folder again on Try again", async () => {
+    let answers = false;
+    mockInvoke.mockImplementation((cmd: string) =>
+      cmd !== "read_git_diff" ? defaultInvoke(cmd) : answers ? Promise.resolve(diff("a.ts")) : Promise.reject(new Error("no")),
+    );
+    const user = userEvent.setup();
+    render(<Dashboard {...DEFAULT_PROPS} />);
+    expect(await screen.findByText("Could not read the changes")).toBeInTheDocument();
+    answers = true;
+    await user.click(screen.getByRole("button", { name: "Try again ready" }));
+    expect(await screen.findByText("+1")).toBeInTheDocument();
+  });
+
+  it("moves the focus to the title when the last entry leaves", async () => {
+    const user = userEvent.setup();
+    const { rerender } = render(<Dashboard {...DEFAULT_PROPS} />);
+    await user.click(screen.getByRole("button", { name: "Dismiss ready" }));
+    expect(mockWorkspacesState.clearFinished).toHaveBeenCalledWith([expect.objectContaining({ workspaceId: "w1", scrollbackId: "sb2" })]);
+    mockWorkspacesState.layouts = {};
+    rerender(<Dashboard {...DEFAULT_PROPS} />);
+    expect(screen.getByRole("heading", { level: 1 })).toHaveFocus();
   });
 });

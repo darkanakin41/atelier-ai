@@ -5,6 +5,7 @@ import { FolderTree, GitBranch, GitCompare, Globe } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { parseError } from "@/lib/error";
 import { workspaceRootLabel } from "@/lib/workspaceRootLabel";
+import { workspaceRoots } from "@/lib/workspaceRoots";
 import { quotePathForShell } from "@/lib/terminalInput";
 import { pasteIntoSession } from "@/lib/sendToSession";
 import { focusActivePane } from "@/lib/paneFocusRegistry";
@@ -106,10 +107,7 @@ export const WorkspacePanel = memo(function WorkspacePanel({
   // All roots of the workspace, primary first — Files/git status/git diff
   // below are scoped to whichever one is selected in the
   // RootSwitcher, not just the primary `folder` (#288).
-  const roots = useMemo(
-    () => (folders && folders.length > 0 ? [...new Set([folder, ...folders])] : [folder]),
-    [folder, folders],
-  );
+  const roots = useMemo(() => workspaceRoots({ folder, folders }), [folder, folders]);
   const [storedRoot, setStoredRoot] = useWorkspaceScopedLayoutField("panelActiveRootByWorkspace", workspaceId, folder);
   const activeRoot = roots.includes(storedRoot) ? storedRoot : folder;
   // Scoped per workspace (#274) — this component isn't remounted when
