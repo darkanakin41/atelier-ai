@@ -54,6 +54,14 @@ describe("gitDiff", () => {
     });
   });
 
+  it("passes a base commit to both commands", async () => {
+    mocks.invoke.mockResolvedValue([]);
+    await readGitDiff("/repo", "all", "abc");
+    await readRemoteGitDiff("box1", "/repo", "all", "abc");
+    expect(mocks.invoke).toHaveBeenCalledWith("read_git_diff", { folder: "/repo", scope: "all", base: "abc" });
+    expect(mocks.invoke).toHaveBeenCalledWith("read_remote_git_diff", { host: "box1", folder: "/repo", scope: "all", base: "abc" });
+  });
+
   it("resolves the files the invoke call returns", async () => {
     const files = [{ path: "a.txt", status: "M", hunks: [], staged: false }];
     mocks.invoke.mockResolvedValue({ files, untrackedError: null });
