@@ -1,3 +1,20 @@
+## [2.49.1](https://github.com/darkanakin41/atelier-ai/compare/v2.49.0...v2.49.1) (2026-12-26)
+
+### Bug Fixes
+
+* **terminal:** keep the copy mode cursor in place through redraws ([9ddb63d](https://github.com/darkanakin41/atelier-ai/commit/9ddb63db5dcb296a6ccc24358b3fec5c047b4e28))
+* **terminal:** let copy mode reach the whole history and keep composed text out of it ([acea213](https://github.com/darkanakin41/atelier-ai/commit/acea21397a43c50475937950d0303104a21c9908))
+
+### Documentation
+
+* **changelog:** sync v2.49.0 [skip ci] ([182b20d](https://github.com/darkanakin41/atelier-ai/commit/182b20d704f8c0fd09611bf2b9651b1bad9c7a02))
+* **terminal:** note the limit of copy mode markers ([1024ae2](https://github.com/darkanakin41/atelier-ai/commit/1024ae26e5b3c7f507e4b587e2f03c5b217be6c8))
+
+### Miscellaneous Chores
+
+* **tauri:** drop unused window permissions and keep the dev server out of the release CSP ([bf89db5](https://github.com/darkanakin41/atelier-ai/commit/bf89db5525b6d8f86595357af46de90271842f4c))
+* **tauri:** remove build warnings that depend on the platform ([da52585](https://github.com/darkanakin41/atelier-ai/commit/da525852ee0f8880b76dc457046f6ce7c76e477d))
+
 ## [2.49.0](https://github.com/darkanakin41/atelier-ai/compare/v2.48.1...v2.49.0) (2026-12-24)
 
 ### Features
