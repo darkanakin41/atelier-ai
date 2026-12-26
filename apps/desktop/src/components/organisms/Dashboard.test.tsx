@@ -55,7 +55,7 @@ type MockSession = { sessionId: string; kind: string; status: string; name?: str
 type MockLeaf = { id: string; type: "leaf"; session: MockSession };
 type MockSplit = { id: string; type: "split"; direction: string; children: (MockLeaf | MockSplit)[] };
 type MockLayout = { root: MockLeaf | MockSplit | null; activeSessionId: string };
-type MockWorkspace = { id: string; name?: string; projectId: string; agentId: string; lastOpenedAt?: number; pinned?: boolean; remoteHost?: string };
+type MockWorkspace = { id: string; name?: string; projectId: string; agentId: string; folder?: string; lastOpenedAt?: number; pinned?: boolean; remoteHost?: string };
 type MockSnapshot = { id: string; name: string; folder: string; agentId: string; remoteHost?: string; projectId?: string; lastOpenedAt: number };
 const mockWorkspacesState = vi.hoisted(() => ({
   workspaces: [] as MockWorkspace[],
@@ -85,6 +85,7 @@ import { Dashboard } from "./Dashboard";
 import { useSshHosts } from "@/store/sshHosts";
 import { useSettings } from "@/store/settings";
 import { useAgentAvailability } from "@/store/agentAvailability";
+import { useSharedChanges } from "@/store/sharedChanges";
 // A fresh copy per test: the probe registry is module state, and a probe left
 // pending must not leak into the next test.
 beforeEach(async () => {
@@ -116,6 +117,7 @@ const DEFAULT_PROPS = {
   onAddSshHost: vi.fn(),
   onNewWorkspace: vi.fn(),
   onOpenMachines: vi.fn(),
+  onCompare: vi.fn(),
 };
 
 describe("Dashboard Escape", () => {
@@ -689,5 +691,25 @@ describe("Dashboard Resume", () => {
     render(<Dashboard {...DEFAULT_PROPS} />);
     fireEvent.keyDown(screen.getByRole("button", { name: /^Recreate Atelier session/ }), { key: "Delete" });
     expect(mockWorkspacesState.removeHistoryEntry).toHaveBeenCalledWith("h1");
+  });
+});
+
+describe("Dashboard files changed by two agents", () => {
+  it("warns above the live sessions, and opens the comparison of the pair", async () => {
+    mockProjectsState.projects = [{ id: "p1", name: "storefront" }];
+    mockWorkspacesState.workspaces = ["a", "b"].map((id) => ({ id, name: `Agent ${id}`, folder: `/${id}`, projectId: "p1", agentId: "claude" }));
+    mockWorkspacesState.layouts = Object.fromEntries(
+      ["a", "b"].map((id) => [id, { root: sessionLeaf({ sessionId: id, kind: "agent", status: "idle" }), activeSessionId: id }]),
+    );
+    useSharedChanges.setState({ byPair: {}, ignored: {}, dismissed: {} });
+    const answer = { leftBranch: null, rightBranch: null, files: [{ leftPath: "a.ts", rightPath: "a.ts", overlaps: true }] };
+    mockInvoke.mockImplementation((cmd: string) => (cmd === "read_shared_changes" ? Promise.resolve(answer) : defaultInvoke(cmd)));
+    const user = userEvent.setup();
+    render(<Dashboard {...DEFAULT_PROPS} />);
+    const compare = await screen.findByRole("button", { name: "Compare Agent a and Agent b" });
+    const live = screen.getByRole("heading", { name: /^Live/ });
+    expect(compare.compareDocumentPosition(live) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    await user.click(compare);
+    expect(DEFAULT_PROPS.onCompare).toHaveBeenCalledWith("a", "b");
   });
 });

@@ -53,6 +53,7 @@ import { UpdateNotice } from "@/components/molecules/UpdateNotice";
 import { useUsageWarning } from "@/lib/useUsageWarning";
 import { needsYouCountAfterFall } from "@/lib/notifications";
 import { useNotificationWatcher } from "@/lib/useNotificationWatcher";
+import { useSharedChangeChecks } from "@/lib/useSharedChangeChecks";
 import { useGlobalStatusListener } from "@/lib/globalStatusListener";
 import { useGlobalExitListener } from "@/lib/globalExitListener";
 import { useResizeMode } from "@/lib/useResizeMode";
@@ -134,6 +135,7 @@ function App() {
   const announcement = useAnnouncer((s) => s.message);
   const announcementId = useAnnouncer((s) => s.id);
   useNotificationWatcher();
+  useSharedChangeChecks();
   useGlobalStatusListener();
   useGlobalExitListener();
   const workspaces = useWorkspaces((s) => s.workspaces);
@@ -1237,6 +1239,7 @@ function App() {
                       onOpenAttentionQueue={openAttentionQueue}
                       onAnswerSession={openAttentionQueueAt}
                       onFocusSidebar={focusSidebar}
+                      onCompare={(leftWorkspaceId, rightWorkspaceId) => setMainView({ kind: "compare", leftWorkspaceId, rightWorkspaceId })}
                     />
                   </div>
                 )}

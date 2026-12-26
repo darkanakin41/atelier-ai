@@ -215,6 +215,29 @@ it with a Retry (`AsyncStatusIndicator`) in place of its content, never as a toa
 - `AppError::git` and `AppError::ssh` mask the credentials of any URL in their message
   (`mask_urls_in_message`), since git can quote a remote URL with its password.
 
+Files that two agents change (`commands/shared_changes.rs`, `lib/sharedChanges.ts`, `store/sharedChanges.ts`):
+
+- `read_shared_changes` and its remote twin take two folders. They return `null` unless these are two
+  worktrees of one repository whose branches have a merge base. The whole worktree counts, also when
+  the folder is a subfolder.
+- Each side is compared with the merge base: committed, staged, unstaged and untracked changes. The line
+  ranges are those of the base, so both sides count alike. Like in a git merge, changes that touch
+  overlap unless they are identical, and a file that is the same on both sides is left out. So is a
+  lock file (`LOCK_FILES`). Only files changed on both sides have their content read.
+- The local command uses libgit2. The remote one is a single `bash` script (with `awk` and `xargs`). The
+  comparison is the same code, and each Rust test reads its repository both ways.
+- A pair is two workspaces of one project and one machine, in separate folders, each with a running
+  agent. It is checked when one of its agents finishes a turn (`lib/useSharedChangeChecks.ts`), when Home
+  opens and when the Diff tab of one of them opens; there is no timer. At most two checks run at once. A
+  failed check keeps the last result. A turn and Home use each workspace's primary folder, the Diff tab
+  the root on screen.
+- Home shows one line for each pair with overlapping lines (`organisms/SharedFileWarnings.tsx`). Dismiss
+  hides it until the pair shares another file. The Diff tab tags every shared file and explains it above
+  the diff (`organisms/SharedFileNotices.tsx`). Both views leave out an ignored file. Dismissed pairs and
+  ignored files are kept in memory only.
+- "Compare" and "See its changes" show each side since its own last commit, so a change that is already
+  committed is not in them.
+
 Git paths when the workspace folder is a subdirectory of the repo (`GitRepoInfo.repoPrefix`, e.g. `apps/web/`):
 
 - Status keys (`read_git_status`) and diff paths are repo-root relative, locally and remotely.

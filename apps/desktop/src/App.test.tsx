@@ -302,6 +302,7 @@ const dashboardApi = vi.hoisted(() => ({
     onOpenFolder: () => void;
     onAddSshHost: () => void;
     onAnswerSession: (workspaceId: string, sessionId: string) => void;
+    onCompare: (leftWorkspaceId: string, rightWorkspaceId: string) => void;
   },
 }));
 vi.mock("@/components/organisms/Dashboard", () => ({
@@ -2773,6 +2774,16 @@ describe("navbar — Settings and version buttons", () => {
     act(() => { commandPaletteApi.props?.onOpenCompare(); });
     expect(useSettings.getState().layout.mainView.kind).toBe("compare");
     expect(screen.getByTestId("workspace-compare")).toBeInTheDocument();
+  });
+
+  it("compares the two workspaces that Home names", () => {
+    mockStore.workspaces = [WORKBENCH, { ...WORKBENCH, id: "ws2", name: "Two" }, { ...WORKBENCH, id: "ws3", name: "Three" }];
+    mockStore.activeId = WORKBENCH.id;
+    mockStore.layouts = { [WORKBENCH.id]: LAYOUT };
+    renderApp();
+    fireEvent.click(within(screen.getByRole("banner")).getByRole("button", { name: "Home" }));
+    act(() => dashboardApi.props?.onCompare("ws2", "ws3"));
+    expect(useSettings.getState().layout.mainView).toEqual({ kind: "compare", leftWorkspaceId: "ws2", rightWorkspaceId: "ws3" });
   });
 
   it("sends a confirmed approval keystroke to the blocked pane", async () => {

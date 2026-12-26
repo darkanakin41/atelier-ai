@@ -111,6 +111,7 @@ const meta = {
     onAddSshHost: fn(),
     onNewWorkspace: fn(),
     onOpenMachines: fn(),
+    onCompare: fn(),
     onOpenAttentionQueue: fn(),
     onAnswerSession: fn(),
     onFocusSidebar: fn(),

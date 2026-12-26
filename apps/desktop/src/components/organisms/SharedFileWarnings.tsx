@@ -1,0 +1,50 @@
+import { useEffect, useMemo } from "react";
+import { SharedFileWarning } from "@/components/molecules/SharedFileWarning";
+import { agentPairs, liveAgentWorkspaces, sharedFileId, withoutIgnored } from "@/lib/sharedChanges";
+import { useSharedChanges } from "@/store/sharedChanges";
+import type { Workspace, WorkspaceLayout } from "@/store/workspaces";
+
+type Props = {
+  workspaces: Workspace[];
+  layouts: Record<string, WorkspaceLayout>;
+  projectNameById: Map<string, string>;
+  onCompare: (leftWorkspaceId: string, rightWorkspaceId: string) => void;
+};
+
+/** One line for each pair of agents that change the same lines. Files changed in separate parts are only marked in the review. */
+export function SharedFileWarnings({ workspaces, layouts, projectNameById, onCompare }: Props) {
+  const { byPair, ignored, dismissed, check, dismiss } = useSharedChanges();
+  const pairs = useMemo(() => agentPairs(liveAgentWorkspaces(workspaces, layouts)), [workspaces, layouts]);
+  const pairKeys = pairs.map(({ folders }) => folders.key).join("\n");
+
+  useEffect(() => {
+    check(pairs.map(({ folders }) => folders));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pairKeys, check]);
+
+  const warnings = pairs.flatMap(({ left, right, folders: { key } }) => {
+    const files = withoutIgnored(byPair[key]?.files ?? [], ignored[key]);
+    const overlapping = files.filter((file) => file.overlaps).length;
+    const isDismissed = dismissed[key] && files.every((file) => dismissed[key].includes(sharedFileId(file)));
+    return overlapping === 0 || isDismissed ? [] : [{ left, right, key, shared: files.length, overlapping }];
+  });
+  if (warnings.length === 0) return null;
+
+  return (
+    <ul aria-label="Agents that change the same files" className="flex flex-col gap-2">
+      {warnings.map(({ left, right, key, shared, overlapping }) => (
+        <li key={`${left.id}:${right.id}`}>
+          <SharedFileWarning
+            leftName={left.name}
+            rightName={right.name}
+            projectName={projectNameById.get(left.projectId) ?? "this project"}
+            shared={shared}
+            overlapping={overlapping}
+            onCompare={() => onCompare(left.id, right.id)}
+            onDismiss={() => dismiss(key)}
+          />
+        </li>
+      ))}
+    </ul>
+  );
+}
