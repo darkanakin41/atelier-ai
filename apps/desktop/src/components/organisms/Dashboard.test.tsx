@@ -87,6 +87,7 @@ import { Dashboard } from "./Dashboard";
 import { useSshHosts } from "@/store/sshHosts";
 import { useSettings } from "@/store/settings";
 import { useAgentAvailability } from "@/store/agentAvailability";
+import { useSharedChanges } from "@/store/sharedChanges";
 // A fresh copy per test: the probe registry is module state, and a probe left
 // pending must not leak into the next test.
 beforeEach(async () => {
@@ -119,6 +120,7 @@ const DEFAULT_PROPS = {
   onAddSshHost: vi.fn(),
   onNewWorkspace: vi.fn(),
   onOpenMachines: vi.fn(),
+  onCompare: vi.fn(),
 };
 
 describe("Dashboard Escape", () => {
@@ -775,6 +777,28 @@ describe("Dashboard To review", () => {
     expect(mockWorkspacesState.clearFinished).toHaveBeenCalledWith([expect.objectContaining({ workspaceId: "w1", scrollbackId: "sb2" })]);
     mockWorkspacesState.layouts = {};
     rerender(<Dashboard {...DEFAULT_PROPS} />);
+    expect(screen.getByRole("heading", { level: 1 })).toHaveFocus();
+  });
+});
+
+describe("Dashboard files changed by two agents", () => {
+  it("warns above the live sessions, and opens the comparison of the pair", async () => {
+    mockProjectsState.projects = [{ id: "p1", name: "storefront" }];
+    mockWorkspacesState.workspaces = ["a", "b"].map((id) => ({ id, name: `Agent ${id}`, folder: `/${id}`, projectId: "p1", agentId: "claude" }));
+    mockWorkspacesState.layouts = Object.fromEntries(
+      ["a", "b"].map((id) => [id, { root: sessionLeaf({ sessionId: id, kind: "agent", status: "idle" }), activeSessionId: id }]),
+    );
+    useSharedChanges.setState({ byPair: {}, ignored: {}, dismissed: {} });
+    const answer = { base: "a".repeat(40), leftBranch: null, rightBranch: null, files: [{ leftPath: "a.ts", rightPath: "a.ts", overlaps: true }] };
+    mockInvoke.mockImplementation((cmd: string) => (cmd === "read_shared_changes" ? Promise.resolve(answer) : defaultInvoke(cmd)));
+    const user = userEvent.setup();
+    render(<Dashboard {...DEFAULT_PROPS} />);
+    const compare = await screen.findByRole("button", { name: "Compare Agent a and Agent b" });
+    const live = screen.getByRole("heading", { name: /^Live/ });
+    expect(compare.compareDocumentPosition(live) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    await user.click(compare);
+    expect(DEFAULT_PROPS.onCompare).toHaveBeenCalledWith("a", "b", answer.base);
+    await user.click(screen.getByRole("button", { name: /^Dismiss the warning/ }));
     expect(screen.getByRole("heading", { level: 1 })).toHaveFocus();
   });
 });

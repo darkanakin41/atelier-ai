@@ -280,3 +280,9 @@ describe("isSameMainView", () => {
     expect(isSameMainView({ kind: "settings", tab: "general" }, { kind: "settings", tab: "machines" })).toBe(false);
   });
 });
+
+it("tells a comparison from a shared commit from an ordinary one", () => {
+  const ordinary: MainView = { kind: "compare", leftWorkspaceId: "w1", rightWorkspaceId: "w2" };
+  expect(isSameMainView(ordinary, { ...ordinary, base: undefined })).toBe(true);
+  expect(isSameMainView(ordinary, { ...ordinary, base: "abc" })).toBe(false);
+});

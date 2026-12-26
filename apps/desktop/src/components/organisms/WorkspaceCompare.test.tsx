@@ -36,6 +36,8 @@ vi.mock("@/store/projects", () => ({
   useProjects: (selector: (state: typeof mockStore) => unknown) => selector(mockStore),
 }));
 
+import { folderPair } from "@/lib/sharedChanges";
+import { useSharedChanges } from "@/store/sharedChanges";
 import { WorkspaceCompare } from "./WorkspaceCompare";
 
 function workspace(id: string, name: string, folder: string, remoteHost?: string): Workspace {
@@ -193,8 +195,8 @@ describe("WorkspaceCompare", () => {
     render(<WorkspaceCompare {...PROPS} />);
 
     await screen.findByRole("list", { name: "Left workspace files" });
-    expect(mockReadRemoteGitDiff).toHaveBeenCalledWith("buildbox", "/repo-left", "all");
-    expect(mockReadGitDiff).toHaveBeenCalledWith("/repo-right", "all");
+    expect(mockReadRemoteGitDiff).toHaveBeenCalledWith("buildbox", "/repo-left", "all", undefined);
+    expect(mockReadGitDiff).toHaveBeenCalledWith("/repo-right", "all", undefined);
   });
 
   it("reports a missing workspace instead of fetching it", async () => {
@@ -202,7 +204,7 @@ describe("WorkspaceCompare", () => {
 
     expect(await screen.findByText("Workspace not found.")).toBeInTheDocument();
     expect(mockReadGitDiff).toHaveBeenCalledTimes(1);
-    expect(mockReadGitDiff).toHaveBeenCalledWith("/repo-right", "all");
+    expect(mockReadGitDiff).toHaveBeenCalledWith("/repo-right", "all", undefined);
   });
 
   it("lists a shared file with equal line counts but other content as different", async () => {
@@ -253,7 +255,7 @@ describe("WorkspaceCompare", () => {
 
     const { dialog } = await openRow("Right", "src/right.ts");
     expect(dialog).toHaveAccessibleDescription(/^Changed only in the right workspace\./);
-    expect(within(dialog).getByText("This workspace has no change to this file.")).toBeInTheDocument();
+    expect(within(dialog).getByText("This workspace has no uncommitted change to this file.")).toBeInTheDocument();
     expect(within(dialog).getAllByTestId("diff-line-unified")).toHaveLength(2);
   });
 
@@ -296,7 +298,7 @@ describe("WorkspaceCompare", () => {
     const { dialog } = await openRow("Right", "src/shared.ts");
     expect(dialog).toHaveAccessibleDescription(/^Nothing compared: the left diff could not load\./);
     expect(within(dialog).getByText(/Couldn't load diff — boom/)).toBeInTheDocument();
-    expect(within(dialog).queryByText(/no change to this file/)).not.toBeInTheDocument();
+    expect(within(dialog).queryByText(/no uncommitted change to this file/)).not.toBeInTheDocument();
 
     await userEvent.keyboard("{Escape}{Escape}");
     expect(screen.getByTestId("compare-summary")).toHaveTextContent("Nothing compared: the left diff could not load.");
@@ -327,7 +329,7 @@ describe("WorkspaceCompare", () => {
     const { dialog } = await openRow("Right", "src/right.ts");
     expect(dialog).toHaveAccessibleDescription(/^Not compared:/);
     expect(within(dialog).getByText("Couldn't load untracked files — bash: not found")).toBeInTheDocument();
-    expect(within(dialog).queryByText(/no change to this file/)).not.toBeInTheDocument();
+    expect(within(dialog).queryByText(/no uncommitted change to this file/)).not.toBeInTheDocument();
   });
 
   it("reports a remote folder that is not a repository as an error too", async () => {
@@ -338,5 +340,36 @@ describe("WorkspaceCompare", () => {
     render(<WorkspaceCompare {...PROPS} />);
 
     expect(await screen.findByText(/Couldn't load diff — Not a git repository/)).toBeInTheDocument();
+  });
+});
+
+describe("WorkspaceCompare from the commit both branches share", () => {
+  const base = "a".repeat(40);
+
+  it("reads both sides from that commit and says so", async () => {
+    mockSides(LEFT_FILES, RIGHT_FILES);
+    render(<WorkspaceCompare {...PROPS} base={base} />);
+    expect(screen.getByText("Changes since the commit both branches share")).toBeInTheDocument();
+    const { dialog } = await openRow("Left", "src/shared.ts");
+    expect(mockReadGitDiff.mock.calls).toEqual([["/repo-left", "all", base], ["/repo-right", "all", base]]);
+    expect(dialog).toHaveAccessibleDescription(/since the commit both branches share\.$/);
+  });
+
+  it("keeps the last commit of each side without one", async () => {
+    render(<WorkspaceCompare {...PROPS} />);
+    expect(screen.getByText("Left vs right · same project")).toBeInTheDocument();
+    await waitFor(() => expect(mockReadGitDiff).toHaveBeenCalledWith("/repo-left", "all", undefined));
+  });
+
+  it.each([["Left", "old.ts"], ["Right", "new.ts"]] as const)("opens both sides of a renamed file from the %s list", async (side, path) => {
+    const pair = folderPair("/repo-left", "/repo-right");
+    const files = [{ leftPath: "old.ts", rightPath: "new.ts", overlaps: true }];
+    useSharedChanges.setState({ byPair: { [pair.key]: { base, leftBranch: null, rightBranch: null, files } } });
+    mockSides([file("old.ts", "M", 1, 0, "aaa")], [file("new.ts", "R", 2, 0, "bbb")]);
+    render(<WorkspaceCompare {...PROPS} base={base} />);
+    expect(await screen.findByTestId("compare-summary-shared")).toHaveTextContent("1 shared");
+    const { dialog } = await openRow(side, path);
+    expect(within(dialog).queryByText(/no change to this file/)).not.toBeInTheDocument();
+    expect(within(dialog).getAllByTestId("diff-line-unified")).toHaveLength(3);
   });
 });

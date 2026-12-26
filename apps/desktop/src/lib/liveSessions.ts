@@ -41,7 +41,7 @@ export function accountWindowKey(host: string | undefined, configDir: string | u
   return `${hostKeyFor(host)}|${configDir ?? ""}`;
 }
 
-type LiveSessionTarget = {
+export type LiveSessionTarget = {
   workspace: Workspace;
   session: Session & { status: LiveStatus };
   index: number;

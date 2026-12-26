@@ -249,6 +249,8 @@ pub fn run() {
             commands::git_status::list_remote_workspace_files,
             commands::git_diff::read_git_diff,
             commands::git_diff::read_remote_git_diff,
+            commands::shared_changes::read_shared_changes,
+            commands::shared_changes::read_remote_shared_changes,
             commands::git_commit_ops::stage_git_file,
             commands::git_commit_ops::unstage_git_file,
             commands::git_commit_ops::stage_remote_git_file,

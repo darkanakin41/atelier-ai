@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { useId, useMemo, useRef, useState } from "react";
 import { ConsoleCard } from "@/components/atoms/ConsoleCard";
 import { ConsoleCardHeader } from "@/components/atoms/ConsoleCardHeader";
 import { DiffStatCounts } from "@/components/atoms/DiffStatCounts";
@@ -10,8 +10,9 @@ import { PageFrame } from "@/components/molecules/PageFrame";
 import { PageHeader } from "@/components/molecules/PageHeader";
 import { CompareFileDialog } from "@/components/organisms/CompareFileDialog";
 import { SCROLLABLE_LIST } from "@/lib/consoleStyles";
-import { formatAdded, readGitDiff, readRemoteGitDiff, sumDiffStats, type GitDiff } from "@/lib/gitDiff";
-import { readGitRepoInfo } from "@/lib/gitRepoInfo";
+import { formatAdded, sumDiffStats } from "@/lib/gitDiff";
+import { folderPair, renamedPaths } from "@/lib/sharedChanges";
+import { useFolderDiff } from "@/lib/useFolderDiff";
 import { cn } from "@/lib/utils";
 import {
   compareSummary,
@@ -22,12 +23,15 @@ import {
   type CompareMatch,
   type DiffLoad,
 } from "@/lib/workspaceCompare";
+import { useSharedChanges } from "@/store/sharedChanges";
 import { useProjects } from "@/store/projects";
 import { useWorkspaces, type Workspace } from "@/store/workspaces";
 
 type Props = {
   leftWorkspaceId: string;
   rightWorkspaceId: string;
+  /** The commit both branches share. Without it, each side counts from its own last commit. */
+  base?: string;
   onClose: () => void;
   onPickLeft?: (id: string) => void;
   onPickRight?: (id: string) => void;
@@ -47,50 +51,11 @@ const MATCH_VERDICT: Record<CompareMatch, string> = {
   unknown: "Not compared: the whole content could not be read on both sides.",
 };
 
-// A diff is empty, not an error, for a folder that is missing or not a repository.
-async function readComparedDiff(folder: string, host: string | undefined): Promise<GitDiff> {
-  const files = await (host ? readRemoteGitDiff(host, folder, "all") : readGitDiff(folder, "all"));
-  if (files.length === 0 && !files.untrackedError && !(await readGitRepoInfo(folder, host)).isRepo) {
-    throw new Error("Not a git repository.");
-  }
-  return files;
-}
-
-function useWorkspaceDiff(workspace: Workspace | undefined, reloadToken: number): DiffLoad {
-  const [load, setLoad] = useState<DiffLoad>({ status: "idle", files: [], error: null });
-  const folder = workspace?.folder;
-  const host = workspace?.remoteHost;
-
-  useEffect(() => {
-    if (!folder) {
-      setLoad({ status: "idle", files: [], error: null });
-      return;
-    }
-
-    let cancelled = false;
-    setLoad({ status: "loading", files: [], error: null });
-
-    readComparedDiff(folder, host)
-      .then((files) => {
-        if (!cancelled) setLoad({ status: "ready", files, error: null });
-      })
-      .catch((error: unknown) => {
-        if (!cancelled) setLoad({ status: "error", files: [], error });
-      });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [folder, host, reloadToken]);
-
-  return load;
-}
-
 function signed(value: number): string {
   return value > 0 ? `+${value}` : `${value}`;
 }
 
-export function WorkspaceCompare({ leftWorkspaceId, rightWorkspaceId, onClose, onPickLeft, onPickRight }: Props) {
+export function WorkspaceCompare({ leftWorkspaceId, rightWorkspaceId, base, onClose, onPickLeft, onPickRight }: Props) {
   const idBase = useId();
   const workspaces = useWorkspaces((s) => s.workspaces);
   const projects = useProjects((s) => s.projects);
@@ -101,18 +66,28 @@ export function WorkspaceCompare({ leftWorkspaceId, rightWorkspaceId, onClose, o
 
   const leftWorkspace = workspaces.find((workspace) => workspace.id === leftWorkspaceId);
   const rightWorkspace = workspaces.find((workspace) => workspace.id === rightWorkspaceId);
-  const leftDiff = useWorkspaceDiff(leftWorkspace, leftReload);
-  const rightDiff = useWorkspaceDiff(rightWorkspace, rightReload);
+  const leftDiff = useFolderDiff(leftWorkspace?.folder, leftWorkspace?.remoteHost, leftReload, base);
+  const rightDiff = useFolderDiff(rightWorkspace?.folder, rightWorkspace?.remoteHost, rightReload, base);
 
   const bothReady = leftDiff.status === "ready" && rightDiff.status === "ready";
   // An untracked file missing from one side would read as "only" on the other.
   const bothComplete = bothReady && !leftDiff.files.untrackedError && !rightDiff.files.untrackedError;
   const leftRows = useMemo(() => leftDiff.files.map(summarizeDiffFile), [leftDiff.files]);
   const rightRows = useMemo(() => rightDiff.files.map(summarizeDiffFile), [rightDiff.files]);
-  const comparison = useMemo(() => compareWorkspaceFiles(leftRows, rightRows), [leftRows, rightRows]);
+  const sharedChanges = useSharedChanges((s) => s.byPair);
+  const renamed = useMemo(() => {
+    if (!base || !leftWorkspace || !rightWorkspace) return undefined;
+    const pair = folderPair(leftWorkspace.folder, rightWorkspace.folder, leftWorkspace.remoteHost);
+    return renamedPaths(leftWorkspace.folder, pair, sharedChanges[pair.key]);
+  }, [base, leftWorkspace, rightWorkspace, sharedChanges]);
+  const comparison = useMemo(() => compareWorkspaceFiles(leftRows, rightRows, renamed), [leftRows, rightRows, renamed]);
   const summary = useMemo(() => compareSummary(comparison), [comparison]);
   const sharedNotIdentical = useMemo(() => comparison.both.filter((file) => file.match !== "identical"), [comparison]);
-  const matchByPath = useMemo(() => new Map(comparison.both.map((file) => [file.path, file.match])), [comparison]);
+  const sharedByPath = useMemo(
+    () => new Map(comparison.both.flatMap((file) => [[file.left?.path, file], [file.right?.path, file]] as const)),
+    [comparison],
+  );
+  const openedFile = openPath === null ? undefined : sharedByPath.get(openPath);
 
   // Both pickers offer only the pair's project: the copy promises a
   // same-project comparison, so the selection must not be able to break it.
@@ -179,14 +154,14 @@ export function WorkspaceCompare({ leftWorkspaceId, rightWorkspaceId, onClose, o
   }
 
   function labelFor(path: string, onlyLabel: string): string {
-    const match = matchByPath.get(path);
+    const match = sharedByPath.get(path)?.match;
     if (match) return MATCH_LABEL[match];
     return bothComplete ? onlyLabel : MATCH_LABEL.unknown;
   }
 
   function verdictFor(path: string): string {
     if (!bothReady) return pendingText;
-    const match = matchByPath.get(path);
+    const match = sharedByPath.get(path)?.match;
     if (match) return MATCH_VERDICT[match];
     if (!bothComplete) return MATCH_VERDICT.unknown;
     return `Changed only in the ${leftRows.some((file) => file.path === path) ? "left" : "right"} workspace.`;
@@ -198,7 +173,7 @@ export function WorkspaceCompare({ leftWorkspaceId, rightWorkspaceId, onClose, o
       <PageHeader
         eyebrow="Review"
         title="Compare workspaces"
-        meta="Left vs right · same project"
+        meta={base ? "Changes since the commit both branches share" : "Left vs right · same project"}
       />
 
       <div className="grid gap-3 min-[1000px]:grid-cols-2">
@@ -352,10 +327,12 @@ export function WorkspaceCompare({ leftWorkspaceId, rightWorkspaceId, onClose, o
       {openPath !== null && (
         <CompareFileDialog
           path={openPath}
+          sinceSharedCommit={base !== undefined}
           verdict={verdictFor(openPath)}
           sides={sides.map((side) => ({
             key: side.key,
             title: `${side.label} · ${side.workspace?.name ?? "No workspace"}`,
+            path: openedFile?.[side.key]?.path,
             hasWorkspace: !!side.workspace,
             diff: side.diff,
             onRetry: side.onRetry,

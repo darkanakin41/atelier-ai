@@ -12,6 +12,7 @@ import { focusActivePane } from "@/lib/paneFocusRegistry";
 import { readCurrentGitBranch } from "@/lib/gitBranches";
 import { pushGitBranch } from "@/lib/gitSync";
 import { runGitSyncAction } from "@/lib/gitSyncAction";
+import { useSharedFiles } from "@/lib/useSharedFiles";
 import { useGitSyncStatus } from "@/lib/useGitSyncStatus";
 import { useReviewMode, type FullWindowReview } from "@/lib/useReviewMode";
 import { startGitWatch, stopGitWatch } from "@/lib/gitWatch";
@@ -547,6 +548,7 @@ export const WorkspacePanel = memo(function WorkspacePanel({
     window.dispatchEvent(new CustomEvent(`insert-text:${target.sessionId}`, { detail: quotePathForShell(path) }));
   };
 
+  const sharedFiles = useSharedFiles(workspaceId, activeRoot, activeTab === "diff");
   const agentTarget = useAgentTarget(workspaceId);
   const sendReview = async (brief: string) => {
     if (!agentTarget) return;
@@ -653,6 +655,7 @@ export const WorkspacePanel = memo(function WorkspacePanel({
           reviewMode={reviewMode}
           coversPanes={coversPanes}
           onToggleReview={toggleReview}
+          sharedFiles={sharedFiles}
         />
       </div>
       {/* Preview tab — floating-browser controls only; the rendered page itself

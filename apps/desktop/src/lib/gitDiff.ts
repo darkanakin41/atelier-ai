@@ -108,12 +108,13 @@ async function invokeDiff(cmd: string, args: Record<string, unknown>): Promise<G
   return Object.assign(diff?.files ?? [], diff?.untrackedError ? { untrackedError: diff.untrackedError } : {});
 }
 
-export function readGitDiff(folder: string, scope: DiffScope = "all"): Promise<GitDiff> {
-  return invokeDiff("read_git_diff", { folder, scope });
+/** `base` is a full commit id that takes the place of HEAD, in the "all" scope only. The files then have no stage state. */
+export function readGitDiff(folder: string, scope: DiffScope = "all", base?: string): Promise<GitDiff> {
+  return invokeDiff("read_git_diff", { folder, scope, ...(base && { base }) });
 }
 
-export function readRemoteGitDiff(host: string, folder: string, scope: DiffScope = "all"): Promise<GitDiff> {
-  return invokeDiff("read_remote_git_diff", { host, folder, scope });
+export function readRemoteGitDiff(host: string, folder: string, scope: DiffScope = "all", base?: string): Promise<GitDiff> {
+  return invokeDiff("read_remote_git_diff", { host, folder, scope, ...(base && { base }) });
 }
 
 export function stageGitFile(folder: string, path: string): Promise<void> {

@@ -55,6 +55,7 @@ import { UpdateNotice } from "@/components/molecules/UpdateNotice";
 import { useUsageWarning } from "@/lib/useUsageWarning";
 import { needsYouCountAfterFall } from "@/lib/notifications";
 import { useNotificationWatcher } from "@/lib/useNotificationWatcher";
+import { useSharedChangeChecks } from "@/lib/useSharedChangeChecks";
 import { useGlobalStatusListener } from "@/lib/globalStatusListener";
 import { useGlobalExitListener } from "@/lib/globalExitListener";
 import { useResizeMode } from "@/lib/useResizeMode";
@@ -136,6 +137,7 @@ function App() {
   const announcement = useAnnouncer((s) => s.message);
   const announcementId = useAnnouncer((s) => s.id);
   useNotificationWatcher();
+  useSharedChangeChecks();
   useGlobalStatusListener();
   useGlobalExitListener();
   const workspaces = useWorkspaces((s) => s.workspaces);
@@ -1258,6 +1260,7 @@ function App() {
                       onOpenFinished={openFinishedSession}
                       onReviewFinished={reviewFinishedSession}
                       onFocusSidebar={focusSidebar}
+                      onCompare={(leftWorkspaceId, rightWorkspaceId, base) => setMainView({ kind: "compare", leftWorkspaceId, rightWorkspaceId, base })}
                     />
                   </div>
                 )}
@@ -1273,9 +1276,10 @@ function App() {
                     <WorkspaceCompare
                       leftWorkspaceId={mainView.leftWorkspaceId}
                       rightWorkspaceId={mainView.rightWorkspaceId}
+                      base={mainView.base}
                       onClose={leaveToPreviousView}
-                      onPickLeft={(id) => setMainView((v) => (v.kind === "compare" ? { ...v, leftWorkspaceId: id } : v))}
-                      onPickRight={(id) => setMainView((v) => (v.kind === "compare" ? { ...v, rightWorkspaceId: id } : v))}
+                      onPickLeft={(id) => setMainView((v) => (v.kind === "compare" ? { ...v, leftWorkspaceId: id, base: undefined } : v))}
+                      onPickRight={(id) => setMainView((v) => (v.kind === "compare" ? { ...v, rightWorkspaceId: id, base: undefined } : v))}
                     />
                   </div>
                 )}
