@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { useId, useMemo, useRef, useState } from "react";
 import { ConsoleCard } from "@/components/atoms/ConsoleCard";
 import { ConsoleCardHeader } from "@/components/atoms/ConsoleCardHeader";
 import { DiffStatCounts } from "@/components/atoms/DiffStatCounts";
@@ -10,8 +10,8 @@ import { PageFrame } from "@/components/molecules/PageFrame";
 import { PageHeader } from "@/components/molecules/PageHeader";
 import { CompareFileDialog } from "@/components/organisms/CompareFileDialog";
 import { SCROLLABLE_LIST } from "@/lib/consoleStyles";
-import { formatAdded, readGitDiff, readRemoteGitDiff, sumDiffStats, type GitDiff } from "@/lib/gitDiff";
-import { readGitRepoInfo } from "@/lib/gitRepoInfo";
+import { formatAdded, sumDiffStats } from "@/lib/gitDiff";
+import { useFolderDiff } from "@/lib/useFolderDiff";
 import { cn } from "@/lib/utils";
 import {
   compareSummary,
@@ -47,45 +47,6 @@ const MATCH_VERDICT: Record<CompareMatch, string> = {
   unknown: "Not compared: the whole content could not be read on both sides.",
 };
 
-// A diff is empty, not an error, for a folder that is missing or not a repository.
-async function readComparedDiff(folder: string, host: string | undefined): Promise<GitDiff> {
-  const files = await (host ? readRemoteGitDiff(host, folder, "all") : readGitDiff(folder, "all"));
-  if (files.length === 0 && !files.untrackedError && !(await readGitRepoInfo(folder, host)).isRepo) {
-    throw new Error("Not a git repository.");
-  }
-  return files;
-}
-
-function useWorkspaceDiff(workspace: Workspace | undefined, reloadToken: number): DiffLoad {
-  const [load, setLoad] = useState<DiffLoad>({ status: "idle", files: [], error: null });
-  const folder = workspace?.folder;
-  const host = workspace?.remoteHost;
-
-  useEffect(() => {
-    if (!folder) {
-      setLoad({ status: "idle", files: [], error: null });
-      return;
-    }
-
-    let cancelled = false;
-    setLoad({ status: "loading", files: [], error: null });
-
-    readComparedDiff(folder, host)
-      .then((files) => {
-        if (!cancelled) setLoad({ status: "ready", files, error: null });
-      })
-      .catch((error: unknown) => {
-        if (!cancelled) setLoad({ status: "error", files: [], error });
-      });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [folder, host, reloadToken]);
-
-  return load;
-}
-
 function signed(value: number): string {
   return value > 0 ? `+${value}` : `${value}`;
 }
@@ -101,8 +62,8 @@ export function WorkspaceCompare({ leftWorkspaceId, rightWorkspaceId, onClose, o
 
   const leftWorkspace = workspaces.find((workspace) => workspace.id === leftWorkspaceId);
   const rightWorkspace = workspaces.find((workspace) => workspace.id === rightWorkspaceId);
-  const leftDiff = useWorkspaceDiff(leftWorkspace, leftReload);
-  const rightDiff = useWorkspaceDiff(rightWorkspace, rightReload);
+  const leftDiff = useFolderDiff(leftWorkspace?.folder, leftWorkspace?.remoteHost, leftReload);
+  const rightDiff = useFolderDiff(rightWorkspace?.folder, rightWorkspace?.remoteHost, rightReload);
 
   const bothReady = leftDiff.status === "ready" && rightDiff.status === "ready";
   // An untracked file missing from one side would read as "only" on the other.

@@ -253,7 +253,7 @@ describe("WorkspaceCompare", () => {
 
     const { dialog } = await openRow("Right", "src/right.ts");
     expect(dialog).toHaveAccessibleDescription(/^Changed only in the right workspace\./);
-    expect(within(dialog).getByText("This workspace has no change to this file.")).toBeInTheDocument();
+    expect(within(dialog).getByText("This workspace has no uncommitted change to this file.")).toBeInTheDocument();
     expect(within(dialog).getAllByTestId("diff-line-unified")).toHaveLength(2);
   });
 
@@ -296,7 +296,7 @@ describe("WorkspaceCompare", () => {
     const { dialog } = await openRow("Right", "src/shared.ts");
     expect(dialog).toHaveAccessibleDescription(/^Nothing compared: the left diff could not load\./);
     expect(within(dialog).getByText(/Couldn't load diff — boom/)).toBeInTheDocument();
-    expect(within(dialog).queryByText(/no change to this file/)).not.toBeInTheDocument();
+    expect(within(dialog).queryByText(/no uncommitted change to this file/)).not.toBeInTheDocument();
 
     await userEvent.keyboard("{Escape}{Escape}");
     expect(screen.getByTestId("compare-summary")).toHaveTextContent("Nothing compared: the left diff could not load.");
@@ -327,7 +327,7 @@ describe("WorkspaceCompare", () => {
     const { dialog } = await openRow("Right", "src/right.ts");
     expect(dialog).toHaveAccessibleDescription(/^Not compared:/);
     expect(within(dialog).getByText("Couldn't load untracked files — bash: not found")).toBeInTheDocument();
-    expect(within(dialog).queryByText(/no change to this file/)).not.toBeInTheDocument();
+    expect(within(dialog).queryByText(/no uncommitted change to this file/)).not.toBeInTheDocument();
   });
 
   it("reports a remote folder that is not a repository as an error too", async () => {
