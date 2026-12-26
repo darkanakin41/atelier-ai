@@ -222,8 +222,10 @@ Files that two agents change (`commands/shared_changes.rs`, `lib/sharedChanges.t
   the folder is a subfolder.
 - Each side is compared with the merge base: committed, staged, unstaged and untracked changes. The line
   ranges are those of the base, so both sides count alike. Like in a git merge, changes that touch
-  overlap unless they are identical, and a file that is the same on both sides is left out. So is a
-  lock file (`LOCK_FILES`). Only files changed on both sides have their content read.
+  overlap unless they are identical, and a file that is the same on both sides is left out. A file with
+  an unresolved merge conflict overlaps with any change. One taken out of the index counts as deleted,
+  also when it is still on disk. A lock file is left out (`LOCK_FILES`). Only files changed on both sides
+  have their content read.
 - The local command uses libgit2. The remote one is a single `bash` script (with `awk` and `xargs`). The
   comparison is the same code, and each Rust test reads its repository both ways.
 - A pair is two folders of one project on one machine, each with a running agent. Agents that share a

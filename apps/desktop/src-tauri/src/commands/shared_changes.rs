@@ -126,8 +126,7 @@ fn hunks_overlap(left: &[Hunk], right: &[Hunk]) -> bool {
     false
 }
 
-// A change of type, or a file taken out of the index but kept on disk, is listed
-// as deleted and then as added.
+// Git prints a change of type as a deletion and then an addition.
 fn join_changes_of_one_path(changes: Vec<Change>) -> Vec<Change> {
     let mut joined: Vec<Change> = Vec::with_capacity(changes.len());
     let mut index_of: HashMap<String, usize> = HashMap::new();
@@ -146,6 +145,11 @@ fn join_changes_of_one_path(changes: Vec<Change>) -> Vec<Change> {
         }
     }
     joined
+}
+
+// Without a content id: whatever the file holds now, no line of it is settled.
+fn conflicted(path: String) -> Change {
+    Change { base_path: Some(path.clone()), path, content_id: None, edit: Edit::Whole }
 }
 
 fn is_zero_id(id: &str) -> bool {
@@ -236,7 +240,8 @@ fn read_change(diff: &git2::Diff, delta: &Delta) -> Result<Option<Change>, git2:
     let (path, base_path) = (delta.path.clone(), delta.old_path.clone());
     Ok(Some(match delta.status {
         D::Added | D::Untracked => Change { base_path: None, path, content_id, edit: Edit::Whole },
-        D::Deleted | D::Typechange | D::Conflicted => Change { base_path: Some(base_path), path, content_id, edit: Edit::Whole },
+        D::Conflicted => conflicted(path),
+        D::Deleted | D::Typechange => Change { base_path: Some(base_path), path, content_id, edit: Edit::Whole },
         _ => {
             let hunks = patch.as_ref().map(read_hunks).transpose()?.unwrap_or_default();
             Change::edited(base_path, path, content_id, old_id != new_id, hunks)
@@ -304,18 +309,21 @@ pub async fn read_shared_changes(left: String, right: String) -> Result<Option<S
 
 const NOT_COMPARABLE: &str = "not comparable";
 const SIDE_MARKER: &str = "===ATELIER_SIDE===";
+const UNMERGED_MARKER: &str = "===ATELIER_UNMERGED===";
 const UNTRACKED_MARKER: &str = "===ATELIER_UNTRACKED===";
+
+const UNMERGED_ARGS: &str = "--no-ext-diff --name-only --diff-filter=U -z";
 
 // Reads both sides' changed names, split by a `/` line, and prints those of side
 // `want` that the other side changed too, a rename with its old name. Each side is
-// `git diff --name-status`, an empty line, then its untracked files, one field a line.
+// `git diff --name-status`, an empty line, then its untracked and unmerged files, one field a line.
 const PICK_SHARED_AWK: &str = r#"function add(o, p) { n++; s[n] = side; b[n] = o; t[n] = p; seen[side, p] = 1; if (o != "") seen[side, o] = 1 } BEGIN { side = 1 } $0 == "/" { side = 2; others = 0; need = 0; next } others { if ($0 != "" && substr($0, length($0)) != "/") add("", $0); next } need == 0 { if ($0 == "") others = 1; else need = ($0 ~ /^[RC]/) ? 2 : 1; next } need == 2 { old = $0; need = 1; next } { add(old, $0); old = ""; need = 0 } END { for (i = 1; i <= n; i++) if (s[i] == want && (((3 - want, t[i]) in seen) || ((3 - want, b[i]) in seen))) { if (b[i] != "") print b[i]; print t[i] } }"#;
 
 // The remote twin of `read_shared_changes_blocking`, in one round trip. Names are
 // handled one a line, with \001 for a line break inside one, as awk and `read`
 // can't hold a NUL everywhere. Only files changed on both sides are diffed. For
-// each side it prints the diff, a `<path>\0<tag>\0` record for each untracked file,
-// then an empty one and the blob ids of the records tagged `f`, in the same order.
+// each side it prints the diff, the unmerged paths, each ended by \0, a
+// `<path>\0<tag>\0` record for each untracked file, then an empty one and the blob ids of the records tagged `f`, in the same order.
 // `hash-object --stdin-paths` can't take a path that starts with a quote or ends
 // with a carriage return, so such a record holds its own id.
 fn build_remote_shared_changes_command(left: &str, right: &str) -> String {
@@ -335,7 +343,8 @@ fn build_remote_shared_changes_command(left: &str, right: &str) -> String {
          base=$(git -C \"$left\" merge-base \"$left_head\" \"$right_head\"); status=$?; \
          [ $status -ne 1 ] || none; [ $status -eq 0 ] || exit $status; \
          changes() {{ {{ git -C \"$1\" {DIFF_CONFIG} diff --no-ext-diff --ignore-submodules=dirty -M --name-status -z \"$base\" -- .{excluded} \
-             && printf '\\000' && git -C \"$1\" ls-files -z --others --exclude-standard -- .{excluded}; }} | tr '\\n\\000' '\\001\\n'; }}; \
+             && printf '\\000' && git -C \"$1\" ls-files -z --others --exclude-standard -- .{excluded} \
+             && git -C \"$1\" {DIFF_CONFIG} diff {UNMERGED_ARGS} -- .{excluded}; }} | tr '\\n\\000' '\\001\\n'; }}; \
          left_names=$(changes \"$left\") || exit; right_names=$(changes \"$right\") || exit; \
          shared() {{ printf '%s\\n' \"$names\" | tr '\\n\\001' '\\000\\n' | xargs -0 env GIT_LITERAL_PATHSPECS=1 git \"$@\"; }}; \
          hashable() {{ case $2 in '\"'*|*$'\\r') return 1;; esac; [ ! -L \"$1/$2\" ] && [ -f \"$1/$2\" ]; }}; \
@@ -344,6 +353,8 @@ fn build_remote_shared_changes_command(left: &str, right: &str) -> String {
              names=$(printf '%s\\n' \"$left_names\" / \"$right_names\" | awk -v want=\"$2\" {awk}) || return; \
              [ -n \"$names\" ] || return 0; \
              shared -C \"$1\" {DIFF_CONFIG} diff {DIFF_TEXT_ARGS} -U0 --inter-hunk-context=0 --full-index --ignore-submodules=dirty \"$base\" -- || return; \
+             printf '\\n{UNMERGED_MARKER}\\n'; \
+             shared -C \"$1\" {DIFF_CONFIG} diff {UNMERGED_ARGS} -- | tr '\\n' '\\001' || return; \
              others=$(shared -C \"$1\" ls-files -z --others --exclude-standard -- | tr '\\n\\000' '\\001\\n') || return; \
              [ -n \"$others\" ] || return 0; \
              printf '\\n{UNTRACKED_MARKER}\\n'; \
@@ -444,6 +455,19 @@ fn parse_changes(diff: &[u8]) -> Vec<Change> {
     changes
 }
 
+// Git diffs an unmerged file like any other, or not at all when it is back at the base.
+fn parse_unmerged(records: &[u8], changes: &mut Vec<Change>) {
+    for path in records.split(|b| *b == 0).filter(|path| !path.is_empty()) {
+        let path = String::from_utf8_lossy(path).replace('\u{1}', "\n");
+        if let Some(at) = changes.iter().position(|change| change.path == path) {
+            let diffed = changes.swap_remove(at);
+            let renamed_from = diffed.base_path.filter(|base| *base != path);
+            changes.extend(renamed_from.map(|base| Change { content_id: Some(git2::Oid::zero().to_string()), ..conflicted(base) }));
+        }
+        changes.push(conflicted(path));
+    }
+}
+
 fn parse_untracked(records: &[u8], changes: &mut Vec<Change>) -> Result<(), AppError> {
     let incomplete = || AppError::parse("the list of untracked files is incomplete");
     let mut fields = records.split(|b| *b == 0);
@@ -455,6 +479,8 @@ fn parse_untracked(records: &[u8], changes: &mut Vec<Change>) -> Result<(), AppE
         }
         untracked.push((path, fields.next().ok_or_else(incomplete)?));
     }
+    // Taken out of the index but kept on disk: a deletion, as libgit2 lists it.
+    let deleted: HashSet<String> = changes.iter().filter(|c| c.content_id.as_deref().is_some_and(is_zero_id)).map(|c| c.path.clone()).collect();
     let ids = String::from_utf8_lossy(fields.next().ok_or_else(incomplete)?);
     let mut ids = ids.lines();
     for (path, tag) in untracked {
@@ -465,7 +491,9 @@ fn parse_untracked(records: &[u8], changes: &mut Vec<Change>) -> Result<(), AppE
             _ => None,
         };
         let path = String::from_utf8_lossy(path).replace('\u{1}', "\n");
-        changes.push(Change { base_path: None, path, content_id, edit: Edit::Whole });
+        if !deleted.contains(&path) {
+            changes.push(Change { base_path: None, path, content_id, edit: Edit::Whole });
+        }
     }
     Ok(())
 }
@@ -481,7 +509,12 @@ fn parse_remote_shared_changes(text: &[u8]) -> Result<Option<SharedChanges>, App
         let end = side.iter().position(|b| *b == b'\n').unwrap_or(side.len());
         let branch = String::from_utf8_lossy(&side[..end]).into_owned();
         let parts = split_at_marker(&side[end..], UNTRACKED_MARKER);
-        let mut changes = parse_changes(parts[0]);
+        let (diff, unmerged) = match split_at_marker(parts[0], UNMERGED_MARKER)[..] {
+            [diff, unmerged] => (diff, unmerged),
+            _ => (parts[0], &[][..]),
+        };
+        let mut changes = parse_changes(diff);
+        parse_unmerged(unmerged, &mut changes);
         if let Some(untracked) = parts.get(1) {
             parse_untracked(untracked, &mut changes)?;
         }
@@ -672,6 +705,79 @@ mod tests {
         write(&pair.left, "a.txt", "one\n");
         write(&pair.right, "a.txt", "right\n");
         assert_eq!(pair.same_path(), []);
+    }
+
+    #[test]
+    fn a_file_with_an_unresolved_conflict_overlaps_with_any_change() {
+        #[cfg(unix)]
+        let odd_name = "line\n===ATELIER_SIDE===\n\"q\".txt";
+        #[cfg(not(unix))]
+        let odd_name = "odd name.txt";
+        let names = ["a.txt", "deleted.txt", odd_name, "old name.txt", "resolved.txt", "undone.txt"];
+        // A last line of its own, so that no file looks like another one renamed.
+        let content = |name: &str, line: usize, text: &str| lines_with(&[(line, text)]) + &format!("{name:?}\n").repeat(20);
+        let bases = names.map(|name| content(name, 5, "line 5\n"));
+        let files: Vec<_> = names.into_iter().zip(bases.iter().map(String::as_str)).collect();
+        let pair = Pair::new("conflict", &files);
+
+        run_git(&pair.left, &["checkout", "-q", "-b", "incoming"]);
+        for name in names {
+            write(&pair.left, name, content(name, 5, "incoming\n"));
+        }
+        write(&pair.left, "added.txt", "incoming\n");
+        commit_all(&pair.left);
+        run_git(&pair.left, &["checkout", "-q", "-"]);
+        for name in names {
+            write(&pair.left, name, content(name, 5, "left\n"));
+        }
+        write(&pair.left, "added.txt", "left\n");
+        run_git(&pair.left, &["rm", "-q", "-f", "deleted.txt"]);
+        run_git(&pair.left, &["mv", "old name.txt", "new name.txt"]);
+        commit_all(&pair.left);
+        let merge = std::process::Command::new("git").arg("-C").arg(&pair.left).args(["merge", "-q", "incoming"]).output().unwrap();
+        assert_eq!(merge.status.code(), Some(1), "{merge:?}");
+        write(&pair.left, "undone.txt", content("undone.txt", 5, "line 5\n"));
+        write(&pair.left, "resolved.txt", content("resolved.txt", 5, "left\n"));
+        run_git(&pair.left, &["add", "resolved.txt"]);
+
+        for name in names {
+            write(&pair.right, name, content(name, 15, "right\n"));
+        }
+        write(&pair.right, "added.txt", "right\n");
+        let shared = pair.shared();
+        let overlaps: Vec<_> = shared.iter().map(|(left, right, overlaps)| (left.as_str(), right.as_str(), *overlaps)).collect();
+        assert_eq!(
+            overlaps,
+            [
+                ("a.txt", "a.txt", true),
+                ("added.txt", "added.txt", true),
+                ("deleted.txt", "deleted.txt", true),
+                (odd_name, odd_name, true),
+                ("old name.txt", "old name.txt", true),
+                ("resolved.txt", "resolved.txt", false),
+                ("undone.txt", "undone.txt", true),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_file_taken_out_of_the_index_but_kept_on_disk_overlaps_with_any_change() {
+        let text = lines_with(&[]);
+        let names = ["committed.txt", "edited.txt", "gone.txt", "ignored.txt", "kept.txt", "same.txt"];
+        let pair = Pair::new("kept", &names.map(|name| (name, text.as_str())));
+        run_git(&pair.left, &["rm", "-q", "--cached", "committed.txt"]);
+        run_git(&pair.left, &["commit", "-q", "-m", "change"]);
+        run_git(&pair.left, &["rm", "-q", "--cached", "edited.txt", "gone.txt", "ignored.txt", "kept.txt", "same.txt"]);
+        write(&pair.left, ".gitignore", "ignored.txt\n");
+        write(&pair.left, "edited.txt", lines_with(&[(5, "left\n")]));
+        for name in names {
+            write(&pair.right, name, lines_with(&[(15, "right\n")]));
+        }
+        // It is a deletion, so the content on disk does not count.
+        write(&pair.left, "same.txt", lines_with(&[(15, "right\n")]));
+        std::fs::remove_file(pair.right.join("gone.txt")).unwrap();
+        let expected = ["committed.txt", "edited.txt", "ignored.txt", "kept.txt", "same.txt"].map(|name| (name.to_string(), true));
+        assert_eq!(pair.same_path(), expected);
     }
 
     #[test]
@@ -870,7 +976,7 @@ mod tests {
 
     #[test]
     fn a_remote_answer_that_was_cut_short_is_an_error() {
-        let whole = format!("{}\n\n{SIDE_MARKER}\nmain\n\n{SIDE_MARKER}\nother\n\n{UNTRACKED_MARKER}\na.txt\0f\0\0{}\n", "2".repeat(40), "1".repeat(40));
+        let whole = format!("{}\n\n{SIDE_MARKER}\nmain\n\n{SIDE_MARKER}\nother\n\n{UNMERGED_MARKER}\n\n{UNTRACKED_MARKER}\na.txt\0f\0\0{}\n", "2".repeat(40), "1".repeat(40));
         assert!(parse_remote_shared_changes(whole.as_bytes()).unwrap().is_some());
         for end in ["", "not compar", &whole[..whole.len() / 4], &whole[..whole.len() - 42], &whole[..whole.len() - 45], &whole[1..]] {
             assert!(parse_remote_shared_changes(end.as_bytes()).is_err(), "{end:?}");
