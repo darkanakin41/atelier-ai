@@ -1,3 +1,43 @@
+## [2.50.0](https://github.com/darkanakin41/atelier-ai/compare/v2.49.1...v2.50.0) (2026-12-26)
+
+### Features
+
+* **git:** list the files that two worktrees both change ([4ec868d](https://github.com/darkanakin41/atelier-ai/commit/4ec868df61c987b5a99d6bc5aceaeadc48333e10))
+* **git:** read the changes since a given commit ([b2bcd0a](https://github.com/darkanakin41/atelier-ai/commit/b2bcd0ac38feb7f268bba479f205ef5512f10784))
+* **home:** list finished agents to review ([ff36a33](https://github.com/darkanakin41/atelier-ai/commit/ff36a336aa1d53ea04d41fa886a2ece00293353e))
+* **panes:** put a removed pane back in its place in the tree ([f7c2aff](https://github.com/darkanakin41/atelier-ai/commit/f7c2aff7b05267a33a39b8f20f7a5da3be7c3a36))
+* **panes:** reopen a closed pane ([022a791](https://github.com/darkanakin41/atelier-ai/commit/022a791e7545db2af6310b095ae3c01cf92ed422))
+* **review:** compare shared files from the commit both branches share ([21e667d](https://github.com/darkanakin41/atelier-ai/commit/21e667d81c2776ebc363a204d0e269335e7dbf35))
+* **review:** warn when two agents change the same file ([6ab2625](https://github.com/darkanakin41/atelier-ai/commit/6ab26257d7bd4c446a0384df22b3d318a0faa1f2))
+* **sessions:** remember which agents finished until their work is reviewed ([0756427](https://github.com/darkanakin41/atelier-ai/commit/07564276af16841473896799e37867d16692e98c))
+* **terminal:** add a command that prunes leftover scrollback files ([bed730c](https://github.com/darkanakin41/atelier-ai/commit/bed730c160496ba58e2fd79169591a40d70c9d23))
+
+### Bug Fixes
+
+* **a11y:** keep the focus on Home when a warning is dismissed ([cb255ad](https://github.com/darkanakin41/atelier-ai/commit/cb255ad392fe4ff9f92b55eb2ea7e5db8a8fae43))
+* count the first message after a launch prompt, and check past a broken submodule ([48fce17](https://github.com/darkanakin41/atelier-ai/commit/48fce174e13ae51e12dafe6daa5da76072e655fc))
+* **git:** count a conflicted file as shared the same way over SSH ([26089eb](https://github.com/darkanakin41/atelier-ai/commit/26089eb50799eceacc471e6b0ff71be9c38502c7))
+* keep unreviewed work and saved output in more cases ([123c811](https://github.com/darkanakin41/atelier-ai/commit/123c811fbf396eb6904b26dc27720eb266a0e0fc))
+* **review:** keep shared file checks and silenced files up to date ([707c1fa](https://github.com/darkanakin41/atelier-ai/commit/707c1fac43f483f7875383407d9de26c245549e5))
+* **terminal:** drop what a closed program still prints ([07a351b](https://github.com/darkanakin41/atelier-ai/commit/07a351b784eb14faf071ed97d2bd9fd0b3643db8))
+* **terminal:** reset the modes a killed program left on before a new one starts ([6119eac](https://github.com/darkanakin41/atelier-ai/commit/6119eac5772506f09de09e685cdc33c3bf5e0ae1))
+
+### Documentation
+
+* **architecture:** describe reopening a closed pane ([5942258](https://github.com/darkanakin41/atelier-ai/commit/594225803c721481a4b808998d049c503a4f26f6))
+* **changelog:** sync v2.49.1 [skip ci] ([29f9113](https://github.com/darkanakin41/atelier-ai/commit/29f911318ea3714402e2f9a1a0b02059881e3f20))
+* **sessions:** say what done means before the first message ([16dd2de](https://github.com/darkanakin41/atelier-ai/commit/16dd2de7122d6014a2bb126cb4b5c39f61e28a26))
+
+### Code Refactors
+
+* **compare:** let other views load and show a pair of diffs ([004f371](https://github.com/darkanakin41/atelier-ai/commit/004f371a802ed5ce48ba5d64825ee0cb2cd28e82))
+* **workspace:** share how the roots of a workspace are listed ([7837aa0](https://github.com/darkanakin41/atelier-ai/commit/7837aa08da08570662fc235a26dff402a39ef90f))
+
+### Tests
+
+* **e2e:** cover closing and reopening a pane ([b480400](https://github.com/darkanakin41/atelier-ai/commit/b48040080b53292023e69689bd9c3104b20242dc))
+* freeze the clock where announcements join ([1f36372](https://github.com/darkanakin41/atelier-ai/commit/1f3637226b0f06d553714b3d006e76f56a96f3f7))
+
 ## [2.49.1](https://github.com/darkanakin41/atelier-ai/compare/v2.49.0...v2.49.1) (2026-12-26)
 
 ### Bug Fixes
