@@ -483,6 +483,8 @@ export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
       return term.registerMarker(row - baseY - cursorY);
     };
     // A marker is gone once its row is erased, as in a redraw.
+    // shortcut: a line dropped from a full history looks the same, so a selection can
+    // lose lines; tell them apart if users select while a lot is printed.
     const markedRow = (marker: IMarker | undefined, row: number) =>
       marker && !marker.isDisposed ? marker.line : row;
     const setCopyState = (state: CopyModeState) => {
