@@ -193,8 +193,34 @@ describe("GitWorktreeList", () => {
       );
     });
 
+    it("names the ignored files that go with the folder", async () => {
+      mockInvoke.mockResolvedValue({ count: 2, names: [".env.local", "var/"], id: "" });
+      renderList({ remoteHost: "box" });
+      await userEvent.click(screen.getAllByRole("button", { name: "Remove" })[0]);
+      const dialog = await screen.findByRole("alertdialog");
+      expect(mockInvoke.mock.calls).toEqual([["read_remote_ignored_files", { host: "box", folder: "/repo-wt-a" }]]);
+      within(dialog).getByText("2 items that Git ignores are deleted too");
+      within(dialog).getByText(".env.local, var/");
+    });
+
+    it("says nothing about ignored files when there are none, and says so when they cannot be read", async () => {
+      mockInvoke.mockResolvedValueOnce({ count: 0, names: [], id: "" });
+      renderList();
+      const remove = screen.getAllByRole("button", { name: "Remove" })[0];
+      await userEvent.click(remove);
+      const dialog = await screen.findByRole("alertdialog");
+      expect(within(dialog).queryByText(/Git ignores/)).not.toBeInTheDocument();
+      await userEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+      mockInvoke.mockRejectedValueOnce(new Error("offline"));
+      await userEvent.click(remove);
+      within(await screen.findByRole("alertdialog")).getByText("The files that Git ignores could not be read");
+    });
+
     it("surfaces a dirty-worktree removal block as a toast error", async () => {
-      mockInvoke.mockRejectedValueOnce({ code: "git_error", message: "worktree has uncommitted changes" });
+      mockInvoke.mockImplementation(async (cmd: string) => {
+        if (cmd === "remove_git_worktree") throw { code: "git_error", message: "worktree has uncommitted changes" };
+        return { count: 0, names: [], id: "" };
+      });
       renderList();
       await userEvent.click(screen.getAllByRole("button", { name: "Remove" })[0]);
       const dialog = await screen.findByRole("alertdialog");

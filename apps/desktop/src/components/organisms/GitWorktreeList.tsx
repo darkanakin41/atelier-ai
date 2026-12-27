@@ -1,6 +1,7 @@
 import { useRef, useState } from "react";
 import { toast } from "sonner";
 import { parseError } from "@/lib/error";
+import { readIgnoredFiles } from "@/lib/finishWorktree";
 import type { GitWorktreeInfo } from "@/lib/gitRepoInfo";
 import { createGitWorktree, removeGitWorktree } from "@/lib/gitWorktrees";
 import { createWorktreeWorkspace } from "@/lib/openFolderWorkspace";
@@ -12,6 +13,7 @@ import { cn } from "@/lib/utils";
 import { useWorkspaces } from "@/store/workspaces";
 import { useProjects } from "@/store/projects";
 import { Button } from "@/components/ui/button";
+import { IgnoredFilesWarning } from "@/components/molecules/IgnoredFilesWarning";
 import { WorktreeFields } from "@/components/molecules/WorktreeFields";
 import { ButtonWithReason } from "@/components/molecules/ButtonWithReason";
 
@@ -58,9 +60,13 @@ export function GitWorktreeList({ folder, remoteHost, workspaceId, worktrees, re
   };
 
   const handleRemove = async (worktree: GitWorktreeInfo) => {
+    setRemoving(worktree.path);
+    const ignored = await readIgnoredFiles(worktree.path, remoteHost).catch(() => null);
+    setRemoving(null);
     const ok = await confirm({
       title: "Remove worktree?",
       description: worktree.path,
+      details: <IgnoredFilesWarning ignored={ignored} />,
       confirmLabel: "Remove",
       destructive: true,
     });

@@ -9,6 +9,8 @@ export type GitRepoInfo = {
   dirtyCount: number;
   worktrees: GitWorktreeInfo[];
   repoPrefix: string;
+  /** The folder is in a linked worktree, not in the main one. */
+  isLinked?: boolean;
 };
 
 export function readGitRepoInfo(folder: string, remoteHost?: string): Promise<GitRepoInfo> {

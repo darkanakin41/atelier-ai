@@ -253,6 +253,8 @@ export type State = {
   togglePin: (id: string) => Promise<void>;
   toggleMute: (id: string) => Promise<void>;
   setProject: (id: string, projectId: string) => Promise<void>;
+  /** Leaves a workspace of several folders with these ones, the first of them as its main folder. */
+  keepFolders: (id: string, folders: string[]) => Promise<void>;
   remove: (id: string) => Promise<void>;
   removeHistoryEntry: (id: string) => Promise<void>;
   clearHistory: () => Promise<void>;

@@ -193,6 +193,8 @@ pub struct GitRepoInfo {
     pub worktrees: Vec<GitWorktreeInfo>,
     // `git rev-parse --show-prefix` form: "" at the root, else "sub/dir/".
     pub repo_prefix: String,
+    /// `folder` is in a linked worktree, not in the main one.
+    pub is_linked: bool,
 }
 
 fn repo_branch(repo: &git2::Repository) -> Option<String> {
@@ -258,7 +260,7 @@ fn git_repo_info_blocking(folder: &str) -> Result<GitRepoInfo, AppError> {
     let dirty_count = git_statuses(folder)?.count;
     let worktrees = git_worktrees(&repo, Path::new(folder));
     let repo_prefix = repo_prefix(&repo, Path::new(folder));
-    Ok(GitRepoInfo { is_repo: true, branch, dirty_count, worktrees, repo_prefix })
+    Ok(GitRepoInfo { is_repo: true, branch, dirty_count, worktrees, repo_prefix, is_linked: repo.is_worktree() })
 }
 
 #[tauri::command]
@@ -380,7 +382,9 @@ fn parse_remote_repo_info(text: &str, folder: &str) -> GitRepoInfo {
     let (worktrees_text, status_text) = extract_worktrees_section(rest);
     let worktrees = parse_remote_worktree_list(&worktrees_text, toplevel.as_deref().unwrap_or(folder));
     let dirty_count = parse_git_status(status_text.as_bytes()).len();
-    GitRepoInfo { is_repo: true, branch, dirty_count, worktrees, repo_prefix }
+    // The list leaves this one out.
+    let is_linked = worktrees.iter().any(|worktree| worktree.is_main);
+    GitRepoInfo { is_repo: true, branch, dirty_count, worktrees, repo_prefix, is_linked }
 }
 
 fn read_remote_git_repo_info_inner(host: &str, folder: &str) -> Result<GitRepoInfo, AppError> {
@@ -747,6 +751,7 @@ mod tests {
 
         let info_from_wt = git_repo_info_blocking(wt_dir.to_str().unwrap()).unwrap();
         assert!(info_from_wt.worktrees.is_empty(), "the main checkout should be excluded when probed from the worktree");
+        assert_eq!((info.is_linked, info_from_wt.is_linked), (false, true));
 
         std::fs::remove_dir_all(&dir).ok();
         std::fs::remove_dir_all(&wt_dir).ok();
@@ -876,6 +881,8 @@ WORKTREES_END\n M src/a.rs\n";
         let info = parse_remote_repo_info(text, "/repo");
         assert_eq!(info.worktrees, vec![GitWorktreeInfo { path: "/repo-wt".to_string(), branch: Some("feature".to_string()), is_main: false }]);
         assert_eq!(info.dirty_count, 1);
+        assert!(!info.is_linked);
+        assert!(parse_remote_repo_info(&text.replace("TOPLEVEL=/repo", "TOPLEVEL=/repo-wt"), "/repo-wt").is_linked);
     }
 
     #[test]
