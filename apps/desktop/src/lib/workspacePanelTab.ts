@@ -3,7 +3,7 @@ import { useSettings } from "@/store/settings";
 // App.tsx listens for this to open the panel as an overlay when the window is
 // too narrow to dock it: un-collapsing alone shows nothing there.
 export const PANEL_REVEAL_EVENT = "workspace-panel-reveal";
-export type PanelRevealDetail = { workspaceId: string };
+export type PanelRevealDetail = { workspaceId: string; tab: string };
 
 type ReviewRequest = { workspaceId: string; panelWasHidden: boolean };
 let reviewRequest: ReviewRequest | null = null;
@@ -48,5 +48,5 @@ export function revealWorkspacePanelTab(workspaceId: string, tab: string, root?:
     panelActiveTabByWorkspace: { ...current.panelActiveTabByWorkspace, [workspaceId]: tab },
     ...(root ? { panelActiveRootByWorkspace: { ...current.panelActiveRootByWorkspace, [workspaceId]: root } } : {}),
   });
-  window.dispatchEvent(new CustomEvent<PanelRevealDetail>(PANEL_REVEAL_EVENT, { detail: { workspaceId } }));
+  window.dispatchEvent(new CustomEvent<PanelRevealDetail>(PANEL_REVEAL_EVENT, { detail: { workspaceId, tab } }));
 }

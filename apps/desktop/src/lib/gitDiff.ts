@@ -34,6 +34,9 @@ export type GitDiff = FileDiff[] & { untrackedError?: string };
 
 export type DiffScope = "staged" | "unstaged" | "all";
 
+/** What a review shows. "branch" is the "all" scope from the commit where the branch left its base. */
+export type ReviewScope = DiffScope | "branch";
+
 export type StageState = "staged" | "partly-staged" | "unstaged";
 
 export const STAGE_STATE_LABEL: Record<StageState, string> = {

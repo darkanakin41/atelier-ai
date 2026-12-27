@@ -2620,3 +2620,242 @@ describe("files shared with an agent in another worktree", () => {
     expect(mockInvoke).toHaveBeenCalledWith("read_shared_changes", { left: "/home/user/project", right: "/home/user/search" });
   });
 });
+
+describe("WorkspacePanel Branch scope", () => {
+  const COMMIT = "a".repeat(40);
+  const COMMITTED = [{ path: "app/a.ts", status: "M", staged: false, hunks: [] }, { path: "app/b.ts", status: "M", staged: false, hunks: [] }];
+  const UNCOMMITTED = [{ path: "app/b.ts", status: "M", staged: true, hunks: [] }];
+  let base: { branch: string | null; base: string | null; commit: string | null; commits: number };
+  let all: unknown[];
+  let baseError: Error | null;
+  let branchList: { name: string; isRemote: boolean; isCurrent: boolean }[];
+
+  const calls = (cmd: RegExp) => mockInvoke.mock.calls.filter(([name]) => cmd.test(name as string)).length;
+  const baseReads = () => calls(/read_(remote_)?branch_base/);
+  const pressed = () => ["Branch", "All", "Staged", "Unstaged"].filter((name) => screen.getByRole("button", { name }).getAttribute("aria-pressed") === "true");
+  const settle = () => act(async () => { await vi.advanceTimersByTimeAsync(0); });
+  const openDiff = async () => {
+    fireEvent.click(screen.getByRole("tab", { name: /^diff/i }));
+    await settle();
+  };
+  const chooseScope = async (name: string) => {
+    fireEvent.click(screen.getByRole("button", { name }));
+    await settle();
+  };
+  const changeGit = async () => {
+    act(() => gitChangedListener.current!({ payload: "/home/user/project" }));
+    await act(() => vi.advanceTimersByTimeAsync(500));
+  };
+  const summary = () => useWorkspaceGitSummary.getState().byWorkspace["ws-1"];
+
+  beforeEach(() => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    useWorkspaceGitSummary.setState({ byWorkspace: {} });
+    base = { branch: "feat/a", base: "origin/main", commit: COMMIT, commits: 2 };
+    baseError = null;
+    all = [];
+    branchList = [];
+    mockInvoke.mockImplementation((cmd: string) => {
+      if (/read_(remote_)?branch_base/.test(cmd)) return baseError ? Promise.reject(baseError) : Promise.resolve({ ...base });
+      if (/read_(remote_)?git_status/.test(cmd)) return Promise.resolve({ "app/b.ts": "M", "elsewhere/c.ts": "M" });
+      if (/read_(remote_)?git_repo_info/.test(cmd)) return Promise.resolve({ isRepo: true, repoPrefix: "app/", worktrees: [], branch: "feat/a", dirtyCount: 0 });
+      if (/list_(remote_)?git_branches/.test(cmd)) return Promise.resolve(branchList);
+      return Promise.resolve(null);
+    });
+    mockReadGitDiff.mockImplementation(async (_folder, _scope, from) => (from ? [...COMMITTED] : [...all]));
+    mockReadRemoteGitDiff.mockImplementation(async (_host, _folder, _scope, from) => (from ? [...COMMITTED] : [...all]));
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    window.localStorage.clear();
+  });
+
+  it.each([undefined, "buildbox"])("opens on Branch when everything is committed, with one read of the base (host: %s)", async (remoteHost) => {
+    renderPanel({ remoteHost });
+    expect(baseReads()).toBe(0);
+    await openDiff();
+    expect(pressed()).toEqual(["Branch"]);
+    expect(screen.getAllByTitle("app/a.ts").length).toBeGreaterThan(0);
+    const reads = remoteHost ? mockReadRemoteGitDiff.mock.calls.map((args) => args.slice(1)) : mockReadGitDiff.mock.calls;
+    expect(reads).toEqual([["/home/user/project", "all"], ["/home/user/project", "all", COMMIT]]);
+    expect(baseReads()).toBe(1);
+  });
+
+  it("does not say that nothing changed while the base is being read", async () => {
+    let answer!: (value: unknown) => void;
+    const plain = mockInvoke.getMockImplementation()!;
+    mockInvoke.mockImplementation((cmd: string) => (cmd === "read_branch_base" ? new Promise((resolve) => { answer = resolve; }) : plain(cmd)));
+    renderPanel();
+    await openDiff();
+    expect(screen.getByRole("status", { name: "Loading diff" })).toBeInTheDocument();
+    await act(async () => answer({ ...base, commits: 0 }));
+    expect(screen.getByText("No changes.")).toBeInTheDocument();
+    expect(pressed()).toEqual(["All"]);
+  });
+
+  it("opens on All with uncommitted work, and stays there once it is committed", async () => {
+    all = UNCOMMITTED;
+    renderPanel();
+    await openDiff();
+    expect(pressed()).toEqual(["All"]);
+    all = [];
+    await changeGit();
+    expect(pressed()).toEqual(["All"]);
+    expect(screen.getByText("No changes.")).toBeInTheDocument();
+    expect(baseReads()).toBe(1);
+  });
+
+  it("does not take the user off the scope they picked", async () => {
+    all = UNCOMMITTED;
+    renderPanel();
+    await openDiff();
+    await chooseScope("Staged");
+    all = [];
+    fireEvent.click(screen.getByRole("tab", { name: "Files" }));
+    await openDiff();
+    expect(pressed()).toEqual(["Staged"]);
+  });
+
+  it("looks again when the tab is opened later, or the review is asked for", async () => {
+    all = UNCOMMITTED;
+    renderPanel();
+    await openDiff();
+    fireEvent.click(screen.getByRole("tab", { name: "Files" }));
+    all = [];
+    await openDiff();
+    expect(pressed()).toEqual(["Branch"]);
+
+    await chooseScope("All");
+    act(() => revealWorkspacePanelTab("ws-other", "diff"));
+    await settle();
+    expect(pressed()).toEqual(["All"]);
+    act(() => revealWorkspacePanelTab("ws-1", "diff"));
+    await settle();
+    expect(pressed()).toEqual(["Branch"]);
+  });
+
+  it("stays on Branch when the tab is left and opened again", async () => {
+    renderPanel();
+    await openDiff();
+    fireEvent.click(screen.getByRole("tab", { name: "Files" }));
+    all = UNCOMMITTED;
+    await openDiff();
+    expect(pressed()).toEqual(["Branch"]);
+    expect(baseReads()).toBe(2);
+  });
+
+  it("reads the base again when a picked Branch scope comes back on screen", async () => {
+    all = UNCOMMITTED;
+    renderPanel();
+    await openDiff();
+    await chooseScope("Branch");
+    expect(baseReads()).toBe(2);
+    fireEvent.click(screen.getByRole("tab", { name: "Files" }));
+    await openDiff();
+    expect(baseReads()).toBe(3);
+  });
+
+  it("marks the uncommitted files of a folder inside the repository", async () => {
+    renderPanel();
+    await act(() => vi.advanceTimersByTimeAsync(300));
+    await openDiff();
+    expect(screen.getByText("2 commits, 1 file not committed")).toBeInTheDocument();
+    expect(screen.getByText("not committed").closest("button")).toHaveTextContent("b.ts");
+  });
+
+  it("keeps the change summary and the staged state about uncommitted work", async () => {
+    all = UNCOMMITTED;
+    renderPanel();
+    await openDiff();
+    await chooseScope("Branch");
+    expect(summary()?.entries.map((entry) => entry.path)).toEqual(["app/b.ts"]);
+    await chooseScope("Unstaged");
+    expect(screen.getByLabelText("Commit summary")).toBeEnabled();
+    await chooseScope("Branch");
+    all = [];
+    await changeGit();
+    expect(summary()?.files).toBe(0);
+    await chooseScope("Unstaged");
+    expect(screen.queryByLabelText("Commit summary")).not.toBeInTheDocument();
+  });
+
+  it("shows nothing of one scope under the name of another", async () => {
+    all = UNCOMMITTED;
+    renderPanel();
+    await openDiff();
+    await chooseScope("Branch");
+    mockReadGitDiff.mockImplementation(() => new Promise(() => {}));
+    await chooseScope("All");
+    expect(screen.getByRole("status", { name: "Loading diff" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /discard/i })).not.toBeInTheDocument();
+  });
+
+  it("reads from the new shared commit after a git change moved it", async () => {
+    renderPanel();
+    await openDiff();
+    base = { ...base, commit: "b".repeat(40), commits: 5 };
+    await changeGit();
+    await settle();
+    expect(mockReadGitDiff.mock.lastCall).toEqual(["/home/user/project", "all", "b".repeat(40)]);
+    expect(screen.getByText(/^5 commits/)).toBeInTheDocument();
+  });
+
+  it("reads the base of a remote again when a poll finds another diff, and only then", async () => {
+    renderPanel({ remoteHost: "buildbox" });
+    await openDiff();
+    await act(() => vi.advanceTimersByTimeAsync(1000));
+    const commandsBefore = mockInvoke.mock.calls.length;
+    mockReadRemoteGitDiff.mockClear();
+    await act(() => vi.advanceTimersByTimeAsync(5000));
+    expect(mockReadRemoteGitDiff.mock.calls).toEqual([["buildbox", "/home/user/project", "all", COMMIT]]);
+    expect(mockInvoke.mock.calls.length).toBe(commandsBefore);
+
+    mockReadRemoteGitDiff.mockImplementation(async (_host, _folder, _scope, from) => (from ? [COMMITTED[0]] : UNCOMMITTED));
+    await act(() => vi.advanceTimersByTimeAsync(5000));
+    expect(baseReads()).toBe(2);
+    expect(summary()?.files).toBe(1);
+  });
+
+  it("asks for a base instead of guessing, and reads the diff once one is chosen", async () => {
+    base = { ...base, base: null, commit: null, commits: 0 };
+    branchList = [{ name: "feat/a", isRemote: false, isCurrent: true }, { name: "develop", isRemote: false, isCurrent: false }];
+    renderPanel();
+    await openDiff();
+    expect(pressed()).toEqual(["All"]);
+    await chooseScope("Branch");
+    expect(screen.getByText("Choose the branch this work started from.")).toBeInTheDocument();
+    expect(mockReadGitDiff.mock.calls.filter(([, , from]) => from)).toHaveLength(0);
+    fireEvent.click(screen.getByRole("button", { name: "Choose a base" }));
+    await settle();
+    base = { ...base, base: "develop", commit: COMMIT, commits: 1 };
+    fireEvent.click(screen.getByRole("option", { name: "develop" }));
+    await settle();
+    expect(mockInvoke).toHaveBeenCalledWith("set_branch_base", { folder: "/home/user/project", branch: "feat/a", base: "develop" });
+    expect(screen.getByRole("button", { name: "Base: develop" })).toBeInTheDocument();
+    expect(screen.getAllByTitle("app/a.ts").length).toBeGreaterThan(0);
+  });
+
+  it("says why the base could not be read, and tries a remote again with the poll", async () => {
+    renderPanel({ remoteHost: "buildbox" });
+    all = UNCOMMITTED;
+    await openDiff();
+    baseError = new Error("host is down");
+    await chooseScope("Branch");
+    expect(screen.getByText(/host is down/)).toBeInTheDocument();
+    baseError = null;
+    await act(() => vi.advanceTimersByTimeAsync(5000));
+    await settle();
+    expect(screen.getAllByTitle("app/a.ts").length).toBeGreaterThan(0);
+  });
+
+  it("goes to All for a file shown from the explorer", async () => {
+    renderPanel();
+    await openDiff();
+    expect(pressed()).toEqual(["Branch"]);
+    all = UNCOMMITTED;
+    act(() => (capturedFileExplorerProps.current?.onShowDiff as (path: string) => void)("b.ts"));
+    await settle();
+    expect(pressed()).toEqual(["All"]);
+    expect(screen.getByTestId("diff-file-list").querySelector("[aria-current]")).toHaveTextContent("b.ts");
+  });
+});

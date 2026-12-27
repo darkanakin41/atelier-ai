@@ -1,4 +1,4 @@
-import type { DiffScope, FileDiff } from "@/lib/gitDiff";
+import type { FileDiff, ReviewScope } from "@/lib/gitDiff";
 import { isRecord } from "@/lib/isRecord";
 
 /**
@@ -12,7 +12,7 @@ export type ReviewComment = CodeAnchor & { id: string; path: string; line: numbe
 export type DiffReview = {
   notes: string;
   comments: ReviewComment[];
-  // File path to the fingerprint of the diff that was marked as reviewed.
+  // File path to what was marked as reviewed, see `reviewedMark`.
   // shortcut: marks of files that left the diff are kept, prune them if a
   // workspace ever collects thousands.
   reviewed: Record<string, string>;
@@ -81,14 +81,18 @@ function findLine(file: FileDiff, comment: ReviewComment): number | null {
   return hasContext && matches[0] === comment.line ? comment.line : null;
 }
 
-export function placeComment(comment: ReviewComment, files: FileDiff[] | null, scope: DiffScope): PlacedComment {
+function driftOf(file: FileDiff | undefined, scope: ReviewScope): string {
+  if (scope === "staged" || scope === "unstaged") return "code changed or not in this scope";
+  if (file && file.truncatedFrom != null) return "code changed or past the part shown";
+  return scope === "branch" ? "code changed" : "code changed or committed";
+}
+
+export function placeComment(comment: ReviewComment, files: FileDiff[] | null, scope: ReviewScope): PlacedComment {
   if (files === null) return { comment, line: comment.line, drift: null };
   const file = files.find((f) => f.path === comment.path);
   const line = file ? findLine(file, comment) : null;
   if (line !== null) return { comment, line, drift: null };
-  const drift =
-    scope !== "all" ? "code changed or not in this scope" : file ? (file.truncatedFrom != null ? "code changed or past the part shown" : "code changed") : "code changed or committed";
-  return { comment, line: comment.line, drift };
+  return { comment, line: comment.line, drift: driftOf(file, scope) };
 }
 
 /** False without text hunks (binary, mode change, rename) or with only the first part of them, where an edit would not show. */
@@ -104,6 +108,25 @@ export function fingerprintDiff(file: FileDiff): string | null {
   let hash = 0x811c9dc5;
   for (let i = 0; i < text.length; i++) hash = Math.imul(hash ^ text.charCodeAt(i), 0x01000193) >>> 0;
   return `${text.length}:${hash.toString(36)}`;
+}
+
+// The staged and unstaged scopes can show a part of a file's changes, so there the content alone proves nothing.
+function reviewedIds(file: FileDiff, scope: ReviewScope): string[] {
+  const fingerprint = fingerprintDiff(file);
+  if (fingerprint === null) return [];
+  const isWhole = scope === "all" || scope === "branch";
+  return isWhole && file.contentId ? [file.contentId, fingerprint] : [fingerprint];
+}
+
+/** What to save for a file marked as reviewed: its content, which "all" and "branch" share, and the changes on screen. */
+export function reviewedMark(file: FileDiff, scope: ReviewScope): string | null {
+  return reviewedIds(file, scope).join(" ") || null;
+}
+
+/** Whether the content or the changes are still those of the mark. An older one holds the changes only. */
+export function isReviewed(file: FileDiff, scope: ReviewScope, mark: string | undefined): boolean {
+  const saved = mark?.split(" ") ?? [];
+  return reviewedIds(file, scope).some((id) => saved.includes(id));
 }
 
 function isStringArray(value: unknown): value is string[] {

@@ -9,6 +9,9 @@ import { workspaceRoots } from "@/lib/workspaceRoots";
 import { quotePathForShell } from "@/lib/terminalInput";
 import { pasteIntoSession } from "@/lib/sendToSession";
 import { focusActivePane } from "@/lib/paneFocusRegistry";
+import { hasCommittedWork, type BranchReview } from "@/lib/branchReview";
+import { useBranchBase } from "@/lib/useBranchBase";
+import { PANEL_REVEAL_EVENT, type PanelRevealDetail } from "@/lib/workspacePanelTab";
 import { readCurrentGitBranch } from "@/lib/gitBranches";
 import { pushGitBranch } from "@/lib/gitSync";
 import { runGitSyncAction } from "@/lib/gitSyncAction";
@@ -31,6 +34,7 @@ import {
   unstageAllGitChanges,
   discardGitFile,
   stageActionOf,
+  type ReviewScope,
   type DiffScope,
   type FileDiff,
   type GitDiff,
@@ -55,6 +59,11 @@ export type SectionState<T> = {
   data: T | null;
   error: string | null;
 };
+
+/** `base` is the commit that the diff was read from, in the Branch scope only. */
+type DiffSection = SectionState<GitDiff> & { base?: string };
+
+const DIFF_NOT_READ: SectionState<GitDiff> = { status: "loading", data: null, error: null };
 
 const idle = <T,>(): SectionState<T> => ({ status: "idle", data: null, error: null });
 
@@ -157,8 +166,17 @@ export const WorkspacePanel = memo(function WorkspacePanel({
 
   const [gitStatus, setGitStatus] = useState<Record<string, string>>({});
   const [gitStatusFailed, setGitStatusFailed] = useState(false);
-  const [diffSection, setDiffSection] = useState<SectionState<GitDiff>>(idle);
-  const [diffScope, setDiffScope] = useState<DiffScope>("all");
+  // Null until the status is read.
+  const [statusPrefix, setStatusPrefix] = useState<string | null>(null);
+  const [diffSection, setDiffSection] = useState<DiffSection>(idle);
+  const [diffScope, setDiffScope] = useState<ReviewScope>("all");
+  const branchBase = useBranchBase(activeRoot, remoteHost, { auto: false });
+  const branchBaseFailedRef = useRef(false);
+  useEffect(() => {
+    branchBaseFailedRef.current = branchBase.error !== null;
+  }, [branchBase.error]);
+  const { reload: reloadBranchBase } = branchBase;
+  const diffBase = diffScope === "branch" ? branchBase.data?.commit ?? undefined : undefined;
   const [diffUpdatedAt, setDiffUpdatedAt] = useState<number | null>(null);
   const [diffSelectRequest, setDiffSelectRequest] = useState<{ path: string; token: number } | null>(null);
   const [hasStagedChanges, setHasStagedChanges] = useState(false);
@@ -207,17 +225,33 @@ export const WorkspacePanel = memo(function WorkspacePanel({
     [],
   );
 
+  // Each opening of the review picks its scope once, from an "all" diff and a
+  // branch base both read for it, unless the user picks one first.
+  const openingRef = useRef(0);
+  const [opening, setOpening] = useState<number | null>(null);
+  const [openingBase, setOpeningBase] = useState<{ opening: number; hasWork: boolean } | null>(null);
+  const [reviewRequests, setReviewRequests] = useState(0);
+  const openedForRef = useRef("");
+  const scopePickedRef = useRef(false);
+
+  const pickScope = useCallback((scope: ReviewScope) => {
+    scopePickedRef.current = true;
+    setOpening(null);
+    setDiffScope(scope);
+    if (scope === "branch") void reloadBranchBase();
+  }, [reloadBranchBase]);
+
   const jumpToDiff = useCallback((path: string) => {
     // Reset to "all" so the requested file — which may only be staged,
     // only unstaged, or untracked — is guaranteed to be in the list DiffPanel
     // is about to search; a scope left over from a previous visit could
     // otherwise exclude it and silently strand the request.
-    setDiffScope("all");
+    pickScope("all");
     setActiveTab("diff");
     withRepoPrefix(Promise.resolve(), (prefix) =>
       setDiffSelectRequest((prev) => ({ path: `${prefix}${path}`, token: (prev?.token ?? 0) + 1 })),
     );
-  }, [setActiveTab, withRepoPrefix]);
+  }, [pickScope, setActiveTab, withRepoPrefix]);
 
   const openFileFromDiff = useCallback((path: string) => {
     const name = path.split("/").pop()!;
@@ -234,6 +268,7 @@ export const WorkspacePanel = memo(function WorkspacePanel({
       readGitStatus(activeRoot, remoteHost),
       (prefix, status) => {
         setGitStatus(folderRelativeStatus(status, prefix));
+        setStatusPrefix(prefix);
         setGitStatusFailed(false);
       },
       () => {
@@ -261,9 +296,29 @@ export const WorkspacePanel = memo(function WorkspacePanel({
   // after a newer one and clobbering its result.
   const diffRequestIdRef = useRef(0);
   const lastDiffRef = useRef<GitDiff | null>(null);
+  const uncommittedReadRef = useRef(0);
+
+  // The summary shown elsewhere is about uncommitted work, which a diff of the branch does not tell apart.
+  const readUncommitted = useCallback(async () => {
+    const readId = ++uncommittedReadRef.current;
+    try {
+      const files = await (remoteHost ? readRemoteGitDiff(remoteHost, activeRoot, "all") : readGitDiff(activeRoot, "all"));
+      if (uncommittedReadRef.current !== readId) return;
+      useWorkspaceGitSummary.getState().setSummary(workspaceId, files);
+      setHasStagedChanges(files.some((f) => f.staged));
+    } catch {
+      if (uncommittedReadRef.current === readId) useWorkspaceGitSummary.getState().clear(workspaceId);
+    }
+  }, [activeRoot, remoteHost, workspaceId]);
   // A background fetch that finds nothing new renders nothing.
-  const fetchGitDiff = useCallback(({ background = false } = {}) => {
+  const fetchGitDiff = useCallback(async ({ background = false } = {}) => {
     const requestId = ++diffRequestIdRef.current;
+    if (diffScope === "branch" && !diffBase) {
+      // Like a diff that failed, a base that could not be read is tried again by the poll.
+      if (background && branchBaseFailedRef.current) await reloadBranchBase();
+      return;
+    }
+    if (diffScope !== "branch") uncommittedReadRef.current++;
     const applyIfCurrent = async (fetched: GitDiff) => {
       if (diffRequestIdRef.current === requestId) {
         const files = reuseUnchangedFiles(lastDiffRef.current, fetched);
@@ -271,25 +326,32 @@ export const WorkspacePanel = memo(function WorkspacePanel({
         // The effect on `diffSection.status` does not see a fetch that leaves it at "done".
         if (background && lastDiffRef.current) retryFailedStatus();
         lastDiffRef.current = files;
-        setDiffSection((prev) => (prev.status === "done" && prev.data === files ? prev : { status: "done", data: files, error: null }));
+        setDiffSection((prev) =>
+          prev.status === "done" && prev.data === files && prev.base === diffBase
+            ? prev
+            : { status: "done", data: files, error: null, base: diffBase },
+        );
         // "Updated ..." is only precise to the minute, so it stays right.
         const now = Date.now();
         setDiffUpdatedAt((prev) => (unchanged && prev !== null && now - prev < 30_000 ? prev : now));
-        useWorkspaceGitSummary.getState().setSummary(workspaceId, files);
+        if (diffScope !== "branch") useWorkspaceGitSummary.getState().setSummary(workspaceId, files);
         // The "unstaged" scope forces every entry's `staged` flag to false, so
         // it can't tell "nothing staged" apart from "staged files exist but
         // aren't shown here" — only trust "all"/"staged" fetches to update this.
-        if (diffScope !== "unstaged") setHasStagedChanges(files.some((f) => f.staged));
+        if (diffScope !== "unstaged" && diffScope !== "branch") setHasStagedChanges(files.some((f) => f.staged));
         // Nothing watches a remote repository, and reading its counts with every poll would cost SSH calls.
         // Awaited by the poll, so that a slow host is not asked again meanwhile.
-        if (background && remoteHost && !unchanged) await reloadSyncStatus();
+        if (background && remoteHost && !unchanged) {
+          if (diffScope === "branch") fetchGitStatus();
+          await Promise.all([reloadSyncStatus(), ...(diffScope === "branch" ? [reloadBranchBase(), readUncommitted()] : [])]);
+        }
       }
     };
     const applyErrorIfCurrent = (e: unknown) => {
       if (diffRequestIdRef.current !== requestId) return;
       lastDiffRef.current = null;
-      setDiffSection({ status: "error", data: null, error: parseError(e) });
-      useWorkspaceGitSummary.getState().clear(workspaceId);
+      setDiffSection({ status: "error", data: null, error: parseError(e), base: diffBase });
+      if (diffScope !== "branch") useWorkspaceGitSummary.getState().clear(workspaceId);
     };
     // Carry the previous error forward into "loading" (rather than clearing it) so
     // DiffPanel can keep showing the error through a repeat fetch — a
@@ -299,12 +361,19 @@ export const WorkspacePanel = memo(function WorkspacePanel({
     // in flight (only `applyIfCurrent` below ever produces a new one) — DiffPanel's
     // selectRequest effect relies on that identity to tell "no new list has landed
     // yet" apart from "a genuinely new list arrived with no match".
-    setDiffSection((prev) => (background && prev.status === "done" ? prev : { status: "loading", data: prev.data, error: prev.error }));
+    setDiffSection((prev) => (background && prev.status === "done" ? prev : { ...prev, status: "loading" }));
+    const diffArgs: [DiffScope, string?] = diffScope === "branch" ? ["all", diffBase] : [diffScope];
     const fetcher = remoteHost
-      ? readRemoteGitDiff(remoteHost, activeRoot, diffScope)
-      : readGitDiff(activeRoot, diffScope);
+      ? readRemoteGitDiff(remoteHost, activeRoot, ...diffArgs)
+      : readGitDiff(activeRoot, ...diffArgs);
     return fetcher.then(applyIfCurrent).catch(applyErrorIfCurrent);
-  }, [activeRoot, remoteHost, diffScope, workspaceId, retryFailedStatus, reloadSyncStatus]);
+  }, [activeRoot, remoteHost, diffScope, diffBase, workspaceId, retryFailedStatus, reloadSyncStatus, fetchGitStatus, reloadBranchBase, readUncommitted]);
+  const readUncommittedRef = useRef(readUncommitted);
+  const diffScopeRef = useRef(diffScope);
+  useEffect(() => {
+    readUncommittedRef.current = readUncommitted;
+    diffScopeRef.current = diffScope;
+  }, [readUncommitted, diffScope]);
   // Scope toggling changes fetchGitDiff's identity on every click; keep the
   // git-watch effect below off that churn (it would otherwise tear down and
   // recreate the OS file watcher on each scope switch) by reading the latest
@@ -324,8 +393,10 @@ export const WorkspacePanel = memo(function WorkspacePanel({
   const handleManualDiffRefresh = useCallback(() => {
     setManualDiffRefreshing(true);
     void reloadSyncStatus();
-    void fetchGitDiff().finally(() => setManualDiffRefreshing(false));
-  }, [fetchGitDiff, reloadSyncStatus]);
+    if (diffScope === "branch") fetchGitStatus();
+    const branchReads = diffScope === "branch" ? [reloadBranchBase(), readUncommitted()] : [];
+    void Promise.all([fetchGitDiff(), ...branchReads]).finally(() => setManualDiffRefreshing(false));
+  }, [diffScope, fetchGitDiff, fetchGitStatus, reloadSyncStatus, reloadBranchBase, readUncommitted]);
 
   const runWorkingTreeAction = useCallback(
     (action: Promise<void>, onSuccess?: () => void) => {
@@ -366,6 +437,7 @@ export const WorkspacePanel = memo(function WorkspacePanel({
 
   const handleToggleStage = useCallback(
     (file: FileDiff) => {
+      if (diffScope === "branch") return;
       const unstages = stageActionOf(file, diffScope) === "unstage";
       const action = unstages
         ? remoteHost
@@ -438,15 +510,17 @@ export const WorkspacePanel = memo(function WorkspacePanel({
     setLastCommit((commit) => (commit?.rootKey === rootKey ? null : commit));
     setGitPanelRefreshToken((t) => t + 1);
     toast.success("Pushed", { description: where });
-  }, [workspaceId, activeRoot, remoteHost, rootKey, syncBranch, reloadSyncStatus]);
+    // The base of a branch can be what was just pushed to.
+    if (diffScopeRef.current === "branch") void reloadBranchBase();
+  }, [workspaceId, activeRoot, remoteHost, rootKey, syncBranch, reloadSyncStatus, reloadBranchBase]);
 
   // On workspace change: reset everything
   useEffect(() => {
     setGitStatus({});
     setGitStatusFailed(false);
+    setStatusPrefix(null);
     setDiffSection(idle());
     lastDiffRef.current = null;
-    setDiffScope("all");
     setDiffUpdatedAt(null);
     setDiffSelectRequest(null);
     setHasStagedChanges(false);
@@ -455,16 +529,62 @@ export const WorkspacePanel = memo(function WorkspacePanel({
     // can't repopulate diffSection after this reset.
     diffRequestIdRef.current++;
     stagedRequestIdRef.current++;
+    uncommittedReadRef.current++;
     // Defer git status so it doesn't compete with the initial render
     const t = setTimeout(fetchGitStatus, 300);
     return () => clearTimeout(t);
   }, [fetchGitStatus]);
 
   useEffect(() => {
-    if (activeTab === "diff") {
-      fetchGitDiff();
+    const onReveal = (e: Event) => {
+      const { workspaceId: revealed, tab } = (e as CustomEvent<PanelRevealDetail>).detail;
+      if (revealed !== workspaceId || tab !== "diff") return;
+      setDiffScope("all");
+      setReviewRequests((n) => n + 1);
+    };
+    window.addEventListener(PANEL_REVEAL_EVENT, onReveal);
+    return () => window.removeEventListener(PANEL_REVEAL_EVENT, onReveal);
+  }, [workspaceId]);
+
+  useEffect(() => {
+    const openedFor = JSON.stringify([workspaceId, rootKey, reviewRequests]);
+    if (openedForRef.current !== openedFor) {
+      openedForRef.current = openedFor;
+      scopePickedRef.current = false;
+      setDiffScope("all");
+      setOpening(null);
+    } else if (activeTab === "diff" && diffScopeRef.current === "branch") {
+      void reloadBranchBase();
+      return;
     }
-  }, [activeTab, fetchGitDiff]);
+    if (activeTab !== "diff" || scopePickedRef.current) return;
+    const id = ++openingRef.current;
+    setOpening(id);
+    void reloadBranchBase().then((base) => {
+      if (openingRef.current === id) setOpeningBase({ opening: id, hasWork: hasCommittedWork(base) });
+    });
+  }, [activeTab, workspaceId, rootKey, reviewRequests, reloadBranchBase]);
+
+  // Nothing reads the status of a remote folder again by itself, and Branch marks files with it.
+  useEffect(() => {
+    if (remoteHost && activeTab === "diff" && diffScope === "branch") fetchGitStatus();
+  }, [remoteHost, activeTab, diffScope, fetchGitStatus]);
+
+  useEffect(() => {
+    if (activeTab === "diff") {
+      void fetchGitDiff();
+    }
+  }, [activeTab, fetchGitDiff, reviewRequests]);
+
+  useEffect(() => {
+    // The fetch above makes an older diff "loading" along with the new opening.
+    if (opening === null) return;
+    if (diffSection.status !== "done" && diffSection.status !== "error") return;
+    const isClean = diffSection.data?.length === 0 && !diffSection.data.untrackedError;
+    if (isClean && openingBase?.opening !== opening) return;
+    if (isClean && openingBase?.hasWork) setDiffScope("branch");
+    setOpening(null);
+  }, [opening, openingBase, diffSection]);
 
   // useGitSyncStatus reads a root that has just been shown by itself.
   const syncReadForRef = useRef({ activeTab, reloadSyncStatus });
@@ -492,7 +612,11 @@ export const WorkspacePanel = memo(function WorkspacePanel({
         fetchGitStatus();
         void reloadSyncStatus();
         invalidateWorkspaceFiles(workspaceId);
-        if (activeTabRef.current === "diff") fetchGitDiffRef.current({ background: true });
+        if (activeTabRef.current !== "diff") return;
+        void fetchGitDiffRef.current({ background: true });
+        if (diffScopeRef.current !== "branch") return;
+        void reloadBranchBase();
+        void readUncommittedRef.current();
       }, 500);
     });
     return () => {
@@ -500,7 +624,7 @@ export const WorkspacePanel = memo(function WorkspacePanel({
       stopGitWatch(activeRoot).catch(() => {});
       unlistenPromise.then((fn) => fn());
     };
-  }, [activeRoot, remoteHost, fetchGitStatus, reloadSyncStatus, workspaceId, invalidateWorkspaceFiles]);
+  }, [activeRoot, remoteHost, fetchGitStatus, reloadSyncStatus, reloadBranchBase, workspaceId, invalidateWorkspaceFiles]);
 
   // Remote workspaces have no filesystem watcher (SSH can't push change
   // events), so poll the diff instead — only while the diff tab is the one
@@ -547,6 +671,22 @@ export const WorkspacePanel = memo(function WorkspacePanel({
     }
     window.dispatchEvent(new CustomEvent(`insert-text:${target.sessionId}`, { detail: quotePathForShell(path) }));
   };
+
+  const uncommitted = useMemo(
+    () => (gitStatusFailed || statusPrefix === null ? null : new Set(Object.keys(gitStatus).map((path) => `${statusPrefix}${path}`))),
+    [gitStatus, gitStatusFailed, statusPrefix],
+  );
+  const branchReview: BranchReview = { folder: activeRoot, remoteHost, base: branchBase.data, uncommitted };
+  let shownDiff: SectionState<GitDiff> = diffSection;
+  if (diffScope === "branch" && branchBase.error) {
+    shownDiff = { status: "error", data: null, error: parseError(branchBase.error) };
+  } else if (diffSection.base !== diffBase || (diffScope === "branch" && !diffBase)) {
+    // It was read from another commit, so it would pass for what this scope shows.
+    shownDiff = DIFF_NOT_READ;
+  } else if (opening !== null && diffSection.data?.length === 0 && !diffSection.data.untrackedError) {
+    // "No changes" may be about to give way to the branch.
+    shownDiff = DIFF_NOT_READ;
+  }
 
   const sharedFiles = useSharedFiles(workspaceId, activeRoot, activeTab === "diff");
   const agentTarget = useAgentTarget(workspaceId);
@@ -622,18 +762,20 @@ export const WorkspacePanel = memo(function WorkspacePanel({
           />
         </ErrorBoundary>
       </div>
-      {/* Diff tab — uncommitted working-tree changes for the selected root */}
+      {/* Diff tab — the changes of the selected root, uncommitted or since its branch left its base */}
       <div
         {...tabPanelProps("diff")}
         className={cn("flex min-h-0 flex-1 flex-col overflow-hidden", activeTab !== "diff" && "hidden")}
       >
         <DiffPanel
           workspaceId={workspaceId}
-          files={diffSection.data}
-          status={diffSection.status}
-          error={diffSection.error}
+          files={shownDiff.data}
+          status={shownDiff.status}
+          error={shownDiff.error}
           scope={diffScope}
-          onScopeChange={setDiffScope}
+          onScopeChange={pickScope}
+          branchReview={branchReview}
+          onBaseChosen={reloadBranchBase}
           updatedAt={diffUpdatedAt}
           onRefresh={handleManualDiffRefresh}
           refreshing={manualDiffRefreshing}
