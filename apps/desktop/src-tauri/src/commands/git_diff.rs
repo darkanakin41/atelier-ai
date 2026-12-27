@@ -399,6 +399,7 @@ fn parse_base(scope: &str, base: Option<String>) -> Result<Option<CommitId>, App
     base.as_deref().map(CommitId::parse).transpose()
 }
 
+#[cfg(test)]
 pub(crate) fn read_git_diff_blocking(folder: &str, scope: &str) -> Result<GitDiff, AppError> {
     read_git_diff_from(folder, scope, None)
 }

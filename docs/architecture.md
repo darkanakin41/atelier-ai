@@ -215,6 +215,16 @@ it with a Retry (`AsyncStatusIndicator`) in place of its content, never as a toa
 - `AppError::git` and `AppError::ssh` mask the credentials of any URL in their message
   (`mask_urls_in_message`), since git can quote a remote URL with its password.
 
+Where a branch started (`commands/branch_base.rs`, `lib/branchBase.ts`):
+
+- `read_branch_base` and its remote twin name the base branch, the commit shared with it, and how many
+  commits the branch adds. The base is the one the user chose, else the default branch that the remote names,
+  else `main` or `master`, on the remote first. It is `null` when none exists or when the chosen one is gone:
+  the UI then asks, and never guesses.
+- `set_branch_base` keeps the choice in the repository's git config (`branch.<name>.atelier-base`), so every
+  worktree sees it and git removes it along with the branch.
+- Neither command fetches: the answer is about what was last fetched.
+
 Files that two agents change (`commands/shared_changes.rs`, `lib/sharedChanges.ts`, `store/sharedChanges.ts`):
 
 - `read_shared_changes` and its remote twin take two folders. They return `null` unless these are two

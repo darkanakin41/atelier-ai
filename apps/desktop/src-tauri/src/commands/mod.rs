@@ -1,5 +1,6 @@
 pub mod agent_sync;
 pub mod agents;
+pub mod branch_base;
 pub mod cherry_pick;
 pub mod claude_account;
 pub mod claude_config_dir;
