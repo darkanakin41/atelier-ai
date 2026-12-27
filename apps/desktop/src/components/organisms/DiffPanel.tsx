@@ -1,17 +1,19 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { ClipboardCopy, GitCompare, ListMinus, ListPlus, Maximize2, MessageSquare, Minimize2, RefreshCw, Send, Trash2, X } from "lucide-react";
 import { toast } from "sonner";
-import { computeDiffStat, formatAdded, STAGE_ACTION_LABEL, STAGE_STATE_LABEL, stageActionOf, stageStateOf, sumDiffStats, TRUNCATED_NOTE, type DiffScope, type DiffStat, type FileDiff, type GitDiff } from "@/lib/gitDiff";
+import { computeDiffStat, formatAdded, STAGE_ACTION_LABEL, STAGE_STATE_LABEL, stageActionOf, stageStateOf, sumDiffStats, TRUNCATED_NOTE, type DiffStat, type FileDiff, type GitDiff, type ReviewScope } from "@/lib/gitDiff";
 import {
   anchorAt,
   EMPTY_REVIEW,
-  fingerprintDiff,
   isReviewable,
+  isReviewed,
   placeComment,
+  reviewedMark,
   type CodeAnchor,
   type PlacedComment,
   type ReviewComment,
 } from "@/lib/diffReview";
+import { isUncommitted, type BranchReview } from "@/lib/branchReview";
 import type { SharedFileView } from "@/lib/sharedChanges";
 import { useDiffReviews } from "@/store/diffReviews";
 import { splitPath } from "@/lib/basename";
@@ -19,6 +21,8 @@ import { copyText } from "@/lib/terminalClipboard";
 import type { SectionState } from "@/components/WorkspacePanel";
 import { CommitBox } from "@/components/molecules/CommitBox";
 import { DiffFileListItem } from "@/components/molecules/DiffFileListItem";
+import { BranchBasePicker } from "@/components/organisms/BranchBasePicker";
+import { BranchScopeBar } from "@/components/organisms/BranchScopeBar";
 import { SharedFileNotices } from "@/components/organisms/SharedFileNotices";
 import { DiffHunkList } from "@/components/molecules/DiffHunkList";
 import { SegmentedControl } from "@/components/molecules/SegmentedControl";
@@ -62,8 +66,11 @@ type Props = {
   files: GitDiff | null;
   status: SectionState<FileDiff[]>["status"];
   error: string | null;
-  scope: DiffScope;
-  onScopeChange: (scope: DiffScope) => void;
+  scope: ReviewScope;
+  onScopeChange: (scope: ReviewScope) => void;
+  // Required by the "branch" scope, whose rows have no stage state: staging, discarding and committing are left out of it.
+  branchReview?: BranchReview;
+  onBaseChosen?: () => void;
   updatedAt: number | null;
   onRefresh: () => void;
   // Only true for a user-triggered refresh, not the background poll/watcher
@@ -100,8 +107,10 @@ type Props = {
 
 const NOT_SHARED: SharedFileView[] = [];
 
-const SCOPE_OPTIONS = ["all", "staged", "unstaged"] as const;
-const SCOPE_LABELS: Record<DiffScope, string> = { all: "All", staged: "Staged", unstaged: "Unstaged" };
+const NO_BASE_CHANGE = () => {};
+
+const SCOPE_OPTIONS = ["branch", "all", "staged", "unstaged"] as const;
+const SCOPE_LABELS: Record<ReviewScope, string> = { branch: "Branch", all: "All", staged: "Staged", unstaged: "Unstaged" };
 
 type ReviewRow = DiffStat & { path: string; status: string; reviewable: boolean };
 
@@ -116,8 +125,12 @@ function reviewedLabel(rows: ReviewRow[], reviewed: Set<string>): string {
   return `${reviewable.filter((row) => reviewed.has(row.path)).length} of ${reviewable.length} reviewed`;
 }
 
+function scopeText(scope: ReviewScope, base: BranchReview["base"] | undefined): string {
+  return scope === "branch" && base ? `everything on ${base.branch ?? "this commit"} since it left ${base.base}` : scope;
+}
+
 function buildReviewBrief(
-  scope: DiffScope,
+  scope: string,
   rows: ReviewRow[],
   reviewed: Set<string>,
   notes: string,
@@ -139,7 +152,11 @@ function buildReviewBrief(
   ].join("\n");
 }
 
-export function DiffPanel({ workspaceId, rootKey, files, status, error, scope, onScopeChange, updatedAt, onRefresh, refreshing = false, onOpenFile, selectRequest, onToggleStage, onStageAll, onUnstageAll, onDiscard, hasStagedChanges = false, onCommit, onSendReview, reviewTarget = null, unpushed = 0, branch, committedSummary, onPush, onFinishWorktree, reviewMode = false, coversPanes = false, onToggleReview, sharedFiles = NOT_SHARED }: Props) {
+export function DiffPanel({ workspaceId, rootKey, files, status, error, scope, onScopeChange, branchReview, onBaseChosen = NO_BASE_CHANGE, updatedAt, onRefresh, refreshing = false, onOpenFile, selectRequest, hasStagedChanges = false, onSendReview, reviewTarget = null, unpushed = 0, branch, committedSummary, onPush, onFinishWorktree, reviewMode = false, coversPanes = false, onToggleReview, sharedFiles = NOT_SHARED, ...workingTreeActions }: Props) {
+  const isBranch = scope === "branch";
+  const { onToggleStage, onStageAll, onUnstageAll, onDiscard, onCommit }: typeof workingTreeActions = isBranch ? {} : workingTreeActions;
+  const branchBase = isBranch ? branchReview?.base : undefined;
+  const notCommitted = (file: FileDiff) => isBranch && isUncommitted(file, branchReview?.uncommitted ?? null);
   const { confirm, confirmDialogJsx } = useConfirm();
   const list = useMemo(() => files ?? [], [files]);
   const [selectedPath, setSelectedPath] = useState<string | null>(list[0]?.path ?? null);
@@ -148,8 +165,8 @@ export function DiffPanel({ workspaceId, rootKey, files, status, error, scope, o
   const reviewsLoaded = useDiffReviews((s) => s.loaded);
   const { notes, comments } = review;
   const reviewed = useMemo(
-    () => new Set(list.filter((f) => f.path in review.reviewed && review.reviewed[f.path] === fingerprintDiff(f)).map((f) => f.path)),
-    [list, review.reviewed],
+    () => new Set(list.filter((f) => isReviewed(f, scope, review.reviewed[f.path])).map((f) => f.path)),
+    [list, scope, review.reviewed],
   );
   const placedComments = useMemo(() => comments.map((comment) => placeComment(comment, files, scope)), [comments, files, scope]);
   const [sentReview, setSentReview] = useState<{ target: string; reviewKey: string; notes: string; comments: ReviewComment[] } | null>(null);
@@ -170,13 +187,18 @@ export function DiffPanel({ workspaceId, rootKey, files, status, error, scope, o
   );
   const effectiveLayout = isTooNarrowForSplit ? "unified" : layout;
 
+  const reviewKey = `${workspaceId}:${rootKey}`;
+  const selectionKey = useRef(reviewKey);
   useEffect(() => {
-    if (!list.some((f) => f.path === selectedPath)) {
+    if (files === null) {
+      // Kept while another scope of the same root loads, as its list may have the file too.
+      if (selectionKey.current !== reviewKey) setSelectedPath(null);
+      selectionKey.current = reviewKey;
+    } else if (!list.some((f) => f.path === selectedPath)) {
       setSelectedPath(list[0]?.path ?? null);
     }
-  }, [list, selectedPath]);
+  }, [files, list, selectedPath, reviewKey]);
 
-  const reviewKey = `${workspaceId}:${rootKey}`;
   const previousReviewKey = useRef(reviewKey);
   useEffect(() => {
     if (previousReviewKey.current === reviewKey) return;
@@ -268,7 +290,7 @@ export function DiffPanel({ workspaceId, rootKey, files, status, error, scope, o
   // skeleton — while `status` itself is free to go back to "loading" and disable
   // the refresh button for the duration of the retry.
   const hasError = files === null && error !== null;
-  const canStageAll = onStageAll && scope !== "staged" && list.some((f) => stageStateOf(f) !== "staged");
+  const canStageAll = onStageAll && !isBranch && scope !== "staged" && list.some((f) => stageStateOf(f) !== "staged");
   const canUnstageAll = onUnstageAll && scope !== "unstaged" && list.some((f) => f.staged);
 
   const partlyStaged = list.filter((f) => f.partlyStaged).map((f) => f.path);
@@ -287,12 +309,12 @@ export function DiffPanel({ workspaceId, rootKey, files, status, error, scope, o
   };
 
   const toggleReviewed = (file: FileDiff) => {
-    const fingerprint = fingerprintDiff(file);
-    if (fingerprint === null) return;
+    const mark = reviewedMark(file, scope);
+    if (mark === null) return;
     updateReview(workspaceId, rootKey, (current) => ({
       reviewed: reviewed.has(file.path)
         ? omitKey(current.reviewed, file.path)
-        : { ...current.reviewed, [file.path]: fingerprint },
+        : { ...current.reviewed, [file.path]: mark },
     }));
   };
 
@@ -351,7 +373,7 @@ export function DiffPanel({ workspaceId, rootKey, files, status, error, scope, o
 
   const handleCopyBrief = () => {
     try {
-      copyText(buildReviewBrief(scope, reviewRows, reviewed, notes, placedComments));
+      copyText(buildReviewBrief(scopeText(scope, branchBase), reviewRows, reviewed, notes, placedComments));
       toast.success("Review brief copied");
     } catch {
       toast.error("Couldn't copy review brief");
@@ -360,7 +382,7 @@ export function DiffPanel({ workspaceId, rootKey, files, status, error, scope, o
 
   const handleSendReview = async () => {
     if (!onSendReview || !reviewTarget) return;
-    const brief = buildReviewBrief(scope, reviewRows, reviewed, notes, placedComments);
+    const brief = buildReviewBrief(scopeText(scope, branchBase), reviewRows, reviewed, notes, placedComments);
     try {
       await onSendReview(`Please review these changes before continuing:\n\n${brief}`);
       setSentReview({ target: reviewTarget, reviewKey, notes, comments });
@@ -516,7 +538,28 @@ export function DiffPanel({ workspaceId, rootKey, files, status, error, scope, o
       {files?.untrackedError && (
         <AsyncStatusIndicator status="error" error={files.untrackedError} onRetry={onRefresh} retryDisabled={refreshing} subject="untracked files" />
       )}
-      {isLoading ? (
+      {isBranch && branchReview && <BranchScopeBar review={branchReview} onBaseChosen={onBaseChosen} />}
+      {branchBase && !branchBase.base ? (
+        <EmptyState
+          icon={GitCompare}
+          title="Choose the branch this work started from."
+          description={
+            branchBase.branch
+              ? `Branch then shows everything on ${branchBase.branch} since that point.`
+              : "The choice is kept with a branch, so check one out first."
+          }
+          className="flex-1"
+        >
+          <BranchBasePicker folder={branchReview!.folder} remoteHost={branchReview!.remoteHost} current={branchBase} onChosen={onBaseChosen} />
+        </EmptyState>
+      ) : branchBase && !branchBase.commit ? (
+        <EmptyState
+          icon={GitCompare}
+          title={`No commit is shared with ${branchBase.base}.`}
+          description="Branch counts from the last commit that both have. Choose another base."
+          className="flex-1"
+        />
+      ) : isLoading ? (
         <div className="flex min-h-0 flex-1 gap-1" role="status" aria-label="Loading diff">
           <span className="sr-only">Loading diff…</span>
           <div className="flex w-52 shrink-0 flex-col gap-2 border-r border-border p-3">
@@ -534,7 +577,13 @@ export function DiffPanel({ workspaceId, rootKey, files, status, error, scope, o
         <EmptyState
           icon={GitCompare}
           title="No changes."
-          description="The working tree is clean — commit or switch branches to see a diff."
+          description={
+            isBranch
+              ? `Nothing here differs from where it left ${branchBase?.base}.`
+              : scope === "all"
+                ? "The working tree is clean. To see committed work, switch to Branch."
+                : "The working tree is clean — commit or switch branches to see a diff."
+          }
           action={{ label: "Refresh", onClick: onRefresh }}
           className="flex-1"
         />
@@ -556,7 +605,7 @@ export function DiffPanel({ workspaceId, rootKey, files, status, error, scope, o
                   const shared = sharedTag(file.path);
                   return (
                     <option key={file.path} value={file.path}>
-                      {nameThenDirectory(file.path)} ({formatAdded(stat)} −{stat.removed}){shared && ` · ${shared.agents} agents`}
+                      {nameThenDirectory(file.path)} ({formatAdded(stat)} −{stat.removed}){shared && ` · ${shared.agents} agents`}{notCommitted(file) && " · not committed"}
                     </option>
                   );
                 })}
@@ -605,13 +654,14 @@ export function DiffPanel({ workspaceId, rootKey, files, status, error, scope, o
                         onOpenFile={onOpenFile ? () => onOpenFile(file.path) : undefined}
                         {...stat}
                         stageState={stageStateOf(file)}
-                        stageAction={stageActionOf(file, scope)}
+                        stageAction={isBranch ? undefined : stageActionOf(file, scope)}
                         onToggleStage={onToggleStage ? () => onToggleStage(file) : undefined}
                         // A rename's old path isn't in the list, so discarding only the new
                         // path would delete it while leaving the old one deleted too.
                         onDiscard={onDiscard && file.status !== "R" ? () => void handleDiscard(file) : undefined}
                         reviewed={reviewed.has(file.path)}
                         onToggleReviewed={isReviewable(file) ? () => toggleReviewed(file) : undefined}
+                        notCommitted={notCommitted(file)}
                         shared={sharedTag(file.path)}
                       />
                     ))}
@@ -651,7 +701,7 @@ export function DiffPanel({ workspaceId, rootKey, files, status, error, scope, o
                   hunks={selected.hunks}
                   layout={effectiveLayout}
                   path={selected.path}
-                  note={selected.truncatedFrom != null ? `${TRUNCATED_NOTE} It can't be marked as reviewed. Staging takes the whole file.` : undefined}
+                  note={selected.truncatedFrom != null ? `${TRUNCATED_NOTE} It can't be marked as reviewed.${isBranch ? "" : " Staging takes the whole file."}` : undefined}
                   comments={placedComments.filter(({ comment, drift }) => !drift && comment.path === selected.path)}
                   onCommentRequest={requestComment}
                 />
@@ -661,8 +711,8 @@ export function DiffPanel({ workspaceId, rootKey, files, status, error, scope, o
           {isNarrowDiff && (
             <div className="flex shrink-0 flex-wrap items-center gap-x-2 gap-y-1 font-mono text-xs text-subtle-foreground">
               <span data-testid="diff-reviewed-count">{reviewedText}</span>
-              <span>{STAGE_STATE_LABEL[stageStateOf(selected)]}</span>
-              {onToggleStage && (
+              <span>{isBranch ? (notCommitted(selected) ? "Not committed" : "Committed") : STAGE_STATE_LABEL[stageStateOf(selected)]}</span>
+              {onToggleStage && !isBranch && (
                 <button
                   type="button"
                   onClick={() => onToggleStage(selected)}
@@ -721,7 +771,7 @@ export function DiffPanel({ workspaceId, rootKey, files, status, error, scope, o
           />
         </div>
       )}
-      {onCommit && (list.length > 0 || hasStagedChanges || (files !== null && unpushed !== 0)) && (
+      {(isBranch ? files !== null : onCommit && (list.length > 0 || hasStagedChanges || (files !== null && unpushed !== 0))) && (
         <div className="sticky bottom-0 z-10 shrink-0 bg-card/95 backdrop-blur">
           <CommitBox
             key={reviewKey}
@@ -729,6 +779,7 @@ export function DiffPanel({ workspaceId, rootKey, files, status, error, scope, o
             disabled={!hasStagedChanges}
             partlyStaged={partlyStaged}
             onCommit={onCommit}
+            hint="To stage or commit, switch to All."
             unpushed={unpushed}
             branch={branch}
             committedSummary={committedSummary}

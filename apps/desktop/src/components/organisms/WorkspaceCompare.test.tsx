@@ -408,7 +408,7 @@ describe("WorkspaceCompare from the commit both branches share", () => {
 
   it("keeps the last commit of each side without one", async () => {
     render(<WorkspaceCompare {...PROPS} />);
-    expect(screen.getByText("Left vs right · same project")).toBeInTheDocument();
+    expect(screen.getByText("Left vs right · same project · uncommitted changes")).toBeInTheDocument();
     await waitFor(() => expect(mockReadGitDiff).toHaveBeenCalledWith("/repo-left", "all", undefined));
   });
 
@@ -421,5 +421,85 @@ describe("WorkspaceCompare from the commit both branches share", () => {
     const { dialog } = await openRow(side, path);
     expect(within(dialog).queryByText(/no change to this file/)).not.toBeInTheDocument();
     expect(within(dialog).getAllByTestId("diff-line-unified")).toHaveLength(3);
+  });
+
+  describe("chosen on the page", () => {
+    const chooseBranch = async () => {
+      await userEvent.click(screen.getByRole("button", { name: "Branch" }));
+      await settled();
+    };
+
+    it("compares two sides that committed everything", async () => {
+      mockReadSharedChanges.mockResolvedValue(sharedFrom(base));
+      mockReadGitDiff.mockImplementation(async (folder: string, _scope: string, from?: string) =>
+        !from ? [] : folder === "/repo-left" ? LEFT_FILES : RIGHT_FILES);
+      render(<WorkspaceCompare {...PROPS} />);
+      await settled();
+      expect(screen.getAllByText("No changes in this workspace.")).toHaveLength(2);
+      await chooseBranch();
+      expect(mockReadGitDiff.mock.calls.slice(2)).toEqual([["/repo-left", "all", base], ["/repo-right", "all", base]]);
+      expect(screen.getByTestId("compare-summary-shared")).toHaveTextContent("1 shared");
+      await userEvent.click(screen.getByRole("button", { name: "All" }));
+      await settled();
+      expect(screen.getAllByText("No changes in this workspace.")).toHaveLength(2);
+      expect(mockReadGitDiff.mock.calls.slice(4).map(([, , from]) => from)).toEqual([undefined, undefined]);
+    });
+
+    it("shows no uncommitted work as the branch's while the commit is being read", async () => {
+      mockReadSharedChanges.mockReturnValue(new Promise(() => {}));
+      mockSides(LEFT_FILES, RIGHT_FILES);
+      render(<WorkspaceCompare {...PROPS} />);
+      await settled();
+      await chooseBranch();
+      expect(screen.queryByText("src/left.ts")).not.toBeInTheDocument();
+      expect(screen.getAllByText("Loading diff…")).toHaveLength(2);
+    });
+
+    it("counts from each side's last commit again on All", async () => {
+      render(<WorkspaceCompare {...PROPS} base={base} />);
+      await settled();
+      await userEvent.click(screen.getByRole("button", { name: "All" }));
+      await settled();
+      expect(mockReadGitDiff.mock.calls.map(([, , from]) => from)).toEqual([base, base, undefined, undefined]);
+    });
+
+    it("says that no commit is shared, and compares nothing", async () => {
+      render(<WorkspaceCompare {...PROPS} />);
+      await settled();
+      mockReadGitDiff.mockClear();
+      await chooseBranch();
+      expect(screen.getByText("These workspaces share no commit.")).toBeInTheDocument();
+      expect(screen.queryByText("No changes in this workspace.")).not.toBeInTheDocument();
+      expect(mockReadGitDiff).not.toHaveBeenCalled();
+    });
+
+    it("does not look for the folder of one machine on another", async () => {
+      mockStore.workspaces = [workspace("w1", "Left repo", "/repo-left", "buildbox"), workspace("w2", "Right repo", "/repo-right")];
+      render(<WorkspaceCompare {...PROPS} />);
+      await chooseBranch();
+      expect(screen.getByText("These workspaces share no commit.")).toBeInTheDocument();
+      expect(mockReadSharedChanges).not.toHaveBeenCalled();
+    });
+
+    it("says why the shared commit could not be read, and tries again", async () => {
+      mockReadSharedChanges.mockRejectedValueOnce(new Error("offline")).mockResolvedValue(sharedFrom(base));
+      render(<WorkspaceCompare {...PROPS} />);
+      await chooseBranch();
+      expect(screen.getByText(/offline/)).toBeInTheDocument();
+      await userEvent.click(screen.getByRole("button", { name: "Retry" }));
+      await settled();
+      expect(mockReadGitDiff.mock.lastCall).toEqual(["/repo-right", "all", base]);
+    });
+
+    it("finds the commit of a new pair after another workspace is picked", async () => {
+      const other = "d".repeat(40);
+      mockReadSharedChanges.mockResolvedValue(sharedFrom(base));
+      const { rerender } = render(<WorkspaceCompare {...PROPS} base={base} />);
+      await settled();
+      mockReadSharedChanges.mockResolvedValue(sharedFrom(other));
+      rerender(<WorkspaceCompare {...PROPS} rightWorkspaceId="w3" />);
+      await settled();
+      expect(mockReadGitDiff.mock.calls.slice(-2)).toEqual([["/repo-left", "all", other], ["/repo-third", "all", other]]);
+    });
   });
 });
