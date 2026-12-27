@@ -389,6 +389,10 @@ impl CommitId {
         }
         Ok(CommitId(id.to_string()))
     }
+
+    pub(crate) fn as_str(&self) -> &str {
+        &self.0
+    }
 }
 
 // The staged and unstaged scopes have their own base.

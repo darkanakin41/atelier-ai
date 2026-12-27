@@ -145,13 +145,13 @@ fn parse_remote_branch_base(text: &str) -> Result<BranchBase, AppError> {
     })
 }
 
+pub(crate) fn read_remote_branch_base_blocking(host: &str, folder: &str) -> Result<BranchBase, AppError> {
+    parse_remote_branch_base(&read_remote_git(host, folder, &build_remote_branch_base_command(folder))?)
+}
+
 #[tauri::command]
 pub async fn read_remote_branch_base(host: String, folder: String) -> Result<BranchBase, AppError> {
-    tauri::async_runtime::spawn_blocking(move || {
-        parse_remote_branch_base(&read_remote_git(&host, &folder, &build_remote_branch_base_command(&folder))?)
-    })
-    .await
-    .map_err(AppError::io)?
+    tauri::async_runtime::spawn_blocking(move || read_remote_branch_base_blocking(&host, &folder)).await.map_err(AppError::io)?
 }
 
 pub(crate) fn set_branch_base_blocking(folder: &str, branch: &str, base: &str) -> Result<(), AppError> {
