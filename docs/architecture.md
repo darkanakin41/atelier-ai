@@ -275,9 +275,10 @@ Files that two agents change (`commands/shared_changes.rs`, `lib/sharedChanges.t
 - The answer holds the merge base (`base`). "Compare" and "See its changes" pass it to `read_git_diff` or
   its remote twin, which then count from that commit instead of `HEAD`: committed, uncommitted and
   untracked changes, without stage state. Only a full commit id is accepted, and only in the "all" scope.
-  The Compare page opened in another way, or after another workspace is picked, counts from each side's
-  last commit. The page checks its pair once when it opens, since a restart keeps its commit but not the
-  results, and follows the shared commit if it moved (`lib/useSharedCommit.ts`).
+  The Compare page then starts on its Branch scope. Opened in another way it starts on All, which counts from
+  each side's last commit; choosing Branch reads the commit that the pair shares, and says so when there is
+  none. With a commit given, the page checks its pair once when it opens, since a restart keeps its commit but
+  not the results, and follows the shared commit if it moved (`lib/useSharedCommit.ts`).
 
 Git paths when the workspace folder is a subdirectory of the repo (`GitRepoInfo.repoPrefix`, e.g. `apps/web/`):
 

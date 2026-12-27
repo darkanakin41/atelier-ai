@@ -8,6 +8,7 @@ import { CompareSideStatus } from "@/components/molecules/CompareSideStatus";
 import { AsyncStatusIndicator } from "@/components/molecules/AsyncStatusIndicator";
 import { PageFrame } from "@/components/molecules/PageFrame";
 import { PageHeader } from "@/components/molecules/PageHeader";
+import { SegmentedControl } from "@/components/molecules/SegmentedControl";
 import { CompareFileDialog } from "@/components/organisms/CompareFileDialog";
 import { SCROLLABLE_LIST } from "@/lib/consoleStyles";
 import { formatAdded, sumDiffStats } from "@/lib/gitDiff";
@@ -29,7 +30,7 @@ import { useWorkspaces, type Workspace } from "@/store/workspaces";
 type Props = {
   leftWorkspaceId: string;
   rightWorkspaceId: string;
-  /** The commit both branches share. Without it, each side counts from its own last commit. */
+  /** The commit both branches share, when it is known. The page then starts on the Branch scope. */
   base?: string;
   onClose: () => void;
   onPickLeft?: (id: string) => void;
@@ -37,6 +38,9 @@ type Props = {
 };
 
 type SideKey = "left" | "right";
+
+const SCOPES = ["branch", "all"] as const;
+const SCOPE_LABELS = { branch: "Branch", all: "All" };
 
 const MATCH_LABEL: Record<CompareMatch, string> = {
   identical: "identical",
@@ -65,9 +69,18 @@ export function WorkspaceCompare({ leftWorkspaceId, rightWorkspaceId, base: give
 
   const leftWorkspace = workspaces.find((workspace) => workspace.id === leftWorkspaceId);
   const rightWorkspace = workspaces.find((workspace) => workspace.id === rightWorkspaceId);
-  const { base, renamed } = useSharedCommit(leftWorkspace, rightWorkspace, givenBase);
-  const leftDiff = useFolderDiff(leftWorkspace?.folder, leftWorkspace?.remoteHost, leftReload, base);
-  const rightDiff = useFolderDiff(rightWorkspace?.folder, rightWorkspace?.remoteHost, rightReload, base);
+  const [scope, setScope] = useState<(typeof SCOPES)[number]>(givenBase ? "branch" : "all");
+  const [commitReload, setCommitReload] = useState(0);
+  const isBranch = scope === "branch";
+  const { base, renamed, isMissing, error: commitError } = useSharedCommit(leftWorkspace, rightWorkspace, givenBase, {
+    enabled: isBranch,
+    reloadToken: commitReload,
+  });
+  // Without the shared commit, a side would show its uncommitted work as all of the branch's.
+  const canRead = !isBranch || base !== undefined;
+  const hasNoCommit = isMissing || commitError !== null;
+  const leftDiff = useFolderDiff(canRead ? leftWorkspace?.folder : undefined, leftWorkspace?.remoteHost, leftReload, base);
+  const rightDiff = useFolderDiff(canRead ? rightWorkspace?.folder : undefined, rightWorkspace?.remoteHost, rightReload, base);
 
   const bothReady = leftDiff.status === "ready" && rightDiff.status === "ready";
   // An untracked file missing from one side would read as "only" on the other.
@@ -130,7 +143,9 @@ export function WorkspaceCompare({ leftWorkspaceId, rightWorkspaceId, base: give
   ];
 
   const failedSide = sides.find((side) => side.diff.status === "error");
-  const pendingText = failedSide
+  const pendingText = hasNoCommit
+    ? "Nothing compared: no shared commit to count from."
+    : failedSide
     ? `Nothing compared: the ${failedSide.key} diff could not load.`
     : sides.some((side) => !side.workspace)
       ? "Nothing compared: pick a workspace for each side."
@@ -167,7 +182,8 @@ export function WorkspaceCompare({ leftWorkspaceId, rightWorkspaceId, base: give
       <PageHeader
         eyebrow="Review"
         title="Compare workspaces"
-        meta={base ? "Changes since the commit both branches share" : "Left vs right · same project"}
+        meta={isBranch ? "Changes since the commit both branches share" : "Left vs right · same project · uncommitted changes"}
+        actions={<SegmentedControl ariaLabel="Changes to compare" value={scope} options={SCOPES} labels={SCOPE_LABELS} onChange={setScope} />}
       />
 
       <div className="grid gap-3 min-[1000px]:grid-cols-2">
@@ -229,6 +245,20 @@ export function WorkspaceCompare({ leftWorkspaceId, rightWorkspaceId, base: give
         )}
       </ConsoleCard>
 
+      {commitError !== null && (
+        <ConsoleCard>
+          <AsyncStatusIndicator status="error" error={commitError} subject="the shared commit" onRetry={() => setCommitReload((token) => token + 1)} />
+        </ConsoleCard>
+      )}
+      {isMissing && (
+        <ConsoleCard>
+          <EmptyState
+            title="These workspaces share no commit."
+            description="Branch compares two worktrees of one repository. To compare uncommitted changes, switch to All."
+          />
+        </ConsoleCard>
+      )}
+      {!hasNoCommit && (
       <div className="grid min-h-0 flex-1 gap-3 min-[1000px]:grid-cols-2">
         {sides.map((side) => {
           const totals = sumDiffStats(side.rows);
@@ -270,6 +300,7 @@ export function WorkspaceCompare({ leftWorkspaceId, rightWorkspaceId, base: give
           );
         })}
       </div>
+      )}
 
       <ConsoleCard className="flex shrink-0 flex-col">
         <ConsoleCardHeader label="Shared files" className="flex items-center justify-between">
@@ -321,7 +352,7 @@ export function WorkspaceCompare({ leftWorkspaceId, rightWorkspaceId, base: give
       {openPath !== null && (
         <CompareFileDialog
           path={openPath}
-          sinceSharedCommit={base !== undefined}
+          sinceSharedCommit={isBranch}
           verdict={verdictFor(openPath)}
           sides={sides.map((side) => ({
             key: side.key,
