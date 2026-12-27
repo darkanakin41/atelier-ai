@@ -977,6 +977,27 @@ mod tests {
     }
 
     #[test]
+    fn the_merge_rules_of_the_user_do_not_read_as_merged() {
+        let setups: [fn(&Fixture); 2] = [
+            |fx| {
+                std::fs::write(fx.0.join("rules"), "* merge=ours\n").unwrap();
+                run_git(&fx.repo(), &["config", "core.attributesFile", fx.0.join("rules").to_str().unwrap()]);
+            },
+            |fx| run_git(&fx.repo(), &["config", "merge.default", "ours"]),
+        ];
+        for setup in setups {
+            on_both(|machine, fx| {
+                run_git(&fx.repo(), &["config", "merge.ours.driver", "true"]);
+                setup(&fx);
+                fx.commit(&fx.wt(), &[("a.txt", "branch\n")]);
+                fx.commit(&fx.repo(), &[("a.txt", "main\n")]);
+                fx.push_main();
+                assert!(!fx.state(machine).merge.is_merged());
+            });
+        }
+    }
+
+    #[test]
     fn a_branch_is_never_compared_with_itself() {
         on_both(|machine, fx| {
             fx.commit(&fx.wt(), &[("b.txt", "one\n")]);
@@ -1085,6 +1106,21 @@ mod tests {
             run_git(&fx.repo(), &["revert", "--no-edit", "HEAD"]);
             fx.push_main();
             fx.assert_refused(machine, &plan, "cannot confirm");
+        });
+    }
+
+    #[test]
+    fn a_branch_that_moved_after_its_folder_was_removed_is_kept() {
+        on_both(|machine, fx| {
+            fx.commit(&fx.wt(), &[("b.txt", "one\n")]);
+            fx.squash();
+            let plan = fx.plan(machine, &[Folder, LocalBranch]);
+            clean_up_on(machine, &CleanUpPlan { parts: vec![Folder], ..plan.clone() }, false).unwrap();
+            run_git(&fx.repo(), &["update-ref", &format!("refs/heads/{BRANCH}"), "main"]);
+            let rest = CleanUpPlan { parts: vec![LocalBranch], ..plan };
+            assert!(clean_up_on(machine, &rest, false).unwrap_err().message.contains("new commit"));
+            assert!(delete_local_branch(machine, &rest).is_err(), "git compares the commit again as it deletes");
+            assert!(fx.has_local_branch());
         });
     }
 
