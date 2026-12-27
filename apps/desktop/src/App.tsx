@@ -32,6 +32,8 @@ import { computeDropZone } from "@/lib/dropZone";
 import { useConfirmedPaneClose } from "@/lib/useConfirmedPaneClose";
 import { takeFinishedSession, type FinishedSession } from "@/lib/finishedSessions";
 import { PANEL_REVEAL_EVENT, revealWorkspacePanelTab, type PanelRevealDetail } from "@/lib/workspacePanelTab";
+import { activeWorkspaceRoot } from "@/lib/workspaceRoots";
+import { FinishWorktreeView } from "@/components/organisms/FinishWorktreeView";
 import { ErrorBoundary } from "@/components/atoms/ErrorBoundary";
 import { LoadingState } from "@/components/atoms/LoadingState";
 import { BootRecovery } from "@/components/organisms/BootRecovery";
@@ -497,6 +499,9 @@ function App() {
     }
     setMainView({ kind: "compare", leftWorkspaceId: left.id, rightWorkspaceId: right.id });
   }, [activeWorkspace, workspaces, setMainView]);
+  const openFinish = useCallback((folder: string) => {
+    if (activeWorkspace) setMainView({ kind: "finish", workspaceId: activeWorkspace.id, folder, remoteHost: activeWorkspace.remoteHost });
+  }, [activeWorkspace, setMainView]);
   const leaveToPreviousView = useCallback(() => {
     if (goBack().kind === "workspace") focusPaneOnceUncovered(activeSessionId);
   }, [goBack, activeSessionId]);
@@ -829,6 +834,10 @@ function App() {
     }
     if (mainView.kind === "compare") {
       void win.setTitle("Compare workspaces — Atelier");
+      return;
+    }
+    if (mainView.kind === "finish") {
+      void win.setTitle("Finish a worktree — Atelier");
       return;
     }
     if (mainView.kind === "attention") {
@@ -1284,6 +1293,22 @@ function App() {
                   </div>
                 )}
 
+                {mainView.kind === "finish" && (
+                  <div className={MAIN_VIEW_OVERLAY_CLASSNAME}>
+                    <FinishWorktreeView
+                      key={`${mainView.remoteHost ?? ""}:${mainView.folder}`}
+                      folder={mainView.folder}
+                      remoteHost={mainView.remoteHost}
+                      onClose={leaveToPreviousView}
+                      onOpenReview={() => {
+                        handleOpenWorkspace(mainView.workspaceId);
+                        revealWorkspacePanelTab(mainView.workspaceId, "diff", mainView.folder);
+                      }}
+                      onFinished={closeMainView}
+                    />
+                  </div>
+                )}
+
                 {mainView.kind === "machines" && (
                   <div className={MAIN_VIEW_OVERLAY_CLASSNAME}>
                     <MachinesScreen
@@ -1442,6 +1467,7 @@ function App() {
                   overlay={panelOverlayOpen}
                   onFullWindowReviewChange={setFullReview}
                   onHide={togglePanel}
+                  onFinishWorktree={openFinish}
                 />
               </ErrorBoundary>
             </div>
@@ -1460,6 +1486,10 @@ function App() {
         onOpenAttentionQueue={() => { openAttentionQueue(); setPaletteOpen(false); }}
         onOpenMachines={() => { openMachines(); setPaletteOpen(false); }}
         onOpenCompare={() => { openCompare(); setPaletteOpen(false); }}
+        onFinishWorktree={() => {
+          if (activeWorkspace) openFinish(activeWorkspaceRoot(activeWorkspace, layout.panelActiveRootByWorkspace));
+          setPaletteOpen(false);
+        }}
         onOpenUsage={() => { openUsage(); setPaletteOpen(false); }}
         onOpenSettings={(tab) => { openSettings(tab); setPaletteOpen(false); }}
         onOpenProject={(id) => { openProject(id); setPaletteOpen(false); }}

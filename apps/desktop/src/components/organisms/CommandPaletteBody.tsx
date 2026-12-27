@@ -25,6 +25,7 @@ import {
   LayoutGrid,
   FolderPlus,
   GitCompare,
+  GitMerge,
   Server,
   Zap,
 } from "lucide-react";
@@ -83,6 +84,7 @@ export type CommandPaletteBodyProps = {
   onOpenAttentionQueue: () => void;
   onOpenMachines: () => void;
   onOpenCompare: () => void;
+  onFinishWorktree: () => void;
   onOpenUsage: () => void;
   onOpenSettings: (tab?: string) => void;
   onOpenProject?: (id: string) => void;
@@ -180,6 +182,7 @@ export function CommandPaletteBody({
   onOpenAttentionQueue,
   onOpenMachines,
   onOpenCompare,
+  onFinishWorktree,
   onOpenUsage,
   onOpenSettings,
   onOpenProject,
@@ -587,6 +590,7 @@ export function CommandPaletteBody({
           revealWorkspacePanelTab(activeWorkspace.id, "preview");
           openPreviewPane(activeWorkspace.id);
         }),
+        mkAction("finish-worktree", "Finish this worktree", "", GitMerge, onFinishWorktree),
       ]
     : [];
 

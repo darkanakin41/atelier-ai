@@ -724,6 +724,16 @@ describe("DiffPanel", () => {
       expect(screen.getByTestId("diff-reviewed-count")).toHaveTextContent("0 of 2 reviewed");
     });
 
+    it("offers to finish a linked worktree only", () => {
+      const onFinishWorktree = vi.fn();
+      const { unmount } = renderPanel();
+      expect(screen.queryByRole("button", { name: "Finish this worktree" })).not.toBeInTheDocument();
+      unmount();
+      renderPanel({ onFinishWorktree });
+      fireEvent.click(screen.getByRole("button", { name: "Finish this worktree" }));
+      expect(onFinishWorktree).toHaveBeenCalledTimes(1);
+    });
+
     it("marking a file reviewed does not change the selected file", () => {
       renderPanel();
       fireEvent.click(screen.getByRole("button", { name: "Mark src/b.rs reviewed" }));

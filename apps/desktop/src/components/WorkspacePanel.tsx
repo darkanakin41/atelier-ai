@@ -9,9 +9,7 @@ import { workspaceRoots } from "@/lib/workspaceRoots";
 import { quotePathForShell } from "@/lib/terminalInput";
 import { pasteIntoSession } from "@/lib/sendToSession";
 import { focusActivePane } from "@/lib/paneFocusRegistry";
-import { readCurrentGitBranch } from "@/lib/gitBranches";
-import { pushGitBranch } from "@/lib/gitSync";
-import { runGitSyncAction } from "@/lib/gitSyncAction";
+import { pushOfferedBranch, runGitSyncAction } from "@/lib/gitSyncAction";
 import { useSharedFiles } from "@/lib/useSharedFiles";
 import { useGitSyncStatus } from "@/lib/useGitSyncStatus";
 import { useReviewMode, type FullWindowReview } from "@/lib/useReviewMode";
@@ -92,6 +90,7 @@ type Props = {
   overlay?: boolean;
   onFullWindowReviewChange?: (review: FullWindowReview | null) => void;
   onHide?: () => void;
+  onFinishWorktree?: (folder: string) => void;
 };
 
 export const WorkspacePanel = memo(function WorkspacePanel({
@@ -104,6 +103,7 @@ export const WorkspacePanel = memo(function WorkspacePanel({
   overlay = false,
   onFullWindowReviewChange,
   onHide,
+  onFinishWorktree,
 }: Props) {
   // All roots of the workspace, primary first — Files/git status/git diff
   // below are scoped to whichever one is selected in the
@@ -182,14 +182,18 @@ export const WorkspacePanel = memo(function WorkspacePanel({
   // Diff paths and status keys are repo-root relative; mapping them waits for
   // this root's prefix (and `load`), and is dropped if the root changes first.
   const repoPrefixRef = useRef<Promise<string>>(Promise.resolve(""));
+  const [linkedRootKey, setLinkedRootKey] = useState<string | null>(null);
   const loadRepoPrefix = useCallback(() => {
     repoPrefixRef.current = readGitRepoInfo(activeRoot, remoteHost)
-      .then((info) => info.repoPrefix)
+      .then(({ isLinked, repoPrefix }) => {
+        setLinkedRootKey((prev) => (isLinked ? rootKey : prev === rootKey ? null : prev));
+        return repoPrefix;
+      })
       .catch((e) => {
         console.warn("Could not read the repo prefix; treating diff paths as folder-relative", e);
         return "";
       });
-  }, [activeRoot, remoteHost]);
+  }, [activeRoot, remoteHost, rootKey]);
   useEffect(loadRepoPrefix, [loadRepoPrefix]);
   const withRepoPrefix = useCallback(
     <T,>(load: Promise<T>, apply: (prefix: string, value: T) => void, onError?: () => void) => {
@@ -424,17 +428,7 @@ export const WorkspacePanel = memo(function WorkspacePanel({
 
   const handlePush = useCallback(async () => {
     const where = workspaceRootLabel(workspaceId, activeRoot);
-    const pushOfferedBranch = async () => {
-      const branch = await readCurrentGitBranch(activeRoot, remoteHost);
-      if (branch && !syncBranch) {
-        throw new Error(`Nothing was pushed: the branch was not known. It is ${branch}: push again to go on.`);
-      }
-      if (branch !== syncBranch) {
-        throw new Error(`Nothing was pushed: ${branch ? `the branch is now ${branch}` : "no branch is checked out"}.`);
-      }
-      await pushGitBranch(activeRoot, remoteHost);
-    };
-    if (!(await runGitSyncAction(where, pushOfferedBranch, reloadSyncStatus))) return;
+    if (!(await runGitSyncAction(where, () => pushOfferedBranch(activeRoot, remoteHost, syncBranch), reloadSyncStatus))) return;
     setLastCommit((commit) => (commit?.rootKey === rootKey ? null : commit));
     setGitPanelRefreshToken((t) => t + 1);
     toast.success("Pushed", { description: where });
@@ -548,6 +542,7 @@ export const WorkspacePanel = memo(function WorkspacePanel({
     window.dispatchEvent(new CustomEvent(`insert-text:${target.sessionId}`, { detail: quotePathForShell(path) }));
   };
 
+  const finishWorktree = onFinishWorktree && linkedRootKey === rootKey ? () => onFinishWorktree(activeRoot) : undefined;
   const sharedFiles = useSharedFiles(workspaceId, activeRoot, activeTab === "diff");
   const agentTarget = useAgentTarget(workspaceId);
   const sendReview = async (brief: string) => {
@@ -619,6 +614,7 @@ export const WorkspacePanel = memo(function WorkspacePanel({
             workspaceId={workspaceId}
             sync={sync}
             refreshToken={gitPanelRefreshToken}
+            onFinishWorktree={finishWorktree}
           />
         </ErrorBoundary>
       </div>
@@ -649,6 +645,7 @@ export const WorkspacePanel = memo(function WorkspacePanel({
           branch={syncBranch}
           committedSummary={shownCommit?.summary}
           onPush={handlePush}
+          onFinishWorktree={finishWorktree}
           rootKey={rootKey}
           onSendReview={sendReview}
           reviewTarget={agentTarget?.label ?? null}

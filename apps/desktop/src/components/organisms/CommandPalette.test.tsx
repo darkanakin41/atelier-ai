@@ -106,6 +106,7 @@ const DEFAULT_PROPS = {
   onOpenAttentionQueue: vi.fn(),
   onOpenMachines: vi.fn(),
   onOpenCompare: vi.fn(),
+  onFinishWorktree: vi.fn(),
   onOpenUsage: vi.fn(),
   onOpenSettings: vi.fn(),
   onShowShortcuts: vi.fn(),

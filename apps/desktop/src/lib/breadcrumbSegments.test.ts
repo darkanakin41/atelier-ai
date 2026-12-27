@@ -286,3 +286,20 @@ it("tells a comparison from a shared commit from an ordinary one", () => {
   expect(isSameMainView(ordinary, { ...ordinary, base: undefined })).toBe(true);
   expect(isSameMainView(ordinary, { ...ordinary, base: "abc" })).toBe(false);
 });
+
+describe("finish view", () => {
+  const view: MainView = { kind: "finish", workspaceId: "w1", folder: "/wt" };
+
+  it("sits under its project and its workspace", () => {
+    const params = { mainView: view, viewingProject: undefined, activeLayout: undefined, actions: actions() };
+    const labels = (segments: { label: string }[]) => segments.map((segment) => segment.label);
+    expect(labels(computeBreadcrumbSegments({ ...params, activeWorkspace: WORKSPACE, activeWorkspaceProject: PROJECT }))).toEqual([PROJECT.name, WORKSPACE.name, "Finish"]);
+    expect(labels(computeBreadcrumbSegments({ ...params, activeWorkspace: undefined, activeWorkspaceProject: undefined }))).toEqual(["Finish"]);
+  });
+
+  it("is another view for another folder or machine", () => {
+    expect(isSameMainView(view, { ...view })).toBe(true);
+    expect(isSameMainView(view, { ...view, folder: "/other" })).toBe(false);
+    expect(isSameMainView(view, { ...view, remoteHost: "box" })).toBe(false);
+  });
+});

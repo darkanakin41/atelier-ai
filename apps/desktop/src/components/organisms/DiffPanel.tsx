@@ -25,6 +25,7 @@ import { SegmentedControl } from "@/components/molecules/SegmentedControl";
 import { PanelHeader } from "@/components/molecules/PanelHeader";
 import { ConsoleCard } from "@/components/atoms/ConsoleCard";
 import { EmptyState } from "@/components/atoms/EmptyState";
+import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ConsoleCardHeader } from "@/components/atoms/ConsoleCardHeader";
 import { DiffStatCounts } from "@/components/atoms/DiffStatCounts";
@@ -87,6 +88,8 @@ type Props = {
   branch?: string | null;
   committedSummary?: string | null;
   onPush?: () => Promise<void>;
+  // Only for a linked worktree.
+  onFinishWorktree?: () => void;
   // Review mode widens the whole panel, or covers the panes in a smaller window.
   // The toggle here is the explicit enter/exit affordance, so the change is never a surprise.
   reviewMode?: boolean;
@@ -136,7 +139,7 @@ function buildReviewBrief(
   ].join("\n");
 }
 
-export function DiffPanel({ workspaceId, rootKey, files, status, error, scope, onScopeChange, updatedAt, onRefresh, refreshing = false, onOpenFile, selectRequest, onToggleStage, onStageAll, onUnstageAll, onDiscard, hasStagedChanges = false, onCommit, onSendReview, reviewTarget = null, unpushed = 0, branch, committedSummary, onPush, reviewMode = false, coversPanes = false, onToggleReview, sharedFiles = NOT_SHARED }: Props) {
+export function DiffPanel({ workspaceId, rootKey, files, status, error, scope, onScopeChange, updatedAt, onRefresh, refreshing = false, onOpenFile, selectRequest, onToggleStage, onStageAll, onUnstageAll, onDiscard, hasStagedChanges = false, onCommit, onSendReview, reviewTarget = null, unpushed = 0, branch, committedSummary, onPush, onFinishWorktree, reviewMode = false, coversPanes = false, onToggleReview, sharedFiles = NOT_SHARED }: Props) {
   const { confirm, confirmDialogJsx } = useConfirm();
   const list = useMemo(() => files ?? [], [files]);
   const [selectedPath, setSelectedPath] = useState<string | null>(list[0]?.path ?? null);
@@ -403,6 +406,11 @@ export function DiffPanel({ workspaceId, rootKey, files, status, error, scope, o
           </button>
         )}
         {coversPanes && <Kbd>Esc</Kbd>}
+        {onFinishWorktree && (
+          <Button type="button" variant="outline" size="xs" onClick={onFinishWorktree}>
+            Finish this worktree
+          </Button>
+        )}
         {list.length > 0 && (
           <IconButton icon={ClipboardCopy} label="Copy review brief" size="sm" onClick={handleCopyBrief} />
         )}

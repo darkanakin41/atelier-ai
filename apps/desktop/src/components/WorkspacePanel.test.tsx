@@ -1230,6 +1230,22 @@ describe("WorkspacePanel Git panel", () => {
     expect(screen.getByText("Worktrees")).toBeInTheDocument();
   });
 
+  it.each([true, false])("offers to finish the folder from the review and the Git tab when linked is %s", async (isLinked) => {
+    mockInvoke.mockImplementation(
+      withInvokeDefaults((cmd) =>
+        cmd === "read_git_repo_info"
+          ? Promise.resolve({ isRepo: true, branch: "feat", dirtyCount: 0, worktrees: [], repoPrefix: "", isLinked })
+          : undefined,
+      ),
+    );
+    const onFinishWorktree = vi.fn();
+    renderPanel({ onFinishWorktree });
+    await waitFor(() => expect(screen.getByText("Branches")).toBeInTheDocument());
+    const buttons = screen.queryAllByRole("button", { name: "Finish this worktree", hidden: true });
+    buttons.forEach((button) => fireEvent.click(button));
+    expect(onFinishWorktree.mock.calls).toEqual(isLinked ? [["/home/user/project"], ["/home/user/project"]] : []);
+  });
+
   it("shows a not-a-repo message in the git tab for a non-repo workspace", async () => {
     mockInvoke.mockImplementation(
       withInvokeDefaults((cmd) =>
