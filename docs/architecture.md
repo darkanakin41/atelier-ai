@@ -252,7 +252,8 @@ Finishing a worktree (`commands/finish_worktree.rs`, `commands/git_machine.rs`, 
 - The view opens for a linked worktree from the review, the Git tab and the command palette. It shows four
   steps with their state in git: commit, push, merge, clean up. Atelier never merges: it opens the page of the
   host that creates a pull request (`lib/pullRequestUrl.ts`), and offers none for a host it does not know.
-- `read_finish_state` reads that state, and fetches only when asked to ("Check if merged"). All decisions are in
+- `read_finish_state` reads that state, and fetches only when asked to: "Check if merged", and "Clean up…" before
+  it asks to delete branches. "Remove folder, keep branch" does not fetch. All decisions are in
   one place: `GitMachine` only answers questions, on this computer or as one script over SSH, so the remote
   twins cannot decide otherwise.
 - The branch counts as merged when its commit is in the base, or when merging it would change nothing

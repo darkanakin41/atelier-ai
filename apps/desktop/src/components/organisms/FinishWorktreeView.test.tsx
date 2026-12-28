@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, expect, it, vi } from "vitest";
 import type { CleanUpPart, FinishState } from "@/lib/finishWorktree";
 import { finishState } from "@/test/finishState";
+import { useAnnouncer } from "@/store/announcer";
 import { renderWithTooltip } from "@/test/renderWithProviders";
 
 const mocks = vi.hoisted(() => ({
@@ -155,6 +156,63 @@ it("does not ask when the branch is no longer ready", async () => {
   mocks.read.mockResolvedValue(finishState({ uncommitted: 1 }));
   await userEvent.click(button("Clean up…")!);
   await screen.findByText("1 uncommitted change.");
+  expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+  expect(useAnnouncer.getState().message).toMatch(/Commit\. 1 uncommitted change\.$/);
+});
+
+it("fetches before it asks to delete branches, and shows that it does", async () => {
+  await open(MERGED);
+  let answer!: (state: FinishState) => void;
+  mocks.read.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+  await userEvent.click(button("Clean up…")!);
+  expect(mocks.read).toHaveBeenLastCalledWith("/repo/wt", undefined, true);
+  expect(button("Checking…")).toBeDisabled();
+  expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+  await act(async () => answer(finishState(MERGED)));
+  expect(screen.getByRole("alertdialog")).toBeInTheDocument();
+});
+
+it("shows the steps again when the fetch finds that the branch is not merged", async () => {
+  await open(MERGED);
+  mocks.read.mockResolvedValue(finishState());
+  await userEvent.click(button("Clean up…")!);
+  expect(await screen.findByText("Merge into main")).toBeInTheDocument();
+  expect(button("Remove folder, keep branch")).toBeEnabled();
+  expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+});
+
+it("says that the remote could not be read instead of asking to delete branches", async () => {
+  await open(MERGED);
+  mocks.read.mockResolvedValue(finishState({ merge: { kind: "unknown", reason: "The remote could not be read: offline" } }));
+  await userEvent.click(button("Clean up…")!);
+  expect(await screen.findByText(/The remote could not be read: offline/)).toBeInTheDocument();
+  expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+});
+
+it("says why the state could not be read before the clean-up, and offers to try again", async () => {
+  await open(MERGED);
+  mocks.read.mockRejectedValue(new Error("host is down"));
+  await userEvent.click(button("Clean up…")!);
+  expect(await screen.findByText(/host is down/)).toBeInTheDocument();
+  expect(button("Retry")).toBeEnabled();
+  expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+});
+
+it("removes only the folder of a branch that is not merged, without a fetch", async () => {
+  await open();
+  answerCleanUp(["folder"]);
+  await userEvent.click(button("Remove folder, keep branch")!);
+  await userEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Remove folder" }));
+  await waitFor(() => expect(handlers.onFinished).toHaveBeenCalled());
+  expect(mocks.read.mock.calls.every(([, , fetch]) => !fetch)).toBe(true);
+  expect(mocks.clean.mock.calls.map(([plan, , checkOnly]) => [plan.parts, checkOnly])).toEqual([[["folder"], true], [["folder"], false]]);
+});
+
+it("does not turn the removal of a folder into the deletion of branches", async () => {
+  await open();
+  mocks.read.mockResolvedValue(finishState(MERGED));
+  await userEvent.click(button("Remove folder, keep branch")!);
+  await waitFor(() => expect(button("Clean up…")).toBeEnabled());
   expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
 });
 
