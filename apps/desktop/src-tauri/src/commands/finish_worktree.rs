@@ -598,10 +598,14 @@ fn remove_folder(machine: &dyn GitMachine, plan: &CleanUpPlan) -> Result<(), App
     machine.wait_until_unused(&plan.root)?;
     // Git looks once more for uncommitted files, which a configuration must not hide from it.
     let removed = machine.git(&plan.repo, &["-c", "status.showUntrackedFiles=normal", "worktree", "remove", "--", &plan.root]);
-    match removed {
-        Err(_) if !is_known()? && is_there(machine, &plan.root)? => Err(AppError::git(leftovers(&plan.root))),
-        result => result.map(|_| ()),
+    if removed.is_ok() && is_there(machine, &plan.root)? {
+        // What is still there afterwards is reported below.
+        machine.remove_links_left(&plan.root).ok();
     }
+    if (removed.is_ok() || !is_known()?) && is_there(machine, &plan.root)? {
+        return Err(AppError::git(leftovers(&plan.root)));
+    }
+    removed.map(|_| ())
 }
 
 fn delete_local_branch(machine: &dyn GitMachine, plan: &CleanUpPlan) -> Result<(), AppError> {
@@ -705,6 +709,7 @@ pub async fn clean_up_remote_worktree(host: String, plan: CleanUpPlan, check_onl
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::commands::branch_base::BranchBase;
     use crate::commands::git_test_support::{git_path, link_folder, run_git, set_test_identity, slash_path, unique_test_dir};
     use std::path::{Path, PathBuf};
     use CleanUpPart::{Folder, LocalBranch, RemoteBranch};
@@ -1471,6 +1476,56 @@ mod tests {
         assert!(is_same_path("C:/Work/App", "c:\\work\\app"));
         assert!(!is_same_path("/work/App", "/work/app"));
         assert!(!is_same_path("C:/work/app", "C:/work/app2"));
+    }
+
+    /// Reports a removal as done and leaves a link behind, as Git for Windows does.
+    struct LeavesALink<'a> {
+        fx: &'a Fixture,
+        and_a_file: bool,
+    }
+
+    impl GitMachine for LeavesALink<'_> {
+        fn ask(&self, asks: &[Ask]) -> Result<(Vec<Reply>, String), AppError> {
+            let answer = ThisMachine.ask(asks)?;
+            if asks.iter().any(|ask| matches!(ask, Ask::Git { args, .. } if args.iter().any(|arg| arg == "remove"))) {
+                std::fs::create_dir_all(self.fx.wt().join("var")).unwrap();
+                link_folder(&self.fx.0.join("outside"), &self.fx.wt().join("var/link"));
+                if self.and_a_file {
+                    std::fs::write(self.fx.wt().join("late.txt"), "x").unwrap();
+                }
+            }
+            Ok(answer)
+        }
+
+        fn branch_base(&self, folder: &str) -> Result<BranchBase, AppError> {
+            ThisMachine.branch_base(folder)
+        }
+
+        fn remove_links_left(&self, folder: &str) -> Result<(), AppError> {
+            ThisMachine.remove_links_left(folder)
+        }
+    }
+
+    #[test]
+    fn a_removal_that_git_reports_as_done_is_checked() {
+        for and_a_file in [false, true] {
+            let fx = Fixture::new();
+            let outside = fx.0.join("outside");
+            std::fs::create_dir(&outside).unwrap();
+            std::fs::write(outside.join("keep.txt"), "x").unwrap();
+            fx.commit(&fx.wt(), &[("b.txt", "one\n")]);
+            fx.squash();
+            let plan = fx.plan(&ThisMachine, &[Folder, LocalBranch]);
+            let result = clean_up_on(&LeavesALink { fx: &fx, and_a_file }, &plan, false).unwrap();
+            assert!(outside.join("keep.txt").exists());
+            if and_a_file {
+                assert!(result.done.is_empty() && fx.wt().join("late.txt").exists());
+                assert!(result.failed.unwrap().message.contains("files are left"));
+            } else {
+                assert_eq!(result, CleanUpResult { done: vec![Folder, LocalBranch], failed: None });
+                assert!(!fx.wt().exists());
+            }
+        }
     }
 
     // Also proves the version check: whatever Git does with the link, its target must survive.

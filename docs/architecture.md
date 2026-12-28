@@ -271,7 +271,9 @@ Finishing a worktree (`commands/finish_worktree.rs`, `commands/git_machine.rs`, 
 - It refuses the main worktree, a locked one, one with submodules or with another worktree inside, a paused
   rebase or merge, commits that no branch has, and a folder where an agent works or needs the user.
 - On Windows it also refuses a folder that holds any link when Git is older than 2.54, as that Git can follow a
-  junction and delete what it points to. pnpm makes such links in `node_modules`.
+  junction and delete what it points to. pnpm makes such links in `node_modules`. A newer Git leaves each junction and
+  the folders around it, yet reports success, so Atelier then removes those links and empty folders itself. It never
+  deletes a file there: when anything is left, the clean-up reports it and stops before the branches.
 
 Files that two agents change (`commands/shared_changes.rs`, `lib/sharedChanges.ts`, `store/sharedChanges.ts`):
 

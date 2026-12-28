@@ -61,6 +61,11 @@ pub(crate) trait GitMachine {
         Ok(())
     }
 
+    /// Finishes a removal that Git reported as done, without deleting any file.
+    fn remove_links_left(&self, _folder: &str) -> Result<(), AppError> {
+        Ok(())
+    }
+
     fn git(&self, dir: &str, args: &[&str]) -> Result<String, AppError> {
         let (replies, stderr) = self.ask(&[Ask::git(dir, args)])?;
         let reply = &replies[0];
@@ -156,6 +161,26 @@ impl GitMachine for ThisMachine {
             None => Ok(()),
         }
     }
+
+    // Git for Windows from 2.54 keeps each junction and the folders around it, and still reports success.
+    fn remove_links_left(&self, folder: &str) -> Result<(), AppError> {
+        remove_links_and_empty_folders(Path::new(folder)).map_err(AppError::io)
+    }
+}
+
+/// Fails on the first file, which stays. A link is removed without its target.
+fn remove_links_and_empty_folders(folder: &Path) -> std::io::Result<()> {
+    for entry in std::fs::read_dir(folder)? {
+        let entry = entry?;
+        let path = entry.path();
+        if entry.file_type()?.is_symlink() {
+            // Windows removes a junction as a folder, other systems remove a link as a file.
+            std::fs::remove_dir(&path).or_else(|_| std::fs::remove_file(&path))?;
+        } else {
+            remove_links_and_empty_folders(&path)?;
+        }
+    }
+    std::fs::remove_dir(folder)
 }
 
 /// A version that cannot be read counts as an old one.
