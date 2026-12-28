@@ -1,3 +1,45 @@
+## [2.51.0](https://github.com/darkanakin41/atelier-ai/compare/v2.50.1...v2.51.0) (2026-12-28)
+
+### Features
+
+* **compare:** offer the Branch scope on the Compare page ([0c6d197](https://github.com/darkanakin41/atelier-ai/commit/0c6d1974d49ed9e5b7669df61f6f6891b9efdd30))
+* **git:** add a hook and a picker for the base of a branch ([7c8e1cb](https://github.com/darkanakin41/atelier-ai/commit/7c8e1cbc6df969f0af9a0ee72fd8fe2ef22c2986))
+* **git:** add a hook and a picker for the base of a branch ([63bc92d](https://github.com/darkanakin41/atelier-ai/commit/63bc92db46102a13e96df66afdc4a75afb8437fc))
+* **git:** build the address of a new pull request ([4a3b227](https://github.com/darkanakin41/atelier-ai/commit/4a3b2275c5d9c958b817bfdfadae8c415828e32f))
+* **git:** name the ignored files that go with a removed worktree ([c6ecc1d](https://github.com/darkanakin41/atelier-ai/commit/c6ecc1db54fa859fcca633b46162ad7f63a965f8))
+* **git:** read and remember the base of a branch ([91753a3](https://github.com/darkanakin41/atelier-ai/commit/91753a3cb74e4ad39ba9ad92fc74b0f3a0799c5c))
+* **git:** read how far a worktree is from done, and clean it up safely ([41729b8](https://github.com/darkanakin41/atelier-ai/commit/41729b89f1ebfc176cdefc6444ecb61a9eb6397e))
+* **git:** tell a linked worktree from the main one ([9aeb81c](https://github.com/darkanakin41/atelier-ai/commit/9aeb81c799ba48d256eceab323ff54ae858ac8ab))
+* **review:** add a Branch scope with everything since the branch left its base ([89aff4d](https://github.com/darkanakin41/atelier-ai/commit/89aff4d451eb11a0696a1c01520bb950316b4214))
+* **worktrees:** guide the user to finish a worktree ([7e9bcb5](https://github.com/darkanakin41/atelier-ai/commit/7e9bcb5e7174fad01979e917570a55103543e901))
+
+### Bug Fixes
+
+* **review:** count the uncommitted work when Branch is shown before the first diff ([1d28094](https://github.com/darkanakin41/atelier-ai/commit/1d28094a22b23d0709a3e6390b97b24951d7c467))
+* **review:** keep the base of the folder shown when a late reload of another one ends ([611f129](https://github.com/darkanakin41/atelier-ai/commit/611f129c2dbee5161ebca11a37204325245669f7))
+* **worktrees:** fetch before the user confirms the deletion of branches ([fb4be57](https://github.com/darkanakin41/atelier-ai/commit/fb4be572b66d8290d1a789c9dce3f8f33e0ad94f))
+* **worktrees:** finish the clean-up when git leaves links behind ([6e9f818](https://github.com/darkanakin41/atelier-ai/commit/6e9f8189ad948884c6f4e7a9533aaf02efd6d1b5))
+* **worktrees:** make the clean-up safer around links, base names and Windows paths ([6ada0e4](https://github.com/darkanakin41/atelier-ai/commit/6ada0e4344f6b53fb0c5503020a6b41f116ce601))
+* **worktrees:** never advise deleting a folder by hand because it could not be read ([5af8012](https://github.com/darkanakin41/atelier-ai/commit/5af8012e536948ca765dc2af0e8899caa1dfda70))
+* **worktrees:** retry a leftover link, and keep a folder that git still lists ([3fd0538](https://github.com/darkanakin41/atelier-ai/commit/3fd0538a039cdbb662f931f4e1cf3d5287bf4ef8))
+
+### Documentation
+
+* **architecture:** say which base is judged and when links stop a clean-up ([0cb5bbf](https://github.com/darkanakin41/atelier-ai/commit/0cb5bbf4e7bb553096b6242dd6ee3fed0da66e35))
+* **changelog:** sync v2.50.1 [skip ci] ([19cadc1](https://github.com/darkanakin41/atelier-ai/commit/19cadc1e981516bf5576e04d86583f679ccbe362))
+
+### Code Refactors
+
+* **review:** move the scope and the branch base of a review to a hook ([0621b12](https://github.com/darkanakin41/atelier-ai/commit/0621b12dcbd0502ece7985e7f7645acc9b1b6ef2))
+* **review:** require what the Branch scope needs and read folder diffs in one place ([76bb883](https://github.com/darkanakin41/atelier-ai/commit/76bb883d7a4cc6fea8de924d1da46c070f0d69eb))
+* **worktrees:** share the button that opens the finish view ([20d2dea](https://github.com/darkanakin41/atelier-ai/commit/20d2deadc2dd65ce872473ea7a7d9ac0b133fd7e))
+
+### Tests
+
+* **git:** cover merge rules of the user and a branch that moved ([08fab4b](https://github.com/darkanakin41/atelier-ai/commit/08fab4b46a31d879d2198f20448f5b6766887dfa))
+* **worktrees:** cover the clean-up choices, a late read and a failed deletion ([4bfc395](https://github.com/darkanakin41/atelier-ai/commit/4bfc39553695c56185b8b62f94257a689b4fdee0))
+* **worktrees:** make the link and open folder tests run on Windows ([089c707](https://github.com/darkanakin41/atelier-ai/commit/089c707ff9c16a92821acfc025bf9fa6d22a7e2c))
+
 ## [2.50.1](https://github.com/darkanakin41/atelier-ai/compare/v2.50.0...v2.50.1) (2026-12-28)
 
 ### Bug Fixes
