@@ -42,6 +42,22 @@ it("keeps the latest of two reads of one folder", async () => {
   expect(result.current.data?.commits).toBe(2);
 });
 
+it("ignores a reload that was kept from the previous folder", async () => {
+  let answerB!: (base: BranchBase) => void;
+  readBranchBase.mockImplementation((folder: string) =>
+    folder === "/b" ? new Promise((resolve) => { answerB = resolve; }) : Promise.resolve(baseOf("feat/a")));
+  const { result, rerender } = renderHook(({ folder }) => useBranchBase(folder), { initialProps: { folder: "/a" } });
+  await waitFor(() => expect(result.current.data?.branch).toBe("feat/a"));
+  const reloadA = result.current.reload;
+  rerender({ folder: "/b" });
+  await act(async () => expect(await reloadA()).toBeNull());
+  await act(async () => answerB(baseOf("feat/b")));
+  expect(result.current.data?.branch).toBe("feat/b");
+  await act(async () => void (await reloadA()));
+  expect(result.current.data?.branch).toBe("feat/b");
+  expect(readBranchBase.mock.calls.filter(([folder]) => folder === "/a")).toHaveLength(1);
+});
+
 it("keeps the same object when nothing changed", async () => {
   readBranchBase.mockImplementation(async () => baseOf("feat/a"));
   const { result } = renderHook(() => useBranchBase("/a"));

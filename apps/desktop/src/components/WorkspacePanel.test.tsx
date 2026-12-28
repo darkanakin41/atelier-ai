@@ -2851,6 +2851,34 @@ describe("WorkspacePanel Branch scope", () => {
     expect(screen.getAllByTitle("app/a.ts").length).toBeGreaterThan(0);
   });
 
+  it("keeps reading the base of the folder now shown when a push of the previous one ends", async () => {
+    const plain = mockInvoke.getMockImplementation()!;
+    let pushed!: () => void;
+    let answerSecond!: (value: unknown) => void;
+    mockInvoke.mockImplementation((cmd: string, args?: { folder: string }) => {
+      if (cmd === "read_git_sync_status") return Promise.resolve({ hasUpstream: true, ahead: 1, behind: 0 });
+      if (cmd === "list_git_branches") return Promise.resolve([{ name: "feat/a", isRemote: false, isCurrent: true }]);
+      if (cmd === "push_git_branch") return new Promise<void>((resolve) => { pushed = resolve; });
+      if (cmd === "read_branch_base" && args?.folder === "/second") return new Promise((resolve) => { answerSecond = resolve; });
+      return plain(cmd, args);
+    });
+    renderPanel({ folders: ["/second"] });
+    await openDiff();
+    await act(() => vi.advanceTimersByTimeAsync(1100));
+    fireEvent.click(screen.getByRole("button", { name: "Push 1 commit" }));
+    await settle();
+    fireEvent.click(screen.getByRole("button", { name: /second/ }));
+    await settle();
+    await chooseScope("Branch");
+    await act(async () => pushed());
+    await settle();
+    await act(async () => answerSecond({ ...base }));
+    await settle();
+    expect(mockToastSuccess).toHaveBeenCalledWith("Pushed", expect.anything());
+    expect(screen.getByText(/^Everything on/)).toBeInTheDocument();
+    expect(screen.queryByRole("status", { name: "Loading diff" })).not.toBeInTheDocument();
+  });
+
   it("says why the base could not be read, and tries a remote again with the poll", async () => {
     renderPanel({ remoteHost: "buildbox" });
     all = UNCOMMITTED;
