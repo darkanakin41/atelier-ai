@@ -3,6 +3,7 @@ import { resolveLaunchOptions, type AgentId, type LaunchOptions } from "@/lib/ag
 import { resolveInheritedLaunchDefaults } from "@/lib/resolveInheritedConfig";
 import { useSettings } from "../settings";
 import { useProjects } from "../projects";
+import { hasTurn } from "@/lib/agentTurns";
 import { useClosedPanes, type ClosedPane } from "../closedPanes";
 import { reduceStatus, addBackgroundSource, removeBackgroundSource, type BackgroundSource } from "@/lib/sessionStatus";
 import { TRIGGERS } from "@/lib/notifications";
@@ -91,10 +92,6 @@ function setSessionsUnread(
     next[workspaceId] = { ...layout, root };
   }
   return next;
-}
-
-function hasTurn(session: Session): boolean {
-  return Boolean(session.turnStarted || session.initialPrompt);
 }
 
 function toggleSessionField<F extends "flagged" | "muted" | "handoffNote">(
