@@ -1,4 +1,5 @@
 import { useEffect, useState, useRef, useCallback } from "react";
+import { useFocusReturn } from "@/lib/useFocusReturn";
 import { useOverlayOpen } from "@/lib/useOverlayOpen";
 import {
   AlertDialog,
@@ -34,7 +35,7 @@ export function useConfirm(paneShown = true): UseConfirmReturn {
   const [open, setOpen] = useOverlayOpen(paneShown);
   const [options, setOptions] = useState<ConfirmOptions>({ title: "" });
   const resolveRef = useRef<((v: boolean) => void) | null>(null);
-  const returnFocusRef = useRef<HTMLElement | null>(null);
+  const focusReturn = useFocusReturn();
 
   const confirm = useCallback((opts: ConfirmOptions): Promise<boolean> => {
     setOptions(opts);
@@ -63,28 +64,11 @@ export function useConfirm(paneShown = true): UseConfirmReturn {
     options.alternative?.onSelect();
   }
 
-  // Radix returns focus only to an AlertDialogTrigger, which these dialogs do
-  // not have. Reading relatedTarget on every focus-in, not only the first, also
-  // covers a dialog opened from a menu: the closing menu gives focus back to its
-  // own trigger, and the focus trap then takes it from there.
-  function rememberFocusOrigin(e: React.FocusEvent<HTMLElement>) {
-    const from = e.relatedTarget;
-    if (from instanceof HTMLElement && !e.currentTarget.contains(from)) returnFocusRef.current = from;
-  }
-
-  function restoreFocus(e: Event) {
-    e.preventDefault();
-    // The confirmed action may have moved focus itself while the dialog closed.
-    if (document.activeElement === document.body) returnFocusRef.current?.focus();
-    returnFocusRef.current = null;
-  }
-
   const confirmDialogJsx = (
     <AlertDialog open={open} onOpenChange={(v) => { if (!v) handleCancel(); }}>
       <AlertDialogContent
         onClick={(e) => e.stopPropagation()}
-        onFocus={rememberFocusOrigin}
-        onCloseAutoFocus={restoreFocus}
+        {...focusReturn}
       >
         <AlertDialogHeader>
           <AlertDialogTitle>{options.title}</AlertDialogTitle>
