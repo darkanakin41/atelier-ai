@@ -275,6 +275,26 @@ Finishing a worktree (`commands/finish_worktree.rs`, `commands/git_machine.rs`, 
   the folders around it, yet reports success, so Atelier then removes those links and empty folders itself. It never
   deletes a file there: when anything is left, the clean-up reports it and stops before the branches.
 
+The project check, backend (`commands/project_check.rs`, `commands/check_output.rs`, `commands/work_state.rs`):
+
+- `run_project_check` runs the user's command in a folder and answers once it is over, with `passed`, `failed`,
+  `timedOut`, `stopped`, `notStarted` or `lost`. It rejects only bad input. `passed` needs a received exit code 0.
+  The exit codes 126 and 127, which shells use for a command they cannot find or start, count as `notStarted`.
+- The command runs in `sh`, started from the user's interactive login shell, so it has the PATH of a pane. What the
+  shell files print is left out. On Windows it runs in `pwsh`, and a failed program fails the check even when a later
+  statement succeeds.
+- Both streams go through one pipe, which keeps their order. The outcome holds the last 5,000 lines or 1 MB.
+- `stop_project_check` ends the process group and every descendant that left it. A stop that arrives before its run
+  wins, so an `id` must be new for each run. Closing Atelier or reloading its page stops all checks. A program that the
+  command left in the background when it ended is not stopped.
+- Over SSH, `sh -s` reads the script from stdin, so neither the command nor the env is in the remote process list.
+  That stdin stays open: once it ends, because of a stop or a lost connection, the script ends its processes. The
+  script also has its own limit, 15 s after the local one. A line that is unique to the run carries the exit code. Without that
+  line the result is `lost`.
+- `read_work_state` hashes the commit, the diff of the worktree with it, and the untracked files that are not ignored.
+  It only reads, without the index lock. It is `null` when anything cannot be read. Inside a nested repository that is
+  untracked, changes do not count. Values from two machines cannot be compared.
+
 Files that two agents change (`commands/shared_changes.rs`, `lib/sharedChanges.ts`, `store/sharedChanges.ts`):
 
 - `read_shared_changes` and its remote twin take two folders. They return `null` unless these are two

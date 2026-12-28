@@ -44,6 +44,7 @@ fn remove_orphaned_chat_store(app_data_dir: &std::path::Path) {
 
 // Also run by the updater, which on Windows ends the process itself to start the installer, without a RunEvent::Exit.
 pub(crate) fn flush_before_exit(app_handle: &tauri::AppHandle) {
+    app_handle.state::<commands::project_check::ProjectChecks>().stop_all_and_wait();
     app_handle
         .state::<commands::scrollback::ScrollbackLocks>()
         .flush_all_blocking();
@@ -75,6 +76,10 @@ pub fn run() {
             if webview.label() == "main" && payload.event() == tauri::webview::PageLoadEvent::Started {
                 if let Some(ptys) = webview.try_state::<commands::pty::PtyMap>() {
                     ptys.detach_all();
+                }
+                // Nobody is left to receive their results.
+                if let Some(checks) = webview.try_state::<commands::project_check::ProjectChecks>() {
+                    checks.stop_all();
                 }
             }
         })
@@ -118,6 +123,7 @@ pub fn run() {
             if let Ok(dir) = app.path().app_data_dir() {
                 remove_orphaned_chat_store(&dir);
             }
+            app.manage(commands::project_check::ProjectChecks::default());
             app.manage(commands::process_tree::SharedSystem::default());
             app.manage(commands::watcher::WatcherMap::default());
             app.manage(commands::file_watch::FileWatcherMap::default());
@@ -238,6 +244,9 @@ pub fn run() {
             commands::session_stats::forget_session_stats,
             commands::rate_limits::read_local_rate_limits,
             commands::rate_limits::read_remote_rate_limits,
+            commands::project_check::run_project_check,
+            commands::project_check::stop_project_check,
+            commands::project_check::read_work_state,
             commands::run_config::read_run_config,
             commands::run_config::read_npm_scripts,
             commands::run_config::read_remote_npm_scripts,

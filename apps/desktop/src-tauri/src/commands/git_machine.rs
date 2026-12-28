@@ -2,6 +2,7 @@ use crate::commands::branch_base::{read_branch_base_blocking, read_remote_branch
 use crate::commands::git_commit_ops::git_error_message;
 use crate::commands::git_sync::folder_git_command;
 use crate::commands::ssh::{check_ssh_output, remote_path_arg, shell_quote, ssh_exec_shared, SERVER_ALIVE_OPTS};
+use crate::commands::work_state::{local_work_state, work_state_script};
 use crate::AppError;
 use std::path::{Path, PathBuf};
 use std::process::Output;
@@ -18,6 +19,8 @@ pub(crate) enum Ask {
     Mentions { file: String, word: &'static str },
     /// The `ls-files -s -v` lines of submodules, and of the files present whose changes `git status` was told to skip.
     UnusualFiles(String),
+    /// A fingerprint of the commit and of the uncommitted content, or a failure when any of it cannot be read.
+    WorkState(String),
 }
 
 impl Ask {
@@ -104,7 +107,7 @@ fn local_unusual_files(dir: &str) -> Result<(Reply, String), AppError> {
     ))
 }
 
-fn run_locally<S: AsRef<str>>(dir: &str, args: &[S]) -> Result<Output, AppError> {
+pub(crate) fn run_locally<S: AsRef<str>>(dir: &str, args: &[S]) -> Result<Output, AppError> {
     let args: Vec<&str> = args.iter().map(AsRef::as_ref).collect();
     folder_git_command(dir, &args).envs(ENV).output().map_err(AppError::io)
 }
@@ -127,6 +130,7 @@ impl GitMachine for ThisMachine {
                     answer(Path::new(file).exists() && read.map_or(true, |text| String::from_utf8_lossy(&text).contains(word)))
                 }
                 Ask::UnusualFiles(dir) => local_unusual_files(dir)?,
+                Ask::WorkState(dir) => local_work_state(dir)?,
             };
             replies.push(reply);
             stderr.push_str(&message);
@@ -253,6 +257,7 @@ fn shell_command(ask: &Ask) -> String {
             let f = remote_path_arg(file);
             format!("[ -e {f} ] && {{ grep -qF {} {f} 2>/dev/null; [ $? -ne 1 ]; }}", shell_quote(word))
         }
+        Ask::WorkState(dir) => work_state_script(dir),
         Ask::UnusualFiles(dir) => {
             let d = remote_path_arg(dir);
             format!(
@@ -288,9 +293,14 @@ fn parse_remote_replies(out: &[u8], mark: &str, expected: usize) -> Result<Vec<R
     Ok(replies)
 }
 
-fn ask_through_shell(asks: &[Ask], run: impl Fn(&str) -> std::io::Result<Output>) -> Result<(Vec<Reply>, String), AppError> {
+/// A line that nothing else prints, to find Atelier's own lines in what a remote machine sends.
+pub(crate) fn unique_mark() -> String {
     let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |time| time.as_nanos());
-    let mark = format!("atelier-{}-{nanos}", std::process::id());
+    format!("atelier-{}-{nanos}", std::process::id())
+}
+
+fn ask_through_shell(asks: &[Ask], run: impl Fn(&str) -> std::io::Result<Output>) -> Result<(Vec<Reply>, String), AppError> {
+    let mark = unique_mark();
     let output = run(&build_remote_asks(asks, &mark)).map_err(AppError::io)?;
     check_ssh_output(&output).map_err(AppError::ssh)?;
     Ok((parse_remote_replies(&output.stdout, &mark, asks.len())?, String::from_utf8_lossy(&output.stderr).into_owned()))

@@ -69,6 +69,21 @@ pub fn descendant_pids(index: &HashMap<u32, Vec<u32>>, root_pid: u32) -> HashSet
     descendants
 }
 
+fn process_records(system: &System) -> Vec<ProcessRecord> {
+    system
+        .processes()
+        .values()
+        .map(|proc| ProcessRecord { pid: proc.pid().as_u32(), ppid: proc.parent().map(|p| p.as_u32()) })
+        .collect()
+}
+
+/// The live descendants of one process, for a caller that asks once and not on a poll.
+#[cfg(unix)]
+pub(crate) fn live_descendants(root_pid: u32) -> HashSet<u32> {
+    let system = System::new_with_specifics(RefreshKind::new().with_processes(ProcessRefreshKind::new()));
+    descendant_pids(&index_by_ppid(&process_records(&system)), root_pid)
+}
+
 // async so the process-table enumeration below (a full OS-level snapshot,
 // same cost class as the blocking calls in commands::system) runs off the
 // main thread — a synchronous command body would otherwise block it.
@@ -93,14 +108,7 @@ pub async fn pty_background_children_batch(
     tauri::async_runtime::spawn_blocking(move || {
         let mut system = system.0.lock().unwrap_or_else(|e| e.into_inner());
         system.refresh_processes_specifics(ProcessesToUpdate::All, true, ProcessRefreshKind::new());
-        let processes: Vec<ProcessRecord> = system
-            .processes()
-            .values()
-            .map(|proc| ProcessRecord {
-                pid: proc.pid().as_u32(),
-                ppid: proc.parent().map(|p| p.as_u32()),
-            })
-            .collect();
+        let processes = process_records(&system);
         drop(system);
 
         let index = index_by_ppid(&processes);
@@ -123,6 +131,16 @@ mod tests {
 
     fn descendants_of(processes: &[ProcessRecord], root_pid: u32) -> HashSet<u32> {
         descendant_pids(&index_by_ppid(processes), root_pid)
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn finds_the_live_child_of_a_running_process() {
+        let mut child = std::process::Command::new("sleep").arg("30").spawn().unwrap();
+        let descendants = live_descendants(std::process::id());
+        child.kill().unwrap();
+        child.wait().unwrap();
+        assert!(descendants.contains(&child.id()));
     }
 
     #[test]
