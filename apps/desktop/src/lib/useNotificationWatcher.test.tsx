@@ -695,6 +695,18 @@ describe("useNotificationWatcher", () => {
       expect(mockAnnounce).toHaveBeenCalledTimes(1);
     });
 
+    it.each([
+      ["pane", (state: ReturnType<typeof finish>) => { state.layouts.w2.root = null as never; }],
+      ["workspace", (state: ReturnType<typeof finish>) => { state.workspaces = []; }],
+    ])("drops the notification of a %s that is gone", async (_name, remove) => {
+      remove(finish());
+      settle("Check passed: pnpm check");
+      await flush();
+      expect(toast).not.toHaveBeenCalled();
+      expect(sendNotification).not.toHaveBeenCalled();
+      expect(mockAnnounce).not.toHaveBeenCalled();
+    });
+
     it("does not wait when the project has none, or no turn ended", () => {
       finish(null);
       expect(mockCheckAfterTurn).not.toHaveBeenCalled();
