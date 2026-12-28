@@ -259,6 +259,7 @@ Finishing a worktree (`commands/finish_worktree.rs`, `commands/git_machine.rs`, 
   (`git merge-tree`, Git 2.38 or later; 2.40 once the base was merged into the branch). The second check is
   repeated from every commit where the branch left the base, so that a revert is seen. It runs without merge
   drivers. A failure, a conflict or an unknown base is "cannot confirm", which is treated as not merged.
+  A local base is judged by the branch it tracks, or by the one of the same name on `origin`.
 - `clean_up_worktree` gets the plan that the user confirmed and checks all of it again: uncommitted files, the
   commit, the list of ignored files, the merge. It then removes the folder, deletes the local branch at that
   commit only, and the branch on `origin` with a lease. It stops at the first failure and says what is done, so
@@ -268,6 +269,8 @@ Finishing a worktree (`commands/finish_worktree.rs`, `commands/git_machine.rs`, 
   workspaces are removed (`lib/worktreeWorkspaces.ts`). One that has other folders keeps those.
 - It refuses the main worktree, a locked one, one with submodules or with another worktree inside, a paused
   rebase or merge, commits that no branch has, and a folder where an agent works or needs the user.
+- On Windows it also refuses a folder that holds any link when Git is older than 2.54, as that Git can follow a
+  junction and delete what it points to. pnpm makes such links in `node_modules`.
 
 Files that two agents change (`commands/shared_changes.rs`, `lib/sharedChanges.ts`, `store/sharedChanges.ts`):
 
