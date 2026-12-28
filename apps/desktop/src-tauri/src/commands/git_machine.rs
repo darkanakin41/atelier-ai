@@ -2,13 +2,12 @@ use crate::commands::branch_base::{read_branch_base_blocking, read_remote_branch
 use crate::commands::git_commit_ops::git_error_message;
 use crate::commands::git_sync::folder_git_command;
 use crate::commands::ssh::{check_ssh_output, remote_path_arg, shell_quote, ssh_exec_shared, SERVER_ALIVE_OPTS};
-use crate::commands::work_state::{local_work_state, work_state_script};
 use crate::AppError;
 use std::path::{Path, PathBuf};
 use std::process::Output;
 
 // A read must not take the index lock from an agent, and a merge check must not depend on the system's attributes.
-const ENV: [(&str, &str); 4] =
+pub(crate) const ENV: [(&str, &str); 4] =
     [("LC_ALL", "C"), ("GIT_TERMINAL_PROMPT", "0"), ("GIT_OPTIONAL_LOCKS", "0"), ("GIT_ATTR_NOSYSTEM", "1")];
 
 /// One question about a repository, asked alike of this machine and of a remote one.
@@ -19,8 +18,6 @@ pub(crate) enum Ask {
     Mentions { file: String, word: &'static str },
     /// The `ls-files -s -v` lines of submodules, and of the files present whose changes `git status` was told to skip.
     UnusualFiles(String),
-    /// A fingerprint of the commit and of the uncommitted content, or a failure when any of it cannot be read.
-    WorkState(String),
 }
 
 impl Ask {
@@ -107,7 +104,7 @@ fn local_unusual_files(dir: &str) -> Result<(Reply, String), AppError> {
     ))
 }
 
-pub(crate) fn run_locally<S: AsRef<str>>(dir: &str, args: &[S]) -> Result<Output, AppError> {
+fn run_locally<S: AsRef<str>>(dir: &str, args: &[S]) -> Result<Output, AppError> {
     let args: Vec<&str> = args.iter().map(AsRef::as_ref).collect();
     folder_git_command(dir, &args).envs(ENV).output().map_err(AppError::io)
 }
@@ -130,7 +127,6 @@ impl GitMachine for ThisMachine {
                     answer(Path::new(file).exists() && read.map_or(true, |text| String::from_utf8_lossy(&text).contains(word)))
                 }
                 Ask::UnusualFiles(dir) => local_unusual_files(dir)?,
-                Ask::WorkState(dir) => local_work_state(dir)?,
             };
             replies.push(reply);
             stderr.push_str(&message);
@@ -257,7 +253,6 @@ fn shell_command(ask: &Ask) -> String {
             let f = remote_path_arg(file);
             format!("[ -e {f} ] && {{ grep -qF {} {f} 2>/dev/null; [ $? -ne 1 ]; }}", shell_quote(word))
         }
-        Ask::WorkState(dir) => work_state_script(dir),
         Ask::UnusualFiles(dir) => {
             let d = remote_path_arg(dir);
             format!(
@@ -270,11 +265,14 @@ fn shell_command(ask: &Ask) -> String {
     }
 }
 
+pub(crate) fn env_exports() -> String {
+    ENV.iter().map(|(name, value)| format!("export {name}={value}; ")).collect()
+}
+
 fn build_remote_asks(asks: &[Ask], mark: &str) -> String {
-    let exports: Vec<String> = ENV.iter().map(|(name, value)| format!("export {name}={value}; ")).collect();
     let commands: Vec<String> =
         asks.iter().map(|ask| format!("{{ {}; }} </dev/null; printf '\\n{mark} %s\\n' $?; ", shell_command(ask))).collect();
-    format!("sh -c {}", shell_quote(&format!("{}{}exit 0", exports.concat(), commands.concat())))
+    format!("sh -c {}", shell_quote(&format!("{}{}exit 0", env_exports(), commands.concat())))
 }
 
 fn parse_remote_replies(out: &[u8], mark: &str, expected: usize) -> Result<Vec<Reply>, AppError> {

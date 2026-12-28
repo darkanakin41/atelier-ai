@@ -1,12 +1,12 @@
 use crate::commands::agent_sync::{follow, kill_tree, lead_process_group, StreamEnd, REMOTE_OVERRUN};
 use crate::commands::agents::hide_window;
 use crate::commands::check_output::CheckOutput;
-use crate::commands::git_machine::{unique_mark, Ask, GitMachine, RemoteMachine, ThisMachine};
+use crate::commands::git_machine::unique_mark;
 use crate::commands::ssh::{
-    ensure_registered_host, remote_path_arg, shell_quote, ssh_error_message, ssh_exec_own_connection, BATCH_MODE_OPTS,
-    SERVER_ALIVE_OPTS,
+    ensure_registered_host, remote_path_arg, shell_quote, ssh_error_message, ssh_exec_own_connection, ssh_exec_shared,
+    BATCH_MODE_OPTS, SERVER_ALIVE_OPTS,
 };
-use crate::AppError;
+use crate::commands::work_state::{local_work_state, remote_work_state_command, Watch};
 use serde::Serialize;
 use std::collections::HashMap;
 use std::io::{Read, Write};
@@ -28,6 +28,9 @@ const FOLDER_GONE: &str = "The folder no longer exists";
 /// How long to wait for what a killed command had already printed.
 const DRAIN_AFTER_KILL: Duration = Duration::from_millis(200);
 const EXIT_WAIT: Duration = Duration::from_secs(3);
+const WORK_STATE_LIMIT: Duration = Duration::from_secs(20);
+/// Of what ssh says, only the end is shown.
+const MAX_NOTE_BYTES: usize = 4096;
 
 #[derive(Serialize, Debug, PartialEq, Clone, Copy)]
 #[serde(rename_all = "camelCase")]
@@ -148,14 +151,19 @@ fn posix_launch() -> String {
 }
 
 /// PowerShell itself ends with 1 for every failure, and with 0 when only the last statement succeeded. Here the last program
-/// that ran must have succeeded too.
-fn windows_script(command: &str) -> String {
+/// that ran must have succeeded too. The command is read before the mark, so one with a syntax error did not start.
+fn windows_launch() -> String {
     format!(
         "try {{ [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false) }} catch {{}}\n\
-         [Console]::Out.WriteLine('{START_MARK}')\n\
+         $ErrorActionPreference = 'Stop'\n\
+         Set-Location -LiteralPath $env:{FOLDER_VAR}\n\
+         $atelierRun = [scriptblock]::Create($env:{COMMAND_VAR} + [char]10 + '$atelierOk = $?')\n\
+         Remove-Item Env:{COMMAND_VAR}, Env:{FOLDER_VAR}\n\
+         $ErrorActionPreference = 'Continue'\n\
+         $atelierOk = $false\n\
          $global:LASTEXITCODE = 0\n\
-         {command}\n\
-         $atelierOk = $?\n\
+         [Console]::Out.WriteLine('{START_MARK}')\n\
+         . $atelierRun\n\
          if ($LASTEXITCODE) {{ exit $LASTEXITCODE }}\n\
          if ($atelierOk) {{ exit 0 }}\n\
          if ($Error.Count -and $Error[0].FullyQualifiedErrorId -eq 'CommandNotFoundException') {{ exit 127 }}\n\
@@ -166,15 +174,14 @@ fn windows_script(command: &str) -> String {
 fn local_process(check: &Check) -> Command {
     let mut cmd = if cfg!(windows) {
         let mut cmd = Command::new("pwsh.exe");
-        cmd.args(["-NoLogo", "-NoProfile", "-NonInteractive", "-Command", &windows_script(&check.command)]);
-        cmd.envs(&check.env);
+        cmd.args(["-NoLogo", "-NoProfile", "-NonInteractive", "-Command", &windows_launch()]);
         cmd
     } else {
         let mut cmd = Command::new("/bin/sh");
-        cmd.args(["-c", &posix_launch()]).envs(&check.env).env(COMMAND_VAR, &check.command).env(FOLDER_VAR, &check.folder);
+        cmd.args(["-c", &posix_launch()]);
         cmd
     };
-    cmd.current_dir(&check.folder);
+    cmd.envs(&check.env).env(COMMAND_VAR, &check.command).env(FOLDER_VAR, &check.folder).current_dir(&check.folder);
     hide_window(&mut cmd);
     lead_session(&mut cmd);
     cmd
@@ -210,17 +217,22 @@ fn is_env_name(name: &str) -> bool {
         && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
 }
 
-/// Read by `sh -s` from its stdin, which hides the command and the env from the process list. That stdin then stays open:
-/// its end means that Atelier stopped the check or that the connection is gone. The limit covers a connection that is lost
-/// without the remote machine noticing. `stop` first ends this script (`$$`), which would otherwise take the end of the command
-/// for a normal one and end `stop` itself. `kill -9 0` then ends the rest of the group that sshd made for this session.
-fn remote_script(check: &Check, mark: &str) -> Vec<u8> {
+fn remote_check_command(check: &Check) -> String {
     let exports: String = check
         .env
         .iter()
         .filter(|(name, _)| is_env_name(name))
         .map(|(name, value)| format!("export {name}={}\n", shell_quote(value)))
         .collect();
+    let (command, launch) = (shell_quote(&check.command), posix_launch());
+    format!("{exports}export {COMMAND_VAR}={command} {FOLDER_VAR}=\"$PWD\"\n{launch}")
+}
+
+/// Runs `command` in `folder`. Read by `sh -s` from its stdin, which hides the command and the env from the process list. That
+/// stdin then stays open: its end means that Atelier gave up or that the connection is gone. The limit covers a connection that
+/// is lost without the remote machine noticing. `stop` first ends this script (`$$`), which would otherwise take the end of the
+/// command for a normal one and end `stop` itself. `kill -9 0` then ends the rest of the group that sshd made for this session.
+fn remote_script(folder: &str, command: &str, limit: Duration, mark: &str) -> Vec<u8> {
     format!(
         r#"{{
 exec 3<&0 2>/dev/null
@@ -237,8 +249,7 @@ stop() {{ kill -9 $$ $(tree $check); kill -9 -$check; kill -9 0; }}
 cd {folder} || {{ printf '\n%s gone\n' {mark}; exit; }}
 (
 exec 3<&-
-{exports}export {COMMAND_VAR}={command} {FOLDER_VAR}="$PWD"
-{launch}
+{command}
 ) </dev/null 2>&1 &
 check=$!
 {{ sleep {limit}; stop; }} >/dev/null 3<&- &
@@ -252,19 +263,27 @@ printf '\n%s %s\n' {mark} $code
 exit
 }}
 "#,
-        folder = remote_path_arg(&check.folder),
-        command = shell_quote(&check.command),
-        launch = posix_launch(),
-        limit = (check.timeout + REMOTE_OVERRUN).as_secs(),
+        folder = remote_path_arg(folder),
+        limit = (limit + REMOTE_OVERRUN).as_secs(),
     )
     .into_bytes()
 }
 
-fn remote_process(host: &str) -> Command {
-    let options = [BATCH_MODE_OPTS.as_slice(), SERVER_ALIVE_OPTS.as_slice()].concat();
-    let mut cmd = ssh_exec_own_connection(host, "sh -s", &options);
-    lead_process_group(&mut cmd);
-    cmd
+/// Each runs `sh -s` on the remote machine.
+struct Connections {
+    work_state: Command,
+    check: Command,
+}
+
+impl Connections {
+    fn to(host: &str) -> Self {
+        let options = [BATCH_MODE_OPTS.as_slice(), SERVER_ALIVE_OPTS.as_slice()].concat();
+        Self { work_state: work_state_connection(host), check: ssh_exec_own_connection(host, "sh -s", &options) }
+    }
+}
+
+fn work_state_connection(host: &str) -> Command {
+    ssh_exec_shared(host, "sh -s", &SERVER_ALIVE_OPTS)
 }
 
 enum Piece {
@@ -273,7 +292,11 @@ enum Piece {
     Note(Vec<u8>),
 }
 
-fn forward(mut pipe: impl Read + Send + 'static, tx: SyncSender<Piece>, piece: fn(Vec<u8>) -> Piece) {
+pub(crate) fn forward<T: Send + 'static>(
+    mut pipe: impl Read + Send + 'static,
+    tx: SyncSender<T>,
+    piece: fn(Vec<u8>) -> T,
+) {
     thread::spawn(move || {
         let mut chunk = [0; 16 * 1024];
         loop {
@@ -297,6 +320,7 @@ fn start_local(mut cmd: Command) -> std::io::Result<(Child, Receiver<Piece>)> {
 
 /// The connection's stdin stays open until the returned sender is dropped.
 fn start_remote(mut cmd: Command, script: Vec<u8>) -> std::io::Result<(Child, Receiver<Piece>, SyncSender<()>)> {
+    lead_process_group(&mut cmd);
     let mut child = cmd.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn()?;
     let (tx, rx) = sync_channel(64);
     if let Some(pipe) = child.stdout.take() {
@@ -317,19 +341,28 @@ fn start_remote(mut cmd: Command, script: Vec<u8>) -> std::io::Result<(Child, Re
 
 struct Transcript<'a> {
     output: CheckOutput,
-    notes: String,
+    notes: Vec<u8>,
     has_started: bool,
     end_mark: Option<&'a str>,
     /// What follows the end mark: the exit code, or `gone`.
     end: Option<String>,
 }
 
-impl Transcript<'_> {
+impl<'a> Transcript<'a> {
+    fn new(end_mark: Option<&'a str>) -> Self {
+        Self { output: CheckOutput::default(), notes: vec![], has_started: false, end_mark, end: None }
+    }
+
+    fn lost_message(&self, status: ExitStatus) -> String {
+        last_line(&ssh_error_message(&String::from_utf8_lossy(&self.notes), status))
+    }
+
     fn add(&mut self, piece: Piece) -> ControlFlow<()> {
         let bytes = match piece {
             Piece::Output(bytes) => bytes,
             Piece::Note(bytes) => {
-                self.notes.push_str(&String::from_utf8_lossy(&bytes));
+                self.notes.extend(bytes);
+                self.notes.drain(..self.notes.len().saturating_sub(MAX_NOTE_BYTES));
                 return ControlFlow::Continue(());
             }
         };
@@ -368,8 +401,7 @@ fn judge(end: StreamEnd, transcript: &Transcript) -> (CheckResult, Option<i32>, 
         (None, StreamEnd::TimedOut) => return (CheckResult::TimedOut, None, None),
         (None, StreamEnd::Stopped) => return (CheckResult::Stopped, None, None),
         (None, StreamEnd::Exited(status)) if transcript.end_mark.is_some() => {
-            let reason = ssh_error_message(&transcript.notes, status);
-            return (CheckResult::Lost, None, Some(last_line(&reason)));
+            return (CheckResult::Lost, None, Some(transcript.lost_message(status)));
         }
         (None, StreamEnd::Exited(status)) => shell_exit_code(status),
     };
@@ -385,20 +417,34 @@ fn last_line(text: &str) -> String {
     text.lines().map(str::trim).rfind(|line| !line.is_empty()).unwrap_or_default().to_string()
 }
 
-/// `connection` runs `sh -s` on the remote machine; without one the check runs here.
-fn run_check(check: &Check, machine: &dyn GitMachine, connection: Option<Command>, stop: &AtomicBool) -> CheckOutcome {
-    if connection.is_none() && !Path::new(&check.folder).is_dir() {
+/// `None` when it cannot be read or not in time, an error when the machine cannot be reached.
+fn work_state_of(folder: &str, connection: Option<Command>, watch: &Watch) -> Result<Option<String>, String> {
+    let Some(cmd) = connection else { return Ok(local_work_state(folder, watch)) };
+    let mark = unique_mark();
+    let script = remote_script(folder, &remote_work_state_command(), watch.time_left(), &mark);
+    let (mut child, rx, _stdin) = start_remote(cmd, script).map_err(|e| format!("Couldn't start ssh: {e}"))?;
+    let mut transcript = Transcript::new(Some(&mark));
+    let end = follow(&mut child, &rx, watch.time_left(), kill_tree, || watch.is_stopped(), |piece| transcript.add(piece))?;
+    match (&transcript.end, end) {
+        (Some(code), _) => Ok((code == "0").then(|| transcript.output.finish().0).filter(|hash| !hash.is_empty())),
+        (None, StreamEnd::Exited(status)) => Err(transcript.lost_message(status)),
+        (None, StreamEnd::TimedOut | StreamEnd::Stopped) => Ok(None),
+    }
+}
+
+/// Without `connections` the check runs here.
+fn run_check(check: &Check, connections: Option<Connections>, stop: &AtomicBool, work_state_limit: Duration) -> CheckOutcome {
+    if connections.is_none() && !Path::new(&check.folder).is_dir() {
         return CheckOutcome::without_run(CheckResult::NotStarted, Some(FOLDER_GONE.into()));
     }
     let is_stopped = || stop.load(Ordering::Relaxed);
     if is_stopped() {
         return CheckOutcome::without_run(CheckResult::Stopped, None);
     }
-    let work_state = match work_state_of(machine, &check.folder) {
-        Err(e) if connection.is_some() => {
-            return CheckOutcome::without_run(CheckResult::Lost, Some(last_line(&e.message)));
-        }
-        read => read.ok().flatten(),
+    let (read_connection, connection) = connections.map(|to| (to.work_state, to.check)).unzip();
+    let work_state = match work_state_of(&check.folder, read_connection, &Watch::new(work_state_limit, stop)) {
+        Ok(work_state) => work_state,
+        Err(message) => return CheckOutcome::without_run(CheckResult::Lost, Some(message)),
     };
     if is_stopped() {
         return CheckOutcome { work_state, ..CheckOutcome::without_run(CheckResult::Stopped, None) };
@@ -408,7 +454,10 @@ fn run_check(check: &Check, machine: &dyn GitMachine, connection: Option<Command
     let is_remote = connection.is_some();
     let started_at = Instant::now();
     let started = match connection {
-        Some(cmd) => start_remote(cmd, remote_script(check, &mark)).map(|(child, rx, stdin)| (child, rx, Some(stdin))),
+        Some(cmd) => {
+            let script = remote_script(&check.folder, &remote_check_command(check), check.timeout, &mark);
+            start_remote(cmd, script).map(|(child, rx, stdin)| (child, rx, Some(stdin)))
+        }
         None => start_local(local_process(check)).map(|(child, rx)| (child, rx, None)),
     };
     let (mut child, rx, _stdin) = match started {
@@ -418,13 +467,7 @@ fn run_check(check: &Check, machine: &dyn GitMachine, connection: Option<Command
             return CheckOutcome { work_state, ..CheckOutcome::without_run(CheckResult::NotStarted, Some(message)) };
         }
     };
-    let mut transcript = Transcript {
-        output: CheckOutput::default(),
-        notes: String::new(),
-        has_started: false,
-        end_mark: is_remote.then_some(mark.as_str()),
-        end: None,
-    };
+    let mut transcript = Transcript::new(is_remote.then_some(mark.as_str()));
     let kill = if is_remote { kill_tree } else { kill_everything };
     let end = follow(&mut child, &rx, check.timeout, kill, is_stopped, |piece| transcript.add(piece));
     let duration_ms = u64::try_from(started_at.elapsed().as_millis()).unwrap_or(u64::MAX);
@@ -444,22 +487,22 @@ fn run_check(check: &Check, machine: &dyn GitMachine, connection: Option<Command
     CheckOutcome { result, exit_code, message, output, total_lines, duration_ms, work_state }
 }
 
-fn work_state_of(machine: &dyn GitMachine, folder: &str) -> Result<Option<String>, AppError> {
-    Ok(machine.ask(&[Ask::WorkState(folder.to_string())])?.0[0].text_if_ok())
-}
-
-fn machine_of(host: Option<&str>) -> Box<dyn GitMachine> {
-    match host {
-        Some(host) => Box::new(RemoteMachine { host: host.to_string() }),
-        None => Box::new(ThisMachine),
-    }
-}
-
-fn check_inputs(check_host: crate::commands::ssh::HostCheck, host: Option<&str>, command: &str) -> Result<(), String> {
-    if command.trim().is_empty() {
+async fn run_registered(
+    checks: ProjectChecks,
+    id: String,
+    host: Option<String>,
+    check: Check,
+) -> Result<CheckOutcome, String> {
+    let registration = checks.register(id)?;
+    if check.command.trim().is_empty() {
         return Err("The check has no command".to_string());
     }
-    check_host(host)
+    ensure_registered_host(host.as_deref())?;
+    tauri::async_runtime::spawn_blocking(move || {
+        run_check(&check, host.as_deref().map(Connections::to), &registration.stop, WORK_STATE_LIMIT)
+    })
+    .await
+    .map_err(|e| e.to_string())
 }
 
 /// Runs the user's check in a folder and waits for its end. `id` must be new for each run.
@@ -474,16 +517,9 @@ pub async fn run_project_check(
     env: Option<HashMap<String, String>>,
     timeout_secs: u32,
 ) -> Result<CheckOutcome, String> {
-    let registration = checks.register(id)?;
-    check_inputs(ensure_registered_host, host.as_deref(), &command)?;
-    let check =
-        Check { folder, command, env: env.unwrap_or_default(), timeout: Duration::from_secs(timeout_secs.into()) };
-    tauri::async_runtime::spawn_blocking(move || {
-        let connection = host.as_deref().map(remote_process);
-        run_check(&check, &*machine_of(host.as_deref()), connection, &registration.stop)
-    })
-    .await
-    .map_err(|e| e.to_string())
+    let timeout = Duration::from_secs(timeout_secs.into());
+    let check = Check { folder, command, env: env.unwrap_or_default(), timeout };
+    run_registered(checks.inner().clone(), id, host, check).await
 }
 
 #[tauri::command]
@@ -494,9 +530,13 @@ pub fn stop_project_check(checks: State<'_, ProjectChecks>, id: String) {
 #[tauri::command]
 pub async fn read_work_state(host: Option<String>, folder: String) -> Result<Option<String>, String> {
     ensure_registered_host(host.as_deref())?;
-    tauri::async_runtime::spawn_blocking(move || work_state_of(&*machine_of(host.as_deref()), &folder).ok().flatten())
-        .await
-        .map_err(|e| e.to_string())
+    tauri::async_runtime::spawn_blocking(move || {
+        let never_stopped = AtomicBool::new(false);
+        let watch = Watch::new(WORK_STATE_LIMIT, &never_stopped);
+        work_state_of(&folder, host.as_deref().map(work_state_connection), &watch).ok().flatten()
+    })
+    .await
+    .map_err(|e| e.to_string())
 }
 
 #[cfg(test)]
@@ -522,20 +562,20 @@ mod tests {
     }
 
     fn run_here(check: &Check, stop: &AtomicBool) -> CheckOutcome {
-        run_check(check, &ThisMachine, None, stop)
+        run_check(check, None, stop, WORK_STATE_LIMIT)
     }
 
     #[cfg(unix)]
     fn local_connection() -> Command {
         let mut cmd = Command::new("sh");
         cmd.arg("-s");
-        lead_process_group(&mut cmd);
         cmd
     }
 
     #[cfg(unix)]
     fn run_as_remote(check: &Check, stop: &AtomicBool) -> CheckOutcome {
-        run_check(check, &crate::commands::git_machine::ScriptsRunHere, Some(local_connection()), stop)
+        let connections = Connections { work_state: local_connection(), check: local_connection() };
+        run_check(check, Some(connections), stop, WORK_STATE_LIMIT)
     }
 
     type Runner = fn(&Check, &AtomicBool) -> CheckOutcome;
@@ -663,10 +703,19 @@ mod tests {
     }
 
     #[test]
-    fn refuses_an_empty_command_and_an_unregistered_host() {
-        assert!(check_inputs(|_| Ok(()), None, " \n").is_err());
-        assert!(check_inputs(ensure_registered_host, Some("forge"), "true").is_err());
-        assert!(check_inputs(ensure_registered_host, None, "true").is_ok());
+    fn every_command_refuses_an_unregistered_host() {
+        let dir = unique_test_dir("check-refused");
+        let run = |host: Option<&str>, command: &str| {
+            let checks = ProjectChecks::default();
+            let host = host.map(str::to_string);
+            tauri::async_runtime::block_on(run_registered(checks, "a".into(), host, check(&dir, command)))
+        };
+        let refusal = "forge is not a registered SSH host";
+        assert_eq!(run(Some("forge"), "echo ran").unwrap_err(), refusal);
+        assert!(run(None, " \n").is_err());
+        let read = tauri::async_runtime::block_on(read_work_state(Some("forge".into()), "/x".into()));
+        assert_eq!(read.unwrap_err(), refusal);
+        std::fs::remove_dir_all(&dir).ok();
     }
 
     #[test]
@@ -679,6 +728,65 @@ mod tests {
                 "workState": null
             })
         );
+    }
+
+    #[test]
+    fn keeps_only_the_end_of_what_ssh_says() {
+        let mut transcript = Transcript::new(Some("mark"));
+        for _ in 0..1000 {
+            assert!(transcript.add(Piece::Note("é debug\n".repeat(100).into_bytes())).is_continue());
+        }
+        assert!(transcript.add(Piece::Note(b"Connection reset\n".to_vec())).is_continue());
+        assert!(transcript.notes.len() <= MAX_NOTE_BYTES);
+        assert_eq!(transcript.lost_message(crate::commands::ssh::tests::exit_status(255)), "Connection reset");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_stop_ends_the_grandchild_on_windows() {
+        use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System};
+        if !has_shell() {
+            return;
+        }
+        let dir = unique_test_dir("check-stop-windows");
+        let pid_file = dir.join("pid.txt");
+        // The child reports the grandchild only once it runs.
+        let child = "$p = Start-Process ping -ArgumentList '-n','600','127.0.0.1' -PassThru -WindowStyle Hidden; \
+                     Set-Content part.txt $p.Id; Rename-Item part.txt pid.txt; $p.WaitForExit()";
+        let command = format!("pwsh.exe -NoProfile -Command {{ {child} }}");
+        let is_alive = |pid: u32| {
+            let pid = Pid::from_u32(pid);
+            let mut system = System::new();
+            system.refresh_processes_specifics(ProcessesToUpdate::Some(&[pid]), true, ProcessRefreshKind::new());
+            system.process(pid).is_some()
+        };
+        let wait_for = |what: &str, done: &dyn Fn() -> bool| {
+            let deadline = Instant::now() + Duration::from_secs(60);
+            while !done() {
+                assert!(Instant::now() < deadline, "{what}");
+                thread::sleep(Duration::from_millis(50));
+            }
+        };
+        let stop = never_stopped();
+        thread::scope(|scope| {
+            let outcome = scope.spawn(|| {
+                let check = Check { timeout: Duration::from_secs(180), ..check(&dir, &command) };
+                run_here(&check, &stop)
+            });
+            let started = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                wait_for("the grandchild starts", &|| pid_file.exists() || outcome.is_finished());
+                let pid: u32 = std::fs::read_to_string(&pid_file).unwrap().trim().parse().unwrap();
+                assert!(is_alive(pid));
+                pid
+            }));
+            // Also when it failed, or the scope would wait for the check.
+            stop.store(true, Ordering::Relaxed);
+            let outcome = outcome.join().unwrap();
+            let pid = started.unwrap_or_else(|_| panic!("{outcome:?}"));
+            assert_eq!(outcome.result, CheckResult::Stopped);
+            wait_for("the grandchild ends", &|| !is_alive(pid));
+        });
+        std::fs::remove_dir_all(&dir).ok();
     }
 
     #[cfg(unix)]
@@ -727,9 +835,12 @@ mod tests {
                 let outcome = run(&check, &never_stopped());
                 assert_eq!(outcome.output, format!("found\nx\n{}", dir.display()), "{outcome:?}");
 
-                check.env.insert("SHELL".into(), "/bin/false".into());
-                let outcome = run(&check, &never_stopped());
-                assert_eq!(outcome.result, CheckResult::NotStarted, "{outcome:?}");
+                for (shell, code) in [("false", 1), ("true", 0)] {
+                    executable("no-shell", &format!("#!/bin/sh\n{shell}\n"));
+                    check.env.insert("SHELL".into(), dir.join("no-shell").to_str().unwrap().into());
+                    let outcome = run(&check, &never_stopped());
+                    assert_eq!((outcome.result, outcome.exit_code), (CheckResult::NotStarted, Some(code)), "{outcome:?}");
+                }
             }
             std::fs::remove_dir_all(&dir).ok();
         }
@@ -763,10 +874,20 @@ mod tests {
                 ("echo hello; exit 0", "ssh exited with status"),
                 ("echo 'Warning: x' >&2; echo 'Connection closed by 10.0.0.1' >&2; exit 255", "Connection closed by 10.0.0.1"),
             ] {
-                let mut connection = Command::new("sh");
-                connection.args(["-c", script]);
-                let outcome =
-                    run_check(&check(&dir, "true"), &crate::commands::git_machine::ScriptsRunHere, Some(connection), &never_stopped());
+                let broken = || {
+                    let mut connection = Command::new("sh");
+                    connection.args(["-c", script]);
+                    connection
+                };
+                let mark = dir.join("ran.txt");
+                let check = check(&dir, "touch ran.txt");
+                let connections = Connections { work_state: broken(), check: local_connection() };
+                let outcome = run_check(&check, Some(connections), &never_stopped(), WORK_STATE_LIMIT);
+                assert_eq!((outcome.result, outcome.exit_code), (CheckResult::Lost, None));
+                assert!(outcome.message.unwrap().starts_with(message));
+                assert!(!mark.exists());
+                let connections = Connections { work_state: local_connection(), check: broken() };
+                let outcome = run_check(&check, Some(connections), &never_stopped(), WORK_STATE_LIMIT);
                 assert_eq!((outcome.result, outcome.exit_code), (CheckResult::Lost, None));
                 assert!(outcome.message.unwrap().starts_with(message));
             }
@@ -776,20 +897,22 @@ mod tests {
         #[test]
         fn the_remote_process_list_shows_neither_the_command_nor_the_env() {
             let check = Check { env: HashMap::from([("TOKEN".into(), "s3cret".into())]), ..check(Path::new("/x"), "run-it") };
-            let cmd = remote_process("forge");
-            let args: Vec<String> = cmd.get_args().map(|arg| arg.to_string_lossy().into_owned()).collect();
+            let Connections { work_state, check: cmd } = Connections::to("forge");
+            let args = |cmd: &Command| -> Vec<String> { cmd.get_args().map(|arg| arg.to_string_lossy().into_owned()).collect() };
+            assert_eq!(args(&work_state).last().map(String::as_str), Some("sh -s"));
+            let args = args(&cmd);
             assert_eq!(args.last().map(String::as_str), Some("sh -s"));
             assert!(args.iter().position(|arg| arg == "BatchMode=yes") < args.iter().position(|arg| arg == "BatchMode=no"));
             let launch = posix_launch();
             assert!(!launch.contains("run-it"));
-            let script = String::from_utf8(remote_script(&check, "mark")).unwrap();
+            let script = remote_check_command(&check);
             assert!(script.contains("export TOKEN='s3cret'") && script.contains(&launch));
         }
 
         #[test]
         fn a_name_that_is_no_variable_stays_out_of_the_remote_script() {
             let check = Check { env: HashMap::from([("A;touch x".into(), "v".into())]), ..check(Path::new("/x"), "true") };
-            assert!(!String::from_utf8(remote_script(&check, "mark")).unwrap().contains("touch"));
+            assert!(!remote_check_command(&check).contains("touch"));
             assert!(is_env_name("_A1") && !is_env_name("1A") && !is_env_name(""));
         }
     }
@@ -805,11 +928,14 @@ mod tests {
                               (sleep 60 & echo $! >> pids); echo $$ >> pids; wait";
 
         /// Like ssh: killing it takes nothing along on the other side, which only sees its stdin end.
-        fn run_across(check: &Check, stop: &AtomicBool) -> CheckOutcome {
+        fn across() -> Command {
             let mut cmd = Command::new("sh");
             cmd.args(["-c", "cat | setsid sh -s"]);
-            lead_process_group(&mut cmd);
-            run_check(check, &crate::commands::git_machine::ScriptsRunHere, Some(cmd), stop)
+            cmd
+        }
+
+        fn run_across(check: &Check, stop: &AtomicBool) -> CheckOutcome {
+            run_check(check, Some(Connections { work_state: across(), check: across() }), stop, WORK_STATE_LIMIT)
         }
 
         fn wait_for(what: &str, mut done: impl FnMut() -> bool) {
@@ -850,11 +976,62 @@ mod tests {
             }
         }
 
+        /// No read of this file ends within a test.
+        fn repo_with_an_endless_file(tag: &str) -> std::path::PathBuf {
+            let dir = diff_test_repo(tag);
+            std::fs::File::create(dir.join("endless.bin")).unwrap().set_len(1 << 42).unwrap();
+            dir
+        }
+
+        fn is_hashed_by_git(dir: &Path) -> bool {
+            std::fs::read_dir("/proc").unwrap().flatten().any(|entry| {
+                std::fs::read_link(entry.path().join("cwd")).is_ok_and(|cwd| cwd == dir)
+                    && std::fs::read(entry.path().join("cmdline")).is_ok_and(|line| line.starts_with(b"git\0hash-object"))
+            })
+        }
+
+        #[test]
+        fn a_work_state_that_takes_too_long_is_unknown_and_the_check_runs() {
+            for is_remote in [false, true] {
+                let dir = repo_with_an_endless_file("check-slow-state");
+                let connections = is_remote.then(|| Connections { work_state: across(), check: across() });
+                // Shorter than the read: the limit of the command only starts with the command.
+                let check = Check { timeout: Duration::from_secs(1), ..check(&dir, "echo ran") };
+                let outcome = run_check(&check, connections, &never_stopped(), Duration::from_millis(1500));
+                assert_eq!((outcome.result, outcome.output.as_str()), (CheckResult::Passed, "ran"));
+                assert_eq!(outcome.work_state, None);
+                wait_for("the remote read ends", || !is_hashed_by_git(&dir));
+                std::fs::remove_dir_all(&dir).ok();
+            }
+        }
+
+        #[test]
+        fn a_stop_ends_the_read_of_the_work_state() {
+            for run in [run_here as Runner, run_across] {
+                let dir = repo_with_an_endless_file("check-stop-state");
+                let stop = never_stopped();
+                let started = Instant::now();
+                let outcome = thread::scope(|scope| {
+                    let outcome = scope.spawn(|| run(&check(&dir, "touch ran.txt"), &stop));
+                    thread::sleep(Duration::from_millis(500));
+                    assert!(!outcome.is_finished());
+                    stop.store(true, Ordering::Relaxed);
+                    outcome.join().unwrap()
+                });
+                assert_eq!(outcome.result, CheckResult::Stopped);
+                assert!(started.elapsed() < WORK_STATE_LIMIT / 2);
+                assert!(!dir.join("ran.txt").exists());
+                wait_for("the remote read ends", || !is_hashed_by_git(&dir));
+                std::fs::remove_dir_all(&dir).ok();
+            }
+        }
+
         #[test]
         fn the_remote_side_keeps_the_limit_by_itself() {
             let dir = unique_test_dir("check-remote-limit");
             let check = check(&dir, FAMILY);
-            let script = String::from_utf8(remote_script(&check, "mark")).unwrap();
+            let script = remote_script(&check.folder, &remote_check_command(&check), check.timeout, "mark");
+            let script = String::from_utf8(script).unwrap();
             let limit = format!("sleep {}", (check.timeout + REMOTE_OVERRUN).as_secs());
             assert!(script.contains(&limit));
             // The connection hangs: nobody closes the stdin.

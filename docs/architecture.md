@@ -283,7 +283,7 @@ The project check, backend (`commands/project_check.rs`, `commands/check_output.
   The exit codes 126 and 127, which shells use for a command they cannot find or start, count as `notStarted`.
 - The command runs in `sh`, started from the user's interactive login shell, so it has the PATH of a pane. What the
   shell files print is left out. On Windows it runs in `pwsh`, and a failed program fails the check even when a later
-  statement succeeds.
+  statement succeeds. The command reaches either shell through an environment variable, not an argument.
 - Both streams go through one pipe, which keeps their order. The outcome holds the last 5,000 lines or 1 MB.
 - `stop_project_check` ends the process group and every descendant that left it. A stop that arrives before its run
   wins, so an `id` must be new for each run. Closing Atelier or reloading its page stops all checks. A program that the
@@ -292,9 +292,12 @@ The project check, backend (`commands/project_check.rs`, `commands/check_output.
   That stdin stays open: once it ends, because of a stop or a lost connection, the script ends its processes. The
   script also has its own limit, 15 s after the local one. A line that is unique to the run carries the exit code. Without that
   line the result is `lost`.
-- `read_work_state` hashes the commit, the diff of the worktree with it, and the untracked files that are not ignored.
-  It only reads, without the index lock. It is `null` when anything cannot be read. Inside a nested repository that is
-  untracked, changes do not count. Values from two machines cannot be compared.
+- `read_work_state` hashes the commit and the content of each file that `git status` calls changed or untracked, also
+  inside submodules. Staging alone changes nothing. It takes no lock, never writes the index, and runs no program that a
+  plain `git status` would not run. It is `null` when anything cannot be read, or after 20 s. Changes inside an untracked
+  nested repository do not count. Values from two machines cannot be compared.
+- A run reads that state first. A stop ends the read too. After the 20 s the command runs all the same, with a
+  `null` state. The command's own limit starts with the command.
 
 Files that two agents change (`commands/shared_changes.rs`, `lib/sharedChanges.ts`, `store/sharedChanges.ts`):
 
