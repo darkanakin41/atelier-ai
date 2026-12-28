@@ -49,18 +49,18 @@ describe("FinishedSessions", () => {
   });
 
   it("shows the size of the changes and who shares them", () => {
-    show({ sessions: [row("a", { sharedWith: ["b", "c"] })], byFolder: { "|/a": ready(3, 212, 180) } });
+    show({ sessions: [row("a", { sharedWith: ["b", "c"] })], byFolder: { [checkKey({ folder: "/a" })]: ready(3, 212, 180) } });
     expect(screen.getByText("+212")).toBeInTheDocument();
     expect(screen.getByText(/in 3 files, shared with b and 1 more/)).toBeInTheDocument();
   });
 
   it("counts the files when no line changed", () => {
-    show({ byFolder: { "|/a": ready(1) } });
+    show({ byFolder: { [checkKey({ folder: "/a" })]: ready(1) } });
     expect(screen.getByText("1 file changed")).toBeInTheDocument();
   });
 
   it("offers Open when nothing is left to commit", async () => {
-    const { onOpen } = show({ byFolder: { "|/a": ready(0) } });
+    const { onOpen } = show({ byFolder: { [checkKey({ folder: "/a" })]: ready(0) } });
     expect(screen.getByText("No uncommitted changes")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Review a" })).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Open a" }));
@@ -68,7 +68,7 @@ describe("FinishedSessions", () => {
   });
 
   it("says that a read failed, and tries again", async () => {
-    const { onRetry } = show({ byFolder: { "|/a": { status: "failed" } } });
+    const { onRetry } = show({ byFolder: { [checkKey({ folder: "/a" })]: { status: "failed" } } });
     expect(screen.getByText("Could not read the changes")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Try again a" }));
     expect(onRetry).toHaveBeenCalledTimes(1);

@@ -26,7 +26,7 @@ type State = {
   runs: CheckRun[];
   results: Record<string, CheckResult>;
   /** The last work state read of a folder with a result. */
-  workStates: Record<string, string | null>;
+  workStates: Record<string, string>;
   loaded: boolean;
   load: () => Promise<void>;
   /** Joins the check that the folder already has. Settles once it is over, without a result when it was dropped. */
@@ -40,12 +40,24 @@ type State = {
 
 export const useProjectChecks = create<State>((set, get) => {
   const settled = new Map<string, { promise: Promise<CheckResult | undefined>; resolve: (result?: CheckResult) => void }>();
-  const latestRead = new Map<string, number>();
+  /** The latest read whose answer counts, by folder. */
+  const answeredRead = new Map<string, number>();
   let reads = 0;
 
   const persist = () => {
     if (!get().loaded) return;
     setPersisted(store, KEY, savedCheckResults(get().results)).catch((e) => console.error("Failed to persist check results", e));
+  };
+
+  const readState = async ({ host, folder }: CheckFolder, isUrgent: boolean) => {
+    const key = checkKey({ host, folder });
+    if (get().results[key]?.workState == null) return;
+    const read = ++reads;
+    const workState = await readWorkState({ host, folder }, isUrgent).catch(() => null);
+    // Without an answer, what was known stays.
+    if (workState === null || read <= (answeredRead.get(key) ?? 0)) return;
+    answeredRead.set(key, read);
+    set((s) => ({ workStates: { ...s.workStates, [key]: workState } }));
   };
 
   const settle = (id: string, result?: CheckResult) => {
@@ -59,7 +71,7 @@ export const useProjectChecks = create<State>((set, get) => {
   const finish = (id: string, outcome: Omit<CheckOutcome, "message" | "output" | "totalLines"> & Partial<CheckOutcome>) => {
     const run = get().runs.find((r) => r.id === id);
     if (!run) return;
-    const { key, command, timeoutMinutes, stopReason } = run;
+    const { key, command, timeoutMinutes, env, stopReason } = run;
     const runs = get().runs.filter((r) => r.id !== id);
     if (stopReason === "dropped") {
       set({ runs });
@@ -73,14 +85,22 @@ export const useProjectChecks = create<State>((set, get) => {
       message: message ?? undefined,
       command,
       timeoutMinutes,
+      env,
       finishedAt: Date.now(),
       stoppedByAgent: outcome.result === "stopped" && stopReason === "agent",
     };
-    set((s) => ({ runs, results: { ...s.results, [key]: result }, workStates: omitKey(s.workStates, key) }));
+    const isUnconfirmed = result.result === "passed" && result.workState !== null;
+    const shown = isUnconfirmed ? { ...result, isUnconfirmed } : result;
+    // An earlier read says nothing about the files at the end of the run.
+    answeredRead.set(key, reads);
+    set((s) => ({ runs, results: { ...s.results, [key]: shown }, workStates: omitKey(s.workStates, key) }));
     persist();
     startNext(run.host);
     // The files may have changed while it ran.
-    void get().refreshWorkState(run).finally(() => settle(id, result));
+    void readState(run, true).finally(() => {
+      if (get().results[key] === shown) set((s) => ({ results: { ...s.results, [key]: result } }));
+      settle(id, result);
+    });
   };
 
   const start = async ({ id, key, host, folder, command, env, timeoutMinutes }: CheckRun) => {
@@ -164,14 +184,7 @@ export const useProjectChecks = create<State>((set, get) => {
       for (const run of runs) stopRun(run, reason);
     },
 
-    refreshWorkState: async ({ host, folder }) => {
-      const key = checkKey({ host, folder });
-      if (get().results[key]?.workState == null) return;
-      const read = ++reads;
-      latestRead.set(key, read);
-      const workState = await readWorkState({ host, folder }).catch(() => null);
-      if (latestRead.get(key) === read) set((s) => ({ workStates: { ...s.workStates, [key]: workState } }));
-    },
+    refreshWorkState: (folder) => readState(folder, false),
 
     forget: (isGone) => {
       for (const run of get().runs.filter(({ key }) => isGone(key)).reverse()) stopRun(run, "dropped");

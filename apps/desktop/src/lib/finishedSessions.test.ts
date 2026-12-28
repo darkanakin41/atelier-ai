@@ -1,3 +1,4 @@
+import { checkKey } from "@/lib/projectCheck";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@tauri-apps/plugin-store", () => ({
@@ -104,14 +105,14 @@ describe("sessionChanges", () => {
   const ready = (files: number, added: number): FolderChanges => ({ status: "ready", summary: { files, added, removed: 0, entries: [] } });
 
   it("sums the roots and reviews the first one with changes", () => {
-    expect(sessionChanges(session, { "|/a": ready(0, 0), "|/b": ready(2, 7) })).toEqual({
+    expect(sessionChanges(session, { [checkKey({ folder: "/a" })]: ready(0, 0), [checkKey({ folder: "/b" })]: ready(2, 7) })).toEqual({
       status: "ready", files: 2, added: 7, removed: 0, root: "/b",
     });
   });
 
   it("claims nothing until every root was read", () => {
-    expect(sessionChanges(session, { "|/a": ready(0, 0) }).status).toBe("reading");
-    expect(sessionChanges(session, { "|/a": ready(0, 0), "|/b": { status: "failed" } }).status).toBe("failed");
+    expect(sessionChanges(session, { [checkKey({ folder: "/a" })]: ready(0, 0) }).status).toBe("reading");
+    expect(sessionChanges(session, { [checkKey({ folder: "/a" })]: ready(0, 0), [checkKey({ folder: "/b" })]: { status: "failed" } }).status).toBe("failed");
   });
 });
 

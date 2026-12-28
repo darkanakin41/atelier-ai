@@ -144,6 +144,17 @@ describe("useProjectCheckWatcher", () => {
     expect(useProjectChecks.getState()).toMatchObject({ runs: [], results: {} });
   });
 
+  it("ends the check of a command that changed, and checks the next turn with the new one", async () => {
+    renderHook(() => useProjectCheckWatcher());
+    await takeTurn("a");
+    act(() => useProjects.setState({ projects: [project(true, "make")] }));
+    expect(stopped()).toBe(true);
+    await running[0].end({ result: "stopped", exitCode: null });
+    expect(useProjectChecks.getState().results).toEqual({});
+    await takeTurn("a");
+    expect(running[1]).toMatchObject({ command: "make" });
+  });
+
   it("forgets the folders that no workspace has, at start and when one is removed", async () => {
     const keys = ["/a", "/c", "/old"].map((folder) => checkKey({ folder }));
     useProjectChecks.setState({ results: Object.fromEntries(keys.map((key) => [key, makeCheckResult()])) });
