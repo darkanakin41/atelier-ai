@@ -12,6 +12,7 @@ export function makeFinishedSession(overrides: Partial<FinishedSession> = {}): F
     seen: false,
     folders: ["/src/deps"],
     sharedWith: [],
+    checkSharedWith: [],
     ...overrides,
   };
 }

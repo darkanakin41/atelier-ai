@@ -1,5 +1,5 @@
 import { DiffStatCounts } from "@/components/atoms/DiffStatCounts";
-import type { SessionChanges } from "@/lib/finishedSessions";
+import { sharedWithText, type SessionChanges } from "@/lib/finishedSessions";
 import { plural } from "@/lib/machineList";
 
 type Props = {
@@ -16,12 +16,12 @@ export function FinishedSessionChanges({ changes, sharedWith }: Props) {
 
   const { files, added, removed, atLeast } = changes;
   const counted = added > 0 || removed > 0;
-  const others = sharedWith.length > 1 ? ` and ${sharedWith.length - 1} more` : "";
+  const shared = sharedWithText(sharedWith);
   return (
     <>
       <DiffStatCounts added={added} removed={removed} atLeast={atLeast} />
       {counted ? ` in ${plural(files, "file")}` : `${plural(files, "file")} changed`}
-      {sharedWith.length > 0 && `, shared with ${sharedWith[0]}${others}`}
+      {shared && `, ${shared}`}
     </>
   );
 }

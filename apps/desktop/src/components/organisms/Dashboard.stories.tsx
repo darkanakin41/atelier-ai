@@ -5,6 +5,9 @@ import { Dashboard } from "./Dashboard";
 import { mockTauriInvoke } from "@/lib/storybookTauriMock";
 import { useProjects, type Project } from "@/store/projects";
 import { useWorkspaces, type Workspace, type WorkspaceSnapshot } from "@/store/workspaces";
+import { useProjectChecks } from "@/store/projectChecks";
+import { checkKey, type CheckResult } from "@/lib/projectCheck";
+import { makeCheckRequest, makeCheckResult } from "@/test/checkFixtures";
 import { useSessionStats } from "@/store/sessionStats";
 import { useClaudeAccounts } from "@/store/claudeAccounts";
 import type { Session, WorkspaceLayout } from "@/lib/workspaceTypes";
@@ -126,6 +129,7 @@ const meta = {
     onAnswerSession: fn(),
     onOpenFinished: fn(),
     onReviewFinished: fn(),
+    onSetUpCheck: fn(),
     onFocusSidebar: fn(),
   },
 } satisfies Meta<typeof Dashboard>;
@@ -138,6 +142,42 @@ export const Window1440: Story = { decorators: [home(1440)] };
 export const Window1100: Story = { decorators: [home(1100)] };
 
 export const Window1920: Story = { decorators: [home(1920)] };
+
+const CHECKS: [name: string, project: string, host: string | undefined, result?: Partial<CheckResult>][] = [
+  ["fix-checkout", "atelier", undefined, { result: "failed", exitCode: 1 }],
+  ["billing-webhooks", "atelier", undefined, {}],
+  ["search-index", "atelier", "buildbox"],
+  ["react-20", "atelier", "buildbox"],
+  ["api-docs", "atelier", undefined],
+  ["late-edit", "atelier", undefined, { workState: "older" }],
+  ["slow-tests", "atelier", undefined, { result: "timedOut", exitCode: null, durationMs: 600_000 }],
+  ["no-pnpm", "atelier", undefined, { result: "notStarted", exitCode: null, durationMs: 0, message: "pnpm not found", output: "" }],
+  ["far-away", "atelier", "buildbox", { result: "lost", exitCode: null }],
+  ["drift", "gitops", undefined],
+];
+
+function withChecks(windowWidth: number) {
+  const base = home(windowWidth, CHECKS.map(([ws, project, host], i) => [ws, project, host, ws, "done", { scrollbackId: `sb-${ws}`, finishedAt: NOW - i * 4 * MIN }] as Live));
+  return (Story: () => ReactElement) => {
+    const page = base(Story);
+    const keyOf = (ws: string, host?: string) => checkKey({ host, folder: `/src/${ws}` });
+    const run = (ws: string) => ({ ...makeCheckRequest({ host: "buildbox", folder: `/src/${ws}`, name: ws }), id: ws, key: keyOf(ws, "buildbox"), automatic: true });
+    useProjects.setState({
+      projects: PROJECTS.map((p) => (p.id === "atelier" ? { ...p, check: { command: "pnpm check", automatic: false, timeoutMinutes: 10 } } : p)),
+    });
+    useProjectChecks.setState({
+      runs: [{ ...run("search-index"), startedAt: NOW - 41_000 }, run("react-20")],
+      results: Object.fromEntries(CHECKS.flatMap(([ws, , host, result]) => (result ? [[keyOf(ws, host), makeCheckResult(result)]] : []))),
+      workStates: { [keyOf("late-edit")]: "newer" },
+      refreshWorkState: async () => {},
+    });
+    return page;
+  };
+}
+
+export const Checks1440: Story = { decorators: [withChecks(1440)] };
+
+export const Checks1100: Story = { decorators: [withChecks(1100)] };
 
 export const NothingRunning: Story = { decorators: [home(1440, [])] };
 

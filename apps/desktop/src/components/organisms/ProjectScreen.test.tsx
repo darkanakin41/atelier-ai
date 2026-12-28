@@ -1044,3 +1044,8 @@ describe("ProjectScreen tabs", () => {
     expect(screen.getAllByRole("img", { name: "Couldn't read git details" })).toHaveLength(1);
   });
 });
+
+it("opens on the defaults when asked to set up the check", () => {
+  render(<ProjectScreen {...DEFAULT_PROPS} initialTab="settings" />);
+  expect(screen.getByRole("textbox", { name: "Command" })).toBeInTheDocument();
+});

@@ -8,7 +8,7 @@ import { settingsTabLabel } from "@/lib/settingsTabs";
 export type MainView =
   | { kind: "workspace" }
   | { kind: "dashboard" }
-  | { kind: "project"; projectId: string }
+  | { kind: "project"; projectId: string; tab?: "settings" }
   | { kind: "settings"; tab: string }
   | { kind: "usage" }
   | { kind: "attention" }

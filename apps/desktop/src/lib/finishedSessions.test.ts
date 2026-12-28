@@ -74,6 +74,8 @@ describe("collectFinishedSessions", () => {
       },
     );
     expect(rows[0].sharedWith).toEqual(["two"]);
+    // Its check runs in its own first root.
+    expect(rows[0].checkSharedWith).toEqual([]);
   });
 
   it("puts the root that the panel shows first", () => {

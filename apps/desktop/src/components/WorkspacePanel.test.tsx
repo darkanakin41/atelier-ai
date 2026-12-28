@@ -8,6 +8,10 @@ import { commitDrafts } from "@/lib/commitDrafts";
 import { revealWorkspacePanelTab, takeReviewRequest } from "@/lib/workspacePanelTab";
 import type { WorkspaceLayout } from "@/lib/workspaceTypes";
 import { useSharedChanges } from "@/store/sharedChanges";
+import { useProjectChecks } from "@/store/projectChecks";
+import { useProjects } from "@/store/projects";
+import { checkKey } from "@/lib/projectCheck";
+import { makeCheckResult } from "@/test/checkFixtures";
 
 // DiffPanel's file/hunk lists are virtualized (@tanstack/react-virtual), which
 // renders nothing in jsdom's 0x0 layout — mock it to render every item, same
@@ -32,7 +36,7 @@ const {
   mockPreviewDetections,
 } = vi.hoisted(() => ({
   mockWorkspaces: {
-    current: [] as { id: string; name?: string; folder?: string }[],
+    current: [] as { id: string; name?: string; folder?: string; projectId?: string }[],
   },
   mockOpenRequest: { current: 0 },
   mockOpenFile: vi.fn(),
@@ -438,6 +442,57 @@ describe("WorkspacePanel send review notes", () => {
     mockLastFocusedTerminalPane.current = { "ws-1": "sh:0" };
     await openDiff();
     expect(screen.getByRole("button", { name: "No agent to send notes to" })).toBeDisabled();
+  });
+});
+
+describe("WorkspacePanel project check", () => {
+  const FOLDER = "/home/user/project";
+  const key = checkKey({ folder: FOLDER });
+  const openDiff = async () => {
+    fireEvent.click(screen.getByRole("tab", { name: /^diff$/i }));
+    await act(async () => {});
+  };
+
+  beforeEach(() => {
+    mockWorkspaces.current = [{ id: "ws-1", name: "Billing", folder: FOLDER, projectId: "p1" }];
+    useProjects.setState({
+      projects: [{ id: "p1", name: "store", folders: [], defaultAgentId: "claude", createdAt: 0, check: { command: "pnpm check", automatic: false, timeoutMinutes: 10 } }],
+    });
+    useProjectChecks.setState({ runs: [], results: { [key]: makeCheckResult({ result: "failed", exitCode: 1, output: "boom\n" }) }, workStates: {} });
+    mockInvoke.mockImplementation(async (cmd: string) => (cmd === "read_work_state" ? "s2" : null));
+  });
+  afterEach(() => {
+    mockLayouts.current = {};
+    useProjects.setState({ projects: [] });
+    useProjectChecks.setState({ results: {}, workStates: {} });
+  });
+
+  it("puts a failure in the agent's prompt without sending it", async () => {
+    mockLayouts.current = {
+      "ws-1": { root: { id: "l", type: "leaf", session: { sessionId: "ag", kind: "agent", status: "done", name: "fix" } }, activeSessionId: "ag" },
+    };
+    renderPanel();
+    await openDiff();
+    fireEvent.click(screen.getByRole("button", { name: "Put in the agent's prompt" }));
+    await waitFor(() => expect(mockToastSuccess).toHaveBeenCalledWith("Put in the prompt of fix"));
+    const { data } = mockInvoke.mock.calls.find(([cmd]) => cmd === "pty_write")![1];
+    expect(data).toContain("boom");
+    expect(data).not.toMatch(/[\r\n]/);
+  });
+
+  it("compares the files with the result when the diff is read", async () => {
+    renderPanel();
+    await openDiff();
+    expect(await screen.findByText("Failed, but files changed since")).toBeInTheDocument();
+  });
+
+  it("belongs to the first root only", async () => {
+    renderPanel({ folders: ["/home/user/other-root"] });
+    await openDiff();
+    expect(screen.getByRole("region", { name: "Check" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "other-root" }));
+    await act(async () => {});
+    expect(screen.queryByRole("region", { name: "Check" })).not.toBeInTheDocument();
   });
 });
 

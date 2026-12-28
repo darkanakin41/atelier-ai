@@ -72,11 +72,12 @@ type Props = {
   onAnswerSession?: (workspaceId: string, sessionId: string) => void;
   onOpenFinished?: (session: FinishedSession) => void;
   onReviewFinished?: (session: FinishedSession, root?: string) => void;
+  onSetUpCheck?: (projectId: string) => void;
   onFocusSidebar?: () => void;
   onCompare: (leftWorkspaceId: string, rightWorkspaceId: string, base: string) => void;
 };
 
-export function Dashboard({ onClose, onOpenProject, onOpenFolder, onOpenRemoteFolder, onAddSshHost, onNewWorkspace, onOpenMachines, onOpenAttentionQueue, onAnswerSession, onOpenFinished, onReviewFinished, onFocusSidebar, onCompare }: Props) {
+export function Dashboard({ onClose, onOpenProject, onOpenFolder, onOpenRemoteFolder, onAddSshHost, onNewWorkspace, onOpenMachines, onOpenAttentionQueue, onAnswerSession, onOpenFinished, onReviewFinished, onSetUpCheck, onFocusSidebar, onCompare }: Props) {
   const projects = useProjects((s) => s.projects);
   const createProject = useProjects((s) => s.create);
   const allWorkspaces = useWorkspaces((s) => s.workspaces);
@@ -269,6 +270,7 @@ export function Dashboard({ onClose, onOpenProject, onOpenFolder, onOpenRemoteFo
       onOpen={(session) => onOpenFinished?.(session)}
       onRetry={(session) => foldersToRead([session]).forEach(readFolderChanges)}
       onDismiss={clearFinished}
+      onSetUpCheck={(projectId) => onSetUpCheck?.(projectId)}
       onEmptied={() => titleRef.current?.focus()}
     />
   );

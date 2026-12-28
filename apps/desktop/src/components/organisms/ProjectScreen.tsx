@@ -30,6 +30,7 @@ import { cn } from "@/lib/utils";
 import { WorkspaceSettingsButton } from "@/components/molecules/WorkspaceSettingsButton";
 import { RemoteFolderForm } from "@/components/molecules/RemoteFolderForm";
 import { ImportWorkspaceButton } from "@/components/atoms/ImportWorkspaceButton";
+import { ProjectCheckSettings } from "@/components/organisms/ProjectCheckSettings";
 import { SshHostDialog } from "@/components/organisms/SshHostDialog";
 import { useProjects } from "@/store/projects";
 import { useSnippets } from "@/store/snippets";
@@ -62,12 +63,13 @@ const TABS: { id: Tab; label: string }[] = [
 
 type Props = {
   projectId: string;
+  initialTab?: Tab;
   onClose: () => void;
   onOpenWorkspace: (id: string) => void;
   onLaunchWorkspace: (id: string) => void;
 };
 
-export function ProjectScreen({ projectId, onClose, onOpenWorkspace, onLaunchWorkspace }: Props) {
+export function ProjectScreen({ projectId, initialTab = "overview", onClose, onOpenWorkspace, onLaunchWorkspace }: Props) {
   const project = useProjects((s) => s.projects.find((p) => p.id === projectId));
   const renameProject = useProjects((s) => s.rename);
   const updateProject = useProjects((s) => s.update);
@@ -88,7 +90,7 @@ export function ProjectScreen({ projectId, onClose, onOpenWorkspace, onLaunchWor
   const createWorkspace = useWorkspaces((s) => s.create);
   const recentHistory = useRecentHistory(onOpenWorkspace, projectId);
 
-  const [tab, setTab] = useState<Tab>("overview");
+  const [tab, setTab] = useState<Tab>(initialTab);
   const [nameDraft, setNameDraft] = useState(project?.name ?? "");
   const [editingName, setEditingName] = useState(false);
   const nameInputRef = useRef<HTMLInputElement>(null);
@@ -616,6 +618,10 @@ export function ProjectScreen({ projectId, onClose, onOpenWorkspace, onLaunchWor
               onSelect={(id) => void updateProject(project.id, { defaultAgentId: id })}
               aria-labelledby="project-default-agent-heading"
             />
+          </div>
+
+          <div className={cn("px-3 py-3", CONSOLE_ROW_DIVIDER)}>
+            <ProjectCheckSettings key={project.id} project={project} />
           </div>
 
           <div className={cn("px-3 py-3", CONSOLE_ROW_DIVIDER)}>

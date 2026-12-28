@@ -23,6 +23,8 @@ export type FinishedSession = {
   folders: string[];
   // The other agents in the same folders: a diff cannot tell whose changes it holds.
   sharedWith: string[];
+  // The other agents whose check runs in the same folder, so with the same result.
+  checkSharedWith: string[];
 };
 
 type AgentPane = Pick<Session, "kind" | "name" | "scrollbackId" | "finishedAt"> & { status?: Session["status"] };
@@ -54,6 +56,18 @@ export function collectFinishedSessions(sources: FinishedSources): FinishedSessi
     );
   });
 
+  type Agent = (typeof agents)[number];
+  const othersNamed = (agent: Agent, isShared: (other: Agent) => boolean) =>
+    agents
+      .filter(
+        (other) =>
+          other !== agent &&
+          other.pane.status !== "exited" &&
+          other.workspace.remoteHost === agent.workspace.remoteHost &&
+          isShared(other),
+      )
+      .map((other) => other.name);
+
   return agents
     .flatMap((agent): FinishedSession[] => {
       const { workspace, pane, roots, name } = agent;
@@ -70,18 +84,17 @@ export function collectFinishedSessions(sources: FinishedSources): FinishedSessi
         finishedAt: pane.finishedAt,
         seen: pane.status === "idle",
         folders: roots.includes(activeRoot) ? [activeRoot, ...roots.filter((root) => root !== activeRoot)] : roots,
-        sharedWith: agents
-          .filter(
-            (other) =>
-              other !== agent &&
-              other.pane.status !== "exited" &&
-              other.workspace.remoteHost === workspace.remoteHost &&
-              other.roots.some((root) => roots.includes(root)),
-          )
-          .map((other) => other.name),
+        sharedWith: othersNamed(agent, (other) => other.roots.some((root) => roots.includes(root))),
+        checkSharedWith: othersNamed(agent, (other) => other.workspace.folder === workspace.folder),
       }];
     })
     .sort((a, b) => b.finishedAt - a.finishedAt);
+}
+
+/** "shared with a and 2 more", or undefined when it is not. */
+export function sharedWithText(names: string[]): string | undefined {
+  if (names.length === 0) return undefined;
+  return `shared with ${names[0]}${names.length > 1 ? ` and ${names.length - 1} more` : ""}`;
 }
 
 export type FolderRead = { key: string; host?: string; folder: string; finishedAt: number };
