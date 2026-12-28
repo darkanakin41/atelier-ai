@@ -83,6 +83,10 @@ export const GRAB_SECRET_VALUE_PATTERNS: readonly RegExp[] = Object.freeze([
   /\bAKIA[0-9A-Z]{16}\b/, // AWS access key id
   /\b(sk|pk|rk)_(live|test)_[A-Za-z0-9]{16,}\b/, // Stripe-style secret/publishable key
   /\bghp_[A-Za-z0-9]{36}\b/, // GitHub personal access token
+  /\bgithub_pat_[A-Za-z0-9_]{20,}/, // GitHub fine-grained token
+  /\bsk-ant-[A-Za-z0-9_-]{16,}/, // Anthropic API key
+  /\bxox[abeprs]-[A-Za-z0-9-]{10,}/, // Slack token
+  /\bglpat-[A-Za-z0-9_-]{20,}/, // GitLab personal access token
   /\b[A-Za-z0-9+/]{40,}={0,2}\b/, // long base64 blob (session/opaque token)
   /\b[0-9a-f]{40,}\b/i, // long hex blob (session/opaque token)
 ]);
@@ -121,7 +125,24 @@ export function sanitizeGrabAttributes(attributes: Record<string, string>): Reco
   return result;
 }
 
-// Scrubs secret-shaped substrings (JWT/AWS/Stripe/opaque-token) out of free
+const URL_PASSWORD = /\b([a-z][a-z0-9+.-]{0,30}:\/\/[^\s:/@"'`<>]*:)[^\s/"'`<>]+@/gi;
+const AUTHORIZATION = /\b(authorization["']?[ \t]*[:=][ \t]*["']?(?:bearer|basic|token)[ \t]+)[^\s"']+/gi;
+const SECRET_ASSIGNMENT =
+  /((?:password|passwd|passphrase|[_-]pwd|secret|token|api[_-]?key|access[_-]?key|private[_-]?key)["']?[ \t]*[:=][ \t]*)(?:(["'`])((?:\\.|(?!\2)[^\n\\])+)(?:\2|$)|([^\s"'`&;,]+))/gim;
+// `password={value}`, `password=$VAR`, `token === x`, `password: z.string()` and `token=null` are code, not secrets.
+const CODE_VALUE = /^(?:[{(<[=>]|\$[A-Z_{(]|[\w.]+\(|(?:true|false|null|undefined|none)$)/;
+
+// `NAME=value` is how shells, logs and URLs write a secret. With a colon or spaces it is as often
+// code or prose (`password: string`), so there the value must be quoted without spaces or hold a digit.
+function redactAssignment(match: string, lead: string, quote: string | undefined, quoted: string, bare: string): string {
+  const isTight = /\w=$/.test(lead);
+  if (quote) return isTight || !/\s/.test(quoted) ? `${lead}${quote}${REDACTED}${quote}` : match;
+  if (CODE_VALUE.test(bare)) return match;
+  return isTight || (bare.length >= 6 && /\d/.test(bare)) ? `${lead}${REDACTED}` : match;
+}
+
+// Scrubs secret-shaped substrings (JWT/AWS/Stripe/opaque-token), passwords in
+// URLs and values assigned to a secret-looking name out of free
 // text — for #201/#202 to apply to htmlSnippet/textSnippet/nearbyText before
 // they enter a BrowserGrabTarget, since those fields carry raw page content
 // that sanitizeGrabAttributes (attribute-map-only) never sees.
@@ -130,7 +151,10 @@ export function redactSecretsInText(text: string): string {
   for (const pattern of GRAB_SECRET_VALUE_PATTERNS) {
     result = result.replace(new RegExp(pattern.source, pattern.flags.includes("g") ? pattern.flags : `${pattern.flags}g`), REDACTED);
   }
-  return result;
+  return result
+    .replace(URL_PASSWORD, `$1${REDACTED}@`)
+    .replace(AUTHORIZATION, `$1${REDACTED}`)
+    .replace(SECRET_ASSIGNMENT, redactAssignment);
 }
 
 export const GrabIntentSchema = z.enum(["fix", "change", "question", "approve"]);
