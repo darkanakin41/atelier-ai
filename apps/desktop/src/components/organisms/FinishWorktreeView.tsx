@@ -85,10 +85,17 @@ export function FinishWorktreeView({ folder, remoteHost, onClose, onOpenReview, 
     if (step) announce(`${step.title}. ${step.detail}`);
   };
 
-  // Read again, so that the confirmation lists what is there now.
+  // Read again, so that the confirmation lists what is there now. Deleting branches
+  // also depends on what the remote has, so that needs a fetch.
   const askToCleanUp = async () => {
-    const latest = await reload();
-    if (latest && cleanUpOffer(latest, agentsBusy).offer) setConfirming(true);
+    const latest = await reload(offer === "all");
+    if (!latest) return;
+    if (cleanUpOffer(latest, agentsBusy).offer === offer) {
+      setConfirming(true);
+      return;
+    }
+    const step = finishSteps(latest, { agentsBusy, hasPage: pageUrl !== null }).find(({ done }) => !done);
+    if (step) announce(`${step.title}. ${step.detail}`);
   };
 
   const report = async (outcome: ReturnType<typeof retry>) => {
@@ -142,7 +149,8 @@ export function FinishWorktreeView({ folder, remoteHost, onClose, onOpenReview, 
             <BranchBasePicker
               folder={folder}
               remoteHost={remoteHost}
-              current={{ branch, base: state.base?.name ?? null, commit: null, commits: state.commits }}
+              branch={branch}
+              base={state.base?.name ?? null}
               onChosen={() => void reload()}
             />
           </>
@@ -151,7 +159,7 @@ export function FinishWorktreeView({ folder, remoteHost, onClose, onOpenReview, 
         return (
           offer && (
             <Button type="button" variant={offer === "all" ? "destructive" : "outline"} size="sm" disabled={busy} onClick={() => void askToCleanUp()}>
-              {running ? "Cleaning up…" : offer === "all" ? "Clean up…" : "Remove folder, keep branch"}
+              {running ? "Cleaning up…" : offer !== "all" ? "Remove folder, keep branch" : reading === "fetch" ? "Checking…" : "Clean up…"}
             </Button>
           )
         );

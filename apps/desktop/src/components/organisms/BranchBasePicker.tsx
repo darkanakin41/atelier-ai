@@ -4,20 +4,22 @@ import { toast } from "sonner";
 import { BranchBaseList } from "@/components/organisms/BranchBaseList";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
-import { setBranchBase, type BranchBase } from "@/lib/branchBase";
+import { setBranchBase } from "@/lib/branchBase";
 import { parseError } from "@/lib/error";
 
 type Props = {
   folder: string;
   remoteHost?: string;
-  current: BranchBase;
+  /** The choice is kept with it, so there is none to make without one. */
+  branch: string | null;
+  /** The base in use, or null when none is known. */
+  base: string | null;
   /** Called once the choice is saved, so that the base can be read again. */
-  onChosen: (base: string) => void;
+  onChosen: () => void;
 };
 
 /** Names the base of the branch checked out in a folder, and lets the user choose another. */
-export function BranchBasePicker({ folder, remoteHost, current, onChosen }: Props) {
-  const { branch, base } = current;
+export function BranchBasePicker({ folder, remoteHost, branch, base, onChosen }: Props) {
   const [open, setOpen] = useState(false);
   const [saving, setSaving] = useState(false);
 
@@ -27,7 +29,7 @@ export function BranchBasePicker({ folder, remoteHost, current, onChosen }: Prop
     try {
       await setBranchBase(folder, branch, chosen, remoteHost);
       setOpen(false);
-      onChosen(chosen);
+      onChosen();
     } catch (e) {
       toast.error(parseError(e));
     } finally {
@@ -42,7 +44,6 @@ export function BranchBasePicker({ folder, remoteHost, current, onChosen }: Prop
           type="button"
           variant="outline"
           size="xs"
-          // The choice is kept with the branch.
           disabled={!branch}
           aria-label={base ? `Base: ${base}` : undefined}
           title={branch ? base ?? undefined : "Check out a branch to choose its base"}

@@ -2795,6 +2795,30 @@ describe("WorkspacePanel Branch scope", () => {
     expect(screen.queryByLabelText("Commit summary")).not.toBeInTheDocument();
   });
 
+  it("reads the uncommitted work on its own when Branch is picked before the first diff is there", async () => {
+    all = UNCOMMITTED;
+    const plain = mockReadGitDiff.getMockImplementation()!;
+    mockReadGitDiff.mockImplementationOnce(() => new Promise(() => {}));
+    mockReadGitDiff.mockImplementation(plain);
+    renderPanel();
+    await openDiff();
+    await chooseScope("Branch");
+    expect(summary()?.entries.map((entry) => entry.path)).toEqual(["app/b.ts"]);
+    mockReadGitDiff.mockImplementation(() => new Promise(() => {}));
+    await chooseScope("Unstaged");
+    mockReadGitDiff.mockImplementation(async () => [...COMMITTED]);
+    await changeGit();
+    expect(screen.getByLabelText("Commit summary")).toBeEnabled();
+  });
+
+  it("does not read the uncommitted work twice when its diff was there before Branch was picked", async () => {
+    all = UNCOMMITTED;
+    renderPanel();
+    await openDiff();
+    await chooseScope("Branch");
+    expect(mockReadGitDiff.mock.calls).toEqual([["/home/user/project", "all"], ["/home/user/project", "all", COMMIT]]);
+  });
+
   it("shows nothing of one scope under the name of another", async () => {
     all = UNCOMMITTED;
     renderPanel();
@@ -2849,6 +2873,34 @@ describe("WorkspacePanel Branch scope", () => {
     expect(mockInvoke).toHaveBeenCalledWith("set_branch_base", { folder: "/home/user/project", branch: "feat/a", base: "develop" });
     expect(screen.getByRole("button", { name: "Base: develop" })).toBeInTheDocument();
     expect(screen.getAllByTitle("app/a.ts").length).toBeGreaterThan(0);
+  });
+
+  it("keeps reading the base of the folder now shown when a push of the previous one ends", async () => {
+    const plain = mockInvoke.getMockImplementation()!;
+    let pushed!: () => void;
+    let answerSecond!: (value: unknown) => void;
+    mockInvoke.mockImplementation((cmd: string, args?: { folder: string }) => {
+      if (cmd === "read_git_sync_status") return Promise.resolve({ hasUpstream: true, ahead: 1, behind: 0 });
+      if (cmd === "list_git_branches") return Promise.resolve([{ name: "feat/a", isRemote: false, isCurrent: true }]);
+      if (cmd === "push_git_branch") return new Promise<void>((resolve) => { pushed = resolve; });
+      if (cmd === "read_branch_base" && args?.folder === "/second") return new Promise((resolve) => { answerSecond = resolve; });
+      return plain(cmd, args);
+    });
+    renderPanel({ folders: ["/second"] });
+    await openDiff();
+    await act(() => vi.advanceTimersByTimeAsync(1100));
+    fireEvent.click(screen.getByRole("button", { name: "Push 1 commit" }));
+    await settle();
+    fireEvent.click(screen.getByRole("button", { name: /second/ }));
+    await settle();
+    await chooseScope("Branch");
+    await act(async () => pushed());
+    await settle();
+    await act(async () => answerSecond({ ...base }));
+    await settle();
+    expect(mockToastSuccess).toHaveBeenCalledWith("Pushed", expect.anything());
+    expect(screen.getByText(/^Everything on/)).toBeInTheDocument();
+    expect(screen.queryByRole("status", { name: "Loading diff" })).not.toBeInTheDocument();
   });
 
   it("says why the base could not be read, and tries a remote again with the poll", async () => {

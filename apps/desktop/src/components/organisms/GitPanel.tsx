@@ -7,6 +7,7 @@ import { UnknownCountChip } from "@/components/atoms/UnknownCountChip";
 import { AheadBehindChips } from "@/components/molecules/AheadBehindChips";
 import { AsyncStatusIndicator } from "@/components/molecules/AsyncStatusIndicator";
 import { CollapsibleSection } from "@/components/molecules/CollapsibleSection";
+import { FinishWorktreeButton } from "@/components/molecules/FinishWorktreeButton";
 import { PanelHeader } from "@/components/molecules/PanelHeader";
 import { GitBranchList } from "@/components/organisms/GitBranchList";
 import { GitCommitList } from "@/components/organisms/GitCommitList";
@@ -16,7 +17,6 @@ import { GitStashList } from "@/components/organisms/GitStashList";
 import { GitSyncSection } from "@/components/organisms/GitSyncSection";
 import { GitWorktreeList } from "@/components/organisms/GitWorktreeList";
 import type { GitSyncState } from "@/lib/useGitSyncStatus";
-import { Button } from "@/components/ui/button";
 import { useWorkspaceScopedLayoutField } from "@/lib/useWorkspaceScopedLayoutField";
 
 type Props = {
@@ -159,11 +159,7 @@ export function GitPanel({ folder, remoteHost, workspaceId, sync, refreshToken, 
           )}
           {syncStatus?.hasUpstream && <AheadBehindChips ahead={syncStatus.ahead} behind={syncStatus.behind} />}
           {syncError !== null && <UnknownCountChip label="Couldn't read ahead/behind counts" />}
-          {onFinishWorktree && (
-            <Button type="button" variant="outline" size="xs" onClick={onFinishWorktree}>
-              Finish this worktree
-            </Button>
-          )}
+          {onFinishWorktree && <FinishWorktreeButton onClick={onFinishWorktree} />}
         </div>
       </PanelHeader>
       <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-3 py-2">

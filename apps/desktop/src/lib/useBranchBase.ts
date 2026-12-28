@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { readBranchBase, type BranchBase } from "@/lib/branchBase";
 
-export type BranchBaseState = {
+type BranchBaseState = {
   /** Null until it is read, and when the last read failed. */
   data: BranchBase | null;
   error: unknown;
-  /** Resolves to what it read, or null when that failed. */
+  /** Resolves to what it read, or null when that failed. Reads nothing once another folder is shown. */
   reload: () => Promise<BranchBase | null>;
 };
 
@@ -20,8 +20,13 @@ export function useBranchBase(folder: string, remoteHost?: string, { auto = true
   const key = JSON.stringify([remoteHost, folder]);
   const [answer, setAnswer] = useState<Answer | null>(null);
   const requestIdRef = useRef(0);
+  const keyRef = useRef(key);
+  useEffect(() => {
+    keyRef.current = key;
+  }, [key]);
 
   const reload = useCallback(async () => {
+    if (keyRef.current !== key) return null;
     const requestId = ++requestIdRef.current;
     const settle = (data: BranchBase | null, error: unknown) => {
       if (requestIdRef.current !== requestId) return;

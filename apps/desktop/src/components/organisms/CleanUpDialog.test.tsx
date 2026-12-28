@@ -48,6 +48,30 @@ it("deletes the branch on origin only when it is ticked", async () => {
   expect(onConfirm).toHaveBeenCalledWith(["folder", "localBranch", "remoteBranch"]);
 });
 
+it("removes only the folder when the local branch is unticked", async () => {
+  open();
+  await userEvent.click(box("Delete the local branch"));
+  await confirm();
+  expect(onConfirm).toHaveBeenCalledWith(["folder"]);
+});
+
+it("deletes only the branch on origin, without a warning about files that stay", async () => {
+  open({ ignored: { count: 1, names: [".env.local"], id: "" } });
+  await userEvent.click(box("Delete the branch on origin"));
+  await userEvent.click(box("Remove the folder"));
+  expect(screen.queryByText(".env.local")).not.toBeInTheDocument();
+  await confirm();
+  expect(onConfirm).toHaveBeenCalledWith(["remoteBranch"]);
+});
+
+it("does not delete the branch on origin once it is unticked again", async () => {
+  open();
+  await userEvent.click(box("Delete the branch on origin"));
+  await userEvent.click(box("Delete the branch on origin"));
+  await confirm();
+  expect(onConfirm).toHaveBeenCalledWith(["folder", "localBranch"]);
+});
+
 it("keeps the local branch with the folder", async () => {
   open();
   await userEvent.click(box("Remove the folder"));
@@ -57,10 +81,11 @@ it("keeps the local branch with the folder", async () => {
   expect(screen.getByRole("button", { name: "Clean up" })).toBeDisabled();
 });
 
-it("does not offer a branch on origin that has other commits, or none at all", () => {
+it("does not offer a branch on origin that has other commits, and says so", () => {
   const { remote } = finishState();
   open({ remote: { ...remote!, deletable: false } });
   expect(box("Delete the branch on origin")).toBeDisabled();
+  expect(screen.getByText("origin/feat/a has commits that this folder does not have.")).toBeInTheDocument();
 });
 
 it("hides the branch on origin when it is not there", () => {

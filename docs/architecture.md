@@ -227,7 +227,7 @@ Where a branch started (`commands/branch_base.rs`, `lib/branchBase.ts`):
 - `lib/useBranchBase.ts` reads the base of one folder and drops a stale answer.
   `organisms/BranchBasePicker.tsx` shows it and saves another choice.
 
-The Branch scope of the review (`WorkspacePanel`, `DiffPanel`, `lib/branchReview.ts`):
+The Branch scope of the review (`WorkspacePanel`, `DiffPanel`, `lib/useReviewScope.ts`, `lib/branchReview.ts`):
 
 - It is the "all" diff read from the commit shared with the base: committed, uncommitted and untracked
   work together. On the base branch itself that is what is not pushed, plus the uncommitted work. Without a
@@ -241,7 +241,7 @@ The Branch scope of the review (`WorkspacePanel`, `DiffPanel`, `lib/branchReview
 - Its rows have no stage state, so staging, discarding and committing are left out; Push stays. Files are
   marked "not committed" from the git status.
 - `store/workspaceGitSummary.ts` and the commit bar are about uncommitted work, so a Branch diff never feeds
-  them. When git changed they get their own "all" read.
+  them. They get their own "all" read when git changed, and when Branch is shown before one has landed.
 - A reviewed mark holds the file's content id and a fingerprint of the diff (`reviewedMark`). Either one
   matches in All and Branch, so a mark holds in both until the content changes. Staged and Unstaged can show a
   part of the changes and go by the fingerprint alone.
@@ -252,7 +252,8 @@ Finishing a worktree (`commands/finish_worktree.rs`, `commands/git_machine.rs`, 
 - The view opens for a linked worktree from the review, the Git tab and the command palette. It shows four
   steps with their state in git: commit, push, merge, clean up. Atelier never merges: it opens the page of the
   host that creates a pull request (`lib/pullRequestUrl.ts`), and offers none for a host it does not know.
-- `read_finish_state` reads that state, and fetches only when asked to ("Check if merged"). All decisions are in
+- `read_finish_state` reads that state, and fetches only when asked to: "Check if merged", and "Clean up…" before
+  it asks to delete branches. "Remove folder, keep branch" does not fetch. All decisions are in
   one place: `GitMachine` only answers questions, on this computer or as one script over SSH, so the remote
   twins cannot decide otherwise.
 - The branch counts as merged when its commit is in the base, or when merging it would change nothing
