@@ -164,7 +164,16 @@ impl GitMachine for ThisMachine {
 
     // Git for Windows from 2.54 keeps each junction and the folders around it, and still reports success.
     fn remove_links_left(&self, folder: &str) -> Result<(), AppError> {
-        remove_links_and_empty_folders(Path::new(folder)).map_err(AppError::io)
+        let mut removed = remove_links_and_empty_folders(Path::new(folder));
+        // Windows refuses for a moment while another program, such as an antivirus, looks at the folder.
+        for _ in 0..10 {
+            if removed.is_ok() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(100));
+            removed = remove_links_and_empty_folders(Path::new(folder));
+        }
+        removed.map_err(AppError::io)
     }
 }
 

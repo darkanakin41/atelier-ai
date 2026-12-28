@@ -507,7 +507,13 @@ fn is_there(machine: &dyn GitMachine, path: &str) -> Result<bool, AppError> {
 }
 
 fn leftovers(root: &str) -> String {
-    format!("Git no longer has this worktree, but files are left in {root}. Delete that folder yourself, then try again")
+    format!("Git no longer has this worktree, but files or links are left in {root}. Delete that folder yourself, then try again")
+}
+
+/// A folder that cannot be read also seems to have no `.git`, so the list of Git counts as well.
+fn is_known(machine: &dyn GitMachine, plan: &CleanUpPlan) -> Result<bool, AppError> {
+    Ok(is_there(machine, &format!("{}/.git", plan.root))?
+        || read_worktrees(machine, &plan.repo)?.iter().any(|entry| is_same_path(&entry.path, &plan.root)))
 }
 
 fn check_folder(machine: &dyn GitMachine, plan: &CleanUpPlan) -> Result<(), AppError> {
@@ -517,7 +523,7 @@ fn check_folder(machine: &dyn GitMachine, plan: &CleanUpPlan) -> Result<(), AppE
     let state = match read_finish_state_on(machine, &plan.root, false) {
         Ok(state) if is_same_path(&state.root, &plan.root) && is_same_path(&state.repo, &plan.repo) => state,
         // Without its link to the repository, the folder belongs to no worktree or to the one around it.
-        _ if !is_there(machine, &format!("{}/.git", plan.root))? => return Err(AppError::git(leftovers(&plan.root))),
+        _ if !is_known(machine, plan)? => return Err(AppError::git(leftovers(&plan.root))),
         Ok(_) => return Err(stopped("this folder belongs to another repository now")),
         Err(error) => return Err(error),
     };
@@ -588,11 +594,7 @@ fn check_branches(machine: &dyn GitMachine, plan: &CleanUpPlan) -> Result<(), Ap
 }
 
 fn remove_folder(machine: &dyn GitMachine, plan: &CleanUpPlan) -> Result<(), AppError> {
-    let is_known = || -> Result<bool, AppError> {
-        Ok(is_there(machine, &format!("{}/.git", plan.root))?
-            || read_worktrees(machine, &plan.repo)?.iter().any(|entry| is_same_path(&entry.path, &plan.root)))
-    };
-    if !is_there(machine, &plan.root)? && !is_known()? {
+    if !is_there(machine, &plan.root)? && !is_known(machine, plan)? {
         return Ok(());
     }
     machine.wait_until_unused(&plan.root)?;
@@ -602,7 +604,7 @@ fn remove_folder(machine: &dyn GitMachine, plan: &CleanUpPlan) -> Result<(), App
         // What is still there afterwards is reported below.
         machine.remove_links_left(&plan.root).ok();
     }
-    if (removed.is_ok() || !is_known()?) && is_there(machine, &plan.root)? {
+    if (removed.is_ok() || !is_known(machine, plan)?) && is_there(machine, &plan.root)? {
         return Err(AppError::git(leftovers(&plan.root)));
     }
     removed.map(|_| ())
@@ -1246,7 +1248,7 @@ mod tests {
             std::fs::remove_file(inside.join(".git")).unwrap();
             run_git(&fx.repo(), &["worktree", "prune"]);
             let error = clean_up_on(machine, &plan, false).unwrap_err();
-            assert!(error.message.contains("files are left in"), "{}", error.message);
+            assert!(error.message.contains("files or links are left in"), "{}", error.message);
             assert!(inside.join("a.txt").exists() && fx.has_local_branch());
             std::fs::remove_dir_all(&inside).unwrap();
             assert_eq!(clean_up_on(machine, &plan, false).unwrap().done, [Folder, LocalBranch]);
@@ -1478,6 +1480,21 @@ mod tests {
         assert!(!is_same_path("C:/work/app", "C:/work/app2"));
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn a_folder_without_permissions_is_not_called_a_leftover() {
+        use std::os::unix::fs::PermissionsExt;
+        let fx = Fixture::new();
+        let plan = fx.plan(&ThisMachine, &[Folder]);
+        let set_mode = |mode| std::fs::set_permissions(fx.wt(), std::fs::Permissions::from_mode(mode)).unwrap();
+        set_mode(0o000);
+        let result = clean_up_on(&ThisMachine, &plan, false);
+        set_mode(0o755);
+        let message = result.unwrap_err().message;
+        assert!(!message.contains("Delete that folder yourself"), "{message}");
+        assert!(fx.wt().join(".git").exists());
+    }
+
     /// Reports a removal as done and leaves a link behind, as Git for Windows does.
     struct LeavesALink<'a> {
         fx: &'a Fixture,
@@ -1520,7 +1537,7 @@ mod tests {
             assert!(outside.join("keep.txt").exists());
             if and_a_file {
                 assert!(result.done.is_empty() && fx.wt().join("late.txt").exists());
-                assert!(result.failed.unwrap().message.contains("files are left"));
+                assert!(result.failed.unwrap().message.contains("files or links are left"));
             } else {
                 assert_eq!(result, CleanUpResult { done: vec![Folder, LocalBranch], failed: None });
                 assert!(!fx.wt().exists());
