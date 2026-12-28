@@ -166,7 +166,9 @@ pub(crate) fn link_folder(target: &Path, link: &Path) {
     std::os::unix::fs::symlink(target, link).unwrap();
     #[cfg(windows)]
     {
-        let made = std::process::Command::new("cmd").args(["/C", "mklink", "/J"]).arg(link).arg(target).output().unwrap();
+        // It takes a slash for the start of an option.
+        let [link, target] = [link, target].map(|path| path.to_str().unwrap().replace('/', "\\"));
+        let made = std::process::Command::new("cmd").args(["/C", "mklink", "/J", &link, &target]).output().unwrap();
         assert!(made.status.success(), "{made:?}");
     }
 }

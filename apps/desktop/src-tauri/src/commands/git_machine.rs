@@ -330,14 +330,23 @@ mod tests {
 
     #[cfg(windows)]
     #[test]
-    fn a_folder_that_a_program_works_in_is_held_open_until_it_stops() {
+    fn a_folder_counts_as_held_open_only_while_windows_keeps_it() {
+        use std::io::{BufRead, BufReader};
+        use std::process::{Command, Stdio};
         let dir = crate::commands::git_test_support::unique_test_dir("held");
-        let mut program = std::process::Command::new("ping").args(["-n", "30", "127.0.0.1"]).current_dir(&dir)
-            .stdout(std::process::Stdio::null()).spawn().unwrap();
-        assert!(is_held_open(dir.to_str().unwrap()));
+        let folder = dir.to_str().unwrap();
+        let mut program = Command::new("cmd").args(["/Q", "/K", "echo", "ready"]).current_dir(&dir)
+            .stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
+        // Only a program that has started holds its folder.
+        let mut line = String::new();
+        BufReader::new(program.stdout.as_mut().unwrap()).read_line(&mut line).unwrap();
+        assert!(line.starts_with("ready"), "{line}");
+        let is_held = is_held_open(folder);
+        let removed = std::fs::remove_dir(&dir);
         program.kill().unwrap();
         program.wait().unwrap();
-        ThisMachine.wait_until_unused(dir.to_str().unwrap()).unwrap();
+        assert_eq!(is_held, removed.is_err(), "{removed:?}");
+        ThisMachine.wait_until_unused(folder).unwrap();
         std::fs::remove_dir_all(&dir).ok();
     }
 
