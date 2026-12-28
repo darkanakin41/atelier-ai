@@ -73,6 +73,18 @@ it("keeps the workspace and the closed panes when the folder stays", async () =>
   expect(result.current).toMatchObject({ progress: null, error: "Folder in use. The panes in this folder were closed. You can reopen them." });
 });
 
+it("says that the panes were closed when the deletion itself fails", async () => {
+  mocks.clean.mockResolvedValueOnce({ done: [], failed: null }).mockRejectedValueOnce(new Error("The connection was lost."));
+  const { result } = renderHook(() => useCleanUp(PLACE));
+  await act(async () => expect(await result.current.start(state, ["folder"])).toBeNull());
+  expect(calls).toEqual(["close panes"]);
+  expect(result.current).toMatchObject({
+    progress: null,
+    running: false,
+    error: "The connection was lost. The panes in this folder were closed. You can reopen them.",
+  });
+});
+
 it("tries again only what is left, with what was confirmed", async () => {
   answer({ done: ["folder", "localBranch"], failed: { part: "remoteBranch", message: "offline" } });
   const { result } = renderHook(() => useCleanUp(PLACE));
