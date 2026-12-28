@@ -8,6 +8,7 @@ describe("commandPalettePrefixModes", () => {
       "#": "projects",
       "/": "files",
       "!": "scripts",
+      ";": "snippets",
     });
   });
 
@@ -17,6 +18,7 @@ describe("commandPalettePrefixModes", () => {
       { prefix: "#", mode: "projects", label: "Projects" },
       { prefix: "/", mode: "files", label: "Files" },
       { prefix: "!", mode: "scripts", label: "Scripts" },
+      { prefix: ";", mode: "snippets", label: "Snippets" },
     ]);
   });
 });

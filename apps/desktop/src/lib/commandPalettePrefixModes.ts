@@ -1,6 +1,6 @@
 // Raycast-style prefixes: the first character of the query switches the
 // palette into a single-category mode instead of the default mixed view.
-type PrefixModeId = "actions" | "projects" | "files" | "scripts";
+type PrefixModeId = "actions" | "projects" | "files" | "scripts" | "snippets";
 export type PrefixMode = PrefixModeId | null;
 
 export const PREFIX_MODES: Record<string, PrefixModeId> = {
@@ -8,6 +8,7 @@ export const PREFIX_MODES: Record<string, PrefixModeId> = {
   "#": "projects",
   "/": "files",
   "!": "scripts",
+  ";": "snippets",
 };
 
 const MODE_LABELS: Record<PrefixModeId, string> = {
@@ -15,6 +16,7 @@ const MODE_LABELS: Record<PrefixModeId, string> = {
   projects: "Projects",
   files: "Files",
   scripts: "Scripts",
+  snippets: "Snippets",
 };
 
 // Discoverability legend shown in the palette footer — derived from

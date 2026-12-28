@@ -225,6 +225,12 @@ vi.mock("@/store/machineProfiles", async (importOriginal) => {
   return actual;
 });
 
+vi.mock("@/store/snippets", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/store/snippets")>();
+  actual.useSnippets.setState({ load: vi.fn(async () => {}) });
+  return actual;
+});
+
 const mockRemoteBrowsePaths = vi.hoisted(() => ({ load: vi.fn(), paths: {} as Record<string, string[]> }));
 vi.mock("@/store/remoteBrowsePaths", () => ({
   useRemoteBrowsePaths: (sel: (s: typeof mockRemoteBrowsePaths) => unknown) => sel(mockRemoteBrowsePaths),

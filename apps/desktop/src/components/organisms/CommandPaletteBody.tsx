@@ -28,6 +28,8 @@ import {
   GitMerge,
   Server,
   Zap,
+  MessageSquareText,
+  Plus,
 } from "lucide-react";
 import { EmptyState } from "@/components/atoms/EmptyState";
 import { CommandPaletteWorkspaceItem, type WorkspaceItem } from "@/components/molecules/CommandPaletteWorkspaceItem";
@@ -42,6 +44,7 @@ import { CommandPalettePreview, type CommandPreviewItem } from "@/components/mol
 import { useWorkspaces, type Workspace } from "@/store/workspaces";
 import { useSessionMru } from "@/store/sessionMru";
 import { useProjects } from "@/store/projects";
+import { useSnippets, type Snippet } from "@/store/snippets";
 import { useRecentFiles, type RecentFile } from "@/store/recentFiles";
 import { useWorkspaceFileIndex } from "@/store/workspaceFileIndex";
 import { NEEDS_YOU } from "@/lib/blockedSessionLabel";
@@ -66,6 +69,7 @@ import { reopenSnapshot } from "@/lib/useRecentHistory";
 import { AGENTS, type AgentId } from "@/lib/agents";
 import { useAgentAvailability, availableAgentIds } from "@/store/agentAvailability";
 import { PREFIX_MODES, type PrefixMode } from "@/lib/commandPalettePrefixModes";
+import { snippetVariables, snippetsForProject } from "@/lib/snippets";
 import { NEW_WORKSPACE_LABEL } from "@/lib/openFolderWorkspace";
 import type { LucideIcon } from "lucide-react";
 
@@ -110,10 +114,15 @@ export type CommandPaletteBodyProps = {
   onNpmScriptsLoaded: (loaded: LoadedNpmScripts) => void;
   runConfig: RunConfig | null;
   onRunConfigLoaded: (config: RunConfig) => void;
+  /** Names the agent a snippet goes to; undefined when no agent is in front. */
+  snippetTarget: string | undefined;
+  readingBranch: boolean;
+  onChooseSnippet: (snippet: Snippet) => void;
+  onNewSnippet: () => void;
 };
 
 type GhostItem = { kind: "ghost"; id: string; name: string; folder: string; remoteHost?: string; agentId: string; projectId?: string };
-type ActionItem = { kind: "action"; id: string; label: string; detail?: string; hint: string; icon: LucideIcon; onSelect: () => void };
+type ActionItem = { kind: "action"; id: string; label: string; detail?: string; hint: string; icon: LucideIcon; onSelect: () => void; snippet?: Snippet };
 type Item = WorkspaceItem | GhostItem | ActionItem | MruItem;
 
 const MRU_VISIBLE_LIMIT = 8;
@@ -208,6 +217,10 @@ export function CommandPaletteBody({
   onNpmScriptsLoaded,
   runConfig,
   onRunConfigLoaded,
+  snippetTarget,
+  readingBranch,
+  onChooseSnippet,
+  onNewSnippet,
 }: CommandPaletteBodyProps) {
   const workspaces = useWorkspaces((s) => s.workspaces);
   const layouts = useLiveLayouts();
@@ -223,6 +236,7 @@ export function CommandPaletteBody({
   const closedPanes = useClosedPanes((s) => s.panes);
   const mruEntries = useSessionMru((s) => s.entries);
   const projects = useProjects((s) => s.projects);
+  const snippets = useSnippets((s) => s.snippets);
   // Stable fallback reference — `?? []` would otherwise allocate a new empty
   // array on every render for a workspace with no recent files, undermining
   // the fileCandidates memoization below (which depends on this value).
@@ -547,6 +561,34 @@ export function CommandPaletteBody({
       )
     : [];
 
+  // Equal matches, and an empty query, keep the order given: most recently used first.
+  const toSnippetItems = (list: Snippet[]): ActionItem[] =>
+    buildScoredActions(list, (s) => s.name, (snippet) => {
+      const count = snippetVariables(snippet.text).length;
+      return {
+        kind: "action",
+        id: `snippet-${snippet.id}`,
+        label: snippet.name,
+        detail: count > 0 ? `${count} ${count === 1 ? "variable" : "variables"}` : undefined,
+        hint: "",
+        icon: MessageSquareText,
+        // The palette closes once the snippet is inserted, or needs an answer.
+        onSelect: () => onChooseSnippet(snippet),
+        snippet,
+      };
+    });
+
+  const offeredSnippets = showDefault || prefixMode === "snippets"
+    ? snippetsForProject(snippets, projects, activeWorkspace?.projectId)
+    : { own: [], shared: [] };
+  const ownSnippetItems = toSnippetItems(offeredSnippets.own);
+  const sharedSnippetItems = toSnippetItems(offeredSnippets.shared);
+
+  const snippetActions: ActionItem[] = [
+    mkAction("new-snippet", "New snippet…", "", Plus, onNewSnippet),
+    mkAction("manage-snippets", "Manage snippets", "", Settings, () => onOpenSettings("snippets")),
+  ];
+
   const goToNextBlockedAction = mkAction(
     "go-to-next-blocked",
     "Go to next agent that needs you",
@@ -653,6 +695,7 @@ export function CommandPaletteBody({
     ...reopenActions,
     mkAction("shortcuts", "Show Keyboard Shortcuts", shortcutHint("show-shortcuts"), CircleHelp, onShowShortcuts),
     ...workspaceActions,
+    ...snippetActions,
     ...settingsActions,
     // Ranked first among actions whenever something needs you (see needsYouItems
     // below) — otherwise it's just another action, appended last.
@@ -660,7 +703,7 @@ export function CommandPaletteBody({
   ];
   const actionItems: Item[] = showDefault || prefixMode === "actions"
     ? buildScoredActions(allActions, (a) => a.label, (a) => a)
-    : [];
+    : prefixMode === "snippets" ? snippetActions : [];
 
   const needsYouItems: Item[] = (showDefault || prefixMode === "actions") && blockedSessionCount > 0
     ? buildScoredActions([openAttentionQueueAction, goToNextBlockedAction], (a) => a.label, (a) => a)
@@ -744,6 +787,18 @@ export function CommandPaletteBody({
   // Enter target) always matches what's rendered first on screen.
   const mruSection: Section = { key: "mru", header: searching ? "Sessions" : "Recent sessions", items: mruItems, renderItem: renderMru };
   const wsSection: Section = { key: "workspaces", header: "Workspaces", items: wsItems, renderItem: renderWs };
+  const actionsSection: Section = { key: "actions", header: "Actions", items: actionItems, renderItem: renderAction };
+  const snippetSections: Section[] = showDefault
+    ? [{ key: "snippets", header: "Snippets", items: [...ownSnippetItems, ...sharedSnippetItems], renderItem: renderAction }]
+    : [
+        {
+          key: "own-snippets",
+          header: projects.find((p) => p.id === activeWorkspace?.projectId)?.name ?? null,
+          items: ownSnippetItems,
+          renderItem: renderAction,
+        },
+        { key: "shared-snippets", header: "All projects", items: sharedSnippetItems, renderItem: renderAction },
+      ];
   const sections: Section[] = [
     { key: "needs-you", header: NEEDS_YOU, items: needsYouItems, renderItem: renderAction },
     ...(mruFirst ? [mruSection, wsSection] : [wsSection, mruSection]),
@@ -751,7 +806,7 @@ export function CommandPaletteBody({
     { key: "ghost", header: "Recent", items: ghostItems, renderItem: renderGhost },
     { key: "files", header: "Files", items: fileItems, renderItem: renderAction },
     { key: "scripts", header: "Scripts", items: scriptItems, renderItem: renderAction },
-    { key: "actions", header: "Actions", items: actionItems, renderItem: renderAction },
+    ...(showDefault ? [actionsSection, ...snippetSections] : [...snippetSections, actionsSection]),
   ];
 
   const items: Item[] = sections.flatMap((s) => s.items);
@@ -765,7 +820,9 @@ export function CommandPaletteBody({
         ? { kind: "mru", workspaceName: selectedItem.workspaceName, sessionName: selectedItem.sessionName, sessionKind: selectedItem.sessionKind, sessionId: selectedItem.sessionId, workspaceId: selectedItem.workspaceId }
         : selectedItem.kind === "ghost"
           ? { kind: "ghost", name: selectedItem.name, folder: selectedItem.folder, remoteHost: selectedItem.remoteHost }
-          : { kind: "action", label: selectedItem.label, hint: selectedItem.hint }
+          : selectedItem.snippet
+            ? { kind: "snippet", name: selectedItem.snippet.name, text: selectedItem.snippet.text }
+            : { kind: "action", label: selectedItem.label, hint: selectedItem.hint }
     : undefined;
 
   function activate(i: number) {
@@ -817,7 +874,11 @@ export function CommandPaletteBody({
       // input holds focus.
       e.preventDefault();
       onClose();
-    } else if (e.key === "Enter") activate(selected);
+    } else if (e.key === "Enter") {
+      // Or the key press that follows goes to whatever has the focus by then.
+      e.preventDefault();
+      activate(selected);
+    }
   }
 
   function handleSelectPrefix(prefix: string) {
@@ -829,6 +890,7 @@ export function CommandPaletteBody({
     inputRef.current?.focus();
   }
 
+  const showsSnippetTarget = prefixMode === "snippets" || (selectedItem?.kind === "action" && !!selectedItem.snippet);
   const isEmpty = items.length === 0;
   const emptyStateDescription =
     (prefixMode === "files" || prefixMode === "scripts") && !activeWorkspace
@@ -851,12 +913,18 @@ export function CommandPaletteBody({
           aria-controls="command-palette-list"
           aria-activedescendant={selected >= 0 ? `cp-opt-${selected}` : undefined}
           aria-autocomplete="list"
+          aria-describedby={showsSnippetTarget ? "command-palette-snippet-target" : undefined}
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           onKeyDown={handleKeyDown}
-          placeholder="Search, or use > # / ! …"
+          placeholder="Search, or use > # / ! ; …"
           className="flex-1 bg-transparent text-sm text-foreground outline-none placeholder:text-subtle-foreground"
         />
+        {showsSnippetTarget && (
+          <span id="command-palette-snippet-target" className="max-w-[40%] shrink-0 truncate text-xs text-muted-foreground">
+            {readingBranch ? "Reading the branch…" : snippetTarget ? `to ${snippetTarget}` : "Open an agent first."}
+          </span>
+        )}
         <kbd className="rounded-md border border-border px-1.5 font-mono text-micro text-subtle-foreground">
           ESC
         </kbd>
