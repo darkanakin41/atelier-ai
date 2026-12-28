@@ -21,7 +21,8 @@ export function SnippetsSettings() {
   const projects = useProjects((s) => s.projects);
   const [editing, setEditing] = useState<Snippet | "new" | null>(null);
   const newButtonRef = useRef<HTMLButtonElement>(null);
-  const { confirm, confirmDialogJsx } = useConfirm();
+  const focusNewButton = () => newButtonRef.current?.focus();
+  const { confirm, confirmDialogJsx } = useConfirm(true, focusNewButton);
 
   async function handleDelete(snippet: Snippet) {
     const ok = await confirm({
@@ -78,8 +79,7 @@ export function SnippetsSettings() {
         <SnippetEditorDialog
           snippet={editing === "new" ? undefined : editing}
           onClose={() => setEditing(null)}
-          // The first snippet replaces the empty state, and the button with it.
-          returnFocus={editing === "new" ? () => newButtonRef.current?.focus() : undefined}
+          fallbackFocus={focusNewButton}
         />
       )}
       {confirmDialogJsx}

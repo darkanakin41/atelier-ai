@@ -92,6 +92,52 @@ it("also finds snippets in the normal search, after the actions", () => {
   expect(rows().slice(-1)).toEqual(["Settings help"]);
 });
 
+it("has the focus in the dialog, and the palette gone, within the key press that chose the snippet", async () => {
+  render(<Shell />);
+  search(";ticket");
+  fireEvent.keyDown(screen.getByRole("combobox"), { key: "Enter" });
+  expect(screen.getByLabelText("ticket")).toHaveFocus();
+  expect(screen.queryByRole("combobox")).not.toBeInTheDocument();
+
+  fireEvent.change(screen.getByLabelText("ticket"), { target: { value: "A-1" } });
+  expect(screen.getByRole("button", { name: "Insert" })).toBeDisabled();
+  expect(screen.getByRole("status")).toHaveTextContent("Reading the branch…");
+  await waitFor(() => expect(screen.getByRole("button", { name: "Insert" })).toBeEnabled());
+  expect(screen.getByLabelText("ticket")).toHaveValue("A-1");
+  expect(screen.getByLabelText("ticket")).toHaveFocus();
+});
+
+it("gives the focus back to where it was when the panes are not in view", async () => {
+  const user = userEvent.setup();
+  function Home() {
+    const [open, setOpen] = useState(false);
+    return (
+      <>
+        <button onClick={() => setOpen(true)}>Search</button>
+        <CommandPalette {...PROPS} activeWorkspace={WORKSPACE} open={open} onClose={() => setOpen(false)} />
+      </>
+    );
+  }
+  render(<Home />);
+  const opener = screen.getByRole("button", { name: "Search" });
+  await user.click(opener);
+  await user.keyboard("{Escape}");
+  await waitFor(() => expect(opener).toHaveFocus());
+
+  await user.click(opener);
+  search(";explain");
+  await user.type(screen.getByRole("combobox"), "{Enter}");
+  expect(await screen.findByRole("button", { name: "Copy text" })).toHaveFocus();
+  await user.keyboard("{Escape}");
+  await waitFor(() => expect(opener).toHaveFocus());
+
+  await user.click(opener);
+  search(";");
+  await user.click(screen.getByText("New snippet…"));
+  await user.keyboard("{Escape}");
+  await waitFor(() => expect(opener).toHaveFocus());
+});
+
 it("fills in a snippet with a live preview, and gives the focus back to the pane", async () => {
   const user = userEvent.setup();
   render(<Shell />);

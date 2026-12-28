@@ -70,6 +70,7 @@ import { AGENTS, type AgentId } from "@/lib/agents";
 import { useAgentAvailability, availableAgentIds } from "@/store/agentAvailability";
 import { PREFIX_MODES, type PrefixMode } from "@/lib/commandPalettePrefixModes";
 import { ALL_PROJECTS, OPEN_AGENT_FIRST, snippetVariables, snippetsForProject } from "@/lib/snippets";
+import { READING_BRANCH } from "@/lib/useSnippetRun";
 import { plural } from "@/lib/machineList";
 import { NEW_WORKSPACE_LABEL } from "@/lib/openFolderWorkspace";
 import type { LucideIcon } from "lucide-react";
@@ -923,7 +924,7 @@ export function CommandPaletteBody({
         />
         {showsSnippetTarget && (
           <span id="command-palette-snippet-target" className="max-w-[40%] shrink-0 truncate text-xs text-muted-foreground">
-            {readingBranch ? "Reading the branch…" : snippetTarget ? `to ${snippetTarget}` : OPEN_AGENT_FIRST}
+            {readingBranch ? READING_BRANCH : snippetTarget ? `to ${snippetTarget}` : OPEN_AGENT_FIRST}
           </span>
         )}
         <kbd className="rounded-md border border-border px-1.5 font-mono text-micro text-subtle-foreground">

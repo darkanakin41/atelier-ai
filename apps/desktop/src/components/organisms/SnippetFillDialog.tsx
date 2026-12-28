@@ -8,37 +8,36 @@ import { Input } from "@/components/ui/input";
 import { isHeldKeyRepeat } from "@/lib/heldKey";
 import { fillSnippet, snippetText, snippetVariables } from "@/lib/snippets";
 import { useFocusReturn } from "@/lib/useFocusReturn";
-import type { SnippetRun } from "@/lib/useSnippetRun";
+import { READING_BRANCH, type SnippetRun } from "@/lib/useSnippetRun";
 import { useSnippets } from "@/store/snippets";
 
 type Props = {
   run: SnippetRun;
   onSubmit: (text: string, answers: ReadonlyMap<string, string>) => Promise<void>;
   onClose: () => void;
-  returnFocus: () => void;
+  /** Takes the focus when the control that opened the dialog is gone. */
+  fallbackFocus: () => void;
 };
 
-export function SnippetFillDialog({ run: { snippet, automatic, agent, notice }, onSubmit, onClose, returnFocus }: Props) {
+export function SnippetFillDialog({ run: { snippet, automatic, readingBranch, agent, notice }, onSubmit, onClose, fallbackFocus }: Props) {
   const id = useId();
-  const asked = snippetVariables(snippet.text).filter((name) => !automatic.has(name));
-  const [answers, setAnswers] = useState<ReadonlyMap<string, string>>(() => {
-    const last = useSnippets.getState().answers;
-    return new Map(asked.map((name) => [name, last.get(name) ?? ""]));
-  });
-  const [submitting, setSubmitting] = useState(false);
+  const asked = snippetVariables(snippet.text).filter((name) => !automatic.has(name) && !(readingBranch && name === "branch"));
+  const [suggested] = useState(() => useSnippets.getState().answers);
+  const [typed, setTyped] = useState<ReadonlyMap<string, string>>(new Map());
+  const answers = new Map(asked.map((name) => [name, typed.get(name) ?? suggested.get(name) ?? ""]));
+  const submittingRef = useRef(false);
   const submitRef = useRef<HTMLButtonElement>(null);
-  const focusReturn = useFocusReturn(returnFocus);
+  const focusReturn = useFocusReturn(fallbackFocus);
 
-  const complete = [...answers.values()].every((value) => value.trim());
-  const typed = [...answers].filter(([, value]) => value);
-  const parts = fillSnippet(snippet.text, new Map([...automatic, ...typed]));
+  const complete = !readingBranch && [...answers.values()].every((value) => value.trim());
+  const parts = fillSnippet(snippet.text, new Map([...automatic, ...[...answers].filter(([, value]) => value)]));
 
   async function submit(e: FormEvent) {
     e.preventDefault();
-    if (submitting || !complete) return;
-    setSubmitting(true);
+    if (submittingRef.current || !complete) return;
+    submittingRef.current = true;
     await onSubmit(snippetText(parts), answers);
-    setSubmitting(false);
+    submittingRef.current = false;
   }
 
   return (
@@ -73,7 +72,7 @@ export function SnippetFillDialog({ run: { snippet, automatic, agent, notice }, 
                 required
                 autoComplete="off"
                 value={answers.get(name)}
-                onChange={(e) => setAnswers(new Map(answers).set(name, e.target.value))}
+                onChange={(e) => setTyped(new Map(typed).set(name, e.target.value))}
                 className="font-mono text-xs"
               />
             </FormRow>
@@ -81,9 +80,10 @@ export function SnippetFillDialog({ run: { snippet, automatic, agent, notice }, 
           <div role="group" aria-label="Text to insert">
             <SnippetText parts={parts} />
           </div>
+          {readingBranch && <p role="status" className="text-xs text-muted-foreground">{READING_BRANCH}</p>}
           <DialogFooter>
             <Button type="button" variant="ghost" onClick={onClose}>Cancel</Button>
-            <Button type="submit" ref={submitRef} disabled={submitting || !complete}>
+            <Button type="submit" ref={submitRef} disabled={!complete}>
               {agent ? "Insert" : "Copy text"}
             </Button>
           </DialogFooter>

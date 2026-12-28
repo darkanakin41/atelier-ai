@@ -5,12 +5,13 @@ import { expect, it } from "vitest";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { useFocusReturn } from "./useFocusReturn";
 
-function Harness({ returnFocus }: { returnFocus?: () => void }) {
+function Harness({ fallback, openerStays }: { fallback?: () => void; openerStays: boolean }) {
   const [open, setOpen] = useState(false);
-  const focusReturn = useFocusReturn(returnFocus);
+  const [used, setUsed] = useState(false);
+  const focusReturn = useFocusReturn(fallback);
   return (
     <>
-      <button onClick={() => setOpen(true)}>Open</button>
+      {(openerStays || !used) && <button onClick={() => { setOpen(true); setUsed(true); }}>Open</button>}
       <button id="elsewhere">Elsewhere</button>
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent aria-describedby={undefined} {...focusReturn}>
@@ -22,11 +23,11 @@ function Harness({ returnFocus }: { returnFocus?: () => void }) {
 }
 
 it.each([
-  ["where it was", undefined, "Open"],
-  ["where the caller wants it", () => document.getElementById("elsewhere")?.focus(), "Elsewhere"],
-])("puts the focus back %s", async (_, returnFocus, name) => {
+  ["where it was", true, "Open"],
+  ["to the fallback when that is gone", false, "Elsewhere"],
+])("puts the focus back %s", async (_, openerStays, name) => {
   const user = userEvent.setup();
-  render(<Harness returnFocus={returnFocus} />);
+  render(<Harness openerStays={openerStays} fallback={() => document.getElementById("elsewhere")?.focus()} />);
   await user.click(screen.getByRole("button", { name: "Open" }));
   await user.keyboard("{Escape}");
   await waitFor(() => expect(screen.getByRole("button", { name })).toHaveFocus());
