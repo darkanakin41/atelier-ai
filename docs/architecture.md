@@ -227,7 +227,7 @@ Where a branch started (`commands/branch_base.rs`, `lib/branchBase.ts`):
 - `lib/useBranchBase.ts` reads the base of one folder and drops a stale answer.
   `organisms/BranchBasePicker.tsx` shows it and saves another choice.
 
-The Branch scope of the review (`WorkspacePanel`, `DiffPanel`, `lib/branchReview.ts`):
+The Branch scope of the review (`WorkspacePanel`, `DiffPanel`, `lib/useReviewScope.ts`, `lib/branchReview.ts`):
 
 - It is the "all" diff read from the commit shared with the base: committed, uncommitted and untracked
   work together. On the base branch itself that is what is not pushed, plus the uncommitted work. Without a

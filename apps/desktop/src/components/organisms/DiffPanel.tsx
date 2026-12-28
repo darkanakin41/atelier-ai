@@ -18,7 +18,7 @@ import type { SharedFileView } from "@/lib/sharedChanges";
 import { useDiffReviews } from "@/store/diffReviews";
 import { splitPath } from "@/lib/basename";
 import { copyText } from "@/lib/terminalClipboard";
-import type { SectionState } from "@/components/WorkspacePanel";
+import type { SectionState } from "@/lib/useReviewScope";
 import { CommitBox } from "@/components/molecules/CommitBox";
 import { DiffFileListItem } from "@/components/molecules/DiffFileListItem";
 import { BranchBasePicker } from "@/components/organisms/BranchBasePicker";
