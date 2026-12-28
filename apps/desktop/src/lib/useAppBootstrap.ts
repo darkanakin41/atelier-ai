@@ -7,6 +7,7 @@ import { useMachineProfiles } from "@/store/machineProfiles";
 import { useAgentAvailability } from "@/store/agentAvailability";
 import { useRecentFiles } from "@/store/recentFiles";
 import { useDiffReviews } from "@/store/diffReviews";
+import { useProjectChecks } from "@/store/projectChecks";
 import { useSessionMru } from "@/store/sessionMru";
 import { useRemoteBrowsePaths } from "@/store/remoteBrowsePaths";
 import { getHljs } from "@/lib/highlight";
@@ -22,6 +23,7 @@ export function useAppBootstrap() {
   const checkAgentAvailability = useAgentAvailability((s) => s.checkAvailability);
   const loadRecentFiles = useRecentFiles((s) => s.load);
   const loadDiffReviews = useDiffReviews((s) => s.load);
+  const loadProjectChecks = useProjectChecks((s) => s.load);
   const loadSessionMru = useSessionMru((s) => s.load);
   const loadRemoteBrowsePaths = useRemoteBrowsePaths((s) => s.load);
 
@@ -33,6 +35,7 @@ export function useAppBootstrap() {
     loadMachineProfiles();
     loadRecentFiles();
     loadDiffReviews();
+    loadProjectChecks();
     loadSessionMru();
     loadRemoteBrowsePaths();
     checkAgentAvailability();
@@ -49,6 +52,7 @@ export function useAppBootstrap() {
     loadMachineProfiles,
     loadRecentFiles,
     loadDiffReviews,
+    loadProjectChecks,
     loadSessionMru,
     loadRemoteBrowsePaths,
     checkAgentAvailability,

@@ -33,6 +33,11 @@ vi.mock("@/store/diffReviews", () => ({
   useDiffReviews: (sel: (s: typeof mockDiffReviews) => unknown) => sel(mockDiffReviews),
 }));
 
+const mockProjectChecks = vi.hoisted(() => ({ load: vi.fn() }));
+vi.mock("@/store/projectChecks", () => ({
+  useProjectChecks: (sel: (s: typeof mockProjectChecks) => unknown) => sel(mockProjectChecks),
+}));
+
 const mockSessionMru = vi.hoisted(() => ({ load: vi.fn() }));
 vi.mock("@/store/sessionMru", () => ({
   useSessionMru: (sel: (s: typeof mockSessionMru) => unknown) => sel(mockSessionMru),
@@ -79,6 +84,7 @@ describe("useAppBootstrap", () => {
     expect(mockClaudeAccounts.load).toHaveBeenCalledOnce();
     expect(mockRecentFiles.load).toHaveBeenCalledOnce();
     expect(mockDiffReviews.load).toHaveBeenCalledOnce();
+    expect(mockProjectChecks.load).toHaveBeenCalledOnce();
     expect(mockSessionMru.load).toHaveBeenCalledOnce();
     expect(mockSshHosts.load).toHaveBeenCalledOnce();
     expect(mockMachineProfiles.load).toHaveBeenCalledOnce();

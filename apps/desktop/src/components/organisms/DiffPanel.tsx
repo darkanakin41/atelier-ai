@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
 import { ClipboardCopy, GitCompare, ListMinus, ListPlus, Maximize2, MessageSquare, Minimize2, RefreshCw, Send, Trash2, X } from "lucide-react";
 import { toast } from "sonner";
 import { computeDiffStat, formatAdded, STAGE_ACTION_LABEL, STAGE_STATE_LABEL, stageActionOf, stageStateOf, sumDiffStats, TRUNCATED_NOTE, type DiffScope, type DiffStat, type FileDiff, type GitDiff, type ReviewScope } from "@/lib/gitDiff";
@@ -99,6 +99,8 @@ type Props = {
   coversPanes?: boolean;
   onToggleReview?: () => void;
   sharedFiles?: SharedFileView[];
+  // The project check, above the diff.
+  check?: ReactNode;
 } & (
   // Its rows have no stage state: staging, discarding and committing are left out of it.
   | { scope: "branch"; branchReview: BranchReview }
@@ -150,7 +152,7 @@ function buildReviewBrief(
   ].join("\n");
 }
 
-export function DiffPanel({ workspaceId, rootKey, files, status, error, scope, onScopeChange, branchReview, updatedAt, onRefresh, refreshing = false, onOpenFile, selectRequest, hasStagedChanges = false, onSendReview, reviewTarget = null, unpushed = 0, branch, committedSummary, onPush, onFinishWorktree, reviewMode = false, coversPanes = false, onToggleReview, sharedFiles = NOT_SHARED, ...workingTreeActions }: Props) {
+export function DiffPanel({ workspaceId, rootKey, files, status, error, scope, onScopeChange, branchReview, updatedAt, onRefresh, refreshing = false, onOpenFile, selectRequest, hasStagedChanges = false, onSendReview, reviewTarget = null, unpushed = 0, branch, committedSummary, onPush, onFinishWorktree, reviewMode = false, coversPanes = false, onToggleReview, sharedFiles = NOT_SHARED, check, ...workingTreeActions }: Props) {
   const isBranch = scope === "branch";
   const { onToggleStage, onStageAll, onUnstageAll, onDiscard, onCommit }: typeof workingTreeActions = isBranch ? {} : workingTreeActions;
   const shownBranch = isBranch ? branchReview : undefined;
@@ -471,6 +473,7 @@ export function DiffPanel({ workspaceId, rootKey, files, status, error, scope, o
         )}
         <SegmentedControl value={scope} options={SCOPE_OPTIONS} onChange={onScopeChange} labels={SCOPE_LABELS} />
       </PanelHeader>
+      {check}
       {commentTarget && (
         <form
           onSubmit={(event) => {

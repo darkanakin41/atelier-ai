@@ -1,5 +1,6 @@
 import { useId, useLayoutEffect, useRef } from "react";
 import { FinishedSessionRow } from "@/components/molecules/FinishedSessionRow";
+import { SessionCheck } from "@/components/organisms/SessionCheck";
 import { Button } from "@/components/ui/button";
 import { sessionChanges, type FinishedSession, type FolderChanges } from "@/lib/finishedSessions";
 import { formatRelativeTime } from "@/lib/time";
@@ -13,12 +14,13 @@ type Props = {
   onOpen: (session: FinishedSession) => void;
   onRetry: (session: FinishedSession) => void;
   onDismiss: (sessions: FinishedSession[]) => void;
+  onSetUpCheck: (projectId: string) => void;
   /** The list went away with the keyboard focus in it. */
   onEmptied: () => void;
 };
 
 /** The agents that finished, until the user reviews or dismisses them, or sends them a new message. */
-export function FinishedSessions({ sessions, byFolder, compact, onReview, onOpen, onRetry, onDismiss, onEmptied }: Props) {
+export function FinishedSessions({ sessions, byFolder, compact, onReview, onOpen, onRetry, onDismiss, onSetUpCheck, onEmptied }: Props) {
   const headingId = useId();
   const listRef = useRef<HTMLUListElement>(null);
   // The row that holds the keyboard focus. A row that is removed sends no blur,
@@ -66,6 +68,7 @@ export function FinishedSessions({ sessions, byFolder, compact, onReview, onOpen
             key={`${session.workspaceId}:${session.scrollbackId}`}
             session={session}
             changes={sessionChanges(session, byFolder)}
+            check={<SessionCheck session={session} onSetUp={onSetUpCheck} onSeeOutput={(folder) => onReview(session, folder)} />}
             compact={compact}
             onReview={(root) => onReview(session, root)}
             onOpen={() => onOpen(session)}

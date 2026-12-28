@@ -57,6 +57,7 @@ import { UpdateNotice } from "@/components/molecules/UpdateNotice";
 import { useUsageWarning } from "@/lib/useUsageWarning";
 import { needsYouCountAfterFall } from "@/lib/notifications";
 import { useNotificationWatcher } from "@/lib/useNotificationWatcher";
+import { useProjectCheckWatcher } from "@/lib/useProjectCheckWatcher";
 import { useSharedChangeChecks } from "@/lib/useSharedChangeChecks";
 import { useGlobalStatusListener } from "@/lib/globalStatusListener";
 import { useGlobalExitListener } from "@/lib/globalExitListener";
@@ -140,6 +141,7 @@ function App() {
   const announcementId = useAnnouncer((s) => s.id);
   useNotificationWatcher();
   useSharedChangeChecks();
+  useProjectCheckWatcher();
   useGlobalStatusListener();
   useGlobalExitListener();
   const workspaces = useWorkspaces((s) => s.workspaces);
@@ -449,6 +451,9 @@ function App() {
   }, [goToSettingsTab]);
   const openProject = useCallback((projectId: string) => {
     setMainView({ kind: "project", projectId });
+  }, [setMainView]);
+  const setUpCheck = useCallback((projectId: string) => {
+    setMainView({ kind: "project", projectId, tab: "settings" });
   }, [setMainView]);
   const handleOpenWorkspace = useCallback(
     (id: string) => {
@@ -1239,6 +1244,7 @@ function App() {
                     <ProjectScreen
                       key={mainView.projectId}
                       projectId={mainView.projectId}
+                      initialTab={mainView.tab}
                       onClose={leaveToPreviousView}
                       onOpenWorkspace={handleOpenWorkspace}
                       onLaunchWorkspace={launchNewWorkspace}
@@ -1268,6 +1274,7 @@ function App() {
                       onAnswerSession={openAttentionQueueAt}
                       onOpenFinished={openFinishedSession}
                       onReviewFinished={reviewFinishedSession}
+                      onSetUpCheck={setUpCheck}
                       onFocusSidebar={focusSidebar}
                       onCompare={(leftWorkspaceId, rightWorkspaceId, base) => setMainView({ kind: "compare", leftWorkspaceId, rightWorkspaceId, base })}
                     />
@@ -1468,6 +1475,7 @@ function App() {
                   onFullWindowReviewChange={setFullReview}
                   onHide={togglePanel}
                   onFinishWorktree={openFinish}
+                  onSetUpCheck={setUpCheck}
                 />
               </ErrorBoundary>
             </div>

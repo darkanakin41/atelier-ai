@@ -208,6 +208,12 @@ vi.mock("@/store/recentFiles", () => ({
 }));
 
 const mockDiffReviews = vi.hoisted(() => ({ load: vi.fn(), flush: async () => {} }));
+vi.mock("@/store/projectChecks", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/store/projectChecks")>();
+  actual.useProjectChecks.setState({ load: async () => {} });
+  return actual;
+});
+
 vi.mock("@/store/diffReviews", () => ({
   useDiffReviews: Object.assign((sel: (s: typeof mockDiffReviews) => unknown) => sel(mockDiffReviews), {
     getState: () => mockDiffReviews,
@@ -257,7 +263,7 @@ vi.mock("@/components/Sidebar", () => ({
   },
 }));
 const projectScreenApi = vi.hoisted(() => ({
-  props: undefined as undefined | { projectId: string; onClose: () => void },
+  props: undefined as undefined | { projectId: string; initialTab?: string; onClose: () => void },
 }));
 vi.mock("@/components/organisms/ProjectScreen", () => ({
   ProjectScreen: (props: typeof projectScreenApi.props) => {
@@ -309,6 +315,7 @@ const dashboardApi = vi.hoisted(() => ({
     onAnswerSession: (workspaceId: string, sessionId: string) => void;
     onOpenFinished: (session: FinishedSession) => void;
     onReviewFinished: (session: FinishedSession, root?: string) => void;
+    onSetUpCheck: (projectId: string) => void;
     onCompare: (leftWorkspaceId: string, rightWorkspaceId: string, base: string) => void;
   },
 }));
@@ -1177,6 +1184,13 @@ describe("header — needs-you chip", () => {
     const { layout } = useSettings.getState();
     expect(layout.panelActiveTabByWorkspace[WORKBENCH.id]).toBe(tab);
     expect(layout.panelActiveRootByWorkspace[WORKBENCH.id]).toBe(root);
+  });
+
+  it("opens the defaults of a project to set up its check", () => {
+    renderApp();
+    fireEvent.click(screen.getAllByRole("button", { name: "Home" })[0]);
+    act(() => dashboardApi.props!.onSetUpCheck("p1"));
+    expect(projectScreenApi.props).toMatchObject({ projectId: "p1", initialTab: "settings" });
   });
 
   it("stays on Home when the pane of a finished agent is gone", () => {

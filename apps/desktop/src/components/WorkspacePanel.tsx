@@ -34,6 +34,9 @@ import {
   type FileDiff,
   type GitDiff,
 } from "@/lib/gitDiff";
+import { useWorkspaceCheck } from "@/lib/useWorkspaceCheck";
+import { useProjectChecks } from "@/store/projectChecks";
+import { ProjectCheckCard } from "@/components/organisms/ProjectCheckCard";
 import { DiffPanel } from "@/components/organisms/DiffPanel";
 import { collectLeaves, findInputTarget } from "@/lib/paneTree";
 import { FileExplorer } from "@/components/organisms/FileExplorer";
@@ -86,6 +89,7 @@ type Props = {
   onFullWindowReviewChange?: (review: FullWindowReview | null) => void;
   onHide?: () => void;
   onFinishWorktree?: (folder: string) => void;
+  onSetUpCheck?: (projectId: string) => void;
 };
 
 export const WorkspacePanel = memo(function WorkspacePanel({
@@ -99,6 +103,7 @@ export const WorkspacePanel = memo(function WorkspacePanel({
   onFullWindowReviewChange,
   onHide,
   onFinishWorktree,
+  onSetUpCheck,
 }: Props) {
   // All roots of the workspace, primary first — Files/git status/git diff
   // below are scoped to whichever one is selected in the
@@ -330,6 +335,8 @@ export const WorkspacePanel = memo(function WorkspacePanel({
         // it can't tell "nothing staged" apart from "staged files exist but
         // aren't shown here" — only trust "all"/"staged" fetches to update this.
         if (diffScope !== "unstaged" && diffScope !== "branch") setHasStagedChanges(files.some((f) => f.staged));
+        // Also one more SSH call, so a poll that finds the same diff leaves it out.
+        if (!background || !remoteHost || !unchanged) void useProjectChecks.getState().refreshWorkState({ host: remoteHost, folder: activeRoot });
         // Nothing watches a remote repository, and reading its counts with every poll would cost SSH calls.
         // Awaited by the poll, so that a slow host is not asked again meanwhile.
         if (background && remoteHost && !unchanged) {
@@ -622,6 +629,22 @@ export const WorkspacePanel = memo(function WorkspacePanel({
     focusActivePane(agentTarget.sessionId);
   };
 
+  const { project, request: checkRequest } = useWorkspaceCheck(workspaceId);
+  const putInPrompt = (text: string) => {
+    sendReview(text).then(
+      () => toast.success(`Put in the prompt of ${agentTarget?.label}`),
+      (e) => toast.error(parseError(e)),
+    );
+  };
+  // The check runs in the first root only.
+  const check = checkRequest && activeRoot === folder && (
+    <ProjectCheckCard
+      request={checkRequest}
+      onSetUp={project && onSetUpCheck && (() => onSetUpCheck(project.id))}
+      onPutInPrompt={agentTarget ? putInPrompt : undefined}
+    />
+  );
+
   const changedFileCount = gitStatusFailed ? ("unknown" as const) : Object.keys(gitStatus ?? {}).length;
   const tabs = useMemo(
     () => TABS.map((t) => (t.id === "diff" ? { ...t, badge: changedFileCount } : t)),
@@ -725,6 +748,7 @@ export const WorkspacePanel = memo(function WorkspacePanel({
           coversPanes={coversPanes}
           onToggleReview={toggleReview}
           sharedFiles={sharedFiles}
+          check={check}
         />
       </div>
       {/* Preview tab — floating-browser controls only; the rendered page itself
