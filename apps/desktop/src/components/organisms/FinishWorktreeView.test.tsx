@@ -31,8 +31,8 @@ vi.mock("@/lib/gitSyncAction", async (importOriginal) => ({
   pushOfferedBranch: mocks.push,
 }));
 vi.mock("@/components/organisms/BranchBasePicker", () => ({
-  BranchBasePicker: ({ current, onChosen }: { current: { base: string | null }; onChosen: (base: string) => void }) => (
-    <button onClick={() => onChosen("x")}>{current.base ?? "Choose a base"}</button>
+  BranchBasePicker: ({ base, onChosen }: { base: string | null; onChosen: () => void }) => (
+    <button onClick={onChosen}>{base ?? "Choose a base"}</button>
   ),
 }));
 vi.mock("@tauri-apps/plugin-opener", () => ({ openUrl: mocks.openUrl }));

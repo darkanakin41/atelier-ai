@@ -149,7 +149,8 @@ export function FinishWorktreeView({ folder, remoteHost, onClose, onOpenReview, 
             <BranchBasePicker
               folder={folder}
               remoteHost={remoteHost}
-              current={{ branch, base: state.base?.name ?? null, commit: null, commits: state.commits }}
+              branch={branch}
+              base={state.base?.name ?? null}
               onChosen={() => void reload()}
             />
           </>

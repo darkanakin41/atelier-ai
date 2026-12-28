@@ -9,6 +9,7 @@ export type BranchReview = {
   base: BranchBase | null;
   /** Repo-root relative paths of the files with uncommitted changes, or null when they are not known. */
   uncommitted: ReadonlySet<string> | null;
+  onBaseChosen: () => void;
 };
 
 /** A remote status names an untracked folder and not the files in it, but their rows are untracked too. */

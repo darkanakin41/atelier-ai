@@ -63,6 +63,8 @@ beforeEach(() => {
   resizeCallbacks.length = 0;
 });
 
+type AllScopeOverrides = Partial<Omit<React.ComponentProps<typeof DiffPanel>, "scope">>;
+
 const files: FileDiff[] = [
   {
     path: "src/a.rs",
@@ -706,7 +708,7 @@ describe("DiffPanel", () => {
   });
 
   describe("review ergonomics", () => {
-    const renderPanel = (overrides: Partial<Parameters<typeof DiffPanel>[0]> = {}) =>
+    const renderPanel = (overrides: AllScopeOverrides = {}) =>
       renderWithTooltip(
         <DiffPanel workspaceId="ws-1" rootKey="root-a" files={files} status="done" error={null} scope="all" onScopeChange={vi.fn()} updatedAt={null} onRefresh={vi.fn()} {...overrides} />,
       );
@@ -926,10 +928,10 @@ describe("DiffPanel", () => {
   });
 
   describe("line comments", () => {
-    const panel = (overrides: Partial<Parameters<typeof DiffPanel>[0]> = {}) => (
+    const panel = (overrides: AllScopeOverrides = {}) => (
       <DiffPanel workspaceId="ws-1" rootKey="root-a" files={files} status="done" error={null} scope="all" onScopeChange={vi.fn()} updatedAt={null} onRefresh={vi.fn()} {...overrides} />
     );
-    const renderPanel = (overrides: Partial<Parameters<typeof DiffPanel>[0]> = {}) => renderWithTooltip(panel(overrides));
+    const renderPanel = (overrides: AllScopeOverrides = {}) => renderWithTooltip(panel(overrides));
 
     const guardFile = (added: string[]): FileDiff[] => [
       {
@@ -1188,7 +1190,7 @@ describe("DiffPanel", () => {
   });
 
   describe("narrow vs wide layout", () => {
-    const renderPanel = (overrides: Partial<Parameters<typeof DiffPanel>[0]> = {}) =>
+    const renderPanel = (overrides: AllScopeOverrides = {}) =>
       renderWithTooltip(
         <DiffPanel workspaceId="ws-1" rootKey="root-a" files={files} status="done" error={null} scope="all" onScopeChange={vi.fn()} updatedAt={null} onRefresh={vi.fn()} {...overrides} />,
       );
@@ -1277,7 +1279,7 @@ describe("Branch scope", () => {
       updatedAt={null}
       onRefresh={vi.fn()}
       hasStagedChanges
-      branchReview={{ folder: "/own", base: { ...branchBase, ...base }, uncommitted: new Set(["src/b.rs"]) }}
+      branchReview={{ folder: "/own", base: { ...branchBase, ...base }, uncommitted: new Set(["src/b.rs"]), onBaseChosen: vi.fn() }}
       {...actions}
       {...props}
     />
@@ -1294,7 +1296,7 @@ describe("Branch scope", () => {
   });
 
   it("counts no file as committed while the status is not known", () => {
-    renderWithTooltip(branchPanel({ branchReview: { folder: "/own", base: branchBase, uncommitted: null } }));
+    renderWithTooltip(branchPanel({ branchReview: { folder: "/own", base: branchBase, uncommitted: null, onBaseChosen: vi.fn() } }));
     expect(status()).toContain("3 commits, uncommitted files not known");
   });
 
@@ -1331,7 +1333,7 @@ describe("Branch scope", () => {
   });
 
   it("says that no commit is shared, next to the base to change", () => {
-    renderWithTooltip(branchPanel({ files: null, branchReview: { folder: "/own", base: { ...branchBase, commit: null }, uncommitted: null } }));
+    renderWithTooltip(branchPanel({ files: null, branchReview: { folder: "/own", base: { ...branchBase, commit: null }, uncommitted: null, onBaseChosen: vi.fn() } }));
     expect(screen.getByText("No commit is shared with origin/main.")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Base: origin/main" })).toBeInTheDocument();
     expect(screen.queryByText(/3 commits/)).not.toBeInTheDocument();

@@ -17,9 +17,8 @@ import { useReviewMode, type FullWindowReview } from "@/lib/useReviewMode";
 import { useReviewScope, type DiffSection } from "@/lib/useReviewScope";
 import { startGitWatch, stopGitWatch } from "@/lib/gitWatch";
 import { readGitRepoInfo, readGitStatus, diffPathToFilePath, folderRelativeStatus } from "@/lib/gitRepoInfo";
+import { readFolderDiff } from "@/lib/folderDiff";
 import {
-  readGitDiff,
-  readRemoteGitDiff,
   reuseUnchangedFiles,
   stageGitFile,
   unstageGitFile,
@@ -164,7 +163,7 @@ export const WorkspacePanel = memo(function WorkspacePanel({
     const read = { landed: false };
     uncommittedReadRef.current = read;
     try {
-      const files = await (remoteHost ? readRemoteGitDiff(remoteHost, activeRoot, "all") : readGitDiff(activeRoot, "all"));
+      const files = await readFolderDiff(activeRoot, remoteHost, "all");
       if (uncommittedReadRef.current !== read) return;
       useWorkspaceGitSummary.getState().setSummary(workspaceId, files);
       setHasStagedChanges(files.some((f) => f.staged));
@@ -355,10 +354,7 @@ export const WorkspacePanel = memo(function WorkspacePanel({
     // yet" apart from "a genuinely new list arrived with no match".
     setDiffSection((prev) => (background && prev.status === "done" ? prev : { ...prev, status: "loading" }));
     const diffArgs: [DiffScope, string?] = diffScope === "branch" ? ["all", diffBase] : [diffScope];
-    const fetcher = remoteHost
-      ? readRemoteGitDiff(remoteHost, activeRoot, ...diffArgs)
-      : readGitDiff(activeRoot, ...diffArgs);
-    return fetcher.then(applyIfCurrent).catch(applyErrorIfCurrent);
+    return readFolderDiff(activeRoot, remoteHost, ...diffArgs).then(applyIfCurrent).catch(applyErrorIfCurrent);
   }, [activeRoot, remoteHost, diffScope, diffBase, workspaceId, retryFailedStatus, reloadSyncStatus, fetchGitStatus, reloadBranchBase, retryFailedBase, readUncommitted]);
   const readUncommittedRef = useRef(readUncommitted);
   useEffect(() => {
@@ -417,8 +413,7 @@ export const WorkspacePanel = memo(function WorkspacePanel({
   const refreshStagedState = useCallback(() => {
     if (diffScope !== "unstaged") return;
     const requestId = ++stagedRequestIdRef.current;
-    const fetcher = remoteHost ? readRemoteGitDiff(remoteHost, activeRoot, "staged") : readGitDiff(activeRoot, "staged");
-    fetcher
+    readFolderDiff(activeRoot, remoteHost, "staged")
       .then((files) => {
         if (stagedRequestIdRef.current === requestId) setHasStagedChanges(files.length > 0);
       })
@@ -617,7 +612,7 @@ export const WorkspacePanel = memo(function WorkspacePanel({
     () => (gitStatusFailed || statusPrefix === null ? null : new Set(Object.keys(gitStatus).map((path) => `${statusPrefix}${path}`))),
     [gitStatus, gitStatusFailed, statusPrefix],
   );
-  const branchReview: BranchReview = { folder: activeRoot, remoteHost, base: branchBase, uncommitted };
+  const branchReview: BranchReview = { folder: activeRoot, remoteHost, base: branchBase, uncommitted, onBaseChosen: reloadBranchBase };
 
   const sharedFiles = useSharedFiles(workspaceId, activeRoot, activeTab === "diff");
   const agentTarget = useAgentTarget(workspaceId);
@@ -707,7 +702,6 @@ export const WorkspacePanel = memo(function WorkspacePanel({
           scope={diffScope}
           onScopeChange={pickScope}
           branchReview={branchReview}
-          onBaseChosen={reloadBranchBase}
           updatedAt={diffUpdatedAt}
           onRefresh={handleManualDiffRefresh}
           refreshing={manualDiffRefreshing}

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { ClipboardCopy, GitCompare, ListMinus, ListPlus, Maximize2, MessageSquare, Minimize2, RefreshCw, Send, Trash2, X } from "lucide-react";
 import { toast } from "sonner";
-import { computeDiffStat, formatAdded, STAGE_ACTION_LABEL, STAGE_STATE_LABEL, stageActionOf, stageStateOf, sumDiffStats, TRUNCATED_NOTE, type DiffStat, type FileDiff, type GitDiff, type ReviewScope } from "@/lib/gitDiff";
+import { computeDiffStat, formatAdded, STAGE_ACTION_LABEL, STAGE_STATE_LABEL, stageActionOf, stageStateOf, sumDiffStats, TRUNCATED_NOTE, type DiffScope, type DiffStat, type FileDiff, type GitDiff, type ReviewScope } from "@/lib/gitDiff";
 import {
   anchorAt,
   EMPTY_REVIEW,
@@ -66,11 +66,7 @@ type Props = {
   files: GitDiff | null;
   status: SectionState<FileDiff[]>["status"];
   error: string | null;
-  scope: ReviewScope;
   onScopeChange: (scope: ReviewScope) => void;
-  // Required by the "branch" scope, whose rows have no stage state: staging, discarding and committing are left out of it.
-  branchReview?: BranchReview;
-  onBaseChosen?: () => void;
   updatedAt: number | null;
   onRefresh: () => void;
   // Only true for a user-triggered refresh, not the background poll/watcher
@@ -103,11 +99,13 @@ type Props = {
   coversPanes?: boolean;
   onToggleReview?: () => void;
   sharedFiles?: SharedFileView[];
-};
+} & (
+  // Its rows have no stage state: staging, discarding and committing are left out of it.
+  | { scope: "branch"; branchReview: BranchReview }
+  | { scope: DiffScope; branchReview?: BranchReview }
+);
 
 const NOT_SHARED: SharedFileView[] = [];
-
-const NO_BASE_CHANGE = () => {};
 
 const SCOPE_OPTIONS = ["branch", "all", "staged", "unstaged"] as const;
 const SCOPE_LABELS: Record<ReviewScope, string> = { branch: "Branch", all: "All", staged: "Staged", unstaged: "Unstaged" };
@@ -152,11 +150,12 @@ function buildReviewBrief(
   ].join("\n");
 }
 
-export function DiffPanel({ workspaceId, rootKey, files, status, error, scope, onScopeChange, branchReview, onBaseChosen = NO_BASE_CHANGE, updatedAt, onRefresh, refreshing = false, onOpenFile, selectRequest, hasStagedChanges = false, onSendReview, reviewTarget = null, unpushed = 0, branch, committedSummary, onPush, onFinishWorktree, reviewMode = false, coversPanes = false, onToggleReview, sharedFiles = NOT_SHARED, ...workingTreeActions }: Props) {
+export function DiffPanel({ workspaceId, rootKey, files, status, error, scope, onScopeChange, branchReview, updatedAt, onRefresh, refreshing = false, onOpenFile, selectRequest, hasStagedChanges = false, onSendReview, reviewTarget = null, unpushed = 0, branch, committedSummary, onPush, onFinishWorktree, reviewMode = false, coversPanes = false, onToggleReview, sharedFiles = NOT_SHARED, ...workingTreeActions }: Props) {
   const isBranch = scope === "branch";
   const { onToggleStage, onStageAll, onUnstageAll, onDiscard, onCommit }: typeof workingTreeActions = isBranch ? {} : workingTreeActions;
-  const branchBase = isBranch ? branchReview?.base : undefined;
-  const notCommitted = (file: FileDiff) => isBranch && isUncommitted(file, branchReview?.uncommitted ?? null);
+  const shownBranch = isBranch ? branchReview : undefined;
+  const branchBase = shownBranch?.base;
+  const notCommitted = (file: FileDiff) => !!shownBranch && isUncommitted(file, shownBranch.uncommitted);
   const { confirm, confirmDialogJsx } = useConfirm();
   const list = useMemo(() => files ?? [], [files]);
   const [selectedPath, setSelectedPath] = useState<string | null>(list[0]?.path ?? null);
@@ -534,8 +533,8 @@ export function DiffPanel({ workspaceId, rootKey, files, status, error, scope, o
       {files?.untrackedError && (
         <AsyncStatusIndicator status="error" error={files.untrackedError} onRetry={onRefresh} retryDisabled={refreshing} subject="untracked files" />
       )}
-      {isBranch && branchReview && <BranchScopeBar review={branchReview} onBaseChosen={onBaseChosen} />}
-      {branchBase && !branchBase.base ? (
+      {shownBranch && <BranchScopeBar review={shownBranch} />}
+      {shownBranch && branchBase && !branchBase.base ? (
         <EmptyState
           icon={GitCompare}
           title="Choose the branch this work started from."
@@ -546,7 +545,7 @@ export function DiffPanel({ workspaceId, rootKey, files, status, error, scope, o
           }
           className="flex-1"
         >
-          <BranchBasePicker folder={branchReview!.folder} remoteHost={branchReview!.remoteHost} current={branchBase} onChosen={onBaseChosen} />
+          <BranchBasePicker folder={shownBranch.folder} remoteHost={shownBranch.remoteHost} branch={branchBase.branch} base={null} onChosen={shownBranch.onBaseChosen} />
         </EmptyState>
       ) : branchBase && !branchBase.commit ? (
         <EmptyState

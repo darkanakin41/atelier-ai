@@ -11,9 +11,9 @@ export type IgnoredFiles = {
   id: string;
 };
 
-export type FinishBlocker = "mainWorktree" | "locked" | "submodules" | "nestedWorktree" | "pausedOperation";
+type FinishBlocker = "mainWorktree" | "locked" | "submodules" | "nestedWorktree" | "pausedOperation";
 
-export type MergeState =
+type MergeState =
   | { kind: "sameCommits" }
   | { kind: "sameChanges" }
   | { kind: "notMerged" }
@@ -54,7 +54,7 @@ export type CleanUpPlan = {
   remoteCommit: string | null;
 };
 
-export type CleanUpResult = { done: CleanUpPart[]; failed: { part: CleanUpPart; message: string } | null };
+type CleanUpResult = { done: CleanUpPart[]; failed: { part: CleanUpPart; message: string } | null };
 
 /** Fetches first when asked to. */
 export function readFinishState(folder: string, remoteHost: string | undefined, fetch: boolean): Promise<FinishState> {
@@ -86,7 +86,7 @@ export function cleanUpPlan(state: FinishState, parts: CleanUpPart[]): CleanUpPl
   };
 }
 
-export function isMerged(state: FinishState): boolean {
+function isMerged(state: FinishState): boolean {
   return state.merge.kind === "sameCommits" || state.merge.kind === "sameChanges";
 }
 
@@ -95,7 +95,7 @@ export function worktreeNames(state: FinishState, folder: string): string[] {
   return [...new Set([state.root, repoRootOf(folder, state.prefix)])];
 }
 
-export type StepId = "commit" | "push" | "merge" | "cleanUp";
+type StepId = "commit" | "push" | "merge" | "cleanUp";
 export type FinishStepView = { id: StepId; title: string; detail: string; done: boolean };
 
 const baseName = (state: FinishState) => state.base?.branch ?? "its base";

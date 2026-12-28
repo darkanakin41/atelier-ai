@@ -4,7 +4,7 @@ import { cleanUpPlan, cleanUpWorktree, type CleanUpPart, type CleanUpPlan, type 
 import { closePanesInWorktree, dropClosedPanes, forgetWorktree, hasBusyAgent, panesInWorktree, type WorktreePlace } from "@/lib/worktreeWorkspaces";
 import { useWorkspaces } from "@/store/workspaces";
 
-export type CleanUpProgress = {
+type CleanUpProgress = {
   plan: CleanUpPlan;
   done: CleanUpPart[];
   left: CleanUpPart[];

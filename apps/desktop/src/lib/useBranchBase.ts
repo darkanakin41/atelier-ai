@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { readBranchBase, type BranchBase } from "@/lib/branchBase";
 
-export type BranchBaseState = {
+type BranchBaseState = {
   /** Null until it is read, and when the last read failed. */
   data: BranchBase | null;
   error: unknown;

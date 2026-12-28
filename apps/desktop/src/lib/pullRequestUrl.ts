@@ -1,6 +1,6 @@
 type Repo = { host: string; path: string[] };
 
-export type PullRequest = {
+type PullRequest = {
   /** The remote that has the branch. */
   headUrl: string;
   branch: string;
