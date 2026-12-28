@@ -11,9 +11,10 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use std::collections::{HashMap, VecDeque};
 use std::io::{BufRead, BufReader, ErrorKind, Read, Write};
+use std::ops::ControlFlow;
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
-use std::sync::mpsc::{self, RecvTimeoutError};
+use std::process::{Child, Command, ExitStatus, Stdio};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
 use std::sync::OnceLock;
 use std::thread;
 use std::time::{Duration, Instant};
@@ -28,6 +29,8 @@ pub const SYNC_OUTPUT_EVENT: &str = "agent-sync-output";
 const SYNC_TIMEOUT: Duration = Duration::from_secs(15 * 60);
 const TAIL_LINES: usize = 40;
 const TICK: Duration = Duration::from_millis(100);
+/// Between two looks at a process that closed its output, usually because it is about to exit.
+const CLOSED_TICK: Duration = Duration::from_millis(5);
 /// How long output may keep arriving after the process exits, from a child it
 /// left behind that still holds the pipe.
 const DRAIN_AFTER_EXIT: Duration = Duration::from_millis(500);
@@ -267,37 +270,75 @@ pub(crate) fn run_streaming(
     }
     drop(tx);
 
+    let mut tail = VecDeque::with_capacity(TAIL_LINES);
+    let end = follow(&mut child, &rx, timeout, kill_tree, || false, |line| {
+        on_line(&line);
+        if tail.len() == TAIL_LINES {
+            tail.pop_front();
+        }
+        tail.push_back(line);
+        ControlFlow::Continue(())
+    })?;
+    let exit_code = if let StreamEnd::Exited(status) = end { status.code() } else { None };
+    Ok(StreamOutcome { exit_code, timed_out: matches!(end, StreamEnd::TimedOut), tail: tail.into() })
+}
+
+pub(crate) enum StreamEnd {
+    Exited(ExitStatus),
+    TimedOut,
+    Stopped,
+}
+
+/// Hands over what the process sends until it has ended. `kill` ends it at the
+/// timeout, when `is_stopped` says so, or as soon as `on_item` breaks.
+pub(crate) fn follow<T>(
+    child: &mut Child,
+    rx: &Receiver<T>,
+    timeout: Duration,
+    kill: fn(&mut Child),
+    is_stopped: impl Fn() -> bool,
+    mut on_item: impl FnMut(T) -> ControlFlow<()>,
+) -> Result<StreamEnd, String> {
     let deadline = Instant::now() + timeout;
     let mut exited_at: Option<Instant> = None;
-    let mut timed_out = false;
-    let mut tail = VecDeque::with_capacity(TAIL_LINES);
+    let mut cut_short = None;
     loop {
-        match rx.recv_timeout(TICK) {
-            Ok(line) => {
-                on_line(&line);
-                if tail.len() == TAIL_LINES {
-                    tail.pop_front();
+        let is_closed = match rx.recv_timeout(TICK) {
+            Ok(item) => {
+                if on_item(item).is_break() {
+                    kill(child);
+                    break;
                 }
-                tail.push_back(line);
+                false
             }
-            Err(RecvTimeoutError::Disconnected) => break,
-            Err(RecvTimeoutError::Timeout) => {}
-        }
+            Err(RecvTimeoutError::Timeout) => false,
+            Err(RecvTimeoutError::Disconnected) => true,
+        };
         let now = Instant::now();
         if exited_at.is_none() && child.try_wait().map_err(|e| e.to_string())?.is_some() {
             exited_at = Some(now);
         }
-        if exited_at.is_some_and(|at| now.duration_since(at) >= DRAIN_AFTER_EXIT) {
+        if let Some(at) = exited_at {
+            if is_closed || now.duration_since(at) >= DRAIN_AFTER_EXIT {
+                break;
+            }
+            continue;
+        }
+        if is_stopped() {
+            cut_short = Some(StreamEnd::Stopped);
+        } else if now >= deadline {
+            cut_short = Some(StreamEnd::TimedOut);
+        }
+        if cut_short.is_some() {
+            kill(child);
             break;
         }
-        if exited_at.is_none() && now >= deadline {
-            kill_tree(&mut child);
-            timed_out = true;
-            break;
+        if is_closed {
+            thread::sleep(CLOSED_TICK);
         }
     }
     let status = child.wait().map_err(|e| e.to_string())?;
-    Ok(StreamOutcome { exit_code: if timed_out { None } else { status.code() }, timed_out, tail: tail.into() })
+    Ok(cut_short.unwrap_or(StreamEnd::Exited(status)))
 }
 
 /// Lets `kill_tree` reach the command's own children on Unix.
@@ -328,12 +369,15 @@ pub(crate) fn kill_tree(child: &mut Child) {
 
 /// A carriage return redraws a progress line in place; only the text after
 /// the last one is what a terminal would show.
+pub(crate) fn shown_line(line: &str) -> &str {
+    line.trim_end_matches(['\n', '\r']).rsplit('\r').next().unwrap_or_default()
+}
+
 fn forward_lines(pipe: Box<dyn Read + Send>, tx: &mpsc::Sender<String>) {
     let mut reader = BufReader::new(pipe);
     let mut buf = Vec::new();
     while reader.read_until(b'\n', &mut buf).is_ok_and(|n| n > 0) {
-        let text = String::from_utf8_lossy(&buf);
-        let line = text.trim_end_matches(['\n', '\r']).rsplit('\r').next().unwrap_or_default().to_string();
+        let line = shown_line(&String::from_utf8_lossy(&buf)).to_string();
         buf.clear();
         if !line.trim().is_empty() && tx.send(line).is_err() {
             return;
@@ -560,7 +604,7 @@ pub async fn set_claude_auto_updater(
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use serde_json::json;
 
@@ -904,8 +948,18 @@ mod tests {
         assert!(started.elapsed() < Duration::from_secs(10));
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn run_streaming_kills_a_command_that_closed_its_output_past_its_timeout() {
+        let mut cmd = Command::new("sh");
+        cmd.arg("-c").arg("exec sleep 30 >/dev/null 2>&1");
+        let started = Instant::now();
+        assert!(run_streaming(cmd, None, Duration::from_millis(300), |_| {}).unwrap().timed_out);
+        assert!(started.elapsed() < Duration::from_secs(10));
+    }
+
     #[cfg(target_os = "linux")]
-    fn is_gone(pid: &str) -> bool {
+    pub(crate) fn is_gone(pid: &str) -> bool {
         match std::fs::read_to_string(format!("/proc/{pid}/stat")) {
             Err(_) => true,
             Ok(stat) => stat.rsplit(')').next().is_some_and(|rest| rest.trim_start().starts_with('Z')),
