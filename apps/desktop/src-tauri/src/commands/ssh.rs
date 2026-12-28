@@ -301,8 +301,8 @@ pub fn ssh_exec(host: &str, remote_cmd: &str) -> Command {
 }
 
 pub fn ssh_exec_shared(host: &str, remote_cmd: &str, extra_opts: &[&str]) -> Command {
-    // Never tries on Windows, where ssh can't multiplex: finding that out takes
-    // a failed attempt, and a commit or a push must not be run twice.
+    // Windows never shares a connection (see `can_hold_control_sockets`), so
+    // skip the `ssh -G` that `SshTarget::current` runs.
     if cfg!(windows) {
         return ssh_exec_own_connection(host, remote_cmd, extra_opts);
     }
@@ -575,9 +575,11 @@ fn can_hold_control_sockets(dir: &Path) -> bool {
     usable
 }
 
+/// Win32-OpenSSH can't multiplex: every attempt fails with `getsockname failed:
+/// Not a socket`, and its exit status is -1 there rather than 255.
 #[cfg(not(unix))]
 fn can_hold_control_sockets(_dir: &Path) -> bool {
-    true
+    false
 }
 
 /// Whether a socket in `dir` stays within the shortest `sun_path` (104 bytes on
@@ -950,9 +952,9 @@ fn parse_remote_ls_output(output: &Output, host: &str) -> Result<Vec<String>, St
 }
 
 /// True when ssh's stderr indicates its ControlMaster socket exists but is
-/// invalid — a stale file left by a crashed process, or Win32-OpenSSH's flaky
-/// AF_UNIX emulation. `ControlMaster=auto` does NOT fall back to a plain
-/// connection in this case; ssh aborts the connection outright with something like:
+/// invalid — a stale file left by a crashed process. `ControlMaster=auto` does
+/// NOT fall back to a plain connection in this case; ssh aborts the connection
+/// outright with something like:
 ///   getsockname failed: Not a socket
 ///   Read from remote host <host>: Unknown error
 ///
@@ -969,7 +971,7 @@ fn is_stale_control_socket_error(output: &Output) -> bool {
 /// Sockets on which `is_stale_control_socket_error` fired, so later calls skip
 /// the multiplexed attempt outright instead of paying for a guaranteed-failing
 /// ssh spawn every time. The same diagnostic covers a one-off stale file and an
-/// ssh install where ControlMaster never works (Windows), and nothing tells
+/// ssh install where ControlMaster never works, and nothing tells
 /// those apart, so it holds for the life of the process (#419). Per socket, so
 /// that a one-off costs only its own host.
 static BROKEN_SOCKETS: Mutex<BTreeSet<PathBuf>> = Mutex::new(BTreeSet::new());
@@ -1419,6 +1421,20 @@ pub(crate) mod tests {
     fn git_and_file_commands_never_try_to_share_a_connection_on_windows() {
         let args = args_of(&ssh_exec("prod", "git status"));
         assert!(!args.iter().any(|a| a.starts_with("Control")), "{args:?}");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn folder_listings_and_polls_never_try_to_share_a_connection_on_windows() {
+        let target = SshTarget::current("prod");
+        assert!(!target.shares_connection());
+        target
+            .run_with("true", &BATCH_MODE_OPTS, |cmd| {
+                let args = args_of(&cmd);
+                assert!(!args.iter().any(|a| a.starts_with("Control")), "{args:?}");
+                Ok(output(0, "", ""))
+            })
+            .unwrap();
     }
 
     #[test]
