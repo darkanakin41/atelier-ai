@@ -7,20 +7,25 @@ import { stripHiddenCharacters } from "@/lib/hiddenCharacters";
 import { focusPaneOnceUncovered } from "@/lib/paneFocusRegistry";
 import { runningAgentTarget, type AgentTarget } from "@/lib/paneTree";
 import { pasteIntoSession } from "@/lib/sendToSession";
-import { fillSnippet, snippetText, snippetVariables } from "@/lib/snippets";
+import { OPEN_AGENT_FIRST, fillSnippet, snippetText, snippetVariables } from "@/lib/snippets";
 import { withTimeout } from "@/lib/withTimeout";
 import { useProjects } from "@/store/projects";
 import { useSnippets, type Snippet } from "@/store/snippets";
 import { useWorkspaces, type Workspace } from "@/store/workspaces";
 
 const BRANCH_TIMEOUT_MS = 5_000;
+const PLAIN_BRANCH = /^[\w./-]+$/;
 
-type Origin = { workspaceId?: string; paneId?: string; agent?: AgentTarget };
+export const READING_BRANCH = "Reading the branch…";
+
+type Origin = { focused?: Element | null; workspaceId?: string; paneId?: string; agent?: AgentTarget };
 
 /** A chosen snippet that needs the user: a value to type, or a reason why it was not inserted. */
 export type SnippetRun = {
   snippet: Snippet;
   automatic: ReadonlyMap<string, string>;
+  /** `automatic` may still get the branch. */
+  readingBranch?: boolean;
   /** Without one, the text can only be copied. */
   agent?: AgentTarget;
   notice?: string;
@@ -49,7 +54,12 @@ export function useSnippetRun({ paletteOpen, onInserted, onNeedsUser, workspace,
     setWasOpen(paletteOpen);
     if (paletteOpen) {
       const layout = workspace && useWorkspaces.getState().layouts[workspace.id];
-      setOrigin({ workspaceId: workspace?.id, paneId, agent: paneId ? runningAgentTarget(layout, paneId) : undefined });
+      setOrigin({
+        focused: document.activeElement,
+        workspaceId: workspace?.id,
+        paneId,
+        agent: paneId ? runningAgentTarget(layout, paneId) : undefined,
+      });
     }
   }
 
@@ -64,7 +74,7 @@ export function useSnippetRun({ paletteOpen, onInserted, onNeedsUser, workspace,
       const { sessionId, label } = current.agent;
       const layout = origin.workspaceId ? useWorkspaces.getState().layouts[origin.workspaceId] : undefined;
       const agent = runningAgentTarget(layout, sessionId);
-      if (!agent) return { ...current, agent: undefined, notice: `${label} is gone. Open an agent first.` };
+      if (!agent) return { ...current, agent: undefined, notice: `${label} is gone. ${OPEN_AGENT_FIRST}` };
       try {
         await pasteIntoSession(agent, text);
       } catch (e) {
@@ -86,14 +96,48 @@ export function useSnippetRun({ paletteOpen, onInserted, onNeedsUser, workspace,
     if (choiceRef.current) return;
     const choice = {};
     choiceRef.current = choice;
+
     const variables = snippetVariables(snippet.text);
-    setReadingBranch(variables.includes("branch"));
-    const automatic = await automaticValues(variables, workspace, projects.find((p) => p.id === workspace?.projectId)?.name);
+    const automatic = new Map<string, string>();
+    if (workspace) automatic.set("folder", workspace.folder);
+    const projectName = projects.find((p) => p.id === workspace?.projectId)?.name;
+    if (projectName) automatic.set("project", projectName);
+    const branchFrom = variables.includes("branch") ? workspace : undefined;
+
+    const chosen: SnippetRun = {
+      snippet,
+      automatic,
+      readingBranch: !!branchFrom,
+      agent: origin.agent,
+      notice: origin.agent ? undefined : OPEN_AGENT_FIRST,
+    };
+    const asks = variables.some((name) => !automatic.has(name) && !(branchFrom && name === "branch"));
+    if (asks) {
+      // Within the key press that chose the snippet, before anything is awaited:
+      // the next key is already for the dialog.
+      setRun(chosen);
+      onNeedsUser();
+      if (!branchFrom) return;
+    }
+
+    setReadingBranch(!!branchFrom && !asks);
+    const branch = branchFrom && (await readBranch(branchFrom));
+    const ready: SnippetRun = {
+      ...chosen,
+      automatic: branch ? new Map([...automatic, ["branch", branch.name]]) : automatic,
+      readingBranch: false,
+    };
+    if (asks) {
+      setRun((current) => (current === chosen ? ready : current));
+      return;
+    }
     if (choiceRef.current !== choice) return;
 
-    let next: SnippetRun | null = { snippet, automatic, agent: origin.agent, notice: origin.agent ? undefined : "Open an agent first." };
-    if (origin.agent && variables.every((name) => automatic.has(name))) {
-      next = await deliver(next, snippetText(fillSnippet(snippet.text, automatic)));
+    let next: SnippetRun | null = ready;
+    if (origin.agent && variables.every((name) => ready.automatic.has(name))) {
+      next = branch && !branch.plain
+        ? { ...ready, notice: "The branch has an unusual name. Read the text before you insert it." }
+        : await deliver(ready, snippetText(fillSnippet(snippet.text, ready.automatic)));
     }
     setRun(next);
     if (next) onNeedsUser();
@@ -115,23 +159,18 @@ export function useSnippetRun({ paletteOpen, onInserted, onNeedsUser, workspace,
     run,
     submit,
     cancel: () => setRun(null),
-    focusOrigin: () => focusPaneOnceUncovered(origin.paneId),
+    focusOrigin: () => {
+      if (origin.paneId) focusPaneOnceUncovered(origin.paneId);
+      else if (origin.focused instanceof HTMLElement) origin.focused.focus();
+    },
   };
 }
 
-async function automaticValues(
-  variables: string[],
-  workspace: Workspace | undefined,
-  projectName: string | undefined,
-): Promise<Map<string, string>> {
-  const values = new Map<string, string>();
-  if (workspace) values.set("folder", workspace.folder);
-  if (projectName) values.set("project", projectName);
-  if (workspace && variables.includes("branch")) {
-    const info = await withTimeout(readGitRepoInfo(workspace.folder, workspace.remoteHost), BRANCH_TIMEOUT_MS).catch(() => null);
-    // The name comes from the repository: nothing in it may escape the user's eye.
-    const branch = stripHiddenCharacters(info?.branch ?? "");
-    if (branch) values.set("branch", branch);
-  }
-  return values;
+// The name comes from the repository, which the user may not trust: nothing in it may
+// stay hidden, and one that could hold a sentence is not inserted unseen.
+async function readBranch({ folder, remoteHost }: Workspace): Promise<{ name: string; plain: boolean } | undefined> {
+  const info = await withTimeout(readGitRepoInfo(folder, remoteHost), BRANCH_TIMEOUT_MS).catch(() => null);
+  const branch = info?.branch ?? "";
+  const name = stripHiddenCharacters(branch);
+  return name ? { name, plain: PLAIN_BRANCH.test(branch) } : undefined;
 }

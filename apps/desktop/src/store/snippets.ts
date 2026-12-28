@@ -14,7 +14,7 @@ export type Snippet = {
   lastUsedAt?: number;
 };
 
-export type SnippetInput = Pick<Snippet, "name" | "text" | "projectId">;
+type SnippetInput = Pick<Snippet, "name" | "text" | "projectId">;
 
 const KEY = "snippets";
 const store = new LazyStore("snippets.json");

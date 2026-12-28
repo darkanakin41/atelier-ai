@@ -8,7 +8,7 @@ import { SnippetEditorDialog } from "@/components/organisms/SnippetEditorDialog"
 import { Button } from "@/components/ui/button";
 import { CONSOLE_ROW_DIVIDER } from "@/lib/consoleStyles";
 import { parseError } from "@/lib/error";
-import { snippetProject, sortSnippets } from "@/lib/snippets";
+import { ALL_PROJECTS, snippetProject, sortSnippets } from "@/lib/snippets";
 import { formatRelativeTime } from "@/lib/time";
 import { useConfirm } from "@/lib/useConfirm";
 import { cn } from "@/lib/utils";
@@ -21,7 +21,8 @@ export function SnippetsSettings() {
   const projects = useProjects((s) => s.projects);
   const [editing, setEditing] = useState<Snippet | "new" | null>(null);
   const newButtonRef = useRef<HTMLButtonElement>(null);
-  const { confirm, confirmDialogJsx } = useConfirm();
+  const focusNewButton = () => newButtonRef.current?.focus();
+  const { confirm, confirmDialogJsx } = useConfirm(true, focusNewButton);
 
   async function handleDelete(snippet: Snippet) {
     const ok = await confirm({
@@ -55,7 +56,7 @@ export function SnippetsSettings() {
               <li key={snippet.id} className={cn("flex items-center gap-2 px-3 py-2", CONSOLE_ROW_DIVIDER)}>
                 <TruncatedText value={snippet.name} className="min-w-0 text-sm font-medium text-foreground" />
                 <Chip className="max-w-40">
-                  <TruncatedText value={snippetProject(snippet, projects)?.name ?? "All projects"} className="min-w-0" />
+                  <TruncatedText value={snippetProject(snippet, projects)?.name ?? ALL_PROJECTS} className="min-w-0" />
                 </Chip>
                 <span className="ml-auto shrink-0 text-xs text-subtle-foreground">
                   {snippet.lastUsedAt ? `used ${formatRelativeTime(snippet.lastUsedAt)}` : "never used"}
@@ -78,8 +79,7 @@ export function SnippetsSettings() {
         <SnippetEditorDialog
           snippet={editing === "new" ? undefined : editing}
           onClose={() => setEditing(null)}
-          // The first snippet replaces the empty state, and the button with it.
-          returnFocus={editing === "new" ? () => newButtonRef.current?.focus() : undefined}
+          fallbackFocus={focusNewButton}
         />
       )}
       {confirmDialogJsx}

@@ -30,38 +30,43 @@ export function CommandPalette({ focusedPaneId, ...props }: Props) {
   const [runConfig, setRunConfig] = useState<RunConfig | null>(null);
   const [newSnippetOpen, setNewSnippetOpen] = useState(false);
 
-  // The pane that takes the focus once the palette is gone.
-  const nextPaneRef = useRef<string | undefined>(undefined);
-
-  function closeToPane() {
-    nextPaneRef.current = focusedPaneId;
-    onClose();
-  }
+  // Gives the focus away once the palette is gone.
+  const giveFocusRef = useRef<(() => void) | undefined>(undefined);
 
   const snippetRun = useSnippetRun({
     paletteOpen: open,
-    onInserted: closeToPane,
-    // Not to the pane: the dialog that opens has the focus, and may be typed in already.
+    onInserted: closeToOrigin,
     onNeedsUser: onClose,
     workspace: props.activeWorkspace,
     paneId: focusedPaneId,
   });
 
+  const snippetDialogOpen = !!snippetRun.run || newSnippetOpen;
+
+  function closeToOrigin() {
+    giveFocusRef.current = snippetRun.focusOrigin;
+    onClose();
+  }
+
   function selectSession(workspaceId: string, sessionId: string) {
-    nextPaneRef.current = sessionId;
+    giveFocusRef.current = () => focusActivePane(sessionId);
     useWorkspaces.getState().jumpToSession(workspaceId, sessionId);
     onClose();
   }
 
   // Exposes open/closed state to useGlobalShortcuts so it can no-op while
-  // the palette owns keyboard input.
+  // the palette, or a snippet dialog that took over, owns keyboard input.
+  const ownsKeyboard = open || snippetDialogOpen;
   useEffect(() => {
-    useCommandPaletteStore.getState().setOpen(open);
-  }, [open]);
+    useCommandPaletteStore.getState().setOpen(ownsKeyboard);
+  }, [ownsKeyboard]);
 
   return (
     <>
-    <Dialog open={open} onOpenChange={(v) => !v && closeToPane()}>
+    {/* A palette that is still fading out would take the Escape and the focus of the
+        dialog that replaces it, so it goes at once. */}
+    {(open || !snippetDialogOpen) && (
+    <Dialog open={open} onOpenChange={(v) => !v && closeToOrigin()}>
       <DialogPortal>
         <DialogOverlay
           onClick={onClose}
@@ -73,8 +78,8 @@ export function CommandPalette({ focusedPaneId, ...props }: Props) {
           // Only now: until it closes, the dialog takes the focus back, and the
           // pane of another workspace is not mounted yet.
           onCloseAutoFocus={() => {
-            focusActivePane(nextPaneRef.current);
-            nextPaneRef.current = undefined;
+            giveFocusRef.current?.();
+            giveFocusRef.current = undefined;
           }}
         >
           <DialogTitle className="sr-only">Command Palette</DialogTitle>
@@ -94,16 +99,17 @@ export function CommandPalette({ focusedPaneId, ...props }: Props) {
         </DialogPrimitive.Content>
       </DialogPortal>
     </Dialog>
+    )}
     {snippetRun.run && (
       <SnippetFillDialog
         run={snippetRun.run}
         onSubmit={snippetRun.submit}
         onClose={snippetRun.cancel}
-        returnFocus={snippetRun.focusOrigin}
+        fallbackFocus={snippetRun.focusOrigin}
       />
     )}
     {newSnippetOpen && (
-      <SnippetEditorDialog onClose={() => setNewSnippetOpen(false)} returnFocus={snippetRun.focusOrigin} />
+      <SnippetEditorDialog onClose={() => setNewSnippetOpen(false)} fallbackFocus={snippetRun.focusOrigin} />
     )}
     {confirmDialogJsx}
     </>

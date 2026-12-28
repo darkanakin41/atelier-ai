@@ -83,3 +83,20 @@ test("an agent that needs the user gets nothing", async ({ page }) => {
   await expect(page.getByRole("button", { name: "Insert" })).toBeFocused();
   expect(await writes(page)).toEqual([]);
 });
+
+test("keeps every key typed ahead of the dialog, and an immediate Escape", async ({ page }) => {
+  await createSnippet(page, "Ticket", "Check {{ticket}} on {{branch}}");
+  await openSnippets(page);
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("SHOP-412");
+  await expect(page.getByRole("group", { name: "Text to insert" })).toHaveText("Check SHOP-412 on fix-checkout");
+  await page.keyboard.press("Escape");
+  await expect(terminal(page)).toBeFocused();
+
+  await openSnippets(page);
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(terminal(page)).toBeFocused();
+  expect(await writes(page)).toEqual([]);
+});

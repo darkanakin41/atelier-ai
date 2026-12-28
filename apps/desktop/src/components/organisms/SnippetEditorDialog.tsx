@@ -5,7 +5,7 @@ import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { parseError } from "@/lib/error";
-import { AUTOMATIC_VARIABLES, snippetProject } from "@/lib/snippets";
+import { ALL_PROJECTS, AUTOMATIC_VARIABLES, snippetProject } from "@/lib/snippets";
 import { useFocusReturn } from "@/lib/useFocusReturn";
 import { useProjects } from "@/store/projects";
 import { useSnippets, type Snippet } from "@/store/snippets";
@@ -14,10 +14,11 @@ type Props = {
   /** The snippet to edit; a new one when left out. */
   snippet?: Snippet;
   onClose: () => void;
-  returnFocus?: () => void;
+  /** Takes the focus when the control that opened the dialog is gone. */
+  fallbackFocus: () => void;
 };
 
-export function SnippetEditorDialog({ snippet, onClose, returnFocus }: Props) {
+export function SnippetEditorDialog({ snippet, onClose, fallbackFocus }: Props) {
   const id = useId();
   const projects = useProjects((s) => s.projects);
   const create = useSnippets((s) => s.create);
@@ -27,7 +28,7 @@ export function SnippetEditorDialog({ snippet, onClose, returnFocus }: Props) {
   const [projectId, setProjectId] = useState(snippet && snippetProject(snippet, projects)?.id);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string>();
-  const focusReturn = useFocusReturn(returnFocus);
+  const focusReturn = useFocusReturn(fallbackFocus);
 
   async function save(e: FormEvent) {
     e.preventDefault();
@@ -79,7 +80,7 @@ export function SnippetEditorDialog({ snippet, onClose, returnFocus }: Props) {
               onChange={(e) => setProjectId(e.target.value || undefined)}
               className="h-8 w-full rounded-md border border-border bg-background px-2 text-sm text-foreground outline-none focus-ring"
             >
-              <option value="">All projects</option>
+              <option value="">{ALL_PROJECTS}</option>
               {projects.map((project) => (
                 <option key={project.id} value={project.id}>{project.name}</option>
               ))}

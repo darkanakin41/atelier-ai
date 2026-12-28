@@ -112,10 +112,12 @@ describe("SnippetsSettings", () => {
     await user.click(screen.getByRole("button", { name: "Delete Plan" }));
     await user.click(screen.getByRole("button", { name: "Cancel" }));
     expect(snippets()).toHaveLength(3);
+    await waitFor(() => expect(screen.getByRole("button", { name: "Delete Plan" })).toHaveFocus());
 
     await user.click(screen.getByRole("button", { name: "Delete Plan" }));
     await user.click(screen.getByRole("button", { name: "Delete" }));
     await waitFor(() => expect(snippets().map((s) => s.id)).toEqual(["s2", "s3"]));
+    await waitFor(() => expect(screen.getByRole("button", { name: "New snippet" })).toHaveFocus());
   });
 
   it("says when a snippet could not be deleted", async () => {
