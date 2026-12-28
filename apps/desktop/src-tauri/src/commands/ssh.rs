@@ -275,6 +275,15 @@ fn connect_timeout_opt() -> String {
     format!("ConnectTimeout={SSH_CONNECT_TIMEOUT_SECS}")
 }
 
+/// Overrides a `ControlMaster` or `ControlPath` set in the user's ssh config.
+pub(crate) const NO_SHARING_OPTS: [&str; 4] = ["-o", "ControlMaster=no", "-o", "ControlPath=none"];
+
+/// On Windows a config that shares connections, such as one copied from Linux,
+/// makes every command fail (see `can_hold_control_sockets`).
+fn platform_opts() -> &'static [&'static str] {
+    if cfg!(windows) { &NO_SHARING_OPTS } else { &[] }
+}
+
 pub fn ssh_exec_with_host_options(
     host: &str,
     remote_cmd: &str,
@@ -283,6 +292,7 @@ pub fn ssh_exec_with_host_options(
 ) -> Command {
     let mut cmd = ssh_command();
     cmd.args(extra_opts);
+    cmd.args(platform_opts());
     cmd.args(host_option_args(options));
     cmd.args([
         "-o", &connect_timeout_opt(),
@@ -687,6 +697,7 @@ fn ssh_forward_command_with_host_options(
 ) -> Command {
     let forward_opt = format!("127.0.0.1:{local_port}:127.0.0.1:{remote_port}");
     let mut cmd = ssh_command();
+    cmd.args(platform_opts());
     cmd.args(host_option_args(options));
     cmd.args([
         "-N",
@@ -1200,6 +1211,13 @@ pub(crate) mod tests {
         assert_eq!(args[dd + 2], "echo hi");
     }
 
+    /// Windows must also override the user's ssh config, which other platforms follow.
+    fn assert_shares_nothing(args: &[String]) {
+        let control: Vec<_> = args.iter().filter(|a| a.starts_with("Control")).collect();
+        let expected: &[&str] = if cfg!(windows) { &["ControlMaster=no", "ControlPath=none"] } else { &[] };
+        assert_eq!(control, expected, "{args:?}");
+    }
+
     fn shared_target() -> SshTarget {
         SshTarget {
             host: "host".into(),
@@ -1381,7 +1399,7 @@ pub(crate) mod tests {
         let target = SshTarget { can_share: false, ..shared_target() };
         assert!(!target.shares_connection());
         let args = args_of(&target.command("git status", &[]));
-        assert!(!args.iter().any(|a| a.starts_with("Control")), "{args:?}");
+        assert_shares_nothing(&args);
         let args = args_of(&shared_target().command("git status", &[]));
         assert!(args.iter().any(|a| a == "ControlMaster=auto"), "{args:?}");
     }
@@ -1420,18 +1438,19 @@ pub(crate) mod tests {
     #[test]
     fn git_and_file_commands_never_try_to_share_a_connection_on_windows() {
         let args = args_of(&ssh_exec("prod", "git status"));
-        assert!(!args.iter().any(|a| a.starts_with("Control")), "{args:?}");
+        assert_shares_nothing(&args);
     }
 
     #[cfg(windows)]
     #[test]
     fn folder_listings_and_polls_never_try_to_share_a_connection_on_windows() {
+        assert!(control_socket_dir().is_none());
         let target = SshTarget::current("prod");
         assert!(!target.shares_connection());
         target
             .run_with("true", &BATCH_MODE_OPTS, |cmd| {
                 let args = args_of(&cmd);
-                assert!(!args.iter().any(|a| a.starts_with("Control")), "{args:?}");
+                assert_shares_nothing(&args);
                 Ok(output(0, "", ""))
             })
             .unwrap();
@@ -1440,7 +1459,7 @@ pub(crate) mod tests {
     #[test]
     fn a_plain_connection_uses_no_control_socket_and_keeps_the_hosts_options() {
         let args = args_of(&SshTarget { options: full_options(), ..shared_target() }.plain("true"));
-        assert!(!args.iter().any(|a| a.starts_with("Control")), "{args:?}");
+        assert_shares_nothing(&args);
         assert!(args.iter().any(|a| a == "BatchMode=yes"));
         assert!(args.iter().any(|a| a.starts_with("HostName=")));
     }
@@ -1485,7 +1504,7 @@ pub(crate) mod tests {
             .collect();
         assert!(args.iter().any(|a| a == "-N"));
         assert!(!args.iter().any(|a| a == "-f"));
-        assert!(!args.iter().any(|a| a == "ControlMaster=auto"));
+        assert_shares_nothing(&args);
         let l = args.iter().position(|a| a == "-L").expect("`-L` present");
         assert_eq!(args[l + 1], "127.0.0.1:15000:127.0.0.1:5173");
         let dd = args.iter().position(|a| a == "--").expect("`--` present");

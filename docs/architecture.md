@@ -352,8 +352,9 @@ SSH host options and connection test (`src/commands/ssh.rs`, `src/commands/ssh_c
   connection of its own when the server refuses one more session (`MaxSessions`,
   10 by default); the notes it prints about that are left out of error messages
   (`without_connection_sharing_notes`). On Windows, whose ssh can't multiplex,
-  nothing ever tries to share: every call opens its own connection, and polls
-  run every 5 s. Interactive
+  nothing ever tries to share, even when the user's ssh config sets
+  `ControlMaster` (`platform_opts`): every call opens its own connection, and
+  polls run every 5 s. Interactive
   panes, port forwards, connection tests, agent sync steps and transcript reads
   (`-C`) keep their own connections.
 - **`test_ssh_connection(host, hostname?, user?, port?, source?, identityFile?,
