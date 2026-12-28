@@ -7,7 +7,7 @@ use serde::Serialize;
 // Kept in the repository, so that it serves every worktree and goes away with the branch.
 const BASE_KEY: &str = "atelier-base";
 
-const DEFAULT_NAMES: [&str; 2] = ["main", "master"];
+pub(crate) const DEFAULT_NAMES: [&str; 2] = ["main", "master"];
 
 /// Where the work on a branch started.
 #[derive(Serialize, Clone, Debug, Default, PartialEq)]
@@ -67,7 +67,7 @@ fn default_base(repo: &git2::Repository) -> Result<Option<String>, git2::Error> 
 }
 
 // Not `head()`, which is an error for a branch without commits.
-pub(crate) fn current_branch(repo: &git2::Repository) -> Result<Option<String>, git2::Error> {
+fn current_branch(repo: &git2::Repository) -> Result<Option<String>, git2::Error> {
     let head = repo.find_reference("HEAD")?;
     Ok(head.symbolic_target().and_then(|full| full.strip_prefix("refs/heads/")).map(str::to_string))
 }

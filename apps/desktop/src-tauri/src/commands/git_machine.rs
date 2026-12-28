@@ -3,7 +3,7 @@ use crate::commands::git_commit_ops::git_error_message;
 use crate::commands::git_sync::folder_git_command;
 use crate::commands::ssh::{check_ssh_output, remote_path_arg, shell_quote, ssh_exec_shared, SERVER_ALIVE_OPTS};
 use crate::AppError;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::Output;
 
 // A read must not take the index lock from an agent, and a merge check must not depend on the system's attributes.
@@ -56,6 +56,11 @@ pub(crate) trait GitMachine {
         Ok(())
     }
 
+    /// An error when deleting the folder could also delete what its links point to.
+    fn check_links(&self, _folder: &str) -> Result<(), AppError> {
+        Ok(())
+    }
+
     fn git(&self, dir: &str, args: &[&str]) -> Result<String, AppError> {
         let (replies, stderr) = self.ask(&[Ask::git(dir, args)])?;
         let reply = &replies[0];
@@ -69,7 +74,7 @@ pub(crate) trait GitMachine {
 
 pub(crate) struct ThisMachine;
 
-fn is_submodule(line: &str) -> bool {
+pub(crate) fn is_submodule(line: &str) -> bool {
     line.get(1..).is_some_and(|rest| rest.starts_with(" 160000 "))
 }
 
@@ -137,6 +142,45 @@ impl GitMachine for ThisMachine {
         }
         Err(AppError::io("another program still uses the folder. Close it, then try again"))
     }
+
+    // Git for Windows before 2.54 can follow a junction, which pnpm makes for each package, and delete its target.
+    fn check_links(&self, folder: &str) -> Result<(), AppError> {
+        if !cfg!(windows) || !can_follow_junctions(&self.git(folder, &["--version"])?) {
+            return Ok(());
+        }
+        match find_link(Path::new(folder)).map_err(AppError::io)? {
+            Some(link) => Err(AppError::git(format!(
+                "Nothing was deleted: {} is a link, and Git before 2.54 can delete what it points to. Update Git, or delete that link",
+                link.display()
+            ))),
+            None => Ok(()),
+        }
+    }
+}
+
+/// A version that cannot be read counts as an old one.
+fn can_follow_junctions(version: &str) -> bool {
+    let mut numbers = version.trim_start_matches("git version ").split('.').map(|part| part.parse::<u32>().ok());
+    let (Some(Some(major)), Some(Some(minor))) = (numbers.next(), numbers.next()) else { return true };
+    (major, minor) < (2, 54)
+}
+
+/// The first link below `folder`. Rust counts a junction as a symbolic link.
+fn find_link(folder: &Path) -> std::io::Result<Option<PathBuf>> {
+    let mut folders = vec![folder.to_path_buf()];
+    while let Some(folder) = folders.pop() {
+        for entry in std::fs::read_dir(folder)? {
+            let entry = entry?;
+            let kind = entry.file_type()?;
+            if kind.is_symlink() {
+                return Ok(Some(entry.path()));
+            }
+            if kind.is_dir() {
+                folders.push(entry.path());
+            }
+        }
+    }
+    Ok(None)
 }
 
 // The working directory of a process keeps its folder from being deleted, but only on Windows.
@@ -258,6 +302,45 @@ mod tests {
         }
     }
 
+    #[test]
+    fn only_a_git_that_leaves_junctions_alone_is_trusted_with_them() {
+        for old in ["git version 2.53.0.windows.1", "git version 1.99", "git version 2", "unreadable", ""] {
+            assert!(can_follow_junctions(old), "{old}");
+        }
+        for fixed in ["git version 2.54.0.windows.1", "git version 2.60.1", "git version 3.0.0"] {
+            assert!(!can_follow_junctions(fixed), "{fixed}");
+        }
+    }
+
+    #[test]
+    fn finds_a_link_at_any_depth_and_does_not_follow_it() {
+        use crate::commands::git_test_support::{link_folder, unique_test_dir};
+        let dir = unique_test_dir("links");
+        let (inside, outside) = (dir.join("inside"), dir.join("outside"));
+        std::fs::create_dir_all(inside.join("node_modules/.pnpm")).unwrap();
+        std::fs::create_dir_all(&outside).unwrap();
+        std::fs::write(inside.join("node_modules/file.txt"), "x").unwrap();
+        assert_eq!(find_link(&inside).unwrap(), None);
+        let link = inside.join("node_modules/.pnpm/package");
+        link_folder(&outside, &link);
+        assert_eq!(find_link(&inside).unwrap(), Some(link));
+        assert!(find_link(&dir.join("absent")).is_err());
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_folder_that_a_program_works_in_is_held_open_until_it_stops() {
+        let dir = crate::commands::git_test_support::unique_test_dir("held");
+        let mut program = std::process::Command::new("ping").args(["-n", "30", "127.0.0.1"]).current_dir(&dir)
+            .stdout(std::process::Stdio::null()).spawn().unwrap();
+        assert!(is_held_open(dir.to_str().unwrap()));
+        program.kill().unwrap();
+        program.wait().unwrap();
+        ThisMachine.wait_until_unused(dir.to_str().unwrap()).unwrap();
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
     #[cfg(unix)]
     #[test]
     fn both_machines_give_the_same_answers() {
@@ -277,6 +360,8 @@ mod tests {
                 Ask::Mentions { file: format!("{folder}/skipped.txt"), word: "a" },
                 Ask::Mentions { file: format!("{folder}/skipped.txt"), word: "b" },
                 Ask::Mentions { file: format!("{folder}/absent.txt"), word: "a" },
+                // There, but it cannot be read as a file.
+                Ask::Mentions { file: format!("{folder}/.git"), word: "a" },
                 Ask::git(folder, &["ls-files", "-z"]),
                 Ask::git(folder, &["rev-parse", "--verify", "-q", "refs/heads/$(missing)"]),
             ]
@@ -288,7 +373,7 @@ mod tests {
         assert_eq!(read(&ScriptsRunHere), here);
         let names: Vec<&str> = here[0].1.lines().filter_map(|line| Some(line.split_once('\t')?.1)).collect();
         assert_eq!(names, ["assumed.txt", "module", "skipped.txt"]);
-        assert_eq!(here[1..6].iter().map(|reply| reply.0).collect::<Vec<_>>(), [0, 1, 0, 1, 1]);
+        assert_eq!(here[1..7].iter().map(|reply| reply.0).collect::<Vec<_>>(), [0, 1, 0, 1, 1, 0]);
         std::fs::remove_dir_all(&dir).ok();
     }
 }

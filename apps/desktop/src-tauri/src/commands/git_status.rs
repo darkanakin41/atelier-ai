@@ -311,6 +311,28 @@ fn build_remote_repo_info_command(folder: &str) -> String {
     format!("bash -c {}", shell_quote(&script))
 }
 
+pub(crate) struct WorktreeEntry {
+    pub path: String,
+    pub branch_ref: Option<String>,
+    pub is_gone: bool,
+}
+
+/// Reads `git worktree list --porcelain`.
+pub(crate) fn parse_worktrees(text: &str) -> Vec<WorktreeEntry> {
+    let mut entries: Vec<WorktreeEntry> = Vec::new();
+    for line in text.lines() {
+        if let Some(path) = line.strip_prefix("worktree ") {
+            entries.push(WorktreeEntry { path: path.to_string(), branch_ref: None, is_gone: false });
+        } else if let Some(entry) = entries.last_mut() {
+            if let Some(name) = line.strip_prefix("branch ") {
+                entry.branch_ref = Some(name.to_string());
+            }
+            entry.is_gone |= line.starts_with("prunable");
+        }
+    }
+    entries
+}
+
 // Parses one `git worktree list --porcelain` record block into the linked
 // worktrees, excluding `self_path` (the main worktree the listing always
 // includes first) — matching `git_worktrees`'s local self-exclusion. Callers
@@ -318,33 +340,17 @@ fn build_remote_repo_info_command(folder: &str) -> String {
 // folder, not the folder string as stored (see `build_remote_repo_info_command`).
 fn parse_remote_worktree_list(text: &str, self_path: &str) -> Vec<GitWorktreeInfo> {
     let folder = self_path.trim_end_matches('/');
-    let mut worktrees = Vec::new();
-    let mut path: Option<String> = None;
-    let mut branch: Option<String> = None;
-    // The porcelain listing always puts the main worktree first.
-    let mut is_first = true;
-
-    let mut flush = |path: &mut Option<String>, branch: &mut Option<String>| {
-        if let Some(p) = path.take() {
-            if p.trim_end_matches('/') != folder {
-                worktrees.push(GitWorktreeInfo { path: p, branch: branch.take(), is_main: is_first });
-            } else {
-                *branch = None;
-            }
-            is_first = false;
-        }
-    };
-
-    for line in text.lines() {
-        if let Some(p) = line.strip_prefix("worktree ") {
-            flush(&mut path, &mut branch);
-            path = Some(p.to_string());
-        } else if let Some(b) = line.strip_prefix("branch ") {
-            branch = Some(b.strip_prefix("refs/heads/").unwrap_or(b).to_string());
-        }
-    }
-    flush(&mut path, &mut branch);
-    worktrees
+    parse_worktrees(text)
+        .into_iter()
+        .enumerate()
+        .filter(|(_, entry)| entry.path.trim_end_matches('/') != folder)
+        .map(|(index, entry)| GitWorktreeInfo {
+            path: entry.path,
+            branch: entry.branch_ref.map(|name| name.strip_prefix("refs/heads/").unwrap_or(&name).to_string()),
+            // The porcelain listing always puts the main worktree first.
+            is_main: index == 0,
+        })
+        .collect()
 }
 
 // Splits `build_remote_repo_info_command`'s output into the bracketed

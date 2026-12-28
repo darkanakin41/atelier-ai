@@ -159,3 +159,20 @@ pub(crate) fn run_remote_command(shell: &Path, cmd: &str) -> std::process::Outpu
 pub(crate) fn slash_path(path: &Path) -> String {
     path.to_str().unwrap().replace('\\', "/")
 }
+
+/// A link that Windows lets anyone make, which is a junction there.
+pub(crate) fn link_folder(target: &Path, link: &Path) {
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(target, link).unwrap();
+    #[cfg(windows)]
+    {
+        let made = std::process::Command::new("cmd").args(["/C", "mklink", "/J"]).arg(link).arg(target).output().unwrap();
+        assert!(made.status.success(), "{made:?}");
+    }
+}
+
+/// The folder in the form that git prints: no `\\?\` in front, and slashes only.
+pub(crate) fn git_path(path: &Path) -> std::path::PathBuf {
+    let text = slash_path(&std::fs::canonicalize(path).unwrap());
+    text.strip_prefix("//?/").unwrap_or(&text).into()
+}

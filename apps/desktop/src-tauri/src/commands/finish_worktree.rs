@@ -1,5 +1,7 @@
 use crate::commands::git_diff::CommitId;
-use crate::commands::git_machine::{Ask, GitMachine, RemoteMachine, Reply, ThisMachine};
+use crate::commands::branch_base::DEFAULT_NAMES;
+use crate::commands::git_machine::{is_submodule, Ask, GitMachine, RemoteMachine, Reply, ThisMachine};
+use crate::commands::git_status::{parse_worktrees, WorktreeEntry};
 use crate::AppError;
 use serde::{Deserialize, Serialize};
 use std::hash::{DefaultHasher, Hash, Hasher};
@@ -143,7 +145,7 @@ fn parse_status(status: &Reply, unusual: &Reply) -> Result<Status, AppError> {
     }
     let unusual = unusual.text();
     let (submodules, skipped): (Vec<&str>, Vec<&str>) =
-        unusual.lines().partition(|line| line.get(1..).is_some_and(|rest| rest.starts_with(" 160000 ")));
+        unusual.lines().partition(|line| is_submodule(line));
     names.extend(skipped.iter().filter_map(|line| Some(line.split_once('\t')?.1.to_string())));
     let mut hasher = DefaultHasher::new();
     names.hash(&mut hasher);
@@ -154,27 +156,6 @@ fn parse_status(status: &Reply, unusual: &Reply) -> Result<Status, AppError> {
         ignored: IgnoredFiles { count, names, id: format!("{:016x}", hasher.finish()) },
         has_submodules: !submodules.is_empty(),
     })
-}
-
-struct WorktreeEntry {
-    path: String,
-    branch_ref: Option<String>,
-    is_gone: bool,
-}
-
-fn parse_worktrees(text: &str) -> Vec<WorktreeEntry> {
-    let mut entries: Vec<WorktreeEntry> = Vec::new();
-    for line in text.lines() {
-        if let Some(path) = line.strip_prefix("worktree ") {
-            entries.push(WorktreeEntry { path: path.to_string(), branch_ref: None, is_gone: false });
-        } else if let Some(entry) = entries.last_mut() {
-            if let Some(name) = line.strip_prefix("branch ") {
-                entry.branch_ref = Some(name.to_string());
-            }
-            entry.is_gone |= line.starts_with("prunable");
-        }
-    }
-    entries
 }
 
 struct RefLine {
@@ -222,7 +203,7 @@ fn branch_of_ref<'a>(full_ref: &'a str, remotes: &[String]) -> &'a str {
 
 /// A branch that others start from, or that is compared with itself, always looks merged.
 fn is_long_lived(branch: &str, base_branch: &str, remote_default: Option<&str>) -> bool {
-    branch == base_branch || remote_default == Some(branch) || ["main", "master"].contains(&branch)
+    branch == base_branch || remote_default == Some(branch) || DEFAULT_NAMES.contains(&branch)
 }
 
 fn read_merge_state(machine: &dyn GitMachine, repo: &str, commit: &str, base: &str) -> Result<MergeState, AppError> {
@@ -285,6 +266,16 @@ fn read_merge_state(machine: &dyn GitMachine, repo: &str, commit: &str, base: &s
     Ok(MergeState::SameChanges)
 }
 
+/// Windows does not tell upper from lower case, and Git prints a path as it was typed.
+fn comparable_path(path: &str) -> String {
+    let forward = path.replace('\\', "/");
+    if forward.as_bytes().get(1) == Some(&b':') { forward.to_lowercase() } else { path.to_string() }
+}
+
+fn is_same_path(a: &str, b: &str) -> bool {
+    comparable_path(a) == comparable_path(b)
+}
+
 fn read_finish_state_on(machine: &dyn GitMachine, folder: &str, fetch: bool) -> Result<FinishState, AppError> {
     let places = machine.git(folder, &["rev-parse", "--show-toplevel", "--show-prefix", "--absolute-git-dir", "--git-common-dir"])?;
     let [root, prefix, git_dir, repo] = places.lines().collect::<Vec<_>>()[..] else {
@@ -311,14 +302,14 @@ fn read_finish_state_on(machine: &dyn GitMachine, folder: &str, fetch: bool) -> 
         return Err(AppError::git("Git could not read the worktrees"));
     }
     let status = parse_status(status, unusual)?;
-    let below = format!("{root}/");
+    let below = comparable_path(&format!("{root}/"));
     let blocker = if !linked.ok() {
         Some(Blocker::MainWorktree)
     } else if locked.ok() {
         Some(Blocker::Locked)
     } else if status.has_submodules {
         Some(Blocker::Submodules)
-    } else if parse_worktrees(&worktrees.text()).iter().any(|entry| !entry.is_gone && entry.path.starts_with(&below)) {
+    } else if parse_worktrees(&worktrees.text()).iter().any(|entry| !entry.is_gone && comparable_path(&entry.path).starts_with(&below)) {
         Some(Blocker::NestedWorktree)
     } else if paused.iter().any(Reply::ok) {
         Some(Blocker::PausedOperation)
@@ -365,6 +356,7 @@ fn read_merge_target(
     let base_name = machine.branch_base(&state.root)?.base;
     let push_ref = format!("refs/remotes/{PUSH_REMOTE}/{branch}");
     let default_ref = format!("refs/remotes/{PUSH_REMOTE}/HEAD");
+    let local_base = base_name.as_ref().map(|name| format!("refs/heads/{name}"));
     let read_refs = || -> Result<(Vec<RefLine>, Option<String>), AppError> {
         let mut names = vec![push_ref.clone()];
         if let Some(name) = &base_name {
@@ -373,7 +365,13 @@ fn read_merge_target(
         }
         let (replies, _) = machine.ask(&[refs_ask(&repo, &names), Ask::git(&repo, &["symbolic-ref", "-q", &default_ref])])?;
         // A pattern also matches the refs below it.
-        let refs = parse_refs(&replies[0])?.into_iter().filter(|found| names.contains(&found.name)).collect();
+        let mut refs: Vec<RefLine> = parse_refs(&replies[0])?.into_iter().filter(|found| names.contains(&found.name)).collect();
+        // A local base can have another name on its remote.
+        let upstream = refs.iter().find(|found| Some(&found.name) == local_base.as_ref()).map(|found| found.upstream.clone());
+        if let Some(upstream) = upstream.filter(|full| full.starts_with("refs/remotes/") && !names.contains(full)) {
+            let (replies, _) = machine.ask(&[refs_ask(&repo, std::slice::from_ref(&upstream))])?;
+            refs.extend(parse_refs(&replies[0])?.into_iter().filter(|found| found.name == upstream));
+        }
         Ok((refs, replies[1].text_if_ok()))
     };
     let find_base = |refs: &[RefLine]| -> Option<String> {
@@ -396,7 +394,7 @@ fn read_merge_target(
         let base_remote = find_base(&refs).and_then(|full| Some(split_remote_ref(&full, remotes)?.0));
         to_fetch.extend(base_remote.filter(|remote| remote != PUSH_REMOTE));
         for remote in to_fetch {
-            if let Err(error) = machine.git(&repo, &["fetch", &remote]) {
+            if let Err(error) = machine.git(&repo, &["fetch", "--", &remote]) {
                 fetch_error = Some(error.message);
             }
         }
@@ -409,7 +407,9 @@ fn read_merge_target(
     let base_id = base_ref.as_ref().and_then(|full| refs.iter().find(|found| found.name == *full)).map(|found| found.id.clone());
     let pushed_id = refs.iter().find(|found| found.name == push_ref).map(|found| found.id.clone());
     let remote_default = remote_default.as_deref().map(|full| branch_of_ref(full, remotes));
-    let is_long_lived = is_long_lived(branch, base_branch.as_deref().unwrap_or_default(), remote_default);
+    // Its base can be the branch itself, under the other name that it has on the remote.
+    let is_long_lived = base_name.as_deref() == Some(branch)
+        || is_long_lived(branch, base_branch.as_deref().unwrap_or_default(), remote_default);
 
     let count = |from: &Option<String>, to: &str| match from {
         Some(from) => Ask::git(&repo, &["rev-list", "--count", &format!("{from}..{to}")]),
@@ -419,8 +419,8 @@ fn read_merge_target(
         count(&base_id, commit),
         count(&pushed_id, commit),
         Ask::git(&repo, &["merge-base", "--is-ancestor", pushed_id.as_deref().unwrap_or(commit), commit]),
-        Ask::git(&repo, &["remote", "get-url", PUSH_REMOTE]),
-        Ask::git(&repo, &["remote", "get-url", base_remote.as_deref().unwrap_or(PUSH_REMOTE)]),
+        Ask::git(&repo, &["remote", "get-url", "--", PUSH_REMOTE]),
+        Ask::git(&repo, &["remote", "get-url", "--", base_remote.as_deref().unwrap_or(PUSH_REMOTE)]),
     ])?;
     let [commits, unpushed, only_ours, push_url, base_url] = &replies[..] else {
         return Err(AppError::git("Git gave no answer"));
@@ -516,7 +516,7 @@ fn check_folder(machine: &dyn GitMachine, plan: &CleanUpPlan) -> Result<(), AppE
     }
     let state = match read_finish_state_on(machine, &plan.root, false) {
         // Without its link to the repository, the folder belongs to no worktree or to the one around it.
-        Ok(state) if state.root == plan.root && state.repo == plan.repo => state,
+        Ok(state) if is_same_path(&state.root, &plan.root) && is_same_path(&state.repo, &plan.repo) => state,
         _ => return Err(AppError::git(leftovers(&plan.root))),
     };
     if state.blocker.is_some() {
@@ -537,7 +537,7 @@ fn check_folder(machine: &dyn GitMachine, plan: &CleanUpPlan) -> Result<(), AppE
     if state.ignored.id != plan.ignored_id {
         return Err(stopped("the files that Git ignores have changed. Read the list again"));
     }
-    Ok(())
+    machine.check_links(&plan.root)
 }
 
 fn check_branches(machine: &dyn GitMachine, plan: &CleanUpPlan) -> Result<(), AppError> {
@@ -564,7 +564,7 @@ fn check_branches(machine: &dyn GitMachine, plan: &CleanUpPlan) -> Result<(), Ap
         }
         let removes_folder = plan.parts.contains(&CleanUpPart::Folder);
         let is_used = |entry: &WorktreeEntry| {
-            entry.branch_ref.as_ref() == Some(&local_ref) && !(removes_folder && entry.path == plan.root)
+            entry.branch_ref.as_ref() == Some(&local_ref) && !(removes_folder && is_same_path(&entry.path, &plan.root))
         };
         if read_worktrees(machine, &plan.repo)?.iter().any(is_used) {
             return Err(stopped("a worktree still uses the branch"));
@@ -588,14 +588,14 @@ fn check_branches(machine: &dyn GitMachine, plan: &CleanUpPlan) -> Result<(), Ap
 fn remove_folder(machine: &dyn GitMachine, plan: &CleanUpPlan) -> Result<(), AppError> {
     let is_known = || -> Result<bool, AppError> {
         Ok(is_there(machine, &format!("{}/.git", plan.root))?
-            || read_worktrees(machine, &plan.repo)?.iter().any(|entry| entry.path == plan.root))
+            || read_worktrees(machine, &plan.repo)?.iter().any(|entry| is_same_path(&entry.path, &plan.root)))
     };
     if !is_there(machine, &plan.root)? && !is_known()? {
         return Ok(());
     }
     machine.wait_until_unused(&plan.root)?;
     // Git looks once more for uncommitted files, which a configuration must not hide from it.
-    let removed = machine.git(&plan.repo, &["-c", "status.showUntrackedFiles=normal", "worktree", "remove", &plan.root]);
+    let removed = machine.git(&plan.repo, &["-c", "status.showUntrackedFiles=normal", "worktree", "remove", "--", &plan.root]);
     match removed {
         Err(_) if !is_known()? && is_there(machine, &plan.root)? => Err(AppError::git(leftovers(&plan.root))),
         result => result.map(|_| ()),
@@ -703,7 +703,7 @@ pub async fn clean_up_remote_worktree(host: String, plan: CleanUpPlan, check_onl
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::commands::git_test_support::{run_git, set_test_identity, unique_test_dir};
+    use crate::commands::git_test_support::{git_path, link_folder, run_git, set_test_identity, slash_path, unique_test_dir};
     use std::path::{Path, PathBuf};
     use CleanUpPart::{Folder, LocalBranch, RemoteBranch};
 
@@ -714,7 +714,7 @@ mod tests {
 
     impl Fixture {
         fn new() -> Self {
-            let dir = std::fs::canonicalize(unique_test_dir("finish")).unwrap();
+            let dir = git_path(&unique_test_dir("finish"));
             let fixture = Fixture(dir);
             for (name, args) in [("origin.git", vec!["init", "-q", "--bare", "-b", "main"]), ("repo", vec!["init", "-q", "-b", "main"])] {
                 std::fs::create_dir_all(fixture.0.join(name)).unwrap();
@@ -724,10 +724,14 @@ mod tests {
             set_test_identity(&repo);
             run_git(&repo, &["config", "core.autocrlf", "false"]);
             fixture.commit(&repo, &[("a.txt", "1\n2\n3\n4\n5\n6\n7\n8\n9\n"), (".gitignore", ".env.local\nvar/\n")]);
-            run_git(&repo, &["remote", "add", "origin", fixture.0.join("origin.git").to_str().unwrap()]);
+            run_git(&repo, &["remote", "add", "origin", &fixture.origin()]);
             run_git(&repo, &["push", "-q", "-u", "origin", "main"]);
             run_git(&repo, &["worktree", "add", "-q", "-b", BRANCH, fixture.wt().to_str().unwrap()]);
             fixture
+        }
+
+        fn origin(&self) -> String {
+            slash_path(&self.0.join("origin.git"))
         }
 
         fn repo(&self) -> PathBuf {
@@ -825,12 +829,12 @@ mod tests {
                 std::fs::write(fx.wt().join(name), content).unwrap();
             }
             let state = read_finish_state_on(machine, fx.wt().join("sub").to_str().unwrap(), false).unwrap();
-            assert_eq!((state.root.as_str(), state.prefix.as_str()), (fx.wt().to_str().unwrap(), "sub/"));
+            assert_eq!((state.root.as_str(), state.prefix.as_str()), (slash_path(&fx.wt()).as_str(), "sub/"));
             assert_eq!((state.blocker, state.branch.as_deref(), state.uncommitted, state.commits), (None, Some(BRANCH), 2, 1));
             assert_eq!((state.ignored.count, state.ignored.names), (2, vec![".env.local".to_string(), "sub/".to_string()]));
             let base = state.base.unwrap();
             assert_eq!((base.name.as_str(), base.branch.as_str()), ("origin/main", "main"));
-            assert_eq!(base.remote_url.as_deref(), fx.0.join("origin.git").to_str());
+            assert_eq!(base.remote_url, Some(fx.origin()));
             assert_eq!(state.remote.unwrap().unpushed, None);
             assert_eq!(state.merge, MergeState::NotMerged);
             fx.push_branch();
@@ -1240,5 +1244,236 @@ mod tests {
             std::fs::remove_dir_all(&inside).unwrap();
             assert_eq!(clean_up_on(machine, &plan, false).unwrap().done, [Folder, LocalBranch]);
         });
+    }
+
+    /// Answers like the machine it wraps, except that Git cannot remove a worktree.
+    struct CannotRemove<'a>(&'a dyn GitMachine);
+
+    impl GitMachine for CannotRemove<'_> {
+        fn ask(&self, asks: &[Ask]) -> Result<(Vec<Reply>, String), AppError> {
+            let removes = |ask: &Ask| matches!(ask, Ask::Git { args, .. } if args.iter().any(|arg| arg == "remove"));
+            if asks.iter().any(removes) {
+                return Ok((vec![Reply { code: 128, out: vec![] }], "fatal: permission denied".to_string()));
+            }
+            self.0.ask(asks)
+        }
+
+        fn branch_base(&self, folder: &str) -> Result<crate::commands::branch_base::BranchBase, AppError> {
+            self.0.branch_base(folder)
+        }
+    }
+
+    #[test]
+    fn no_branch_is_deleted_when_its_folder_could_not_be() {
+        on_both(|machine, fx| {
+            fx.commit(&fx.wt(), &[("b.txt", "one\n")]);
+            fx.push_branch();
+            fx.squash();
+            let plan = fx.plan(machine, &[Folder, LocalBranch, RemoteBranch]);
+            let result = clean_up_on(&CannotRemove(machine), &plan, false).unwrap();
+            assert_eq!((result.done, result.failed.unwrap().part), (vec![], Folder));
+            assert!(fx.wt().join("a.txt").exists() && fx.has_local_branch() && fx.has_remote_branch());
+        });
+    }
+
+    #[test]
+    fn a_local_base_is_judged_by_its_copy_on_the_remote() {
+        on_both(|machine, fx| {
+            run_git(&fx.wt(), &["config", &format!("branch.{BRANCH}.atelier-base"), "main"]);
+            fx.commit(&fx.wt(), &[("b.txt", "one\n")]);
+            run_git(&fx.repo(), &["merge", "-q", "--no-ff", "--no-edit", BRANCH]);
+            assert_eq!(fx.state(machine).merge, MergeState::NotMerged, "through its upstream");
+            run_git(&fx.repo(), &["branch", "--unset-upstream", "main"]);
+            assert_eq!(fx.state(machine).merge, MergeState::NotMerged, "through the branch of the same name");
+            fx.push_main();
+            assert_eq!(fx.state(machine).merge, MergeState::SameCommits);
+        });
+    }
+
+    #[test]
+    fn a_local_base_with_another_name_on_the_remote_is_judged_there() {
+        on_both(|machine, fx| {
+            run_git(&fx.repo(), &["checkout", "-q", "-b", "dev"]);
+            run_git(&fx.repo(), &["push", "-q", "-u", "origin", "dev:develop"]);
+            run_git(&fx.wt(), &["config", &format!("branch.{BRANCH}.atelier-base"), "dev"]);
+            fx.commit(&fx.wt(), &[("b.txt", "one\n")]);
+            run_git(&fx.repo(), &["merge", "-q", "--no-ff", "--no-edit", BRANCH]);
+            let state = fx.state(machine);
+            assert_eq!((state.base.unwrap().name.as_str(), state.merge), ("origin/develop", MergeState::NotMerged));
+            run_git(&fx.repo(), &["push", "-q", "origin", "dev:develop"]);
+            assert_eq!(fx.state(machine).merge, MergeState::SameCommits);
+
+            run_git(&fx.repo(), &["checkout", "-q", "main"]);
+            run_git(&fx.wt(), &["checkout", "-q", "dev"]);
+            run_git(&fx.wt(), &["config", "branch.dev.atelier-base", "dev"]);
+            assert!(is_unknown(&fx.state(machine)), "never compared with itself under its other name");
+        });
+    }
+
+    #[test]
+    fn a_base_on_another_remote_is_fetched_from_there() {
+        on_both(|machine, fx| {
+            let theirs = slash_path(&fx.0.join("team/upstream.git"));
+            std::fs::create_dir_all(&theirs).unwrap();
+            run_git(Path::new(&theirs), &["init", "-q", "--bare", "-b", "main"]);
+            run_git(&fx.repo(), &["remote", "add", "team/upstream", &theirs]);
+            run_git(&fx.repo(), &["push", "-q", "team/upstream", "main"]);
+            run_git(&fx.wt(), &["config", &format!("branch.{BRANCH}.atelier-base"), "team/upstream/main"]);
+            fx.commit(&fx.wt(), &[("b.txt", "one\n")]);
+            run_git(&fx.repo(), &["merge", "-q", "--squash", BRANCH]);
+            run_git(&fx.repo(), &["commit", "-q", "-m", "squashed"]);
+            run_git(&fx.repo(), &["push", "-q", "team/upstream", "main"]);
+            run_git(&fx.repo(), &["update-ref", "refs/remotes/team/upstream/main", "main~1"]);
+            assert_eq!(fx.state(machine).merge, MergeState::NotMerged);
+            let state = read_finish_state_on(machine, fx.wt().to_str().unwrap(), true).unwrap();
+            let base = state.base.unwrap();
+            assert_eq!((base.branch.as_str(), base.remote_url), ("main", Some(theirs)));
+            assert_eq!(state.merge, MergeState::SameChanges);
+        });
+    }
+
+    #[test]
+    fn a_branch_that_others_start_from_is_never_deleted() {
+        // Merged into another branch, so that only its name protects it.
+        for (name, is_default) in [("master", false), ("trunk", true)] {
+            on_both(|machine, fx| {
+                run_git(&fx.wt(), &["checkout", "-q", "-b", name]);
+                run_git(&fx.wt(), &["config", &format!("branch.{name}.atelier-base"), "origin/main"]);
+                fx.commit(&fx.wt(), &[("b.txt", "one\n")]);
+                fx.push_branch();
+                run_git(&fx.repo(), &["merge", "-q", "--no-ff", "--no-edit", name]);
+                fx.push_main();
+                if is_default {
+                    assert_eq!(fx.state(machine).merge, MergeState::SameCommits);
+                    run_git(&fx.repo(), &["symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/trunk"]);
+                }
+                let state = fx.state(machine);
+                assert!(is_unknown(&state) && !state.remote.unwrap().deletable, "{name}");
+                for parts in [vec![Folder, LocalBranch], vec![RemoteBranch]] {
+                    let error = clean_up_on(machine, &fx.plan(machine, &parts), false).unwrap_err();
+                    assert!(error.message.contains("other branches start"), "{}", error.message);
+                }
+                assert!(fx.wt().exists() && fx.has(&fx.repo(), &format!("refs/heads/{name}")));
+                assert!(fx.has(&fx.0.join("origin.git"), &format!("refs/heads/{name}")));
+            });
+        }
+    }
+
+    #[test]
+    fn every_paused_operation_keeps_the_folder() {
+        on_both(|machine, fx| {
+            let git_dir = git2::Repository::open(fx.wt()).unwrap().path().to_path_buf();
+            let plan = fx.plan(machine, &[Folder]);
+            for name in ["rebase-merge", "rebase-apply", "sequencer", "MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "BISECT_LOG"] {
+                std::fs::create_dir(git_dir.join(name)).unwrap();
+                assert_eq!(fx.state(machine).blocker, Some(Blocker::PausedOperation), "{name}");
+                fx.assert_refused(machine, &plan, "can no longer be removed");
+                std::fs::remove_dir(git_dir.join(name)).unwrap();
+            }
+            assert_eq!(fx.state(machine).blocker, None);
+        });
+    }
+
+    #[test]
+    fn an_ignored_file_past_the_end_of_the_list_still_stops_the_clean_up() {
+        on_both(|machine, fx| {
+            fx.commit(&fx.wt(), &[(".gitignore", "*.log\n")]);
+            for n in 0..=IGNORED_NAMES_LIMIT {
+                std::fs::write(fx.wt().join(format!("{n:03}.log")), "x").unwrap();
+            }
+            let plan = fx.plan(machine, &[Folder]);
+            let before = fx.state(machine).ignored;
+            assert_eq!((before.count, before.names.len()), (IGNORED_NAMES_LIMIT + 1, IGNORED_NAMES_LIMIT));
+            std::fs::rename(fx.wt().join("100.log"), fx.wt().join("only-copy.log")).unwrap();
+            assert_eq!(fx.state(machine).ignored.names, before.names, "nothing that is shown changed");
+            fx.assert_refused(machine, &plan, "ignores have changed");
+        });
+    }
+
+    #[test]
+    fn git_itself_keeps_a_folder_that_got_a_file_after_the_checks() {
+        on_both(|machine, fx| {
+            run_git(&fx.repo(), &["config", "status.showUntrackedFiles", "no"]);
+            let plan = fx.plan(machine, &[Folder]);
+            std::fs::write(fx.wt().join("only-copy.txt"), "x").unwrap();
+            assert!(remove_folder(machine, &plan).is_err());
+            assert!(fx.wt().join("only-copy.txt").exists());
+        });
+    }
+
+    #[test]
+    fn a_folder_that_belongs_to_another_repository_now_is_kept() {
+        on_both(|machine, fx| {
+            let plan = fx.plan(machine, &[Folder]);
+            run_git(&fx.repo(), &["worktree", "remove", fx.wt().to_str().unwrap()]);
+            run_git(&fx.0, &["clone", "-q", &fx.origin(), "other"]);
+            run_git(&fx.0.join("other"), &["worktree", "add", "-q", "-b", BRANCH, fx.wt().to_str().unwrap()]);
+            assert!(clean_up_on(machine, &plan, false).is_err());
+            assert!(fx.wt().join("a.txt").exists());
+        });
+    }
+
+    #[test]
+    fn a_remote_branch_that_the_host_deleted_is_done() {
+        on_both(|machine, fx| {
+            fx.commit(&fx.wt(), &[("b.txt", "one\n")]);
+            fx.push_branch();
+            fx.squash();
+            let plan = fx.plan(machine, &[RemoteBranch]);
+            run_git(&fx.0.join("origin.git"), &["update-ref", "-d", &format!("refs/heads/{BRANCH}")]);
+            assert_eq!(clean_up_on(machine, &plan, false).unwrap(), CleanUpResult { done: vec![RemoteBranch], failed: None });
+        });
+    }
+
+    #[test]
+    fn a_history_joined_too_many_times_cannot_be_confirmed() {
+        let fx = Fixture::new();
+        for n in 0..=JOINED_HISTORIES_LIMIT {
+            fx.commit(&fx.repo(), &[("c.txt", &format!("{n}\n"))]);
+            fx.commit(&fx.wt(), &[("b.txt", &format!("{n}\n"))]);
+            run_git(&fx.wt(), &["merge", "-q", "--no-edit", "main"]);
+        }
+        fx.squash();
+        assert_eq!(fx.state(&ThisMachine).merge, MergeState::unknown("The history of the branch is too complex."));
+    }
+
+    #[test]
+    fn a_renamed_file_counts_once() {
+        let reply = |text: &str| Reply { code: 0, out: text.as_bytes().to_vec() };
+        let status = parse_status(&reply("R  new.txt\0?? old.txt\0 M b.txt\0!! var/\0"), &reply("")).unwrap();
+        assert_eq!((status.uncommitted, status.ignored.names), (2, vec!["var/".to_string()]));
+    }
+
+    #[test]
+    fn the_longest_remote_name_owns_a_branch() {
+        let remotes = ["team".to_string(), "team/upstream".to_string()];
+        let split = |full: &'static str| split_remote_ref(full, &remotes);
+        assert_eq!(split("refs/remotes/team/upstream/feat/x"), Some(("team/upstream".to_string(), "feat/x")));
+        assert_eq!(split("refs/remotes/team/feat/x"), Some(("team".to_string(), "feat/x")));
+        assert_eq!(split("refs/remotes/teams/x"), None);
+    }
+
+    #[test]
+    fn only_windows_paths_ignore_case() {
+        assert!(is_same_path("C:/Work/App", "c:\\work\\app"));
+        assert!(!is_same_path("/work/App", "/work/app"));
+        assert!(!is_same_path("C:/work/app", "C:/work/app2"));
+    }
+
+    // Also proves the version check: whatever Git does with the link, its target must survive.
+    #[test]
+    fn what_a_link_points_to_survives_the_clean_up() {
+        let fx = Fixture::new();
+        let outside = fx.0.join("outside");
+        std::fs::create_dir_all(fx.wt().join("var")).unwrap();
+        std::fs::create_dir(&outside).unwrap();
+        std::fs::write(outside.join("keep.txt"), "x").unwrap();
+        link_folder(&outside, &fx.wt().join("var/link"));
+        let result = clean_up_on(&ThisMachine, &fx.plan(&ThisMachine, &[Folder]), false);
+        assert!(outside.join("keep.txt").exists());
+        match result {
+            Ok(result) => assert!(result.done == [Folder] && !fx.wt().exists(), "{:?}", result.failed),
+            Err(error) => assert!(cfg!(windows) && error.message.contains("is a link"), "{}", error.message),
+        }
     }
 }
