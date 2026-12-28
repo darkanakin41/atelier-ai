@@ -3,7 +3,11 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const { toastError } = vi.hoisted(() => ({ toastError: vi.fn() }));
 vi.mock("sonner", () => ({ toast: { error: toastError } }));
 
-import { runGitSyncAction } from "./gitSyncAction";
+const { branch, push } = vi.hoisted(() => ({ branch: vi.fn(), push: vi.fn() }));
+vi.mock("@/lib/gitBranches", () => ({ readCurrentGitBranch: branch }));
+vi.mock("@/lib/gitSync", () => ({ pushGitBranch: push }));
+
+import { pushOfferedBranch, runGitSyncAction } from "./gitSyncAction";
 
 beforeEach(() => toastError.mockClear());
 
@@ -23,5 +27,25 @@ describe("runGitSyncAction", () => {
     expect(toastError).toHaveBeenCalledWith("rejected", { description: "Billing" });
     expect(onError).toHaveBeenCalledWith(error);
     expect(reload).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("pushOfferedBranch", () => {
+  beforeEach(() => push.mockReset());
+
+  it("pushes the branch that was offered", async () => {
+    branch.mockResolvedValue("feat/a");
+    await pushOfferedBranch("/wt", "box", "feat/a");
+    expect(push).toHaveBeenCalledWith("/wt", "box");
+  });
+
+  it.each([
+    ["feat/b", "feat/a", "the branch is now feat/b"],
+    [null, "feat/a", "no branch is checked out"],
+    ["feat/a", null, "the branch was not known"],
+  ])("pushes nothing with %s checked out when %s was offered", async (current, offered, why) => {
+    branch.mockResolvedValue(current);
+    await expect(pushOfferedBranch("/wt", undefined, offered)).rejects.toThrow(why);
+    expect(push).not.toHaveBeenCalled();
   });
 });

@@ -13,6 +13,8 @@ export type MainView =
   | { kind: "usage" }
   | { kind: "attention" }
   | { kind: "machines" }
+  // Not looked up from the workspace, which goes away before the last steps can be done.
+  | { kind: "finish"; workspaceId: string; folder: string; remoteHost?: string }
   // With `base`, the commit both branches share, each side counts from it.
   | { kind: "compare"; leftWorkspaceId: string; rightWorkspaceId: string; base?: string };
 
@@ -21,6 +23,9 @@ export function isSameMainView(a: MainView, b: MainView): boolean {
   if (a.kind === "settings" && b.kind === "settings") return a.tab === b.tab;
   if (a.kind === "compare" && b.kind === "compare") {
     return a.leftWorkspaceId === b.leftWorkspaceId && a.rightWorkspaceId === b.rightWorkspaceId && a.base === b.base;
+  }
+  if (a.kind === "finish" && b.kind === "finish") {
+    return a.workspaceId === b.workspaceId && a.folder === b.folder && a.remoteHost === b.remoteHost;
   }
   return a.kind === b.kind;
 }
@@ -66,6 +71,14 @@ export function computeBreadcrumbSegments(params: {
 
   if (mainView.kind === "machines") {
     return [{ label: "Machines" }];
+  }
+
+  if (mainView.kind === "finish") {
+    return [
+      ...(activeWorkspaceProject ? [projectSegment(activeWorkspaceProject, actions.openProject)] : []),
+      ...(activeWorkspace ? [{ label: activeWorkspace.name, onClick: actions.closeMainView }] : []),
+      { label: "Finish" },
+    ];
   }
 
   if (mainView.kind === "compare") {

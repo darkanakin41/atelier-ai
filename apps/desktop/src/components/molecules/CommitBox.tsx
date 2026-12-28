@@ -15,7 +15,9 @@ type Props = {
   disabled: boolean;
   /** Paths to commit that also have unstaged changes. */
   partlyStaged?: string[];
-  onCommit: (summary: string, body?: string) => Promise<void>;
+  /** Without it, nothing can be committed from here and `hint` says so. */
+  onCommit?: (summary: string, body?: string) => Promise<void>;
+  hint?: string;
   /** Commits to push, `"unknown"` when they cannot be counted, 0 when there are none. */
   unpushed?: number | "unknown";
   /** The branch that those commits are on. */
@@ -35,7 +37,7 @@ function pushLabel(unpushed: number | "unknown"): string {
   return unpushed === "unknown" ? "Push" : `Push ${plural(unpushed, "commit")}`;
 }
 
-export function CommitBox({ draftKey, disabled, partlyStaged = [], onCommit, unpushed = 0, branch = null, committedSummary = null, onPush }: Props) {
+export function CommitBox({ draftKey, disabled, partlyStaged = [], onCommit, hint: noCommitHint, unpushed = 0, branch = null, committedSummary = null, onPush }: Props) {
   const [draft, setDraft] = useState(() => commitDrafts.get(draftKey) ?? EMPTY_COMMIT_DRAFT);
   const [bodyOpen, setBodyOpen] = useState(draft.body !== "");
   const [committing, setCommitting] = useState(false);
@@ -48,13 +50,14 @@ export function CommitBox({ draftKey, disabled, partlyStaged = [], onCommit, unp
     setDraft(next);
   };
 
-  const offersPush = !!onPush && disabled && !committing && unpushed !== 0;
-  const canSubmit = !disabled && !committing && draft.summary.trim().length > 0;
+  const offersPush = !!onPush && (disabled || !onCommit) && !committing && unpushed !== 0;
+  const showsStatus = offersPush || !onCommit;
+  const canSubmit = !!onCommit && !disabled && !committing && draft.summary.trim().length > 0;
   const hint = disabled ? "Stage changes to commit" : "Write a commit summary";
 
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
-    if (!canSubmit) return;
+    if (!canSubmit || !onCommit) return;
     const summary = draft.summary.trim();
     setCommitting(true);
     onCommit(summary, draft.body.trim() || undefined)
@@ -76,7 +79,7 @@ export function CommitBox({ draftKey, disabled, partlyStaged = [], onCommit, unp
     void onPush().finally(() => setPushing(false));
   };
 
-  const pushStatus = committedSummary ? `Committed: ${committedSummary}` : "Nothing staged to commit.";
+  const pushStatus = !onCommit ? noCommitHint : committedSummary ? `Committed: ${committedSummary}` : "Nothing staged to commit.";
 
   return (
     <div
@@ -86,18 +89,19 @@ export function CommitBox({ draftKey, disabled, partlyStaged = [], onCommit, unp
     >
       <p
         role="status"
-        title={offersPush ? pushStatus : undefined}
+        title={showsStatus ? pushStatus : undefined}
         className={
-          offersPush
+          showsStatus
             ? "min-w-0 flex-1 truncate text-xs text-muted-foreground"
             : "basis-full break-words text-xs text-signal-amber empty:hidden"
         }
       >
-        {offersPush ? pushStatus : partlyStagedWarning(partlyStaged)}
+        {showsStatus ? pushStatus : partlyStagedWarning(partlyStaged)}
       </p>
-      {offersPush ? (
+      {offersPush && (
         <PushButton key={`push ${branch}`} label={pushLabel(unpushed)} pushing={pushing} onPush={handlePush} />
-      ) : (
+      )}
+      {!showsStatus && (
         <form key="commit" onSubmit={handleSubmit} className="flex min-w-0 basis-full flex-col gap-1.5">
           <div className="flex items-center gap-2">
             <label htmlFor="commit-summary" className="sr-only">

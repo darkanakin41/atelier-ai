@@ -246,6 +246,25 @@ mod tests {
     }
 
     #[test]
+    fn remove_worktree_keeps_what_its_links_point_to() {
+        let dir = diff_test_repo("wt-remove-link");
+        let wt_path = worktree_test_path("remove-link");
+        let outside = worktree_test_path("remove-link-target");
+        create_git_worktree_blocking(dir.to_str().unwrap(), wt_path.to_str().unwrap(), "to-remove-link").unwrap();
+        std::fs::write(dir.join(".git/info/exclude"), "node_modules\n").unwrap();
+        std::fs::create_dir(&outside).unwrap();
+        std::fs::write(outside.join("keep.txt"), "x").unwrap();
+        crate::commands::git_test_support::link_folder(&outside, &wt_path.join("node_modules"));
+
+        remove_git_worktree_blocking(dir.to_str().unwrap(), wt_path.to_str().unwrap()).unwrap();
+
+        assert!(!wt_path.exists() && outside.join("keep.txt").exists());
+
+        std::fs::remove_dir_all(&dir).ok();
+        std::fs::remove_dir_all(&outside).ok();
+    }
+
+    #[test]
     fn remove_dirty_worktree_is_blocked() {
         let dir = diff_test_repo("wt-remove-dirty");
         let wt_path = worktree_test_path("remove-dirty");

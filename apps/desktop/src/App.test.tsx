@@ -270,6 +270,7 @@ const workspacePanelApi = vi.hoisted(() => ({
     fullWindowReview: boolean;
     onFullWindowReviewChange: (review: { workspaceId: string; hidesPanel: boolean } | null) => void;
     onHide: () => void;
+    onFinishWorktree: (folder: string) => void;
   },
 }));
 vi.mock("@/components/WorkspacePanel", () => ({
@@ -324,6 +325,15 @@ vi.mock("@/components/organisms/Dashboard", () => ({
 }));
 const usageViewApi = vi.hoisted(() => ({
   props: undefined as undefined | { onClose: () => void },
+}));
+const finishViewApi = vi.hoisted(() => ({
+  props: undefined as undefined | { folder: string; onClose: () => void; onOpenReview: () => void; onFinished: () => void },
+}));
+vi.mock("@/components/organisms/FinishWorktreeView", () => ({
+  FinishWorktreeView: (props: typeof finishViewApi.props) => {
+    finishViewApi.props = props;
+    return <div data-testid="finish-view" />;
+  },
 }));
 vi.mock("@/components/organisms/UsageView", () => ({
   UsageView: (props: typeof usageViewApi.props) => {
@@ -418,6 +428,7 @@ const commandPaletteApi = vi.hoisted(() => ({
     onOpenSettings: (tab?: string) => void;
     onOpenMachines: () => void;
     onOpenCompare: () => void;
+    onFinishWorktree: () => void;
     onOpenUsage: () => void;
   },
 }));
@@ -2486,6 +2497,24 @@ describe("navbar — Settings and version buttons", () => {
     expect(paneFocusApi.focusPaneOnceUncovered).toHaveBeenCalledWith("s1");
   });
 
+  it("finishes the folder shown in the panel, and goes back to its review to commit", () => {
+    const workspace = { ...WORKBENCH, folders: [WORKBENCH.folder, "/wt"] };
+    mockStore.workspaces = [workspace];
+    mockStore.activeId = WORKBENCH.id;
+    mockStore.layouts = { [WORKBENCH.id]: { activeSessionId: "s1", root: leafRoot("idle") } };
+    const { layout } = useSettings.getState();
+    useSettings.setState({ layout: { ...layout, panelActiveRootByWorkspace: { [WORKBENCH.id]: "/wt" } } });
+    render(<App />);
+    act(() => { commandPaletteApi.props?.onFinishWorktree(); });
+    expect(screen.getByTestId("finish-view")).toBeInTheDocument();
+    expect(finishViewApi.props?.folder).toBe("/wt");
+
+    act(() => { finishViewApi.props?.onOpenReview(); });
+    expect(useSettings.getState().layout.mainView).toEqual({ kind: "workspace" });
+    expect(useSettings.getState().layout.panelActiveTabByWorkspace[WORKBENCH.id]).toBe("diff");
+    expect(useSettings.getState().layout.panelActiveRootByWorkspace[WORKBENCH.id]).toBe("/wt");
+  });
+
   it("Ctrl+Shift+N shows the Dashboard overlay without tearing down the active workspace", () => {
     mockStore.workspaces = [WORKBENCH];
     mockStore.activeId = WORKBENCH.id;
@@ -2836,7 +2865,7 @@ describe("navbar — Settings and version buttons", () => {
     expect(screen.getByText("Changes since the commit both branches share")).toBeInTheDocument();
   });
 
-  it.each(["Left", "Right"])("counts from the last commits again when another %s workspace is picked", (side) => {
+  it.each(["Left", "Right"])("drops the shared commit of the pair, and stays on Branch, when another %s workspace is picked", (side) => {
     mockStore.workspaces = [WORKBENCH, { ...WORKBENCH, id: "ws2", name: "Two" }, { ...WORKBENCH, id: "ws3", name: "Three" }];
     mockStore.activeId = WORKBENCH.id;
     mockStore.layouts = { [WORKBENCH.id]: LAYOUT };
@@ -2845,7 +2874,7 @@ describe("navbar — Settings and version buttons", () => {
     act(() => dashboardApi.props?.onCompare("ws2", "ws3", "abc"));
     fireEvent.change(screen.getByRole("combobox", { name: `${side} workspace` }), { target: { value: WORKBENCH.id } });
     expect(useSettings.getState().layout.mainView).toMatchObject({ kind: "compare", base: undefined });
-    expect(screen.getByText("Left vs right · same project")).toBeInTheDocument();
+    expect(screen.getByText("Changes since the commit both branches share")).toBeInTheDocument();
   });
 
   it("sends a confirmed approval keystroke to the blocked pane", async () => {

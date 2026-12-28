@@ -67,6 +67,7 @@ export function createWorkspaceSlice(
   | "togglePin"
   | "toggleMute"
   | "setProject"
+  | "keepFolders"
   | "remove"
   | "removeHistoryEntry"
   | "clearHistory"
@@ -192,6 +193,14 @@ export function createWorkspaceSlice(
 
     setProject: async (id, projectId) => {
       const next = get().workspaces.map((w) => (w.id === id ? { ...w, projectId } : w));
+      set({ workspaces: next });
+      await persistCache(next);
+    },
+
+    keepFolders: async (id, folders) => {
+      const next = get().workspaces.map((w) =>
+        w.id === id ? { ...w, folder: folders[0], folders: folders.length > 1 ? folders : undefined } : w,
+      );
       set({ workspaces: next });
       await persistCache(next);
     },

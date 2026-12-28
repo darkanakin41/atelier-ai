@@ -7,6 +7,7 @@ import { UnknownCountChip } from "@/components/atoms/UnknownCountChip";
 import { AheadBehindChips } from "@/components/molecules/AheadBehindChips";
 import { AsyncStatusIndicator } from "@/components/molecules/AsyncStatusIndicator";
 import { CollapsibleSection } from "@/components/molecules/CollapsibleSection";
+import { FinishWorktreeButton } from "@/components/molecules/FinishWorktreeButton";
 import { PanelHeader } from "@/components/molecules/PanelHeader";
 import { GitBranchList } from "@/components/organisms/GitBranchList";
 import { GitCommitList } from "@/components/organisms/GitCommitList";
@@ -26,6 +27,8 @@ type Props = {
   sync: GitSyncState;
   /** Bumped by the parent after a change made outside this panel (e.g. a commit or a push from the Diff tab). */
   refreshToken?: number;
+  /** Only for a linked worktree. */
+  onFinishWorktree?: () => void;
 };
 
 type GitSectionId = "sync" | "branches" | "commits" | "graph" | "rebase" | "stash" | "worktrees";
@@ -45,7 +48,7 @@ const GIT_PANEL_SECTIONS_DEFAULT_COLLAPSED: Record<GitSectionId, boolean> = {
 
 const EMPTY_COLLAPSED_SECTIONS: Partial<Record<GitSectionId, boolean>> = {};
 
-export function GitPanel({ folder, remoteHost, workspaceId, sync, refreshToken }: Props) {
+export function GitPanel({ folder, remoteHost, workspaceId, sync, refreshToken, onFinishWorktree }: Props) {
   const [info, setInfo] = useState<GitRepoInfo | null>(null);
   const [error, setError] = useState<unknown>(null);
   const { status: syncStatus, error: syncError, reload: reloadSyncStatus } = sync;
@@ -156,6 +159,7 @@ export function GitPanel({ folder, remoteHost, workspaceId, sync, refreshToken }
           )}
           {syncStatus?.hasUpstream && <AheadBehindChips ahead={syncStatus.ahead} behind={syncStatus.behind} />}
           {syncError !== null && <UnknownCountChip label="Couldn't read ahead/behind counts" />}
+          {onFinishWorktree && <FinishWorktreeButton onClick={onFinishWorktree} />}
         </div>
       </PanelHeader>
       <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-3 py-2">

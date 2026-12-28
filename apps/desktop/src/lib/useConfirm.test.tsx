@@ -230,3 +230,18 @@ describe("useConfirm", () => {
     });
   });
 });
+
+it("reads the details out with the description", async () => {
+  function WithDetails() {
+    const { confirm, confirmDialogJsx } = useConfirm();
+    return (
+      <>
+        <button onClick={() => void confirm({ title: "Remove?", description: "/wt", details: <p>.env.local goes too</p> })}>Open</button>
+        {confirmDialogJsx}
+      </>
+    );
+  }
+  render(<WithDetails />);
+  await userEvent.click(screen.getByText("Open"));
+  expect(screen.getByRole("alertdialog")).toHaveAccessibleDescription(/\/wt.*\.env\.local goes too/);
+});

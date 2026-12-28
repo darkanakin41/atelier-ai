@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import type { DiffHunk, FileDiff } from "@/lib/gitDiff";
-import { anchorAt, fingerprintDiff, parseDiffReviews, placeComment, type ReviewComment } from "./diffReview";
+import { anchorAt, fingerprintDiff, isReviewed, parseDiffReviews, placeComment, reviewedMark, type ReviewComment } from "./diffReview";
 
 const hunkOf = (code: string[], start = 1): DiffHunk => ({
   header: `@@ -0,0 +${start},${code.length} @@`,
@@ -53,13 +53,13 @@ describe("placeComment", () => {
   });
 
   it("says the code changed when the line itself was edited", () => {
-    expect(place(comment, edited(3))).toEqual({ comment, line: 4, drift: "code changed" });
+    expect(place(comment, edited(3))).toEqual({ comment, line: 4, drift: "code changed or committed" });
   });
 
   it("does not jump to another copy of the same text", () => {
     const brace = commentOn(["if (a) {", "  run();", "}", "", "next();"], 3);
     expect(place(brace, ["if (a) {", "  run();", "", "next();", "while (b) {", "}", "", "last();"])).toMatchObject({
-      drift: "code changed",
+      drift: "code changed or committed",
     });
   });
 
@@ -67,23 +67,23 @@ describe("placeComment", () => {
     const twice = [...CODE, ...CODE];
     expect(place(commentOn(twice, 4), twice)).toMatchObject({ line: 4, drift: null });
     expect(place(commentOn(twice, 11), twice)).toMatchObject({ line: 11, drift: null });
-    expect(place(commentOn(twice, 4), ["new top", ...twice])).toMatchObject({ line: 4, drift: "code changed" });
+    expect(place(commentOn(twice, 4), ["new top", ...twice])).toMatchObject({ line: 4, drift: "code changed or committed" });
   });
 
   it("does not stay on its line when another copy matches better", () => {
     expect(place(comment, ["one", "two", "X", "target", "five", "six", "seven", ...CODE])).toMatchObject({
-      drift: "code changed",
+      drift: "code changed or committed",
     });
   });
 
   it("does not take the one copy left for a deleted line", () => {
     const twice = [...CODE, ...CODE];
-    expect(place(commentOn(twice, 4), twice.filter((_, i) => i !== 3))).toMatchObject({ line: 4, drift: "code changed" });
+    expect(place(commentOn(twice, 4), twice.filter((_, i) => i !== 3))).toMatchObject({ line: 4, drift: "code changed or committed" });
   });
 
   it("does not choose between copies when nothing around the line tells them apart", () => {
     const files = [fileOf(hunkOf(["only"]), hunkOf(["only"], 9))];
-    expect(placeComment(commentOn(["only"], 1), files, "all").drift).toBe("code changed");
+    expect(placeComment(commentOn(["only"], 1), files, "all").drift).toBe("code changed or committed");
   });
 
   it("matches a line that has no neighbours on its text alone", () => {
@@ -92,6 +92,7 @@ describe("placeComment", () => {
 
   it("names the other reasons a comment can have no line", () => {
     expect(placeComment(comment, [], "all").drift).toBe("code changed or committed");
+    expect(placeComment(comment, [], "branch").drift).toBe("code changed");
     expect(placeComment(comment, [], "staged").drift).toBe("code changed or not in this scope");
   });
 
@@ -104,6 +105,35 @@ describe("placeComment in a file shown in part", () => {
   it("says that the code may be past the part shown", () => {
     const cut = { ...fileOf(hunkOf(CODE.slice(0, 2))), truncatedFrom: CODE.length };
     expect(placeComment(commentOn(CODE, 4), [cut], "all").drift).toBe("code changed or past the part shown");
+  });
+});
+
+describe("isReviewed", () => {
+  const uncommitted: FileDiff = { ...fileOf(hunkOf(["five"])), contentId: "aaa" };
+  const sinceBase: FileDiff = { ...fileOf(hunkOf(CODE)), contentId: "aaa" };
+
+  it("carries a mark between the all and branch scopes while the content is the same", () => {
+    expect(isReviewed(sinceBase, "branch", reviewedMark(uncommitted, "all")!)).toBe(true);
+    expect(isReviewed(uncommitted, "all", reviewedMark(sinceBase, "branch")!)).toBe(true);
+    expect(isReviewed({ ...sinceBase, contentId: "bbb" }, "branch", reviewedMark(uncommitted, "all")!)).toBe(false);
+  });
+
+  it("does not take a part of a file's changes for all of them", () => {
+    expect(isReviewed(sinceBase, "all", reviewedMark(uncommitted, "unstaged")!)).toBe(false);
+    expect(isReviewed(uncommitted, "unstaged", reviewedMark(sinceBase, "all")!)).toBe(false);
+  });
+
+  it("goes by the changes alone when the content is not known, and for a mark saved before it was kept", () => {
+    expect(isReviewed({ ...sinceBase, contentId: "bbb" }, "all", fingerprintDiff(sinceBase)!)).toBe(true);
+    expect(isReviewed({ ...sinceBase, contentId: null }, "all", reviewedMark(sinceBase, "all")!)).toBe(true);
+    expect(isReviewed({ ...uncommitted, contentId: null }, "all", reviewedMark(sinceBase, "all")!)).toBe(false);
+  });
+
+  it("is never true for a file that cannot be marked", () => {
+    const binary = { ...fileOf(), contentId: "aaa" };
+    expect(reviewedMark(binary, "all")).toBeNull();
+    expect(isReviewed(binary, "all", "aaa")).toBe(false);
+    expect(isReviewed(sinceBase, "all", undefined)).toBe(false);
   });
 });
 

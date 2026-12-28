@@ -63,6 +63,8 @@ beforeEach(() => {
   resizeCallbacks.length = 0;
 });
 
+type AllScopeOverrides = Partial<Omit<React.ComponentProps<typeof DiffPanel>, "scope">>;
+
 const files: FileDiff[] = [
   {
     path: "src/a.rs",
@@ -706,7 +708,7 @@ describe("DiffPanel", () => {
   });
 
   describe("review ergonomics", () => {
-    const renderPanel = (overrides: Partial<Parameters<typeof DiffPanel>[0]> = {}) =>
+    const renderPanel = (overrides: AllScopeOverrides = {}) =>
       renderWithTooltip(
         <DiffPanel workspaceId="ws-1" rootKey="root-a" files={files} status="done" error={null} scope="all" onScopeChange={vi.fn()} updatedAt={null} onRefresh={vi.fn()} {...overrides} />,
       );
@@ -722,6 +724,16 @@ describe("DiffPanel", () => {
 
       fireEvent.click(screen.getByRole("button", { name: "Mark src/a.rs unreviewed" }));
       expect(screen.getByTestId("diff-reviewed-count")).toHaveTextContent("0 of 2 reviewed");
+    });
+
+    it("offers to finish a linked worktree only", () => {
+      const onFinishWorktree = vi.fn();
+      const { unmount } = renderPanel();
+      expect(screen.queryByRole("button", { name: "Finish this worktree" })).not.toBeInTheDocument();
+      unmount();
+      renderPanel({ onFinishWorktree });
+      fireEvent.click(screen.getByRole("button", { name: "Finish this worktree" }));
+      expect(onFinishWorktree).toHaveBeenCalledTimes(1);
     });
 
     it("marking a file reviewed does not change the selected file", () => {
@@ -916,10 +928,10 @@ describe("DiffPanel", () => {
   });
 
   describe("line comments", () => {
-    const panel = (overrides: Partial<Parameters<typeof DiffPanel>[0]> = {}) => (
+    const panel = (overrides: AllScopeOverrides = {}) => (
       <DiffPanel workspaceId="ws-1" rootKey="root-a" files={files} status="done" error={null} scope="all" onScopeChange={vi.fn()} updatedAt={null} onRefresh={vi.fn()} {...overrides} />
     );
-    const renderPanel = (overrides: Partial<Parameters<typeof DiffPanel>[0]> = {}) => renderWithTooltip(panel(overrides));
+    const renderPanel = (overrides: AllScopeOverrides = {}) => renderWithTooltip(panel(overrides));
 
     const guardFile = (added: string[]): FileDiff[] => [
       {
@@ -1018,11 +1030,11 @@ describe("DiffPanel", () => {
       rerender(panel({ files: guardFile(["a", "check()", "b"]) }));
 
       expect(screen.getByText("Check the guard.")).toBeInTheDocument();
-      expect(screen.getByText("code changed")).toBeInTheDocument();
+      expect(screen.getByText("code changed or committed")).toBeInTheDocument();
       expect(screen.queryByTestId("diff-comment-count-2")).not.toBeInTheDocument();
       fireEvent.click(screen.getByRole("button", { name: "Copy review brief" }));
       expect(mockCopyText).toHaveBeenLastCalledWith(
-        expect.stringContaining("L2 src/a.rs (code changed): Check the guard."),
+        expect.stringContaining("L2 src/a.rs (code changed or committed): Check the guard."),
       );
     });
 
@@ -1178,7 +1190,7 @@ describe("DiffPanel", () => {
   });
 
   describe("narrow vs wide layout", () => {
-    const renderPanel = (overrides: Partial<Parameters<typeof DiffPanel>[0]> = {}) =>
+    const renderPanel = (overrides: AllScopeOverrides = {}) =>
       renderWithTooltip(
         <DiffPanel workspaceId="ws-1" rootKey="root-a" files={files} status="done" error={null} scope="all" onScopeChange={vi.fn()} updatedAt={null} onRefresh={vi.fn()} {...overrides} />,
       );
@@ -1242,5 +1254,113 @@ describe("DiffPanel", () => {
       expect(screen.getByRole("button", { name: "Reviewed" })).toHaveAttribute("aria-pressed", "true");
       expect(onOpenFile).toHaveBeenCalledWith("src/a.rs");
     });
+  });
+});
+
+describe("Branch scope", () => {
+  const branchBase = { branch: "feat/a", base: "origin/main", commit: "a".repeat(40), commits: 3 };
+  const actions = {
+    onToggleStage: vi.fn(),
+    onStageAll: vi.fn(),
+    onUnstageAll: vi.fn(),
+    onDiscard: vi.fn(),
+    onCommit: vi.fn(),
+    onPush: vi.fn(),
+  };
+  const branchPanel = (props: Partial<React.ComponentProps<typeof DiffPanel>> = {}, base: Partial<typeof branchBase> | { base: null } = {}) => (
+    <DiffPanel
+      workspaceId="ws-1"
+      rootKey="/own:"
+      files={files}
+      status="done"
+      error={null}
+      scope="branch"
+      onScopeChange={vi.fn()}
+      updatedAt={null}
+      onRefresh={vi.fn()}
+      hasStagedChanges
+      branchReview={{ folder: "/own", base: { ...branchBase, ...base }, uncommitted: new Set(["src/b.rs"]), onBaseChosen: vi.fn() }}
+      {...actions}
+      {...props}
+    />
+  );
+  const status = () => screen.getAllByRole("status").map((el) => el.textContent);
+
+  it("names the branch, its base and what is not committed, and marks that file", () => {
+    renderWithTooltip(branchPanel());
+    expect(screen.getByText(/^Everything on/)).toHaveTextContent("Everything on feat/a since it left");
+    expect(screen.getByRole("button", { name: "Base: origin/main" })).toBeEnabled();
+    expect(status()).toContain("3 commits, 1 file not committed");
+    expect(screen.getAllByText("not committed")).toHaveLength(1);
+    expect(screen.getByText("not committed").closest("button")).toHaveTextContent("b.rs");
+  });
+
+  it("counts no file as committed while the status is not known", () => {
+    renderWithTooltip(branchPanel({ branchReview: { folder: "/own", base: branchBase, uncommitted: null, onBaseChosen: vi.fn() } }));
+    expect(status()).toContain("3 commits, uncommitted files not known");
+  });
+
+  it.each([900, 400])("offers no staging, discarding or committing, at a width of %i", (width) => {
+    renderWithTooltip(branchPanel());
+    reportContentWidth(width);
+    expect(screen.queryByRole("button", { name: /^(stage|unstage|discard|commit)\b/i })).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Commit summary")).not.toBeInTheDocument();
+    expect(screen.getByText("To stage or commit, switch to All.")).toBeInTheDocument();
+    fireEvent.contextMenu(screen.getAllByTitle("src/a.rs")[0]);
+    expect(screen.queryByText("Discard changes")).not.toBeInTheDocument();
+  });
+
+  it("says in a narrow panel whether the file is committed", () => {
+    renderWithTooltip(branchPanel());
+    reportContentWidth(400);
+    expect(screen.getByText("Committed")).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText(/Select diff file/), { target: { value: "src/b.rs" } });
+    expect(screen.getByText("Not committed")).toBeInTheDocument();
+    expect(screen.getByRole("option", { name: /b\.rs.*not committed/ })).toBeInTheDocument();
+  });
+
+  it("still offers to push", () => {
+    renderWithTooltip(branchPanel({ unpushed: 3 }));
+    expect(screen.getByRole("button", { name: "Push 3 commits" })).toBeInTheDocument();
+  });
+
+  it("asks for a base when none is known, and never says that nothing changed", () => {
+    renderWithTooltip(branchPanel({ files: null }, { base: null }));
+    expect(screen.getByText("Choose the branch this work started from.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Choose a base" })).toBeEnabled();
+    expect(screen.queryByText("No changes.")).not.toBeInTheDocument();
+    expect(screen.queryByText(/^Everything on/)).not.toBeInTheDocument();
+  });
+
+  it("says that no commit is shared, next to the base to change", () => {
+    renderWithTooltip(branchPanel({ files: null, branchReview: { folder: "/own", base: { ...branchBase, commit: null }, uncommitted: null, onBaseChosen: vi.fn() } }));
+    expect(screen.getByText("No commit is shared with origin/main.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Base: origin/main" })).toBeInTheDocument();
+    expect(screen.queryByText(/3 commits/)).not.toBeInTheDocument();
+  });
+
+  it("names the scope and its base in the brief", () => {
+    renderWithTooltip(branchPanel());
+    fireEvent.click(screen.getByRole("button", { name: "Copy review brief" }));
+    expect(mockCopyText.mock.lastCall![0]).toMatch(/^Review brief \(scope: everything on feat\/a since it left origin\/main\)\n/);
+  });
+
+  it("keeps the file on screen when another scope that has it loads", () => {
+    const { rerender } = renderWithTooltip(branchPanel());
+    fireEvent.click(screen.getAllByTitle("src/b.rs")[0]);
+    rerender(branchPanel({ scope: "all", files: null, status: "loading" }));
+    rerender(branchPanel({ scope: "all", files: [...files] }));
+    expect(screen.getByText("hi")).toBeInTheDocument();
+  });
+
+  it("keeps a reviewed mark in All while the content is the same", () => {
+    const whole = { ...files[0], contentId: "aaa" };
+    const { rerender } = renderWithTooltip(branchPanel({ files: [whole] }));
+    fireEvent.click(screen.getByRole("button", { name: "Mark src/a.rs reviewed" }));
+    const part = { ...files[1], path: "src/a.rs", contentId: "aaa" };
+    rerender(branchPanel({ scope: "all", files: [part] }));
+    expect(screen.getByTestId("diff-reviewed-count")).toHaveTextContent("1 of 1 reviewed");
+    rerender(branchPanel({ scope: "all", files: [{ ...part, contentId: "bbb", hunks: [{ ...files[1].hunks[0], lines: [{ ...files[1].hunks[0].lines[0], content: "other" }] }] }] }));
+    expect(screen.getByTestId("diff-reviewed-count")).toHaveTextContent("0 of 1 reviewed");
   });
 });

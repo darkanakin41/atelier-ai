@@ -15,6 +15,8 @@ import { buttonVariants } from "@/components/ui/button";
 export type ConfirmOptions = {
   title: string;
   description?: string;
+  /** Shown under the description, and read out with it. */
+  details?: React.ReactNode;
   confirmLabel?: string;
   cancelLabel?: string;
   destructive?: boolean;
@@ -86,8 +88,15 @@ export function useConfirm(paneShown = true): UseConfirmReturn {
       >
         <AlertDialogHeader>
           <AlertDialogTitle>{options.title}</AlertDialogTitle>
-          {options.description && (
-            <AlertDialogDescription>{options.description}</AlertDialogDescription>
+          {options.details ? (
+            <AlertDialogDescription asChild>
+              <div className="flex flex-col gap-3 break-words">
+                <p>{options.description}</p>
+                {options.details}
+              </div>
+            </AlertDialogDescription>
+          ) : (
+            options.description && <AlertDialogDescription>{options.description}</AlertDialogDescription>
           )}
         </AlertDialogHeader>
         <AlertDialogFooter>

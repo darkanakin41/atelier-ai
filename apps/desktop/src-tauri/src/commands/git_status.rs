@@ -193,6 +193,8 @@ pub struct GitRepoInfo {
     pub worktrees: Vec<GitWorktreeInfo>,
     // `git rev-parse --show-prefix` form: "" at the root, else "sub/dir/".
     pub repo_prefix: String,
+    /// `folder` is in a linked worktree, not in the main one.
+    pub is_linked: bool,
 }
 
 fn repo_branch(repo: &git2::Repository) -> Option<String> {
@@ -258,7 +260,7 @@ fn git_repo_info_blocking(folder: &str) -> Result<GitRepoInfo, AppError> {
     let dirty_count = git_statuses(folder)?.count;
     let worktrees = git_worktrees(&repo, Path::new(folder));
     let repo_prefix = repo_prefix(&repo, Path::new(folder));
-    Ok(GitRepoInfo { is_repo: true, branch, dirty_count, worktrees, repo_prefix })
+    Ok(GitRepoInfo { is_repo: true, branch, dirty_count, worktrees, repo_prefix, is_linked: repo.is_worktree() })
 }
 
 #[tauri::command]
@@ -309,6 +311,28 @@ fn build_remote_repo_info_command(folder: &str) -> String {
     format!("bash -c {}", shell_quote(&script))
 }
 
+pub(crate) struct WorktreeEntry {
+    pub path: String,
+    pub branch_ref: Option<String>,
+    pub is_gone: bool,
+}
+
+/// Reads `git worktree list --porcelain`.
+pub(crate) fn parse_worktrees(text: &str) -> Vec<WorktreeEntry> {
+    let mut entries: Vec<WorktreeEntry> = Vec::new();
+    for line in text.lines() {
+        if let Some(path) = line.strip_prefix("worktree ") {
+            entries.push(WorktreeEntry { path: path.to_string(), branch_ref: None, is_gone: false });
+        } else if let Some(entry) = entries.last_mut() {
+            if let Some(name) = line.strip_prefix("branch ") {
+                entry.branch_ref = Some(name.to_string());
+            }
+            entry.is_gone |= line.starts_with("prunable");
+        }
+    }
+    entries
+}
+
 // Parses one `git worktree list --porcelain` record block into the linked
 // worktrees, excluding `self_path` (the main worktree the listing always
 // includes first) — matching `git_worktrees`'s local self-exclusion. Callers
@@ -316,33 +340,17 @@ fn build_remote_repo_info_command(folder: &str) -> String {
 // folder, not the folder string as stored (see `build_remote_repo_info_command`).
 fn parse_remote_worktree_list(text: &str, self_path: &str) -> Vec<GitWorktreeInfo> {
     let folder = self_path.trim_end_matches('/');
-    let mut worktrees = Vec::new();
-    let mut path: Option<String> = None;
-    let mut branch: Option<String> = None;
-    // The porcelain listing always puts the main worktree first.
-    let mut is_first = true;
-
-    let mut flush = |path: &mut Option<String>, branch: &mut Option<String>| {
-        if let Some(p) = path.take() {
-            if p.trim_end_matches('/') != folder {
-                worktrees.push(GitWorktreeInfo { path: p, branch: branch.take(), is_main: is_first });
-            } else {
-                *branch = None;
-            }
-            is_first = false;
-        }
-    };
-
-    for line in text.lines() {
-        if let Some(p) = line.strip_prefix("worktree ") {
-            flush(&mut path, &mut branch);
-            path = Some(p.to_string());
-        } else if let Some(b) = line.strip_prefix("branch ") {
-            branch = Some(b.strip_prefix("refs/heads/").unwrap_or(b).to_string());
-        }
-    }
-    flush(&mut path, &mut branch);
-    worktrees
+    parse_worktrees(text)
+        .into_iter()
+        .enumerate()
+        .filter(|(_, entry)| entry.path.trim_end_matches('/') != folder)
+        .map(|(index, entry)| GitWorktreeInfo {
+            path: entry.path,
+            branch: entry.branch_ref.map(|name| name.strip_prefix("refs/heads/").unwrap_or(&name).to_string()),
+            // The porcelain listing always puts the main worktree first.
+            is_main: index == 0,
+        })
+        .collect()
 }
 
 // Splits `build_remote_repo_info_command`'s output into the bracketed
@@ -380,7 +388,9 @@ fn parse_remote_repo_info(text: &str, folder: &str) -> GitRepoInfo {
     let (worktrees_text, status_text) = extract_worktrees_section(rest);
     let worktrees = parse_remote_worktree_list(&worktrees_text, toplevel.as_deref().unwrap_or(folder));
     let dirty_count = parse_git_status(status_text.as_bytes()).len();
-    GitRepoInfo { is_repo: true, branch, dirty_count, worktrees, repo_prefix }
+    // The list leaves this one out.
+    let is_linked = worktrees.iter().any(|worktree| worktree.is_main);
+    GitRepoInfo { is_repo: true, branch, dirty_count, worktrees, repo_prefix, is_linked }
 }
 
 fn read_remote_git_repo_info_inner(host: &str, folder: &str) -> Result<GitRepoInfo, AppError> {
@@ -747,6 +757,7 @@ mod tests {
 
         let info_from_wt = git_repo_info_blocking(wt_dir.to_str().unwrap()).unwrap();
         assert!(info_from_wt.worktrees.is_empty(), "the main checkout should be excluded when probed from the worktree");
+        assert_eq!((info.is_linked, info_from_wt.is_linked), (false, true));
 
         std::fs::remove_dir_all(&dir).ok();
         std::fs::remove_dir_all(&wt_dir).ok();
@@ -876,6 +887,8 @@ WORKTREES_END\n M src/a.rs\n";
         let info = parse_remote_repo_info(text, "/repo");
         assert_eq!(info.worktrees, vec![GitWorktreeInfo { path: "/repo-wt".to_string(), branch: Some("feature".to_string()), is_main: false }]);
         assert_eq!(info.dirty_count, 1);
+        assert!(!info.is_linked);
+        assert!(parse_remote_repo_info(&text.replace("TOPLEVEL=/repo", "TOPLEVEL=/repo-wt"), "/repo-wt").is_linked);
     }
 
     #[test]

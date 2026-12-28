@@ -27,11 +27,13 @@ type Props = {
   onDiscard?: () => void;
   reviewed?: boolean;
   onToggleReviewed?: () => void;
+  /** For a list that shows committed work too. */
+  notCommitted?: boolean;
   /** Set when agents in other worktrees change this file too. */
   shared?: { agents: number; overlaps: boolean };
 };
 
-export function DiffFileListItem({ path, status, selected, onSelect, onOpenFile, added, removed, atLeast, stageState = "unstaged", stageAction = "stage", onToggleStage, onDiscard, reviewed = false, onToggleReviewed, shared }: Props) {
+export function DiffFileListItem({ path, status, selected, onSelect, onOpenFile, added, removed, atLeast, stageState = "unstaged", stageAction = "stage", onToggleStage, onDiscard, reviewed = false, onToggleReviewed, notCommitted = false, shared }: Props) {
   // The stage/unstage toggle is its own `<button>`, so it can't live inside
   // the row's select `<button>` (nesting interactive elements is invalid
   // HTML) — the divider lives on the wrapping div, while the select
@@ -62,6 +64,7 @@ export function DiffFileListItem({ path, status, selected, onSelect, onOpenFile,
             {shared.agents} agents
           </Chip>
         )}
+        {notCommitted && <Chip className="min-h-0 py-0 font-mono">not committed</Chip>}
         <DiffStatCounts added={added ?? 0} removed={removed ?? 0} atLeast={atLeast} className="shrink-0" />
       </button>
       {onToggleReviewed && (

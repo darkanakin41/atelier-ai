@@ -18,7 +18,7 @@ import { CommandPalette } from "./CommandPalette";
 
 const noop = () => {};
 const PROPS = {
-  onSelectWorkspace: noop, onOpenDashboard: noop, onOpenAttentionQueue: noop, onOpenMachines: noop, onOpenCompare: noop,
+  onSelectWorkspace: noop, onOpenDashboard: noop, onOpenAttentionQueue: noop, onOpenMachines: noop, onOpenCompare: noop, onFinishWorktree: noop,
   onOpenUsage: noop, onOpenSettings: noop, onShowShortcuts: noop, onNewWorkspace: noop, onNewTerminalSession: noop,
   onNewAgentSession: noop, onSplitHorizontal: noop, onSplitVertical: noop, onSplitHorizontalTerminal: noop,
   onSplitVerticalTerminal: noop, onCloseFocusedPane: noop, onReorganizeLayout: noop, onGoToNextBlocked: noop,
@@ -90,4 +90,13 @@ describe("CommandPalette on the real workspaces store", () => {
     fireEvent.keyDown(screen.getByRole("combobox"), { key: "Enter" });
     await waitFor(() => expect(screen.getByTestId("s2")).toHaveFocus());
   });
+});
+
+it("offers to finish the worktree of the active workspace", () => {
+  const onFinishWorktree = vi.fn();
+  const { rerender } = render(<CommandPalette open onClose={noop} {...PROPS} onFinishWorktree={onFinishWorktree} />);
+  expect(screen.queryByText("Finish this worktree")).not.toBeInTheDocument();
+  rerender(<CommandPalette open onClose={noop} {...PROPS} onFinishWorktree={onFinishWorktree} activeWorkspace={workspace("w1")} />);
+  fireEvent.click(screen.getByText("Finish this worktree"));
+  expect(onFinishWorktree).toHaveBeenCalledTimes(1);
 });
