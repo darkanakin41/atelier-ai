@@ -25,11 +25,11 @@ import { BranchBasePicker } from "@/components/organisms/BranchBasePicker";
 import { BranchScopeBar } from "@/components/organisms/BranchScopeBar";
 import { SharedFileNotices } from "@/components/organisms/SharedFileNotices";
 import { DiffHunkList } from "@/components/molecules/DiffHunkList";
+import { FinishWorktreeButton } from "@/components/molecules/FinishWorktreeButton";
 import { SegmentedControl } from "@/components/molecules/SegmentedControl";
 import { PanelHeader } from "@/components/molecules/PanelHeader";
 import { ConsoleCard } from "@/components/atoms/ConsoleCard";
 import { EmptyState } from "@/components/atoms/EmptyState";
-import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ConsoleCardHeader } from "@/components/atoms/ConsoleCardHeader";
 import { DiffStatCounts } from "@/components/atoms/DiffStatCounts";
@@ -428,11 +428,7 @@ export function DiffPanel({ workspaceId, rootKey, files, status, error, scope, o
           </button>
         )}
         {coversPanes && <Kbd>Esc</Kbd>}
-        {onFinishWorktree && (
-          <Button type="button" variant="outline" size="xs" onClick={onFinishWorktree}>
-            Finish this worktree
-          </Button>
-        )}
+        {onFinishWorktree && <FinishWorktreeButton onClick={onFinishWorktree} />}
         {list.length > 0 && (
           <IconButton icon={ClipboardCopy} label="Copy review brief" size="sm" onClick={handleCopyBrief} />
         )}
