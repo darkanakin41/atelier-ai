@@ -515,9 +515,11 @@ fn check_folder(machine: &dyn GitMachine, plan: &CleanUpPlan) -> Result<(), AppE
         return Ok(());
     }
     let state = match read_finish_state_on(machine, &plan.root, false) {
-        // Without its link to the repository, the folder belongs to no worktree or to the one around it.
         Ok(state) if is_same_path(&state.root, &plan.root) && is_same_path(&state.repo, &plan.repo) => state,
-        _ => return Err(AppError::git(leftovers(&plan.root))),
+        // Without its link to the repository, the folder belongs to no worktree or to the one around it.
+        _ if !is_there(machine, &format!("{}/.git", plan.root))? => return Err(AppError::git(leftovers(&plan.root))),
+        Ok(_) => return Err(stopped("this folder belongs to another repository now")),
+        Err(error) => return Err(error),
     };
     if state.blocker.is_some() {
         return Err(stopped("this worktree can no longer be removed"));
@@ -1408,8 +1410,19 @@ mod tests {
             run_git(&fx.repo(), &["worktree", "remove", fx.wt().to_str().unwrap()]);
             run_git(&fx.0, &["clone", "-q", &fx.origin(), "other"]);
             run_git(&fx.0.join("other"), &["worktree", "add", "-q", "-b", BRANCH, fx.wt().to_str().unwrap()]);
-            assert!(clean_up_on(machine, &plan, false).is_err());
+            let error = clean_up_on(machine, &plan, false).unwrap_err().message;
+            assert!(error.contains("belongs to another repository"), "{error}");
             assert!(fx.wt().join("a.txt").exists());
+        });
+    }
+
+    #[test]
+    fn a_folder_that_cannot_be_read_is_not_called_a_leftover() {
+        on_both(|machine, fx| {
+            let plan = fx.plan(machine, &[Folder]);
+            let index = git2::Repository::open(fx.wt()).unwrap().path().join("index");
+            std::fs::write(index, "damaged").unwrap();
+            fx.assert_refused(machine, &plan, "could not read the files");
         });
     }
 
