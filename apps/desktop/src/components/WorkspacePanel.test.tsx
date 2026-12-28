@@ -480,6 +480,24 @@ describe("WorkspacePanel project check", () => {
     expect(data).not.toMatch(/[\r\n]/);
   });
 
+  it("offers no prompt without an agent", async () => {
+    renderPanel();
+    await openDiff();
+    expect(screen.getByRole("region", { name: "Check" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Put in the agent's prompt" })).not.toBeInTheDocument();
+  });
+
+  it("says why the text was refused, and writes nothing to an agent that waits for an answer", async () => {
+    mockLayouts.current = {
+      "ws-1": { root: { id: "l", type: "leaf", session: { sessionId: "ag", kind: "agent", status: "blocked", name: "fix" } }, activeSessionId: "ag" },
+    };
+    renderPanel();
+    await openDiff();
+    fireEvent.click(screen.getByRole("button", { name: "Put in the agent's prompt" }));
+    await waitFor(() => expect(mockToastError).toHaveBeenCalledWith("This agent needs you. Answer it, then send again."));
+    expect(mockInvoke.mock.calls.filter(([cmd]) => cmd === "pty_write")).toEqual([]);
+  });
+
   it("compares the files with the result when the diff is read", async () => {
     renderPanel();
     await openDiff();

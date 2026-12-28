@@ -251,6 +251,8 @@ vi.mock("@/lib/paneFocusRegistry", () => ({
 vi.mock("@/lib/useNotificationWatcher", () => ({ useNotificationWatcher: vi.fn() }));
 vi.mock("@/lib/globalStatusListener", () => ({ useGlobalStatusListener: vi.fn() }));
 vi.mock("@/lib/globalExitListener", () => ({ useGlobalExitListener: vi.fn() }));
+const mockProjectCheckWatcher = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/useProjectCheckWatcher", () => ({ useProjectCheckWatcher: mockProjectCheckWatcher }));
 vi.mock("@/lib/useThemeVars", () => ({ useThemeVars: vi.fn() }));
 vi.mock("@/lib/highlight", () => ({ getHljs: vi.fn(() => Promise.resolve()) }));
 
@@ -1190,6 +1192,12 @@ describe("header — needs-you chip", () => {
     const { layout } = useSettings.getState();
     expect(layout.panelActiveTabByWorkspace[WORKBENCH.id]).toBe(tab);
     expect(layout.panelActiveRootByWorkspace[WORKBENCH.id]).toBe(root);
+  });
+
+  it("watches the turns for the project checks", () => {
+    mockProjectCheckWatcher.mockClear();
+    renderApp();
+    expect(mockProjectCheckWatcher).toHaveBeenCalled();
   });
 
   it("opens the defaults of a project to set up its check", () => {
