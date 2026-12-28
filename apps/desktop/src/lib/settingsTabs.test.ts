@@ -21,7 +21,7 @@ describe("SETTINGS_TAB_GROUPS", () => {
   it("groups the flat tabs as General, System and About", () => {
     expect(SETTINGS_TAB_GROUPS.map((g) => g.label)).toEqual(["General", "System", "About"]);
     expect(SETTINGS_TAB_GROUPS.map((g) => g.tabs.map((t) => t.id))).toEqual([
-      ["general", "keyboard"],
+      ["general", "keyboard", "snippets"],
       ["notifications"],
       ["about"],
     ]);

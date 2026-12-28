@@ -50,6 +50,7 @@ import { DEFAULT_UI_SCALE, MAX_UI_SCALE, MIN_UI_SCALE, clampUiScale } from "@/li
 import { SETTINGS_SECTIONS, searchSettings, type SettingsSection, type SettingsSectionId } from "@/lib/settingsSearch";
 import { useEscapeToClose } from "@/lib/useEscapeToClose";
 import { ShortcutList } from "@/components/organisms/ShortcutList";
+import { SnippetsSettings } from "@/components/organisms/SnippetsSettings";
 import { AgentPicker } from "@/components/molecules/AgentPicker";
 
 const THEME_OPTIONS = [{ id: SYSTEM_THEME, name: "System" }, ...TERMINAL_THEMES];
@@ -452,6 +453,12 @@ export function SettingsScreen({
             void settings.update({ shortcutOverrides: next });
           }}
         />
+      </>
+    ),
+    snippets: (
+      <>
+        <SettingsSectionHeader title="Snippets" scope="machine" />
+        <SnippetsSettings />
       </>
     ),
     about: (

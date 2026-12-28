@@ -11,6 +11,7 @@ export type SettingsSectionId =
   | "privacy"
   | "notifications"
   | "keyboard"
+  | "snippets"
   | "about";
 
 export type SettingsSection = { id: SettingsSectionId; tab: string; keywords: readonly string[] };
@@ -27,6 +28,7 @@ export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
   { id: "privacy", tab: "general", keywords: ["Privacy", "Send crash & error reports to Sentry", "telemetry"] },
   { id: "notifications", tab: "notifications", keywords: ["Notifications", "Enable notifications", "Agent needs you", "Agent finishes a task", "In-app toast", "System notification", "Only when window unfocused", "Play sound"] },
   { id: "keyboard", tab: "keyboard", keywords: ["Keyboard shortcuts", "keybindings", "hotkeys"] },
+  { id: "snippets", tab: "snippets", keywords: ["Snippets", "New snippet", "prompt", "text", "variables"] },
   { id: "about", tab: "about", keywords: ["About", "Current version", "changelog", "what's new", "Diagnostics", "logs", "Updates", "Check for updates"] },
 ];
 

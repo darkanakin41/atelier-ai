@@ -32,6 +32,7 @@ import { RemoteFolderForm } from "@/components/molecules/RemoteFolderForm";
 import { ImportWorkspaceButton } from "@/components/atoms/ImportWorkspaceButton";
 import { SshHostDialog } from "@/components/organisms/SshHostDialog";
 import { useProjects } from "@/store/projects";
+import { useSnippets } from "@/store/snippets";
 import { useWorkspaces } from "@/store/workspaces";
 import { useSshHosts } from "@/store/sshHosts";
 import { useSettings } from "@/store/settings";
@@ -262,9 +263,10 @@ export function ProjectScreen({ projectId, onClose, onOpenWorkspace, onLaunchWor
 
   async function handleDelete() {
     if (workspaces.length > 0) return;
+    const hasSnippets = useSnippets.getState().snippets.some((s) => s.projectId === proj.id);
     const ok = await confirm({
       title: "Delete project?",
-      description: "This cannot be undone.",
+      description: `This cannot be undone.${hasSnippets ? " Its snippets stay, for all projects." : ""}`,
       confirmLabel: "Delete",
       destructive: true,
     });
