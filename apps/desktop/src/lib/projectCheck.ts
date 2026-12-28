@@ -241,14 +241,14 @@ export function suggestCheckScripts(scripts: NpmScript[]): string[] {
     .slice(0, MAX_SUGGESTIONS);
 }
 
-/** What is saved of the results: neither the output nor the message, which quotes it. A stopped check has nothing to keep. */
+/** What is saved of the results, as if Atelier closed now: neither the output nor the message, which quotes it. A stopped check has nothing to keep. */
 export function savedCheckResults(results: Record<string, CheckResult>): Record<string, CheckResult> {
   return Object.fromEntries(
     Object.entries(results)
       .filter(([, { result }]) => result !== "stopped")
-      .map(([key, { result, exitCode, durationMs, workState, command, timeoutMinutes, finishedAt, isUnread }]) => [
+      .map(([key, { result, exitCode, durationMs, workState, command, timeoutMinutes, finishedAt, isUnread, isUnconfirmed }]) => [
         key,
-        { result, exitCode, durationMs, workState, command, timeoutMinutes, finishedAt, isUnread },
+        { result, exitCode, durationMs, workState, command, timeoutMinutes, finishedAt, isUnread: isUnread || isUnconfirmed },
       ]),
   );
 }

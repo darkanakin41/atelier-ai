@@ -190,6 +190,7 @@ describe("the work state", () => {
         cmd === "read_work_state" ? new Promise((resolve) => { endRead = resolve; }) : run(cmd, args));
       await running[0].end();
       expect(shown()).toMatchObject({ label: "Passed, looking for changed files", tone: "neutral" });
+      expect(savedCheckResults(state().results)[keyOf("/a")].isUnread).toBe(true);
       endRead(read);
       await flush();
       expect(shown()).toMatchObject({ label });

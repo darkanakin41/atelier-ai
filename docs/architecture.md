@@ -293,7 +293,7 @@ The project check, backend (`commands/project_check.rs`, `commands/check_output.
   script also has its own limit, 15 s after the local one. A line that is unique to the run carries the exit code. Without that
   line the result is `lost`.
 - `read_work_state` hashes the commit and the content of each file that `git status` calls changed or untracked, also
-  inside submodules, whatever the repository says to ignore there. Staging alone changes nothing. It takes no lock, never writes the index, and runs no program that a
+  inside submodules, also those that the repository tells git to ignore (a submodule that ignores its own submodules is obeyed). Staging alone changes nothing. It takes no lock, never writes the index, and runs no program that a
   plain `git status` would not run. It is `null` when anything cannot be read, or after 20 s. Changes inside an untracked
   nested repository do not count. Values from two machines cannot be compared.
 - A run reads that state first. A stop ends the read too. After the 20 s the command runs all the same, with a

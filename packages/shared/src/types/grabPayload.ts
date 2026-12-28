@@ -128,14 +128,14 @@ export function sanitizeGrabAttributes(attributes: Record<string, string>): Reco
 const URL_PASSWORD = /\b([a-z][a-z0-9+.-]{0,30}:\/\/[^\s:/@"'`<>]*:)[^\s/"'`<>]+@/gi;
 const AUTHORIZATION = /\b(authorization["']?[ \t]*[:=][ \t]*["']?(?:bearer|basic|token)[ \t]+)[^\s"']+/gi;
 const SECRET_ASSIGNMENT =
-  /((?:unexpected token|password|passwd|passphrase|[_-]pwd|_pass|secret|token|api[_-]?key|access[_-]?key|private[_-]?key)["']?[ \t]*[:=][ \t]*)(?:(["'`])((?:\\.|(?!\2)[^\n\\])+)(?:\2|$)|([^\s"'`&;,]+))/gim;
+  /unexpected token\b|((?:password|passwd|passphrase|[_-]pwd|_pass(?!=\d+\b)|secret|token|api[_-]?key|access[_-]?key|private[_-]?key)["']?[ \t]*[:=][ \t]*)(?:(["'`])((?:\\.|(?!\2)[^\n\\])+)(?:\2|$)|([^\s"'`&;,]+))/gim;
 // `password={value}`, `password=$VAR`, `token === x`, `password: z.string()` and `token=null` are code, not secrets.
 const CODE_VALUE = /^(?:[{(<[=>]|\$[A-Z_{(]|[\w.]+\(|(?:true|false|null|undefined|none)$)/;
 
 // `NAME=value` is how shells, logs and URLs write a secret. With a colon or spaces it is as often
 // code or prose (`password: string`), so there the value must be quoted without spaces or hold a digit.
-function redactAssignment(match: string, lead: string, quote: string | undefined, quoted: string, bare: string): string {
-  if (/^unexpected/i.test(lead)) return match;
+function redactAssignment(match: string, lead: string | undefined, quote: string | undefined, quoted: string, bare: string): string {
+  if (lead === undefined) return match;
   const isTight = /\w=$/.test(lead);
   if (quote) return isTight || !/\s/.test(quoted) ? `${lead}${quote}${REDACTED}${quote}` : match;
   if (CODE_VALUE.test(bare)) return match;
