@@ -12,6 +12,7 @@ vi.mock("@/lib/gitDiff", async (importOriginal) => ({
 
 import { HOST_READ_TIMEOUT_MS } from "./hostReads";
 import { useFolderChanges } from "./useFolderChanges";
+import { useProjectChecks } from "@/store/projectChecks";
 import { useWorkspaceGitSummary } from "@/store/workspaceGitSummary";
 
 function diff(files: number, untrackedError?: string): GitDiff {
@@ -111,5 +112,13 @@ describe("useFolderChanges", () => {
     setup([folder("/a")]);
     await flush();
     expect(useWorkspaceGitSummary.getState().byWorkspace).toEqual({});
+  });
+
+  it("reads again if the files changed since the check of the folder", async () => {
+    const refreshWorkState = vi.fn(async () => {});
+    useProjectChecks.setState({ refreshWorkState });
+    setup([folder("/a", 1, "h4")]);
+    await flush();
+    expect(refreshWorkState).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ folder: "/a", host: "h4" }));
   });
 });

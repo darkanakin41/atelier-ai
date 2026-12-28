@@ -4,6 +4,7 @@ import { getPersisted, setPersisted } from "@/lib/lazyStorePersist";
 import { removeAndPersist } from "@/lib/removeAndPersist";
 import { addAndPersist } from "@/lib/addAndPersist";
 import type { AgentId, LaunchOptions } from "@/lib/agents";
+import type { ProjectCheck } from "@/lib/projectCheck";
 
 export type Project = {
   id: string;
@@ -21,6 +22,8 @@ export type Project = {
   // copied onto the workspace.
   env?: Record<string, string>;
   launchDefaults?: LaunchOptions;
+  // Off until the user sets a command.
+  check?: ProjectCheck;
   createdAt: number;
 };
 
@@ -35,7 +38,7 @@ type State = {
   rename: (id: string, name: string) => Promise<void>;
   update: (
     id: string,
-    patch: Partial<Pick<Project, "host" | "defaultAgentId" | "env" | "launchDefaults">>,
+    patch: Partial<Pick<Project, "host" | "defaultAgentId" | "env" | "launchDefaults" | "check">>,
   ) => Promise<void>;
   addFolder: (id: string, folder: string) => Promise<void>;
   removeFolder: (id: string, folder: string) => Promise<void>;

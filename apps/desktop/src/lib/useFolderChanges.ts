@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { readGitDiff, readRemoteGitDiff } from "@/lib/gitDiff";
 import type { FolderChanges, FolderRead } from "@/lib/finishedSessions";
 import { queueHostRead } from "@/lib/hostReads";
+import { useProjectChecks } from "@/store/projectChecks";
 import { summarizeFileDiff, type WorkspaceGitSummary } from "@/store/workspaceGitSummary";
 
 async function readChanges({ host, folder }: FolderRead, isCurrent: () => boolean): Promise<WorkspaceGitSummary | null> {
@@ -26,6 +27,7 @@ export function useFolderChanges(folders: FolderRead[]) {
     const { key } = folder;
     const request = ++requestId.current;
     latestRequest.current.set(key, request);
+    void useProjectChecks.getState().refreshWorkState(folder);
     const isCurrent = () => latestRequest.current.get(key) === request;
     const settle = (changes: FolderChanges) => {
       if (isCurrent()) setByFolder((current) => ({ ...current, [key]: changes }));
