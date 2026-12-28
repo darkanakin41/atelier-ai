@@ -1,7 +1,7 @@
 use crate::commands::agent_sync::kill_tree;
 use crate::commands::ssh::{
     follows_ssh_config, is_valid_port, is_valid_ssh_hostname, is_valid_ssh_user, read_ssh_hosts, shell_quote,
-    ssh_exec_with_host_options, validate_identity_file, HostOptions, SshHost,
+    ssh_exec_with_host_options, validate_identity_file, HostOptions, SshHost, BATCH_MODE_OPTS, NO_SHARING_OPTS,
 };
 use serde::Serialize;
 use std::io::Read;
@@ -73,7 +73,7 @@ fn probe_ssh_command(host: &str, options: &HostOptions, agent_binary: &str) -> C
     ssh_exec_with_host_options(
         host,
         &probe_command(agent_binary),
-        &["-v", "-o", "BatchMode=yes", "-o", "ControlMaster=no", "-o", "ControlPath=none"],
+        &[["-v"].as_slice(), &BATCH_MODE_OPTS, &NO_SHARING_OPTS].concat(),
         options,
     )
 }

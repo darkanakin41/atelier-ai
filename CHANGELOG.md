@@ -1,3 +1,15 @@
+## [2.50.1](https://github.com/darkanakin41/atelier-ai/compare/v2.50.0...v2.50.1) (2026-12-28)
+
+### Bug Fixes
+
+* **ssh:** ignore the user's connection sharing on Windows ([5cd25f0](https://github.com/darkanakin41/atelier-ai/commit/5cd25f0e6fe187f722981895da3ce3b8579ef008))
+* **ssh:** never try to share a connection on Windows ([2cb9488](https://github.com/darkanakin41/atelier-ai/commit/2cb948848fd4246dd6be87dac629ddf2fcd722ad))
+
+### Documentation
+
+* **changelog:** sync v2.50.0 [skip ci] ([b041b6f](https://github.com/darkanakin41/atelier-ai/commit/b041b6f06c954ccf0b2ebb4b0d6ff86c11816b4d))
+* **ssh:** say which Windows connections follow the user's ssh config ([915c764](https://github.com/darkanakin41/atelier-ai/commit/915c76485f52431fc9dc73e4d072b3e44cb8fc0f))
+
 ## [2.50.0](https://github.com/darkanakin41/atelier-ai/compare/v2.49.1...v2.50.0) (2026-12-26)
 
 ### Features
