@@ -2795,6 +2795,30 @@ describe("WorkspacePanel Branch scope", () => {
     expect(screen.queryByLabelText("Commit summary")).not.toBeInTheDocument();
   });
 
+  it("reads the uncommitted work on its own when Branch is picked before the first diff is there", async () => {
+    all = UNCOMMITTED;
+    const plain = mockReadGitDiff.getMockImplementation()!;
+    mockReadGitDiff.mockImplementationOnce(() => new Promise(() => {}));
+    mockReadGitDiff.mockImplementation(plain);
+    renderPanel();
+    await openDiff();
+    await chooseScope("Branch");
+    expect(summary()?.entries.map((entry) => entry.path)).toEqual(["app/b.ts"]);
+    mockReadGitDiff.mockImplementation(() => new Promise(() => {}));
+    await chooseScope("Unstaged");
+    mockReadGitDiff.mockImplementation(async () => [...COMMITTED]);
+    await changeGit();
+    expect(screen.getByLabelText("Commit summary")).toBeEnabled();
+  });
+
+  it("does not read the uncommitted work twice when its diff was there before Branch was picked", async () => {
+    all = UNCOMMITTED;
+    renderPanel();
+    await openDiff();
+    await chooseScope("Branch");
+    expect(mockReadGitDiff.mock.calls).toEqual([["/home/user/project", "all"], ["/home/user/project", "all", COMMIT]]);
+  });
+
   it("shows nothing of one scope under the name of another", async () => {
     all = UNCOMMITTED;
     renderPanel();

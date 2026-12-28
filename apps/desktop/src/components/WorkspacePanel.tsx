@@ -156,6 +156,26 @@ export const WorkspacePanel = memo(function WorkspacePanel({
   // Null until the status is read.
   const [statusPrefix, setStatusPrefix] = useState<string | null>(null);
   const [diffSection, setDiffSection] = useState<DiffSection>(DIFF_IDLE);
+  const [hasStagedChanges, setHasStagedChanges] = useState(false);
+  // The last read of the summary and the staged state, `landed` once they come from it.
+  const uncommittedReadRef = useRef({ landed: false });
+  // The summary shown elsewhere is about uncommitted work, which a diff of the branch does not tell apart.
+  const readUncommitted = useCallback(async () => {
+    const read = { landed: false };
+    uncommittedReadRef.current = read;
+    try {
+      const files = await (remoteHost ? readRemoteGitDiff(remoteHost, activeRoot, "all") : readGitDiff(activeRoot, "all"));
+      if (uncommittedReadRef.current !== read) return;
+      useWorkspaceGitSummary.getState().setSummary(workspaceId, files);
+      setHasStagedChanges(files.some((f) => f.staged));
+      read.landed = true;
+    } catch {
+      if (uncommittedReadRef.current === read) useWorkspaceGitSummary.getState().clear(workspaceId);
+    }
+  }, [activeRoot, remoteHost, workspaceId]);
+  const readUncommittedIfMissing = useCallback(() => {
+    if (!uncommittedReadRef.current.landed) void readUncommitted();
+  }, [readUncommitted]);
   const {
     scope: diffScope,
     scopeRef: diffScopeRef,
@@ -166,10 +186,16 @@ export const WorkspacePanel = memo(function WorkspacePanel({
     retryFailedBase,
     reviewRequests,
     shownDiff,
-  } = useReviewScope({ workspaceId, folder: activeRoot, remoteHost, shown: activeTab === "diff", diff: diffSection });
+  } = useReviewScope({
+    workspaceId,
+    folder: activeRoot,
+    remoteHost,
+    shown: activeTab === "diff",
+    diff: diffSection,
+    onShowBranch: readUncommittedIfMissing,
+  });
   const [diffUpdatedAt, setDiffUpdatedAt] = useState<number | null>(null);
   const [diffSelectRequest, setDiffSelectRequest] = useState<{ path: string; token: number } | null>(null);
-  const [hasStagedChanges, setHasStagedChanges] = useState(false);
   const [gitPanelRefreshToken, setGitPanelRefreshToken] = useState(0);
   const rootKey = `${activeRoot}:${remoteHost ?? ""}`;
   const rootKeyRef = useRef(rootKey);
@@ -274,20 +300,7 @@ export const WorkspacePanel = memo(function WorkspacePanel({
   // after a newer one and clobbering its result.
   const diffRequestIdRef = useRef(0);
   const lastDiffRef = useRef<GitDiff | null>(null);
-  const uncommittedReadRef = useRef(0);
 
-  // The summary shown elsewhere is about uncommitted work, which a diff of the branch does not tell apart.
-  const readUncommitted = useCallback(async () => {
-    const readId = ++uncommittedReadRef.current;
-    try {
-      const files = await (remoteHost ? readRemoteGitDiff(remoteHost, activeRoot, "all") : readGitDiff(activeRoot, "all"));
-      if (uncommittedReadRef.current !== readId) return;
-      useWorkspaceGitSummary.getState().setSummary(workspaceId, files);
-      setHasStagedChanges(files.some((f) => f.staged));
-    } catch {
-      if (uncommittedReadRef.current === readId) useWorkspaceGitSummary.getState().clear(workspaceId);
-    }
-  }, [activeRoot, remoteHost, workspaceId]);
   // A background fetch that finds nothing new renders nothing.
   const fetchGitDiff = useCallback(async ({ background = false } = {}) => {
     const requestId = ++diffRequestIdRef.current;
@@ -296,7 +309,7 @@ export const WorkspacePanel = memo(function WorkspacePanel({
       if (background) await retryFailedBase();
       return;
     }
-    if (diffScope !== "branch") uncommittedReadRef.current++;
+    if (diffScope !== "branch") uncommittedReadRef.current = { landed: false };
     const applyIfCurrent = async (fetched: GitDiff) => {
       if (diffRequestIdRef.current === requestId) {
         const files = reuseUnchangedFiles(lastDiffRef.current, fetched);
@@ -313,6 +326,7 @@ export const WorkspacePanel = memo(function WorkspacePanel({
         const now = Date.now();
         setDiffUpdatedAt((prev) => (unchanged && prev !== null && now - prev < 30_000 ? prev : now));
         if (diffScope !== "branch") useWorkspaceGitSummary.getState().setSummary(workspaceId, files);
+        if (diffScope === "all") uncommittedReadRef.current.landed = true;
         // The "unstaged" scope forces every entry's `staged` flag to false, so
         // it can't tell "nothing staged" apart from "staged files exist but
         // aren't shown here" — only trust "all"/"staged" fetches to update this.
@@ -495,7 +509,7 @@ export const WorkspacePanel = memo(function WorkspacePanel({
     // can't repopulate diffSection after this reset.
     diffRequestIdRef.current++;
     stagedRequestIdRef.current++;
-    uncommittedReadRef.current++;
+    uncommittedReadRef.current = { landed: false };
     // Defer git status so it doesn't compete with the initial render
     const t = setTimeout(fetchGitStatus, 300);
     return () => clearTimeout(t);

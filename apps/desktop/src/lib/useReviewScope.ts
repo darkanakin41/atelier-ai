@@ -26,10 +26,12 @@ type Options = {
   shown: boolean;
   /** The last diff that was read, for whichever scope. */
   diff: DiffSection;
+  /** Called when Branch takes the place of another scope, or is picked again. */
+  onShowBranch: () => void;
 };
 
 /** What the review of a folder shows: the scope, the base of its branch, and the diff once it is about both. */
-export function useReviewScope({ workspaceId, folder, remoteHost, shown, diff }: Options) {
+export function useReviewScope({ workspaceId, folder, remoteHost, shown, diff, onShowBranch }: Options) {
   const [scope, setScope] = useState<ReviewScope>("all");
   const scopeRef = useRef(scope);
   useEffect(() => {
@@ -59,8 +61,10 @@ export function useReviewScope({ workspaceId, folder, remoteHost, shown, diff }:
     scopePickedRef.current = true;
     setOpening(null);
     setScope(picked);
-    if (picked === "branch") void reloadBase();
-  }, [reloadBase]);
+    if (picked !== "branch") return;
+    void reloadBase();
+    onShowBranch();
+  }, [reloadBase, onShowBranch]);
 
   useEffect(() => {
     const onReveal = (e: Event) => {
@@ -97,9 +101,12 @@ export function useReviewScope({ workspaceId, folder, remoteHost, shown, diff }:
     if (opening === null) return;
     if (diff.status !== "done" && diff.status !== "error") return;
     if (isClean(diff) && openingBase?.opening !== opening) return;
-    if (isClean(diff) && openingBase?.hasWork) setScope("branch");
+    if (isClean(diff) && openingBase?.hasWork) {
+      setScope("branch");
+      onShowBranch();
+    }
     setOpening(null);
-  }, [opening, openingBase, diff]);
+  }, [opening, openingBase, diff, onShowBranch]);
 
   let shownDiff: SectionState<GitDiff> = diff;
   if (scope === "branch" && baseError) {

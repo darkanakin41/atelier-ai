@@ -241,7 +241,7 @@ The Branch scope of the review (`WorkspacePanel`, `DiffPanel`, `lib/useReviewSco
 - Its rows have no stage state, so staging, discarding and committing are left out; Push stays. Files are
   marked "not committed" from the git status.
 - `store/workspaceGitSummary.ts` and the commit bar are about uncommitted work, so a Branch diff never feeds
-  them. When git changed they get their own "all" read.
+  them. They get their own "all" read when git changed, and when Branch is shown before one has landed.
 - A reviewed mark holds the file's content id and a fingerprint of the diff (`reviewedMark`). Either one
   matches in All and Branch, so a mark holds in both until the content changes. Staged and Unstaged can show a
   part of the changes and go by the fingerprint alone.

@@ -29,7 +29,7 @@ const read = (paths: string[], base?: string): DiffSection => ({
 type Options = Parameters<typeof useReviewScope>[0];
 
 async function open(first: Partial<Options> = {}) {
-  let props: Options = { workspaceId: "w", folder: "/a", shown: true, diff: LOADING, ...first };
+  let props: Options = { workspaceId: "w", folder: "/a", shown: true, diff: LOADING, onShowBranch, ...first };
   const { result, rerender } = renderHook((current: Options) => useReviewScope(current), { initialProps: props });
   const update = async (next: Partial<Options>) => {
     props = { ...props, ...next };
@@ -39,7 +39,10 @@ async function open(first: Partial<Options> = {}) {
   return { result, update };
 }
 
+const onShowBranch = vi.fn();
+
 beforeEach(() => {
+  onShowBranch.mockReset();
   readBranchBase.mockReset().mockImplementation(async () => ({ ...BASE }));
 });
 
@@ -106,6 +109,18 @@ it("reads the base again when Branch comes back on screen", async () => {
   await update({ shown: true });
   expect(readBranchBase).toHaveBeenCalledTimes(2);
   expect(result.current.scope).toBe("branch");
+});
+
+it("says when Branch is shown, picked or not, and for no other scope", async () => {
+  const { result, update } = await open();
+  await act(async () => result.current.pickScope("staged"));
+  expect(onShowBranch).not.toHaveBeenCalled();
+  await act(async () => result.current.pickScope("branch"));
+  expect(onShowBranch).toHaveBeenCalledTimes(1);
+  await act(async () => revealWorkspacePanelTab("w", "diff"));
+  await update({ diff: read([]) });
+  expect(result.current.scope).toBe("branch");
+  expect(onShowBranch).toHaveBeenCalledTimes(2);
 });
 
 it("shows no diff that was read for another scope or commit", async () => {
