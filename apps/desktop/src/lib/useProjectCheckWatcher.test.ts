@@ -72,14 +72,28 @@ describe("useProjectCheckWatcher", () => {
     expect(running.map((r) => r.folder)).toEqual(["/a"]);
   });
 
-  it("does nothing without automatic, or in a clean folder", async () => {
+  it("does nothing without automatic, or when the same files were already checked", async () => {
     renderHook(() => useProjectCheckWatcher());
     useProjects.setState({ projects: [project(false)] });
     await takeTurn("a");
     useProjects.setState({ projects: [project(true)] });
-    status = {};
+    useProjectChecks.setState({ results: { [checkKey({ folder: "/a" })]: makeCheckResult() } });
     await takeTurn("a");
     expect(running).toEqual([]);
+  });
+
+  it("checks again when the last result is of another command", async () => {
+    renderHook(() => useProjectCheckWatcher());
+    useProjectChecks.setState({ results: { [checkKey({ folder: "/a" })]: makeCheckResult({ command: "pnpm test" }) } });
+    await takeTurn("a");
+    expect(running).toHaveLength(1);
+  });
+
+  it("checks a clean folder that was never checked, as the agent may have committed", async () => {
+    renderHook(() => useProjectCheckWatcher());
+    status = {};
+    await takeTurn("a");
+    expect(running.map((r) => r.folder)).toEqual(["/a"]);
   });
 
   it("does not check a turn that ended before a restart", async () => {

@@ -82,8 +82,10 @@ describe("out of date", () => {
 describe("needsAutomaticCheck", () => {
   it.each([
     ["changed files", undefined, null, true, true],
-    ["a clean folder never checked", undefined, "s1", false, false],
+    ["a clean folder never checked", undefined, "s1", false, true],
+    ["no repository and no changes", undefined, null, false, false],
     ["the state already checked", makeCheckResult(), "s1", false, false],
+    ["uncommitted changes already checked", makeCheckResult(), "s1", true, false],
     ["a commit since", makeCheckResult(), "s2", false, true],
     ["an unknown state", makeCheckResult(), null, false, false],
     ["a check that gave no verdict", makeCheckResult({ result: "stopped" }), "s1", false, true],

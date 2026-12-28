@@ -104,9 +104,9 @@ export function isOutOfDate(result: CheckResult, workState: string | null | unde
 }
 
 export function needsAutomaticCheck(last: CheckResult | undefined, workState: string | null, hasChanges: boolean): boolean {
-  if (hasChanges) return true;
-  if (!last || workState === null) return false;
-  return !isVerdict(last) || last.workState !== workState;
+  if (workState === null) return hasChanges;
+  // A clean folder that was never checked can hold work that the agent has already committed.
+  return !last || !isVerdict(last) || last.workState !== workState;
 }
 
 export function findCheckRun(runs: CheckRun[], key: string): CheckRun | undefined {

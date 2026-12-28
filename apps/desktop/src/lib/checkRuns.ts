@@ -49,7 +49,9 @@ export function checkAfterTurn(workspace: Workspace): Promise<string | undefined
       hasUncommittedChanges(request).catch(() => false),
     ]);
     if (asked.get(key) !== entry) return undefined;
-    if (!needsAutomaticCheck(useProjectChecks.getState().results[key], workState, hasChanges)) return undefined;
+    const latest = useProjectChecks.getState().results[key];
+    const last = latest?.command === request.command ? latest : undefined;
+    if (!needsAutomaticCheck(last, workState, hasChanges)) return last && checkVerdictText(last, false);
     const result = await useProjectChecks.getState().request(request, true);
     return result && checkVerdictText(result, isOutOfDate(result, useProjectChecks.getState().workStates[key]));
   };
