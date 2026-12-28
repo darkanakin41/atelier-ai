@@ -179,6 +179,56 @@ describe("redactSecretsInText", () => {
   it("returns an empty string for empty input", () => {
     expect(redactSecretsInText("")).toBe("");
   });
+
+  it.each([
+    ["postgres://app:hunter2@db:5432/x", "postgres://app:[redacted]@db:5432/x"],
+    ["redis://:p@ss@cache/0", "redis://:[redacted]@cache/0"],
+    ["password=hunter2 user=bob", "password=[redacted] user=bob"],
+    ["DB_PASSWORD=correcthorse", "DB_PASSWORD=[redacted]"],
+    ['API_KEY="two words"', 'API_KEY="[redacted]"'],
+    ["clientSecret: 'abcdef'", "clientSecret: '[redacted]'"],
+    ['{"accessToken": "abcdef"}', '{"accessToken": "[redacted]"}'],
+    ["password: hunter2", "password: [redacted]"],
+    ["password = hunter2", "password = [redacted]"],
+    ["https://x.dev/cb?token=abcdef&state=1", "https://x.dev/cb?token=[redacted]&state=1"],
+    ["Authorization: Bearer abc.def", "Authorization: Bearer [redacted]"],
+    [`github_pat_${"a1".repeat(20)}`, "[redacted]"],
+    [`sk-ant-api03-${"aB-_".repeat(6)}`, "[redacted]"],
+    ["xoxb-1234567890-abcdefghij", "[redacted]"],
+    [`glpat-${"a".repeat(20)}`, "[redacted]"],
+  ])("redacts %s", (text, expected) => {
+    expect(redactSecretsInText(text)).toBe(expected);
+  });
+
+  it.each([
+    "const token = req.headers.token;",
+    "function login(user: string, password: string): Promise<Token>",
+    "password: z.string().min(8),",
+    "const password = await readPassword();",
+    "token=getToken(request)",
+    "<Field password={value} token={token} />",
+    "if (password === other) return;",
+    "token => token.kind",
+    "max_tokens=4096 tokens: 12",
+    "SyntaxError: Unexpected token: }",
+    "password=$DB_PASSWORD token=${TOKEN}",
+    "password: \"Enter your password\"",
+    "PWD=/home/user/project",
+    "GET http://localhost:3000/@vite/client",
+    "git@github.com:org/repo.git and https://me@example.com/x",
+    "  ✓ resets the password (3 tests | 1 failed) 12ms",
+    "sk-antenna and task-ant-hill and xoxo-hugs",
+    "hidePassword=true token=null",
+  ])("leaves %s", (text) => {
+    expect(redactSecretsInText(text)).toBe(text);
+  });
+
+  it("stays fast on a long line", () => {
+    const started = performance.now();
+    redactSecretsInText("a.password".repeat(100_000));
+    redactSecretsInText("a://".repeat(100_000));
+    expect(performance.now() - started).toBeLessThan(2_000);
+  });
 });
 
 describe("GRAB_BUDGET", () => {

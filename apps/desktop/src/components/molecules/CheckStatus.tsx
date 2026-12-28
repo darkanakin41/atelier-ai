@@ -1,7 +1,7 @@
 import { CheckChip } from "@/components/molecules/CheckChip";
 import { Button } from "@/components/ui/button";
 import { sharedWithText } from "@/lib/finishedSessions";
-import { describeCheckResult, type CheckView } from "@/lib/projectCheck";
+import { describeCheckResult, isActive, type CheckView } from "@/lib/projectCheck";
 import { fmtDuration } from "@/lib/sessionStats";
 import { useKeepFocusWithin } from "@/lib/useKeepFocusWithin";
 
@@ -38,7 +38,7 @@ export function CheckStatus({ view, automatic, sessionName, sharedWith, onRun, o
     if (next === "setup") action = setUp;
     else if (next === "again") action = { label: "Run again", run: onRun };
     else if (next === "output") action = { label: "See output", run: onSeeOutput };
-  } else if (view.kind === "waiting" || !view.stopping) action = { label: "Stop", run: onStop };
+  } else if (isActive(view) && !(view.kind === "running" && view.stopping)) action = { label: "Stop", run: onStop };
 
   const isQuiet = action?.label === "Stop" || view.kind === "unset";
   const shared = view.kind === "unset" || view.kind === "none" ? undefined : sharedWithText(sharedWith);

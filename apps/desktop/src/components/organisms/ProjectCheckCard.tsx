@@ -4,7 +4,7 @@ import { CheckChip } from "@/components/molecules/CheckChip";
 import { CheckOutput } from "@/components/molecules/CheckOutput";
 import { Button } from "@/components/ui/button";
 import { runCheckByHand } from "@/lib/checkRuns";
-import { checkKey, checkPromptText, isVerdict, type CheckRequest } from "@/lib/projectCheck";
+import { checkKey, checkPromptText, isActive, isVerdict, type CheckRequest } from "@/lib/projectCheck";
 import { fmtDuration } from "@/lib/sessionStats";
 import { formatRelativeTime } from "@/lib/time";
 import { useCheckView } from "@/lib/useCheckView";
@@ -29,7 +29,6 @@ export function ProjectCheckCard({ request, onSetUp, onPutInPrompt }: Props) {
   useNow(30_000);
 
   const result = view.kind === "result" ? view.result : null;
-  const isActive = view.kind === "running" || view.kind === "waiting";
   const isStopping = view.kind === "running" && view.stopping;
   const canSetUp = result?.result === "notStarted" && onSetUp;
   const hasFailed = !!result && isVerdict(result) && result.result !== "passed";
@@ -45,7 +44,7 @@ export function ProjectCheckCard({ request, onSetUp, onPutInPrompt }: Props) {
     <ConsoleCard as="section" aria-label="Check" className="shrink-0">
       <div {...keepFocus} className="flex flex-wrap items-center gap-2 px-3 py-2 outline-none">
         <CheckChip view={view} />
-        <span className="min-w-0 font-mono text-xs text-foreground [overflow-wrap:anywhere]">{view.kind === "running" || view.kind === "waiting" ? view.command : request.command}</span>
+        <span className="min-w-0 font-mono text-xs text-foreground [overflow-wrap:anywhere]">{isActive(view) ? view.command : request.command}</span>
         {facts && <span className="text-xs text-muted-foreground">{facts.join(", ")}</span>}
         {view.kind === "waiting" && view.after && <span className="text-xs text-muted-foreground">{`After ${view.after}`}</span>}
         <div className="ml-auto flex flex-wrap items-center gap-1.5">
@@ -59,7 +58,7 @@ export function ProjectCheckCard({ request, onSetUp, onPutInPrompt }: Props) {
               Set up
             </Button>
           )}
-          {isActive ? (
+          {isActive(view) ? (
             <Button key="stop" size="xs" variant="ghost" disabled={isStopping} onClick={() => useProjectChecks.getState().stop(checkKey(request))}>
               Stop
             </Button>

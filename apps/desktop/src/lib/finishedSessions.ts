@@ -1,3 +1,4 @@
+import { checkKey } from "@/lib/projectCheck";
 import { useWorkspaces, type Workspace, type WorkspaceLayout } from "@/store/workspaces";
 import type { Session } from "@/lib/workspaceTypes";
 import type { WorkspaceGitSummary } from "@/store/workspaceGitSummary";
@@ -99,16 +100,12 @@ export function sharedWithText(names: string[]): string | undefined {
 
 export type FolderRead = { key: string; host?: string; folder: string; finishedAt: number };
 
-function folderKey(host: string | undefined, folder: string): string {
-  return `${host ?? ""}|${folder}`;
-}
-
 /** One read per folder, however many agents finished in it. `finishedAt` is the latest of them. */
 export function foldersToRead(sessions: FinishedSession[]): FolderRead[] {
   const byKey = new Map<string, FolderRead>();
   for (const { host, folders, finishedAt } of sessions) {
     for (const folder of folders) {
-      const key = folderKey(host, folder);
+      const key = checkKey({ host, folder });
       const latest = Math.max(finishedAt, byKey.get(key)?.finishedAt ?? 0);
       byKey.set(key, { key, host, folder, finishedAt: latest });
     }
@@ -131,7 +128,7 @@ export function sessionChanges(session: FinishedSession, byFolder: Record<string
   const summaries: { folder: string; summary: WorkspaceGitSummary }[] = [];
   let reading = false;
   for (const folder of session.folders) {
-    const changes = byFolder[folderKey(session.host, folder)];
+    const changes = byFolder[checkKey({ host: session.host, folder })];
     if (changes?.status === "failed") return { status: "failed" };
     if (changes?.status === "ready") summaries.push({ folder, summary: changes.summary });
     else reading = true;

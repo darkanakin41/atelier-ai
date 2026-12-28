@@ -14,6 +14,8 @@ vi.mock("@tauri-apps/plugin-store", () => ({
 
 let useProjectChecks: typeof import("./projectChecks").useProjectChecks;
 let checkKey: typeof import("@/lib/projectCheck").checkKey;
+let checkView: typeof import("@/lib/projectCheck").checkView;
+let describeCheckResult: typeof import("@/lib/projectCheck").describeCheckResult;
 type Running = { id: string; folder: string; timeoutSecs: number; end: (outcome?: Partial<CheckOutcome>) => Promise<void>; fail: (e: unknown) => Promise<void> };
 let running: Running[];
 let workState: string | null;
@@ -40,7 +42,7 @@ beforeEach(async () => {
     });
   });
   ({ useProjectChecks } = await import("./projectChecks"));
-  ({ checkKey } = await import("@/lib/projectCheck"));
+  ({ checkKey, checkView, describeCheckResult } = await import("@/lib/projectCheck"));
   await state().load();
 });
 afterEach(() => vi.useRealTimers());
@@ -147,7 +149,58 @@ describe("the work state", () => {
     useProjectChecks.setState({ results: { [keyOf("/a")]: makeCheckResult() } });
     mocks.invoke.mockRejectedValue(new Error("no"));
     await state().refreshWorkState({ folder: "/a" });
-    expect(state().workStates[keyOf("/a")]).toBeNull();
+    expect(state().workStates[keyOf("/a")]).toBeUndefined();
+  });
+
+  it.each([["null", () => Promise.resolve(null)], ["failed", () => Promise.reject(new Error("no"))]])("is still the known one after a %s read", async (_name, read) => {
+    useProjectChecks.setState({ results: { [keyOf("/a")]: makeCheckResult() }, workStates: { [keyOf("/a")]: "s2" } });
+    mocks.invoke.mockImplementation(read);
+    await state().refreshWorkState({ folder: "/a" });
+    expect(state().workStates[keyOf("/a")]).toBe("s2");
+  });
+
+  it("does not take a read from before the end of the check for the files at its end", async () => {
+    let endEarly!: (s: string) => void;
+    useProjectChecks.setState({ results: { [keyOf("/a")]: makeCheckResult() } });
+    mocks.invoke.mockReturnValueOnce(new Promise((resolve) => { endEarly = resolve; }));
+    const early = state().refreshWorkState({ folder: "/a" });
+    void state().request(makeCheckRequest(), false);
+    const run = mocks.invoke.getMockImplementation()!;
+    mocks.invoke.mockImplementation((cmd: string, args: never) => (cmd === "read_work_state" ? new Promise(() => {}) : run(cmd, args)));
+    await running[0].end();
+    endEarly("s1");
+    await early;
+    expect(state().workStates).toEqual({});
+  });
+
+  it.each([["the same files", "s1", "Check passed"], ["changed files", "s2", "Passed, but files changed since"], ["no answer", null, "Check passed"]])(
+    "holds back a pass until the files are read: %s",
+    async (_name, read, label) => {
+      const shown = () => {
+        const { runs, results, workStates } = state();
+        const view = checkView({ folder: "/a" }, "pnpm check", { runs, result: results[keyOf("/a")], workState: workStates[keyOf("/a")] });
+        return view.kind === "result" ? describeCheckResult(view.result, view.outOfDate) : view;
+      };
+      let endRead!: (s: string | null) => void;
+      void state().request(makeCheckRequest(), false);
+      const run = mocks.invoke.getMockImplementation()!;
+      mocks.invoke.mockImplementation((cmd: string, args: never) =>
+        cmd === "read_work_state" ? new Promise((resolve) => { endRead = resolve; }) : run(cmd, args));
+      await running[0].end();
+      expect(shown()).toMatchObject({ label: "Passed, looking for changed files", tone: "neutral" });
+      endRead(read);
+      await flush();
+      expect(shown()).toMatchObject({ label });
+    },
+  );
+
+  it("reads a remote folder at the end of a check without waiting for the other reads of its host", async () => {
+    const { queueHostRead } = await import("@/lib/hostReads");
+    void queueHostRead("box", () => new Promise(() => {})).catch(() => {});
+    void state().request(makeCheckRequest({ host: "box" }), false);
+    workState = "s2";
+    await running[0].end();
+    expect(state().workStates[keyOf("/a", "box")]).toBe("s2");
   });
 
   it("keeps the latest of two reads", async () => {
@@ -166,7 +219,7 @@ describe("saving", () => {
   const lastSaved = () => mocks.set.mock.lastCall?.[1];
 
   it("never saves the output, and counts a check that Atelier's end cut short as not done", async () => {
-    void state().request(makeCheckRequest(), false);
+    void state().request(makeCheckRequest({ env: { KEY: "SECRET" } }), false);
     await running[0].end({ output: "SECRET" });
     expect(lastSaved()[keyOf("/a")]).toMatchObject({ result: "passed", command: "pnpm check", workState: "s1" });
     expect(JSON.stringify(mocks.set.mock.calls)).not.toContain("SECRET");

@@ -4,13 +4,14 @@ import { Eyebrow } from "@/components/atoms/Eyebrow";
 import { TruncatedText } from "@/components/atoms/TruncatedText";
 import { ButtonWithReason } from "@/components/molecules/ButtonWithReason";
 import { InlineBanner } from "@/components/molecules/InlineBanner";
+import { RadioOption } from "@/components/molecules/RadioOption";
 import { ProjectCheckCard } from "@/components/organisms/ProjectCheckCard";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { runCheckByHand } from "@/lib/checkRuns";
 import { fetchNpmScripts } from "@/lib/npmScripts";
-import { DEFAULT_CHECK_TIMEOUT_MINUTES, suggestCheckScripts, type CheckRequest, type ProjectCheck } from "@/lib/projectCheck";
+import { checkRequestFor, DEFAULT_CHECK, isActive, suggestCheckScripts, type ProjectCheck } from "@/lib/projectCheck";
 import { useAsyncList } from "@/lib/useAsyncList";
 import { useCheckView } from "@/lib/useCheckView";
 import { useProjects, type Project } from "@/store/projects";
@@ -21,9 +22,10 @@ const MAX_TIMEOUT_MINUTES = 240;
 export function ProjectCheckSettings({ project }: { project: Project }) {
   const id = useId();
   const { check, folders, host } = project;
+  const { timeoutMinutes: savedTimeout } = check ?? DEFAULT_CHECK;
   const updateProject = useProjects((s) => s.update);
   const [draft, setDraft] = useState(check?.command ?? "");
-  const [timeoutDraft, setTimeoutDraft] = useState(String(check?.timeoutMinutes ?? DEFAULT_CHECK_TIMEOUT_MINUTES));
+  const [timeoutDraft, setTimeoutDraft] = useState(String(savedTimeout));
   const [pickedFolder, setPickedFolder] = useState<string>();
   const folder = pickedFolder && folders.includes(pickedFolder) ? pickedFolder : folders[0];
   const command = draft.trim();
@@ -40,7 +42,7 @@ export function ProjectCheckSettings({ project }: { project: Project }) {
   // Read when saving: a blur saves the command just before the click that caused it.
   const save = (change: Partial<ProjectCheck>) => {
     const saved = useProjects.getState().projects.find((p) => p.id === project.id)?.check;
-    const next = { automatic: false, timeoutMinutes: DEFAULT_CHECK_TIMEOUT_MINUTES, command: "", ...saved, ...change };
+    const next = { ...DEFAULT_CHECK, ...saved, ...change };
     void updateProject(project.id, { check: next.command ? next : undefined });
   };
   // Not at each key: an automatic check could start with half of the command.
@@ -50,23 +52,17 @@ export function ProjectCheckSettings({ project }: { project: Project }) {
   };
   const saveTimeout = () => {
     const minutes = Math.round(Number(timeoutDraft));
-    const timeoutMinutes = minutes >= 1 ? Math.min(minutes, MAX_TIMEOUT_MINUTES) : (check?.timeoutMinutes ?? DEFAULT_CHECK_TIMEOUT_MINUTES);
+    const timeoutMinutes = minutes >= 1 ? Math.min(minutes, MAX_TIMEOUT_MINUTES) : savedTimeout;
     setTimeoutDraft(String(timeoutMinutes));
     if (check && timeoutMinutes !== check.timeoutMinutes) save({ timeoutMinutes });
   };
 
-  const request: CheckRequest = {
-    host,
-    folder: folder ?? "",
-    command,
-    timeoutMinutes: check?.timeoutMinutes ?? DEFAULT_CHECK_TIMEOUT_MINUTES,
-    env: project.env,
-    projectId: project.id,
-    name: project.name,
-  };
-  const view = useCheckView(request, command);
-  const isActive = view.kind === "running" || view.kind === "waiting";
-  const tryDisabledReason = !folder ? "Add a folder to the project first" : !command ? "Type a command first" : isActive ? "A check of this folder is not over yet" : null;
+  const request = checkRequestFor(
+    { name: project.name, folder, remoteHost: host },
+    { ...project, check: { ...(check ?? DEFAULT_CHECK), command } },
+  );
+  const view = useCheckView({ host, folder: folder ?? "" }, command);
+  const tryDisabledReason = !folder ? "Add a folder to the project first" : !command ? "Type a command first" : isActive(view) ? "A check of this folder is not over yet" : null;
 
   return (
     <div className="flex flex-col gap-4">
@@ -101,7 +97,7 @@ export function ProjectCheckSettings({ project }: { project: Project }) {
             variant="outline"
             disabled={!!tryDisabledReason}
             disabledReason={tryDisabledReason}
-            onClick={() => void runCheckByHand(request)}
+            onClick={() => { if (request) void runCheckByHand(request); }}
           >
             Try it now
           </ButtonWithReason>
@@ -140,48 +136,31 @@ export function ProjectCheckSettings({ project }: { project: Project }) {
             </Select>
           </div>
         )}
-        {command && folder && (isActive || view.kind === "result") && <ProjectCheckCard request={request} />}
+        {request && (isActive(view) || view.kind === "result") && <ProjectCheckCard request={request} />}
       </div>
 
       <fieldset disabled={!check} className="m-0 flex flex-col gap-3 border-0 p-0">
         <FieldLabel as="legend" className="p-0">When to run it</FieldLabel>
-        <div className="flex items-start gap-2">
-          <input
-            type="radio"
-            id={`${id}-asked`}
-            name={`${id}-when`}
-            checked={!check?.automatic}
-            onChange={() => save({ automatic: false })}
-            aria-labelledby={`${id}-asked-label`}
-            aria-describedby={`${id}-asked-help`}
-            className="mt-0.5 size-4 shrink-0 accent-primary focus-ring"
-          />
-          <div className="flex min-w-0 flex-col gap-0.5">
-            <FieldLabel id={`${id}-asked-label`} htmlFor={`${id}-asked`}>Only when I ask</FieldLabel>
-            <p id={`${id}-asked-help`} className="text-xs text-muted-foreground">A &quot;Run check&quot; button next to each finished agent.</p>
-          </div>
-        </div>
-        <div className="flex items-start gap-2">
-          <input
-            type="radio"
-            id={`${id}-automatic`}
-            name={`${id}-when`}
-            checked={!!check?.automatic}
-            onChange={() => save({ automatic: true })}
-            aria-labelledby={`${id}-automatic-label`}
-            aria-describedby={`${id}-automatic-help ${id}-automatic-risk`}
-            className="mt-0.5 size-4 shrink-0 accent-primary focus-ring"
-          />
-          <div className="flex min-w-0 flex-col gap-0.5">
-            <FieldLabel id={`${id}-automatic-label`} htmlFor={`${id}-automatic`}>Each time an agent finishes</FieldLabel>
-            <p id={`${id}-automatic-help`} className="text-xs text-muted-foreground">Starts by itself when a turn ends with changed files.</p>
-            <InlineBanner tone="attention" className="mt-1.5 rounded-lg border px-3 py-2">
-              <p id={`${id}-automatic-risk`} className="text-xs text-foreground">
-                The check runs code that the agent has just written, without asking you first. Choose this only for projects where you accept that.
-              </p>
-            </InlineBanner>
-          </div>
-        </div>
+        <RadioOption
+          name={`${id}-when`}
+          label="Only when I ask"
+          help={'A "Run check" button next to each finished agent.'}
+          checked={!check?.automatic}
+          onSelect={() => save({ automatic: false })}
+        />
+        <RadioOption
+          name={`${id}-when`}
+          label="Each time an agent finishes"
+          help="Starts by itself when a turn ends with changed files."
+          checked={!!check?.automatic}
+          onSelect={() => save({ automatic: true })}
+        >
+          <InlineBanner tone="attention" className="mt-1.5 rounded-lg border px-3 py-2">
+            <p className="text-xs text-foreground">
+              The check runs code that the agent has just written, without asking you first. Choose this only for projects where you accept that.
+            </p>
+          </InlineBanner>
+        </RadioOption>
       </fieldset>
 
       <div className="flex flex-col gap-1.5">

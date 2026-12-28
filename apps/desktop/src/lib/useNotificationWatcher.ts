@@ -110,7 +110,7 @@ export function useNotificationWatcher() {
         void withTimeout(verdict, CHECK_WAIT_MS)
           .catch(() => undefined)
           .then((text) => {
-            if (isMuted(t)) return;
+            if (!isStillWanted(t)) return;
             deliver(t, title, text ? `${body}. ${text}` : body, useAnnouncer.getState().announce);
           });
       }
@@ -126,9 +126,11 @@ function sessionOf({ workspaceId, sessionId }: Transition): Session | undefined 
   return findLeaf(useWorkspaces.getState().layouts[workspaceId]?.root ?? null, sessionId)?.session;
 }
 
-function isMuted(t: Transition): boolean {
+// The user can have closed or muted the pane while its notification waited.
+function isStillWanted(t: Transition): boolean {
   const ws = useWorkspaces.getState().workspaces.find((w) => w.id === t.workspaceId);
-  return Boolean(ws?.muted || sessionOf(t)?.muted);
+  const session = sessionOf(t);
+  return !!ws && !!session && !ws.muted && !session.muted;
 }
 
 // Decides from the state at the moment of delivery: one that waited for a check
