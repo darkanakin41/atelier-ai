@@ -1,5 +1,5 @@
 import type { LucideIcon } from "lucide-react";
-import { SlidersHorizontal, Bell, Keyboard, Info } from "lucide-react";
+import { SlidersHorizontal, Bell, Keyboard, Info, MessageSquareText } from "lucide-react";
 
 // Groups only label the Settings nav column — they don't change which tabs
 // exist. Order here drives both the nav's group order and the order of the
@@ -32,6 +32,7 @@ export type SettingsTabGroup = {
 export const SETTINGS_TABS: SettingsTabDef[] = [
   { id: "general", label: "General", icon: SlidersHorizontal, group: "general" },
   { id: "keyboard", label: "Keyboard", icon: Keyboard, group: "general" },
+  { id: "snippets", label: "Snippets", icon: MessageSquareText, group: "general" },
   { id: "notifications", label: "Notifications", icon: Bell, group: "system" },
   { id: "about", label: "About", icon: Info, group: "about" },
 ];

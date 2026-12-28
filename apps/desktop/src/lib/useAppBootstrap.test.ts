@@ -48,6 +48,11 @@ vi.mock("@/store/remoteBrowsePaths", () => ({
   useRemoteBrowsePaths: (sel: (s: typeof mockRemoteBrowsePaths) => unknown) => sel(mockRemoteBrowsePaths),
 }));
 
+const mockSnippets = vi.hoisted(() => ({ load: vi.fn() }));
+vi.mock("@/store/snippets", () => ({
+  useSnippets: (sel: (s: typeof mockSnippets) => unknown) => sel(mockSnippets),
+}));
+
 const mockMachineProfiles = vi.hoisted(() => ({ load: vi.fn() }));
 vi.mock("@/store/machineProfiles", () => ({
   useMachineProfiles: (sel: (s: typeof mockMachineProfiles) => unknown) => sel(mockMachineProfiles),
@@ -83,6 +88,7 @@ describe("useAppBootstrap", () => {
     expect(mockSshHosts.load).toHaveBeenCalledOnce();
     expect(mockMachineProfiles.load).toHaveBeenCalledOnce();
     expect(mockRemoteBrowsePaths.load).toHaveBeenCalledOnce();
+    expect(mockSnippets.load).toHaveBeenCalledOnce();
     expect(mockAgentAvailability.checkAvailability).toHaveBeenCalledOnce();
   });
 

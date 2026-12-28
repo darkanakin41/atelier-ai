@@ -1497,6 +1497,7 @@ function App() {
         onNewWorkspace={() => openNewWorkspace()}
         sessionActionsEnabled={isWorkbenchSpace && !!activeId}
         hasFocusedSession={!!activeSessionId}
+        focusedPaneId={isWorkspaceView ? activeSessionId : undefined}
         activeWorkspace={activeWorkspace}
         onNewTerminalSession={withActiveWorkspace(addTerminalSession)}
         onNewAgentSession={(agentId) => { if (activeId) void launchAgentSession(activeId, undefined, agentId); }}

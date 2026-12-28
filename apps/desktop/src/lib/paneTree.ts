@@ -72,11 +72,21 @@ export function findAgentTarget(
   layout: WorkspaceLayout | undefined,
   lastFocusedPtyId: string | undefined,
 ): AgentTarget | undefined {
-  const session = findInputTarget(layout, lastFocusedPtyId, (s) => s.kind === "agent" && s.status !== "exited");
-  if (!session) return undefined;
-  const { sessionId, epoch } = session;
-  const index = collectLeaves(layout?.root ?? null).findIndex((l) => l.session === session);
-  return { sessionId, epoch, label: sessionLabel(session, index) };
+  const session = findInputTarget(layout, lastFocusedPtyId, isRunningAgent);
+  return session && runningAgentTarget(layout, session.sessionId);
+}
+
+/** This one pane as a target, or undefined when it is not a running agent. */
+export function runningAgentTarget(layout: WorkspaceLayout | undefined, sessionId: string): AgentTarget | undefined {
+  const sessions = collectLeaves(layout?.root ?? null).map((l) => l.session);
+  const index = sessions.findIndex((s) => s.sessionId === sessionId);
+  const session = sessions[index];
+  if (!session || !isRunningAgent(session)) return undefined;
+  return { sessionId, epoch: session.epoch, label: sessionLabel(session, index) };
+}
+
+function isRunningAgent(session: Session): boolean {
+  return session.kind === "agent" && session.status !== "exited";
 }
 
 export function replaceSession(

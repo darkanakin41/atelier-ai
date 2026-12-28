@@ -71,6 +71,7 @@ import { ProjectScreen } from "./ProjectScreen";
 import { useAgentAvailability } from "@/store/agentAvailability";
 import { useSshHosts } from "@/store/sshHosts";
 import { useSettings } from "@/store/settings";
+import { useSnippets } from "@/store/snippets";
 
 beforeEach(() => {
   vi.resetAllMocks();
@@ -334,6 +335,16 @@ describe("ProjectScreen", () => {
     await user.click(screen.getByText("Delete project"));
     expect(await screen.findByRole("alertdialog")).toBeInTheDocument();
     expect(mockProjectsState.remove).not.toHaveBeenCalled();
+  });
+
+  it("says that the snippets of the project stay", async () => {
+    useSnippets.setState({ snippets: [{ id: "s1", name: "Review", text: "x", projectId: "p1", createdAt: 0 }], loaded: true });
+    const user = userEvent.setup();
+    render(<ProjectScreen {...DEFAULT_PROPS} />);
+    showTab("Defaults");
+    await user.click(screen.getByText("Delete project"));
+    expect(await screen.findByRole("alertdialog")).toHaveTextContent("Its snippets stay, for all projects.");
+    useSnippets.setState({ snippets: [] });
   });
 
   it("deletes the project, toasts success, and closes once the dialog is confirmed", async () => {

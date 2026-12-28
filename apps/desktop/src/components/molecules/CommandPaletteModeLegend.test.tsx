@@ -18,6 +18,8 @@ describe("CommandPaletteModeLegend", () => {
     expect(screen.getByText("Files")).toBeInTheDocument();
     expect(screen.getByText("!")).toBeInTheDocument();
     expect(screen.getByText("Scripts")).toBeInTheDocument();
+    expect(screen.getByText(";")).toBeInTheDocument();
+    expect(screen.getByText("Snippets")).toBeInTheDocument();
   });
 
   it("highlights the active mode's label", () => {
@@ -50,7 +52,7 @@ describe("CommandPaletteModeLegend", () => {
 
   it("renders each entry as a button when onSelect is provided", () => {
     render(<CommandPaletteModeLegend activeMode={null} workspaceAvailable onSelect={vi.fn()} />);
-    expect(screen.getAllByRole("button")).toHaveLength(4);
+    expect(screen.getAllByRole("button")).toHaveLength(5);
     expect(screen.queryByText("Actions")?.closest("button")).toHaveAttribute("type", "button");
   });
 
