@@ -8,7 +8,7 @@ import { SnippetEditorDialog } from "@/components/organisms/SnippetEditorDialog"
 import { Button } from "@/components/ui/button";
 import { CONSOLE_ROW_DIVIDER } from "@/lib/consoleStyles";
 import { parseError } from "@/lib/error";
-import { snippetProject, sortSnippets } from "@/lib/snippets";
+import { ALL_PROJECTS, snippetProject, sortSnippets } from "@/lib/snippets";
 import { formatRelativeTime } from "@/lib/time";
 import { useConfirm } from "@/lib/useConfirm";
 import { cn } from "@/lib/utils";
@@ -55,7 +55,7 @@ export function SnippetsSettings() {
               <li key={snippet.id} className={cn("flex items-center gap-2 px-3 py-2", CONSOLE_ROW_DIVIDER)}>
                 <TruncatedText value={snippet.name} className="min-w-0 text-sm font-medium text-foreground" />
                 <Chip className="max-w-40">
-                  <TruncatedText value={snippetProject(snippet, projects)?.name ?? "All projects"} className="min-w-0" />
+                  <TruncatedText value={snippetProject(snippet, projects)?.name ?? ALL_PROJECTS} className="min-w-0" />
                 </Chip>
                 <span className="ml-auto shrink-0 text-xs text-subtle-foreground">
                   {snippet.lastUsedAt ? `used ${formatRelativeTime(snippet.lastUsedAt)}` : "never used"}

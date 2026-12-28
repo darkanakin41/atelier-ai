@@ -6,6 +6,9 @@ const VARIABLE = /\{\{([\p{L}\p{N}_-]+)\}\}/gu;
 
 export const AUTOMATIC_VARIABLES = ["branch", "folder", "project"];
 
+export const ALL_PROJECTS = "All projects";
+export const OPEN_AGENT_FIRST = "Open an agent first.";
+
 export type SnippetPart = { text: string; variable?: boolean };
 
 /** The variables of a snippet, each once, in the order of the text. */

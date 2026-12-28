@@ -5,7 +5,7 @@ import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { parseError } from "@/lib/error";
-import { AUTOMATIC_VARIABLES, snippetProject } from "@/lib/snippets";
+import { ALL_PROJECTS, AUTOMATIC_VARIABLES, snippetProject } from "@/lib/snippets";
 import { useFocusReturn } from "@/lib/useFocusReturn";
 import { useProjects } from "@/store/projects";
 import { useSnippets, type Snippet } from "@/store/snippets";
@@ -79,7 +79,7 @@ export function SnippetEditorDialog({ snippet, onClose, returnFocus }: Props) {
               onChange={(e) => setProjectId(e.target.value || undefined)}
               className="h-8 w-full rounded-md border border-border bg-background px-2 text-sm text-foreground outline-none focus-ring"
             >
-              <option value="">All projects</option>
+              <option value="">{ALL_PROJECTS}</option>
               {projects.map((project) => (
                 <option key={project.id} value={project.id}>{project.name}</option>
               ))}

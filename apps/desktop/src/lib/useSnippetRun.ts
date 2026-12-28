@@ -7,7 +7,7 @@ import { stripHiddenCharacters } from "@/lib/hiddenCharacters";
 import { focusPaneOnceUncovered } from "@/lib/paneFocusRegistry";
 import { runningAgentTarget, type AgentTarget } from "@/lib/paneTree";
 import { pasteIntoSession } from "@/lib/sendToSession";
-import { fillSnippet, snippetText, snippetVariables } from "@/lib/snippets";
+import { OPEN_AGENT_FIRST, fillSnippet, snippetText, snippetVariables } from "@/lib/snippets";
 import { withTimeout } from "@/lib/withTimeout";
 import { useProjects } from "@/store/projects";
 import { useSnippets, type Snippet } from "@/store/snippets";
@@ -64,7 +64,7 @@ export function useSnippetRun({ paletteOpen, onInserted, onNeedsUser, workspace,
       const { sessionId, label } = current.agent;
       const layout = origin.workspaceId ? useWorkspaces.getState().layouts[origin.workspaceId] : undefined;
       const agent = runningAgentTarget(layout, sessionId);
-      if (!agent) return { ...current, agent: undefined, notice: `${label} is gone. Open an agent first.` };
+      if (!agent) return { ...current, agent: undefined, notice: `${label} is gone. ${OPEN_AGENT_FIRST}` };
       try {
         await pasteIntoSession(agent, text);
       } catch (e) {
@@ -91,7 +91,7 @@ export function useSnippetRun({ paletteOpen, onInserted, onNeedsUser, workspace,
     const automatic = await automaticValues(variables, workspace, projects.find((p) => p.id === workspace?.projectId)?.name);
     if (choiceRef.current !== choice) return;
 
-    let next: SnippetRun | null = { snippet, automatic, agent: origin.agent, notice: origin.agent ? undefined : "Open an agent first." };
+    let next: SnippetRun | null = { snippet, automatic, agent: origin.agent, notice: origin.agent ? undefined : OPEN_AGENT_FIRST };
     if (origin.agent && variables.every((name) => automatic.has(name))) {
       next = await deliver(next, snippetText(fillSnippet(snippet.text, automatic)));
     }
