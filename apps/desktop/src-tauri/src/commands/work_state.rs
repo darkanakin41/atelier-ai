@@ -13,9 +13,11 @@ use std::sync::mpsc::sync_channel;
 use std::time::{Duration, Instant};
 
 /// Names the changed files, whose contents are then hashed here. Unlike `git diff`, it never writes the index when told not
-/// to take locks, and it runs no diff program of a repository or of its submodules.
-const STATUS: [&str; 8] = [
+/// to take locks, and it runs no diff program of a repository or of its submodules. A repository can ask git to ignore changes in
+/// its submodules, but a check runs on them all the same.
+const STATUS: [&str; 9] = [
     "-c", "status.renames=false", "-c", "diff.renames=false", "status", "--porcelain=v2", "-z", "--untracked-files=all",
+    "--ignore-submodules=none",
 ];
 
 /// Prints the state of the repository in `$1`. A pipe only reports its last command, so a failure before it goes through
@@ -379,6 +381,8 @@ mod tests {
             let dir = diff_test_repo("work-state-submodule");
             let url = library.to_str().unwrap();
             run_git(&dir, &["-c", "protocol.file.allow=always", "submodule", "add", "-q", url, "my lib"]);
+            run_git(&dir, &["config", "-f", ".gitmodules", "submodule.my lib.ignore", "all"]);
+            run_git(&dir, &["add", ".gitmodules"]);
             run_git(&dir, &["-c", "user.name=T", "-c", "user.email=t@example.com", "commit", "-qm", "add library"]);
             let submodule = dir.join("my lib");
             for folder in [&dir, &submodule] {

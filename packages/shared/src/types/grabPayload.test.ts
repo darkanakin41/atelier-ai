@@ -194,6 +194,9 @@ describe("redactSecretsInText", () => {
     ["Authorization: Bearer abc.def", "Authorization: Bearer [redacted]"],
     [`github_pat_${"a1".repeat(20)}`, "[redacted]"],
     [`sk-ant-api03-${"aB-_".repeat(6)}`, "[redacted]"],
+    [`sk-proj-${"aB-_".repeat(6)}`, "[redacted]"],
+    [`ghs_${"a1".repeat(18)} gho_${"b2".repeat(18)}`, "[redacted] [redacted]"],
+    ["DB_PASS=hunter2", "DB_PASS=[redacted]"],
     ["xoxb-1234567890-abcdefghij", "[redacted]"],
     [`glpat-${"a".repeat(20)}`, "[redacted]"],
   ])("redacts %s", (text, expected) => {
@@ -211,6 +214,7 @@ describe("redactSecretsInText", () => {
     "token => token.kind",
     "max_tokens=4096 tokens: 12",
     "SyntaxError: Unexpected token: }",
+    "Unexpected token: 'foo'",
     "password=$DB_PASSWORD token=${TOKEN}",
     "password: \"Enter your password\"",
     "PWD=/home/user/project",

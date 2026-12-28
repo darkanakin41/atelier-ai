@@ -58,6 +58,10 @@ export const useProjectChecks = create<State>((set, get) => {
     if (workState === null || read <= (answeredRead.get(key) ?? 0)) return;
     answeredRead.set(key, read);
     set((s) => ({ workStates: { ...s.workStates, [key]: workState } }));
+    const result = get().results[key];
+    if (!result?.isUnread) return;
+    set((s) => ({ results: { ...s.results, [key]: { ...result, isUnread: undefined } } }));
+    persist();
   };
 
   const settle = (id: string, result?: CheckResult) => {
@@ -98,8 +102,13 @@ export const useProjectChecks = create<State>((set, get) => {
     startNext(run.host);
     // The files may have changed while it ran.
     void readState(run, true).finally(() => {
-      if (get().results[key] === shown) set((s) => ({ results: { ...s.results, [key]: result } }));
-      settle(id, result);
+      const isUnread = isUnconfirmed && get().workStates[key] === undefined;
+      const final = isUnread ? { ...result, isUnread } : result;
+      if (get().results[key] === shown) {
+        set((s) => ({ results: { ...s.results, [key]: final } }));
+        persist();
+      }
+      settle(id, final);
     });
   };
 

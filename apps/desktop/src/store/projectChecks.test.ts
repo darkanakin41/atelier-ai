@@ -16,6 +16,8 @@ let useProjectChecks: typeof import("./projectChecks").useProjectChecks;
 let checkKey: typeof import("@/lib/projectCheck").checkKey;
 let checkView: typeof import("@/lib/projectCheck").checkView;
 let describeCheckResult: typeof import("@/lib/projectCheck").describeCheckResult;
+let checkVerdictText: typeof import("@/lib/projectCheck").checkVerdictText;
+let savedCheckResults: typeof import("@/lib/projectCheck").savedCheckResults;
 type Running = { id: string; folder: string; timeoutSecs: number; end: (outcome?: Partial<CheckOutcome>) => Promise<void>; fail: (e: unknown) => Promise<void> };
 let running: Running[];
 let workState: string | null;
@@ -42,7 +44,7 @@ beforeEach(async () => {
     });
   });
   ({ useProjectChecks } = await import("./projectChecks"));
-  ({ checkKey, checkView, describeCheckResult } = await import("@/lib/projectCheck"));
+  ({ checkKey, checkVerdictText, checkView, describeCheckResult, savedCheckResults } = await import("@/lib/projectCheck"));
   await state().load();
 });
 afterEach(() => vi.useRealTimers());
@@ -173,7 +175,7 @@ describe("the work state", () => {
     expect(state().workStates).toEqual({});
   });
 
-  it.each([["the same files", "s1", "Check passed"], ["changed files", "s2", "Passed, but files changed since"], ["no answer", null, "Check passed"]])(
+  it.each([["the same files", "s1", "Check passed"], ["changed files", "s2", "Passed, but files changed since"], ["no answer", null, "Passed, files not compared"]])(
     "holds back a pass until the files are read: %s",
     async (_name, read, label) => {
       const shown = () => {
@@ -193,6 +195,19 @@ describe("the work state", () => {
       expect(shown()).toMatchObject({ label });
     },
   );
+
+  it("shows a pass again once files that could not be read are read, and saves that they were not", async () => {
+    const run = mocks.invoke.getMockImplementation()!;
+    useProjectChecks.setState({ loaded: true });
+    mocks.invoke.mockImplementation((cmd: string, args: never) => (cmd === "read_work_state" ? Promise.reject(new Error("gone")) : run(cmd, args)));
+    const asked = state().request(makeCheckRequest(), false);
+    await running[0].end();
+    expect(checkVerdictText((await asked)!, false)).toBe("Check passed, files not compared: pnpm check");
+    expect(savedCheckResults(state().results)[keyOf("/a")].isUnread).toBe(true);
+    mocks.invoke.mockResolvedValue("s1");
+    await state().refreshWorkState({ folder: "/a" });
+    expect(describeCheckResult(state().results[keyOf("/a")], false).label).toBe("Check passed");
+  });
 
   it("reads a remote folder at the end of a check without waiting for the other reads of its host", async () => {
     const { queueHostRead } = await import("@/lib/hostReads");

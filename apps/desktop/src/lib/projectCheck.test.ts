@@ -144,6 +144,14 @@ describe("output", () => {
     expect(text).toContain(`The check "check --db '[redacted]'"`);
   });
 
+  it("searches only the end of a huge line, and shows no part of a word that it cut", () => {
+    const started = performance.now();
+    checkPromptText(makeCheckResult({ result: "failed", output: "eyJaaaaaaaaaaaa-".repeat(60_000) }));
+    expect(performance.now() - started).toBeLessThan(2_000);
+    const blob = `${"x".repeat(30_000)}CUT ${"a1".repeat(9_000)} end`;
+    expect(checkPromptText(makeCheckResult({ result: "failed", output: blob }))).toMatch(/instructions:\n \[redacted\] end$/);
+  });
+
   it("limits a long line, and names a time-out", () => {
     const text = checkPromptText(makeCheckResult({ result: "timedOut", exitCode: null, output: "x y ".repeat(5_000) }));
     expect(text).toMatch(/^The check "pnpm check" was stopped after 10 minutes\./);

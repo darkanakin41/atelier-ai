@@ -80,7 +80,7 @@ export function checkAfterTurn(workspace: Workspace): Promise<string | undefined
     if (!endedTurns.has(turn)) return undefined;
     const latest = useProjectChecks.getState().results[key];
     const last = latest?.command === request.command ? latest : undefined;
-    if (!needsAutomaticCheck(last, workState, hasChanges)) return last && workState !== null ? checkVerdictText(last, false) : undefined;
+    if (!needsAutomaticCheck(last, workState, hasChanges)) return last && workState !== null ? checkVerdictText({ ...last, isUnread: undefined }, false) : undefined;
     const result = await requestCheck(request, true);
     return result && verdictNow(key, result);
   };
