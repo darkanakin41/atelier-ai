@@ -5,11 +5,17 @@ import { useWorkspaces } from "@/store/workspaces";
 import { useSettings } from "@/store/settings";
 import { useNotifications, buildNotificationEvent } from "@/store/notifications";
 import { useAnnouncer } from "@/store/announcer";
+import { endsTurn } from "@/lib/agentTurns";
+import { checkAfterTurn } from "@/lib/checkRuns";
+import { withTimeout } from "@/lib/withTimeout";
 import { diffTransitions, forEachChangedSession, notificationStatusWord, shouldNotify, type Transition } from "./notifications";
-import { collectLeaves } from "@/lib/paneTree";
+import { collectLeaves, findLeaf } from "@/lib/paneTree";
 import { jumpAndFocusSession } from "@/lib/jumpAndFocusSession";
 import type { Session } from "@/lib/workspaceTypes";
 import { useWindowFocusChanged } from "@/lib/useWindowFocusChanged";
+
+// The check goes on after that, only its notification stops waiting.
+const CHECK_WAIT_MS = 10 * 60_000;
 
 function beep() {
   try {
@@ -47,7 +53,9 @@ export function useNotificationWatcher() {
       // e.g. opening its workspace directly rather than through the bell (see
       // workspaces.ts's open()/clearSessionsUnread). Keep the notification log
       // in sync with that any time it happens, not just on markRead/markAllRead.
+      const endedTurns = new Set<string>();
       forEachChangedSession(prevLayouts, layouts, (workspaceId, session, prevSession) => {
+        if (endsTurn(session, prevSession)) endedTurns.add(session.sessionId);
         if (prevSession?.unread && !session.unread) {
           useNotifications.getState().markSessionRead(workspaceId, session.sessionId);
         }
@@ -56,9 +64,6 @@ export function useNotificationWatcher() {
       const transitions = diffTransitions(prevLayouts, layouts);
       if (transitions.length === 0) return;
       const state = useWorkspaces.getState();
-      const { notifications } = useSettings.getState();
-      const focused = state.windowFocused;
-      const focusedSessionId = layouts[state.activeId ?? ""]?.activeSessionId;
       // Collected across the whole batch rather than announced one-by-one:
       // several transitions can land in the same store update (that's what
       // diffTransitions returning an array means), and calling announce()
@@ -97,32 +102,17 @@ export function useNotificationWatcher() {
           read: !session?.unread,
         });
 
-        const decision = shouldNotify(
-          t.status,
-          t.sessionId,
-          t.workspaceId === state.activeId,
-          focusedSessionId,
-          focused,
-          notifications,
-        );
-        // Toasts have their own live region. Without one, a screen-reader user
-        // still needs to hear it, also when shouldNotify silences everything.
-        // The active workspace's pane toasts a failed exit itself (WorkspacePaneLayer).
-        const paneToasts = t.status === "exited" && t.workspaceId === state.activeId && session?.exitCode !== 0;
-        if (!decision.toast && !paneToasts) announcements.push(`${title}: ${body}`);
-        if (!decision.toast && !decision.system && !decision.sound) continue;
-        if (decision.toast) {
-          const { workspaceId, sessionId } = t;
-          toast(title, {
-            description: body,
-            action: {
-              label: "Jump to",
-              onClick: () => { jumpAndFocusSession(workspaceId, sessionId); },
-            },
-          });
+        const verdict = ws && endedTurns.has(t.sessionId) ? checkAfterTurn(ws) : null;
+        if (!verdict) {
+          deliver(t, title, body, (text) => announcements.push(text));
+          continue;
         }
-        if (decision.system) void systemNotify(title, body);
-        if (decision.sound) beep();
+        void withTimeout(verdict, CHECK_WAIT_MS)
+          .catch(() => undefined)
+          .then((text) => {
+            if (isMuted(t)) return;
+            deliver(t, title, text ? `${body}. ${text}` : body, useAnnouncer.getState().announce);
+          });
       }
 
       if (announcements.length > 0) useAnnouncer.getState().announce(announcements.join(" · "));
@@ -130,6 +120,46 @@ export function useNotificationWatcher() {
 
     return () => { unsub(); };
   }, []);
+}
+
+function sessionOf({ workspaceId, sessionId }: Transition): Session | undefined {
+  return findLeaf(useWorkspaces.getState().layouts[workspaceId]?.root ?? null, sessionId)?.session;
+}
+
+function isMuted(t: Transition): boolean {
+  const ws = useWorkspaces.getState().workspaces.find((w) => w.id === t.workspaceId);
+  return Boolean(ws?.muted || sessionOf(t)?.muted);
+}
+
+// Decides from the state at the moment of delivery: one that waited for a check
+// can find the user on another pane, or the window in the background.
+function deliver(t: Transition, title: string, body: string, announce: (text: string) => void) {
+  const { activeId, layouts, windowFocused } = useWorkspaces.getState();
+  const isActiveWorkspace = t.workspaceId === activeId;
+  const decision = shouldNotify(
+    t.status,
+    t.sessionId,
+    isActiveWorkspace,
+    layouts[activeId ?? ""]?.activeSessionId,
+    windowFocused,
+    useSettings.getState().notifications,
+  );
+  // Toasts have their own live region. Without one, a screen-reader user
+  // still needs to hear it, also when shouldNotify silences everything.
+  // The active workspace's pane toasts a failed exit itself (WorkspacePaneLayer).
+  const paneToasts = t.status === "exited" && isActiveWorkspace && sessionOf(t)?.exitCode !== 0;
+  if (!decision.toast && !paneToasts) announce(`${title}: ${body}`);
+  if (decision.toast) {
+    toast(title, {
+      description: body,
+      action: {
+        label: "Jump to",
+        onClick: () => { jumpAndFocusSession(t.workspaceId, t.sessionId); },
+      },
+    });
+  }
+  if (decision.system) void systemNotify(title, body);
+  if (decision.sound) beep();
 }
 
 function buildMessage(

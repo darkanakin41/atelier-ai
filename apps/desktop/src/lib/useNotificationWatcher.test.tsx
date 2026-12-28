@@ -1,5 +1,5 @@
 import { renderHook } from "@testing-library/react";
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { toast } from "sonner";
 import { sendNotification } from "@tauri-apps/plugin-notification";
 import { useSettings } from "@/store/settings";
@@ -69,6 +69,9 @@ const { mockAnnounce } = vi.hoisted(() => ({ mockAnnounce: vi.fn() }));
 vi.mock("@/store/announcer", () => ({
   useAnnouncer: { getState: () => ({ announce: mockAnnounce }) },
 }));
+
+const { mockCheckAfterTurn } = vi.hoisted(() => ({ mockCheckAfterTurn: vi.fn() }));
+vi.mock("@/lib/checkRuns", () => ({ checkAfterTurn: mockCheckAfterTurn }));
 
 import { useNotificationWatcher } from "./useNotificationWatcher";
 
@@ -621,5 +624,83 @@ describe("useNotificationWatcher", () => {
     fireTransition(state, prev);
 
     expect(mockMarkSessionRead).not.toHaveBeenCalled();
+  });
+
+  describe("with an automatic check", () => {
+    let settle!: (text?: string) => void;
+    const layoutOf = (status: string, finishedAt?: number) => ({
+      w2: { root: makeLeaf({ sessionId: "s1", kind: "agent", status, name: "agent", finishedAt, unread: status === "done" } as unknown as Session), activeSessionId: "s1" },
+    });
+    const finish = (finishedAt: number | null = 5) => {
+      const state = { activeId: "w1", layouts: layoutOf("done", finishedAt ?? undefined), workspaces: [{ id: "w2", name: "Workspace 2" }] as { id: string; name: string; muted?: boolean }[] };
+      fireTransition(state, { layouts: layoutOf("working") });
+      return state;
+    };
+    const flush = () => vi.advanceTimersByTimeAsync(0);
+
+    beforeEach(() => {
+      vi.useFakeTimers();
+      mockCheckAfterTurn.mockReturnValue(new Promise((resolve) => { settle = resolve; }));
+      renderHook(() => useNotificationWatcher());
+    });
+    afterEach(() => {
+      vi.useRealTimers();
+      mockCheckAfterTurn.mockReset();
+    });
+
+    it("logs the turn at once, and notifies with the result", async () => {
+      finish();
+      expect(mockPush).toHaveBeenCalledWith(expect.objectContaining({ type: "done", read: false }));
+      expect(toast).not.toHaveBeenCalled();
+      settle("Check failed: pnpm check");
+      await flush();
+      expect(toast).toHaveBeenCalledExactlyOnceWith("Workspace 2", expect.objectContaining({ description: "agent — Finished. Check failed: pnpm check" }));
+      expect(mockPush).toHaveBeenCalledTimes(1);
+    });
+
+    it("notifies without a result when there is none, when the check breaks, or after 10 minutes", async () => {
+      const plain = expect.objectContaining({ description: "agent — Finished" });
+      finish();
+      settle();
+      await flush();
+      expect(toast).toHaveBeenLastCalledWith("Workspace 2", plain);
+
+      mockCheckAfterTurn.mockReturnValue(Promise.reject(new Error("no")));
+      finish();
+      await flush();
+      expect(toast).toHaveBeenCalledTimes(2);
+
+      mockCheckAfterTurn.mockReturnValue(new Promise(() => {}));
+      finish();
+      await vi.advanceTimersByTimeAsync(10 * 60_000 - 1);
+      expect(toast).toHaveBeenCalledTimes(2);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(toast).toHaveBeenCalledTimes(3);
+      expect(toast).toHaveBeenLastCalledWith("Workspace 2", plain);
+    });
+
+    it("goes by the focus and the mute at the time it is sent", async () => {
+      finish();
+      focusHandler!(false);
+      settle("Check passed: pnpm check");
+      await flush();
+      expect(toast).not.toHaveBeenCalled();
+      expect(sendNotification).toHaveBeenCalledExactlyOnceWith({ title: "Workspace 2", body: "agent — Finished. Check passed: pnpm check" });
+
+      mockCheckAfterTurn.mockReturnValue(new Promise((resolve) => { settle = resolve; }));
+      finish().workspaces[0].muted = true;
+      settle();
+      await flush();
+      expect(sendNotification).toHaveBeenCalledTimes(1);
+      expect(mockAnnounce).toHaveBeenCalledTimes(1);
+    });
+
+    it("does not wait when the project has none, or no turn ended", () => {
+      finish(null);
+      expect(mockCheckAfterTurn).not.toHaveBeenCalled();
+      mockCheckAfterTurn.mockReturnValue(null);
+      finish();
+      expect(toast).toHaveBeenCalledTimes(2);
+    });
   });
 });
