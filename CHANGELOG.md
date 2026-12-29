@@ -1,3 +1,17 @@
+## [2.53.0](https://github.com/darkanakin41/atelier-ai/compare/v2.52.0...v2.53.0) (2026-12-29)
+
+### Features
+
+* **chat:** ask before a chat starts in an untrusted folder ([80ea155](https://github.com/darkanakin41/atelier-ai/commit/80ea15537b9f1577357cfffa2849c3a4b4c409ae)), closes [#73](https://github.com/darkanakin41/atelier-ai/issues/73)
+
+### Bug Fixes
+
+* **chat:** do not show a pane that asks for trust as starting ([842a239](https://github.com/darkanakin41/atelier-ai/commit/842a239fe57762735e100a8d1e3eed54ebd8bee1))
+
+### Documentation
+
+* **changelog:** sync v2.52.0 [skip ci] ([190ae37](https://github.com/darkanakin41/atelier-ai/commit/190ae37502299af20e1671de3687a20f37183a39))
+
 ## [2.52.0](https://github.com/darkanakin41/atelier-ai/compare/v2.51.0...v2.52.0) (2026-12-29)
 
 ### Features
