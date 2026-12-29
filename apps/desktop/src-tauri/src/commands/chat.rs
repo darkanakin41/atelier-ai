@@ -323,12 +323,10 @@ fn local_command(args: &ChatStartArgs) -> Result<Command, String> {
 
 /// Interrupts the conversation in OpenCode's background service, which runs the
 /// turns of its terminals. False when nothing ran there.
-fn stop_in_service(args: &ChatStartArgs) -> bool {
+fn stop_in_service(args: &ChatStartArgs) -> Result<bool, String> {
     let api = ["api", "POST", &format!("/api/session/{}/interrupt", args.session_id)];
     #[cfg(windows)]
-    let Ok(program) = installed(args.agent) else { return false };
-    #[cfg(windows)]
-    let mut cmd = Command::new(program);
+    let mut cmd = Command::new(installed(args.agent)?);
     #[cfg(windows)]
     cmd.args(api);
     #[cfg(not(windows))]
@@ -338,7 +336,15 @@ fn stop_in_service(args: &ChatStartArgs) -> bool {
     cmd.current_dir(&args.cwd).envs(&args.env).stdin(Stdio::null());
     hide_window(&mut cmd);
     lead_session(&mut cmd);
-    cmd.output().is_ok_and(|o| String::from_utf8_lossy(&o.stdout).contains("\"interrupted\":true"))
+    let output = cmd.output().map_err(|e| e.to_string())?;
+    let said = String::from_utf8_lossy(&output.stdout);
+    match [true, false].into_iter().find(|b| said.contains(&format!("\"interrupted\":{b}"))) {
+        Some(was_running) => Ok(was_running),
+        None => Err(format!(
+            "A turn may still run in OpenCode's background service, and Atelier couldn't stop it.\n{}",
+            stderr_tail(output.stderr.as_slice())
+        )),
+    }
 }
 
 /// Lets `kill_tree` reach what the agent started. The process also leaves the

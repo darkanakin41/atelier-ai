@@ -101,7 +101,7 @@ describe("ChatView", () => {
   });
 
   it("shows one request at a time and answers that one", () => {
-    const ask = (id: string) => ({ type: "questionRequested" as const, id, questions: [{ question: `${id}?`, header: "", multiSelect: false, options: [] }] });
+    const ask = (id: string) => ({ type: "questionRequested" as const, id, intro: null, questions: [{ question: `${id}?`, header: "", multiSelect: false, required: true, custom: true, options: [] }] });
     setChat({ working: true, requests: [ask("first"), ask("second")] });
     show();
     expect(screen.getByText(/2 requests wait/)).toBeInTheDocument();

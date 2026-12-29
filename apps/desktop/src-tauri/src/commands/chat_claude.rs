@@ -366,7 +366,7 @@ impl ClaudeChat {
         let input = &request["input"];
         let event = if tool == "AskUserQuestion" {
             match serde_json::from_value::<Vec<Question>>(input["questions"].clone()) {
-                Ok(questions) => ChatEvent::QuestionRequested { id: id.clone(), questions },
+                Ok(questions) => ChatEvent::QuestionRequested { id: id.clone(), intro: None, questions },
                 Err(_) => {
                     step.writes.push(refuse("Atelier could not read the questions".into()));
                     step.events.push(ChatEvent::Notice { text: "Claude asked a question that Atelier could not read.".into() });

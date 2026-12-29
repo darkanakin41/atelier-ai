@@ -7,6 +7,9 @@ export type ChatQuestion = {
   question: string;
   header: string;
   multiSelect: boolean;
+  required: boolean;
+  /** The user can answer in their own words. */
+  custom: boolean;
   options: { label: string; description: string }[];
 };
 
@@ -43,7 +46,7 @@ export type ChatEvent =
       subagent: boolean;
       remember: string | null;
     }
-  | { type: "questionRequested"; id: string; questions: ChatQuestion[] }
+  | { type: "questionRequested"; id: string; intro: string | null; questions: ChatQuestion[] }
   | { type: "requestClosed"; id: string }
   | { type: "notice"; text: string }
   | { type: "exited"; code: number | null; message: string | null };

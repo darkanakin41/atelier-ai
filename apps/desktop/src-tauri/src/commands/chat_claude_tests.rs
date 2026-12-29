@@ -117,6 +117,8 @@ fn a_recorded_question_is_answered_in_the_shape_the_cli_accepted() {
     assert_eq!(
         questions.unwrap(),
         &[Question {
+            required: true,
+            custom: true,
             question: "Tea or coffee?".into(),
             header: "Drink".into(),
             multi_select: false,

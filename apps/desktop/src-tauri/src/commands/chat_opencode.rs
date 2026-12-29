@@ -13,8 +13,15 @@ const DEFAULT_VARIANT: &str = "default";
 
 enum Reply {
     Permission { can_remember: bool },
-    /// Per field: its key, whether it takes a list, and the value of each label.
-    Form(Vec<(String, bool, HashMap<String, String>)>),
+    Form(Vec<Field>),
+}
+
+struct Field {
+    key: String,
+    takes_list: bool,
+    required: bool,
+    /// The value of each label.
+    values: HashMap<String, String>,
 }
 
 struct Request {
@@ -35,8 +42,9 @@ pub struct OpenCodeChat {
     interrupting: bool,
     /// Unread at the last stop.
     stopping: HashSet<String>,
-    /// A stopped subagent reports to its parent, which would start a turn on it.
-    ignore_reports: bool,
+    /// What was on its way at the last stop would still start a turn: the report
+    /// of a subagent, or a slash command. Holds until the next message.
+    keep_stopped: bool,
     outcome: Option<(TurnOutcome, Option<String>)>,
     pending: HashMap<String, Request>,
     /// Answered, until OpenCode confirms it.
@@ -122,12 +130,27 @@ impl OpenCodeChat {
         }
         step.events.push(ChatEvent::Info { model: None, mode: string_of(session, "agent"), effort: None });
         // The server loads the folder on the first of these, and says when it is done.
-        step.writes.extend(["agent", "model", "command"].map(|what| self.list(what)));
+        step.writes.extend(["agent", "model", "command"].map(|what| self.load(what, what)));
         step
     }
 
-    fn list(&self, what: &str) -> Value {
-        json!({ "for": what, "method": "GET", "path": format!("/api/{what}"), "directory": self.directory })
+    fn load(&self, purpose: &str, what: &str) -> Value {
+        let query = json!({ "location[directory]": self.directory });
+        json!({ "for": purpose, "method": "GET", "path": format!("/api/{what}"), "query": query, "apart": true })
+    }
+
+    /// Asks whether anything still runs or waits, for when no event may tell. The
+    /// inbox comes first: a message leaves it only for a turn that runs.
+    fn check_idle(&self, step: &mut Step) {
+        if self.outbox.working && self.running.is_empty() && self.outbox.unread.is_empty() {
+            step.writes.push(json!({ "for": "inbox", "method": "GET", "path": format!("/api/session/{}/inbox", self.session) }));
+        }
+    }
+
+    fn cancel_form(session: &str, id: &str, purpose: &str, reason: &str) -> Value {
+        // Without a reason, OpenCode would also stop the turn.
+        let path = format!("/api/session/{session}/form/{id}");
+        json!({ "for": purpose, "id": id, "method": "DELETE", "path": path, "query": { "message": reason } })
     }
 
     fn post(&self, purpose: &str, action: &str, body: Value) -> Value {
@@ -145,26 +168,37 @@ impl OpenCodeChat {
         let failed = !(200..300).contains(&message["status"].as_u64().unwrap_or_default());
         let id = text_of(request, "id");
         match text_of(request, "for") {
-            "message" if failed => {
-                self.outbox.take_back(|m| m.id == id, step);
-                if self.running.is_empty() && self.outbox.unread.is_empty() {
+            "message" | "slashCommand" if failed => {
+                let was_unread = self.outbox.take_back(|m| m.id == id, step);
+                if was_unread && self.outbox.working && self.running.is_empty() && self.outbox.unread.is_empty() {
                     self.outbox.end_turn(TurnOutcome::Failed, Some(error_text(body)), step);
                 } else {
                     step.events.push(ChatEvent::Notice { text: error_text(body) });
                 }
             }
-            "command" if text_of(request, "method") == "POST" && failed => {
-                self.outbox.take_back(|m| m.id == id, step);
-                self.outbox.end_turn(TurnOutcome::Failed, Some(error_text(body)), step);
-            }
             // Its message has an id of the server's own, so nothing else says that it was read.
-            "command" if text_of(request, "method") == "POST" => {
+            "slashCommand" => {
                 self.outbox.mark_read(id, step);
+                self.check_idle(step);
+            }
+            // OpenCode merges a second summary into the one that waits.
+            "message" if body["data"]["id"].as_str().is_some_and(|kept| kept != message_id(id)) => {
+                self.outbox.mark_read(id, step);
+                self.check_idle(step);
+            }
+            "inbox" if body["data"].as_array().is_some_and(Vec::is_empty) => {
+                step.writes.push(json!({ "for": "active", "method": "GET", "path": "/api/session/active" }));
+            }
+            "active" if body["data"].as_object().is_some_and(serde_json::Map::is_empty) => {
+                if self.outbox.working && self.running.is_empty() && self.outbox.unread.is_empty() {
+                    self.finish(step);
+                }
             }
             "answer" => {
                 let Some(asked) = self.answered.remove(id) else { return };
-                // 404: OpenCode no longer waits for it.
-                if failed && message["status"] != 404 {
+                // OpenCode no longer waits for it.
+                let is_closed = message["status"] == 404 || message["status"] == 409;
+                if failed && !is_closed {
                     step.events.push(ChatEvent::Notice { text: format!("OpenCode did not take the answer: {}", error_text(body)) });
                     step.events.push(asked.event.clone());
                     self.pending.insert(id.to_string(), asked);
@@ -197,9 +231,7 @@ impl OpenCodeChat {
                     .collect();
                 self.offer(step);
                 if self.model.is_none() && !self.models.is_empty() {
-                    step.writes.push(json!({
-                        "for": "defaultModel", "method": "GET", "path": "/api/model/default", "directory": self.directory,
-                    }));
+                    step.writes.push(self.load("defaultModel", "model/default"));
                 }
             }
             "defaultModel" if self.model.is_none() && body["data"].is_object() => self.on_model(&body["data"], step),
@@ -227,8 +259,14 @@ impl OpenCodeChat {
         if session == self.session {
             self.outcome = Some((outcome, message));
         }
-        if self.running.is_empty() && self.outbox.working {
+        if !self.running.is_empty() || !self.outbox.working {
+            return;
+        }
+        if session == self.session || self.interrupting {
             self.finish(step);
+        } else {
+            // The report of a subagent starts another turn of its parent.
+            self.check_idle(step);
         }
     }
 
@@ -293,29 +331,36 @@ impl OpenCodeChat {
     fn on_form(&mut self, form: &Value, step: &mut Step) {
         let id = text_of(form, "id");
         let session = text_of(form, "sessionID");
+        let is_own_question = text_of(&form["metadata"], "kind") == "question";
         let mut questions = Vec::new();
         let mut fields = Vec::new();
         for field in form["fields"].as_array().into_iter().flatten() {
             let multi = text_of(field, "type") == "multiselect";
             if !(multi || text_of(field, "type") == "string") || field["when"].is_array() {
-                step.writes.push(json!({ "for": "cancel", "method": "DELETE", "path": format!("/api/session/{session}/form/{id}") }));
+                step.writes.push(Self::cancel_form(session, id, "cancel", "The user's app cannot show this form."));
                 step.events.push(ChatEvent::Notice {
                     text: format!("OpenCode asked for something that a chat cannot show yet, so Atelier cancelled it: {}", text_of(form, "title")),
                 });
                 return;
             }
             let options: Vec<&Value> = field["options"].as_array().into_iter().flatten().collect();
+            let required = is_own_question || field["required"] == true;
             let (title, description) = (text_of(field, "title"), text_of(field, "description"));
             questions.push(Question {
                 question: [description, title, text_of(field, "key")].into_iter().find(|s| !s.is_empty()).unwrap_or_default().into(),
                 header: title.into(),
                 multi_select: multi,
+                required,
+                custom: options.is_empty() || field["custom"] != false,
                 options: options.iter().map(|o| QuestionOption { label: text_of(o, "label").into(), description: text_of(o, "description").into() }).collect(),
             });
             let values = options.iter().map(|o| (text_of(o, "label").to_string(), text_of(o, "value").to_string())).collect();
-            fields.push((text_of(field, "key").to_string(), multi, values));
+            fields.push(Field { key: text_of(field, "key").to_string(), takes_list: multi, required, values });
         }
-        self.ask(id, session, Reply::Form(fields), ChatEvent::QuestionRequested { id: id.to_string(), questions }, step);
+        // An MCP server can ask too, and the user must know that it is not OpenCode.
+        let intro = [text_of(form, "title"), text_of(&form["metadata"], "message")].into_iter().filter(|s| !s.is_empty());
+        let intro = (!is_own_question).then(|| intro.collect::<Vec<_>>().join("\n"));
+        self.ask(id, session, Reply::Form(fields), ChatEvent::QuestionRequested { id: id.to_string(), intro, questions }, step);
     }
 
     fn on_event(&mut self, kind: &str, data: &Value, step: &mut Step) {
@@ -324,11 +369,11 @@ impl OpenCodeChat {
         let message = text_of(data, "assistantMessageID");
         let call = call_id(message, text_of(data, "id"));
         match kind {
-            "agent.updated" => step.writes.push(self.list("agent")),
-            "model.updated" => step.writes.push(self.list("model")),
-            "command.updated" => step.writes.push(self.list("command")),
+            "agent.updated" => step.writes.push(self.load("agent", "agent")),
+            "model.updated" => step.writes.push(self.load("model", "model")),
+            "command.updated" => step.writes.push(self.load("command", "command")),
             "session.execution.started" => {
-                if own && self.ignore_reports && self.outbox.unread.is_empty() {
+                if own && self.keep_stopped && self.outbox.unread.is_empty() {
                     step.writes.push(self.post("interrupt", "interrupt", Value::Null));
                     return;
                 }
@@ -397,12 +442,14 @@ impl ChatAgent for OpenCodeChat {
 
     fn encode(&mut self, message: &QueuedMessage) -> Value {
         let QueuedMessage { id, text } = message;
-        self.ignore_reports = false;
+        self.keep_stopped = false;
         let (name, rest) = text.strip_prefix('/').map(|t| t.split_once(char::is_whitespace).unwrap_or((t, ""))).unwrap_or_default();
         let mut write = if name == "compact" {
             self.post("message", "compact", json!({ "id": message_id(id) }))
         } else if self.commands.contains(name) {
-            self.post("command", "command", json!({ "name": name, "text": rest.trim() }))
+            let mut write = self.post("slashCommand", "command", json!({ "name": name, "text": rest.trim() }));
+            write["apart"] = json!(true);
+            write
         } else {
             self.post("message", "prompt", json!({ "id": message_id(id), "text": text, "delivery": "steer" }))
         };
@@ -427,6 +474,7 @@ impl ChatAgent for OpenCodeChat {
         }
         self.interrupting = true;
         self.stopping = self.outbox.unread.iter().map(|m| m.id.clone()).collect();
+        self.keep_stopped = !self.stopping.is_empty();
         // OpenCode keeps an unread message through a stop, and reads it in the next turn.
         for message in &self.outbox.unread {
             let path = format!("/api/session/{}/inbox/{}", self.session, message_id(&message.id));
@@ -434,7 +482,7 @@ impl ChatAgent for OpenCodeChat {
         }
         step.writes.push(self.post("interrupt", "interrupt", Value::Null));
         for subagent in self.running.iter().filter(|s| **s != self.session) {
-            self.ignore_reports = true;
+            self.keep_stopped = true;
             step.writes.push(json!({ "for": "interruptSubagent", "method": "POST", "path": format!("/api/session/{subagent}/interrupt") }));
         }
         step
@@ -442,25 +490,29 @@ impl ChatAgent for OpenCodeChat {
 
     fn answer(&mut self, id: &str, answer: Answer) -> Result<Step, String> {
         let request = self.pending.get(id).ok_or(NOT_WAITING)?;
-        let (method, action, body) = match (&request.reply, answer) {
+        let post = |action: &str, body: Value| {
+            let path = format!("/api/session/{}/{action}/{id}/reply", request.session);
+            json!({ "for": "answer", "id": id, "method": "POST", "path": path, "body": body })
+        };
+        let write = match (&request.reply, answer) {
             // Without a message, a refusal would also stop the turn.
-            (Reply::Permission { .. }, Answer::Deny) => ("POST", format!("permission/{id}/reply"), json!({ "decision": "reject", "message": DENIED })),
+            (Reply::Permission { .. }, Answer::Deny) => post("permission", json!({ "decision": "reject", "message": DENIED })),
             (Reply::Permission { can_remember: false }, Answer::Allow { remember: true }) => return Err("This request cannot be remembered.".into()),
             (Reply::Permission { .. }, Answer::Allow { remember }) => {
-                ("POST", format!("permission/{id}/reply"), json!({ "decision": if remember { "always" } else { "once" } }))
+                post("permission", json!({ "decision": if remember { "always" } else { "once" } }))
             }
-            (Reply::Form(_), Answer::Deny) => ("DELETE", format!("form/{id}"), Value::Null),
+            (Reply::Form(_), Answer::Deny) => Self::cancel_form(&request.session, id, "answer", "The user skipped this question."),
             (Reply::Form(fields), Answer::Answers { answers }) if fields.len() == answers.len() => {
-                let values = fields.iter().zip(answers).map(|((key, multi, values), picked)| {
-                    let picked: Vec<String> = picked.into_iter().map(|p| values.get(&p).cloned().unwrap_or(p)).collect();
-                    (key.clone(), if *multi { json!(picked) } else { json!(picked.join(", ")) })
+                let given = fields.iter().zip(answers).filter(|(field, picked)| field.required || !picked.is_empty());
+                let values = given.map(|(field, picked)| {
+                    let picked: Vec<String> = picked.into_iter().map(|p| field.values.get(&p).cloned().unwrap_or(p)).collect();
+                    (field.key.clone(), if field.takes_list { json!(picked) } else { json!(picked.join(", ")) })
                 });
-                ("POST", format!("form/{id}/reply"), json!({ "answer": values.collect::<serde_json::Map<_, _>>() }))
+                post("form", json!({ "answer": values.collect::<serde_json::Map<_, _>>() }))
             }
             _ => return Err("The answers do not match the questions.".into()),
         };
-        let path = format!("/api/session/{}/{action}", request.session);
-        let mut step = Step { writes: vec![json!({ "for": "answer", "id": id, "method": method, "path": path, "body": body })], events: vec![] };
+        let mut step = Step { writes: vec![write], events: vec![] };
         if let Some(request) = self.pending.remove(id) {
             self.answered.insert(id.to_string(), request);
         }

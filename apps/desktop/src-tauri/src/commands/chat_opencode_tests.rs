@@ -84,7 +84,7 @@ fn it_loads_the_settings_of_the_folder_and_offers_them() {
     let mut chat = OpenCodeChat::new(OWN, "/work");
     let step = chat.begin(&json!({ "id": OWN }));
     assert_eq!(paths(&step), ["GET /api/agent", "GET /api/model", "GET /api/command"]);
-    assert!(step.writes.iter().all(|w| w["directory"] == "/work"));
+    assert!(step.writes.iter().all(|w| w["query"]["location[directory]"] == "/work" && w["apart"] == true));
     let [agents, models, commands] = [0, 1, 2].map(|i| step.writes[i].clone());
     assert!(respond(&mut chat, &models, 200, json!({ "data": [] })).events.is_empty(), "nothing is loaded yet");
     assert_eq!(paths(&event(&mut chat, "model.updated", json!({}))), ["GET /api/model"]);
@@ -114,6 +114,7 @@ fn it_loads_the_settings_of_the_folder_and_offers_them() {
 
     let review = chat.send(message("m-1", "/review the branch"), Delivery::Now).writes.remove(0);
     assert_eq!((text_of(&review, "path"), &review["body"]), ("/api/session/ses_own/command", &json!({ "name": "review", "text": "the branch" })));
+    assert_eq!(review["apart"], true, "a stop must not wait for it");
     assert_eq!(respond(&mut chat, &review, 204, Value::Null).events, [ChatEvent::UserMessageRead { id: "m-1".into() }]);
     let path = chat.send(message("m-2", "/tmp/x is a folder"), Delivery::Now).writes.remove(0);
     assert_eq!(path["body"]["text"], "/tmp/x is a folder");
@@ -226,7 +227,7 @@ fn a_refusal_lets_the_turn_go_on_and_a_lost_answer_asks_again() {
     let step = respond(&mut chat, &denied, 0, json!({ "message": "timeout" }));
     assert!(matches!(&step.events[..], [ChatEvent::Notice { .. }, ChatEvent::ApprovalRequested { .. }]));
     let allowed = chat.answer("per_1", Answer::Allow { remember: false }).unwrap().writes.remove(0);
-    assert!(respond(&mut chat, &allowed, 404, json!({})).events.is_empty(), "closed meanwhile");
+    assert!(respond(&mut chat, &allowed, 409, json!({})).events.is_empty(), "closed meanwhile");
 }
 
 #[test]
@@ -261,7 +262,9 @@ fn a_question_takes_values_lists_and_own_words() {
     let step = chat.answer("frm_1", Answer::Answers { answers }).unwrap();
     assert_eq!(step.writes[0]["body"], json!({ "answer": { "q0": "r", "q1": ["b", "teal"] } }));
     event(&mut chat, "form.created", form("frm_2", json!([{ "key": "q0", "type": "string" }])));
-    assert_eq!(paths(&chat.answer("frm_2", Answer::Deny).unwrap()), ["DELETE /api/session/ses_own/form/frm_2"]);
+    let skipped = chat.answer("frm_2", Answer::Deny).unwrap();
+    assert_eq!(paths(&skipped), ["DELETE /api/session/ses_own/form/frm_2"]);
+    assert_eq!(skipped.writes[0]["query"]["message"], "The user skipped this question.", "without it, the turn stops");
 
     let step = event(&mut chat, "form.created", form("frm_3", json!([{ "key": "u", "type": "external", "url": "https://x" }])));
     assert_eq!(paths(&step), ["DELETE /api/session/ses_own/form/frm_3"]);
@@ -285,4 +288,92 @@ fn a_saved_conversation_becomes_events() {
     assert_eq!(events[3], ChatEvent::ToolEnded { id: "msg_3:c1".into(), output: "a".into(), failed: false });
     assert_eq!(events[5], ChatEvent::ToolEnded { id: "msg_3:c2".into(), output: "No".into(), failed: true });
     assert_eq!(events.len(), 6);
+}
+
+/// The answers to "does anything still run?" that `step` asked for.
+fn answer_idle_check(chat: &mut OpenCodeChat, step: &Step, inbox: Value, active: Value) -> Step {
+    let asked = step.writes.last().unwrap();
+    assert_eq!(text_of(asked, "path"), "/api/session/ses_own/inbox");
+    let step = respond(chat, asked, 200, json!({ "data": inbox }));
+    match step.writes.first() {
+        Some(next) => respond(chat, next, 200, json!({ "data": active })),
+        None => step,
+    }
+}
+
+fn with_command(mut chat: OpenCodeChat) -> OpenCodeChat {
+    let list = json!({ "for": "command", "method": "GET", "path": "/api/command" });
+    respond(&mut chat, &list, 200, json!({ "data": [{ "name": "goal" }] }));
+    chat
+}
+
+#[test]
+fn a_failed_slash_command_leaves_a_running_turn_alone() {
+    let mut chat = with_command(working());
+    let sent = chat.send(message("m-2", "/goal clear"), Delivery::Now).writes.remove(0);
+    let step = respond(&mut chat, &sent, 500, json!({ "message": "No goal is set." }));
+    assert_eq!(step.events.last(), Some(&ChatEvent::Notice { text: "No goal is set.".into() }));
+    assert!(!chat.interrupt().writes.is_empty(), "a stop still works");
+}
+
+#[test]
+fn a_slash_command_without_a_turn_ends_and_one_with_a_turn_goes_on() {
+    let mut chat = with_command(OpenCodeChat::new(OWN, "/work"));
+    let sent = chat.send(message("m-1", "/goal clear"), Delivery::Now).writes.remove(0);
+    let step = respond(&mut chat, &sent, 204, Value::Null);
+    assert!(answer_idle_check(&mut chat, &step, json!([{}]), json!({})).events.is_empty(), "a message waits");
+    assert!(answer_idle_check(&mut chat, &step, json!([]), json!({ OWN: {} })).events.is_empty(), "a turn runs");
+    assert_eq!(answer_idle_check(&mut chat, &step, json!([]), json!({})).events, [ended(TurnOutcome::Completed)]);
+    assert!(answer_idle_check(&mut chat, &step, json!([]), json!({})).events.is_empty(), "it ends once");
+}
+
+#[test]
+fn a_slash_command_that_starts_after_a_stop_is_stopped_too() {
+    let mut chat = with_command(OpenCodeChat::new(OWN, "/work"));
+    let sent = chat.send(message("m-1", "/goal x"), Delivery::Now).writes.remove(0);
+    let stop = chat.interrupt().writes.pop().unwrap();
+    assert_eq!(respond(&mut chat, &stop, 200, json!({ "interrupted": false })).events.last(), Some(&ended(TurnOutcome::Interrupted)));
+    assert!(respond(&mut chat, &sent, 204, Value::Null).events.is_empty());
+    assert_eq!(paths(&event(&mut chat, "session.execution.started", json!({}))), ["POST /api/session/ses_own/interrupt"]);
+}
+
+#[test]
+fn a_second_summary_counts_as_read_with_the_first() {
+    let mut chat = working();
+    chat.send(message("m-2", "/compact"), Delivery::Now);
+    let second = chat.send(message("m-3", "/compact"), Delivery::Now).writes.remove(0);
+    let step = respond(&mut chat, &second, 200, json!({ "data": { "id": "msg_m2" } }));
+    assert_eq!(step.events, [ChatEvent::UserMessageRead { id: "m-3".into() }]);
+    event(&mut chat, "session.inbox.delivered", json!({ "inboxID": "msg_m2" }));
+    assert_eq!(event(&mut chat, "session.execution.succeeded", json!({})).events, [ended(TurnOutcome::Completed)]);
+}
+
+#[test]
+fn the_report_of_a_subagent_belongs_to_the_same_turn() {
+    let mut chat = working();
+    chat.send(message("m-2", "later"), Delivery::AfterTurn);
+    event(&mut chat, "session.execution.started", json!({ "sessionID": SUB }));
+    event(&mut chat, "session.execution.succeeded", json!({}));
+    let step = event(&mut chat, "session.execution.succeeded", json!({ "sessionID": SUB }));
+    assert!(step.events.is_empty(), "the queue still waits");
+    event(&mut chat, "session.execution.started", json!({}));
+    assert!(answer_idle_check(&mut chat, &step, json!([]), json!({})).events.is_empty());
+    assert_eq!(event(&mut chat, "session.execution.succeeded", json!({})).events[0], ended(TurnOutcome::Completed));
+}
+
+#[test]
+fn a_form_of_an_mcp_server_names_it_and_can_stay_partly_open() {
+    let mut chat = working();
+    let step = event(&mut chat, "form.created", json!({ "form": {
+        "id": "f", "sessionID": OWN, "title": "tracker is requesting input", "metadata": { "message": "To sign in" },
+        "fields": [
+            { "key": "name", "type": "string", "required": true, "options": [{ "value": "a", "label": "A" }], "custom": false },
+            { "key": "note", "type": "string" },
+        ],
+    } }));
+    let [ChatEvent::QuestionRequested { intro, questions, .. }] = &step.events[..] else { panic!("{step:?}") };
+    assert_eq!(intro.as_deref(), Some("tracker is requesting input\nTo sign in"));
+    assert_eq!(questions.iter().map(|q| (q.required, q.custom)).collect::<Vec<_>>(), [(true, false), (false, true)]);
+    let step = chat.answer("f", Answer::Answers { answers: vec![vec!["A".into()], vec![]] }).unwrap();
+    assert_eq!(step.writes[0]["body"], json!({ "answer": { "name": "a" } }));
 }

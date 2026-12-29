@@ -9,7 +9,7 @@ use std::io::{BufRead, BufReader, Read};
 use std::process::ChildStdin;
 use std::sync::{mpsc, Arc, Mutex};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 pub(super) const SERVE_ARGS: [&str; 6] = ["serve", "--stdio", "--hostname", "127.0.0.1", "--port", "0"];
 pub(super) const PASSWORD_VARIABLE: &str = "OPENCODE_PASSWORD";
@@ -17,8 +17,10 @@ pub(super) const PASSWORD_VARIABLE: &str = "OPENCODE_PASSWORD";
 pub(super) const OLD_PASSWORD_VARIABLE: &str = "OPENCODE_SERVER_PASSWORD";
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(60);
 const HISTORY_MESSAGES: u32 = 200;
-/// How long a turn that was stopped in another OpenCode takes to be saved.
-const SAVE_WAITS: u32 = 20;
+/// A login shell can take seconds before the server starts.
+const START_TIMEOUT: Duration = Duration::from_secs(60);
+/// For a turn that was stopped in another OpenCode to be saved.
+const SAVE_TIMEOUT: Duration = Duration::from_secs(10);
 
 pub(super) fn new_password() -> Result<String, String> {
     let mut bytes = [0u8; 32];
@@ -27,9 +29,11 @@ pub(super) fn new_password() -> Result<String, String> {
 }
 
 /// Only an address of this machine gets the password: a shell's startup files
-/// can print before the server does.
+/// can print before the server does, on the same line too.
 fn address_in(line: &str) -> Option<String> {
-    let url = serde_json::from_str::<Value>(line).ok()?["url"].as_str()?.to_string();
+    let json = &line[line.find("{\"url\"")?..];
+    let said = serde_json::Deserializer::from_str(json).into_iter::<Value>().next()?.ok()?;
+    let url = said["url"].as_str()?.to_string();
     let port = url.strip_prefix("http://127.0.0.1:")?;
     port.parse::<u16>().is_ok().then_some(url)
 }
@@ -55,26 +59,34 @@ pub(super) struct Conversation {
 impl Server {
     /// Waits for the server to say where it listens.
     pub fn connect(stdout: impl Read + Send + 'static, password: String) -> Result<Self, String> {
-        let mut lines = BufReader::new(stdout).split(b'\n').map_while(Result::ok);
-        let url = lines
-            .find_map(|line| address_in(&String::from_utf8_lossy(&line)))
+        let (found, address) = mpsc::channel();
+        thread::spawn(move || {
+            let mut lines = BufReader::new(stdout).split(b'\n').map_while(Result::ok);
+            let url = lines.find_map(|line| address_in(&String::from_utf8_lossy(&line)));
+            let _ = found.send(url);
+            // A full pipe would block the server.
+            lines.for_each(drop);
+        });
+        let url = address
+            .recv_timeout(START_TIMEOUT)
+            .map_err(|_| "OpenCode did not start in time.")?
             .ok_or("OpenCode did not start as a server. A chat needs OpenCode 2 or later.")?;
-        // A full pipe would block the server.
-        thread::spawn(move || lines.for_each(drop));
         // The event stream has no end, so there is no timeout for every request.
         let client = Client::builder().no_proxy().timeout(None).build().map_err(|e| e.to_string())?;
         Ok(Self { client, url, password })
     }
 
-    fn request(&self, method: &str, path: &str, directory: Option<&str>, body: &Value) -> Result<(u16, Value), String> {
+    fn request(&self, method: &str, path: &str, query: &Value, body: &Value, timeout: Option<Duration>) -> Result<(u16, Value), String> {
         let method = Method::from_bytes(method.as_bytes()).map_err(|e| e.to_string())?;
         let mut request = self
             .client
             .request(method, format!("{}{path}", self.url))
-            .basic_auth("opencode", Some(&self.password))
-            .timeout(REQUEST_TIMEOUT);
-        if let Some(directory) = directory {
-            request = request.query(&[("location[directory]", directory)]);
+            .basic_auth("opencode", Some(&self.password));
+        if let Some(timeout) = timeout {
+            request = request.timeout(timeout);
+        }
+        if query.is_object() {
+            request = request.query(query);
         }
         if !body.is_null() {
             request = request.json(body);
@@ -85,8 +97,14 @@ impl Server {
         Ok((status, serde_json::from_str(&text).unwrap_or_default()))
     }
 
+    fn respond(&self, request: Value, timeout: Option<Duration>) -> String {
+        let result = self.request(text_of(&request, "method"), text_of(&request, "path"), &request["query"], &request["body"], timeout);
+        let (status, body) = result.unwrap_or_else(|e| (0, json!({ "message": e })));
+        json!({ "type": RESPONSE, "request": request, "status": status, "body": body }).to_string()
+    }
+
     fn expect(&self, method: &str, path: &str, body: &Value) -> Result<Value, String> {
-        match self.request(method, path, None, body)? {
+        match self.request(method, path, &Value::Null, body, Some(REQUEST_TIMEOUT))? {
             (200..=299, mut found) => Ok(found["data"].take()),
             (status, error) => Err(format!("OpenCode answered {status}: {}", text_of(&error, "message"))),
         }
@@ -94,10 +112,11 @@ impl Server {
 
     /// Opens the conversation `id`, or starts it in `directory`. A closed terminal
     /// leaves its turn to OpenCode's background service: `stop_elsewhere` ends it
-    /// there, and says whether there was one.
-    pub fn open(&self, id: &str, directory: &str, stop_elsewhere: impl FnOnce() -> bool) -> Result<Conversation, String> {
+    /// there, and says whether there was one. An OpenCode that was killed leaves a
+    /// turn without an end too.
+    pub fn open(&self, id: &str, directory: &str, stop_elsewhere: impl FnOnce() -> Result<bool, String>) -> Result<Conversation, String> {
         let path = format!("/api/session/{id}");
-        let (status, mut found) = self.request("GET", &path, None, &Value::Null)?;
+        let (status, mut found) = self.request("GET", &path, &Value::Null, &Value::Null, Some(REQUEST_TIMEOUT))?;
         if status == 404 {
             let session = self.expect("POST", "/api/session", &json!({ "id": id, "location": { "directory": directory } }))?;
             return Ok(Conversation { session, messages: Vec::new() });
@@ -106,13 +125,14 @@ impl Server {
             return Err(format!("OpenCode answered {status}: {}", text_of(&found, "message")));
         }
         let mut session = found["data"].take();
-        if is_running(&session) && stop_elsewhere() {
-            for _ in 0..SAVE_WAITS {
-                session = self.expect("GET", &path, &Value::Null)?;
-                if !is_running(&session) {
-                    break;
+        if is_running(&session) && stop_elsewhere()? {
+            let deadline = Instant::now() + SAVE_TIMEOUT;
+            while is_running(&session) {
+                if Instant::now() >= deadline {
+                    return Err("This conversation still has a running turn in another OpenCode. Try again when it has ended.".into());
                 }
                 thread::sleep(Duration::from_millis(100));
+                session = self.expect("GET", &path, &Value::Null)?;
             }
         }
         let newest = self.expect("GET", &format!("{path}/message?order=desc&limit={HISTORY_MESSAGES}"), &Value::Null)?;
@@ -120,7 +140,8 @@ impl Server {
         Ok(Conversation { session, messages })
     }
 
-    /// Sends each request of `requests` in turn. The result holds the server's
+    /// Sends each request of `requests` in turn, but one marked `apart` on its own:
+    /// it can take long, and a stop must not wait for it. The result holds the server's
     /// events and its responses, and ends with the event stream. The server ends
     /// when `requests` does.
     pub fn run(self, requests: mpsc::Receiver<String>, stdin: ChildStdin) -> Result<impl Iterator<Item = String>, String> {
@@ -147,12 +168,15 @@ impl Server {
             close_at_end();
         });
         thread::spawn(move || {
+            let server = Arc::new(self);
             for line in requests {
                 let request: Value = serde_json::from_str(&line).unwrap_or_default();
-                let result = self.request(text_of(&request, "method"), text_of(&request, "path"), request["directory"].as_str(), &request["body"]);
-                let (status, body) = result.unwrap_or_else(|e| (0, json!({ "message": e })));
-                let response = json!({ "type": RESPONSE, "request": request, "status": status, "body": body });
-                let _ = output.send(Some(response.to_string()));
+                if request["apart"] == true {
+                    let (server, output) = (server.clone(), output.clone());
+                    thread::spawn(move || output.send(Some(server.respond(request, None))));
+                } else {
+                    let _ = output.send(Some(server.respond(request, Some(REQUEST_TIMEOUT))));
+                }
             }
             close();
         });

@@ -413,12 +413,27 @@ fn live_opencode_answers_asks_stops_and_resumes() {
     until(&rx, 10, |e| matches!(e, ChatEvent::UserMessageReturned { .. }));
     until(&rx, 10, ended);
 
+    send("live", "/goal clear", Delivery::Now);
+    println!("failed command: {:?}", until(&rx, 30, ended));
+    send("live", "Call your question tool now: ask me Red or Blue. If it gives no answer, reply only SKIPPED.", Delivery::Now);
+    let ChatEvent::QuestionRequested { id, .. } = until(&rx, 60, |e| matches!(e, ChatEvent::QuestionRequested { .. })) else { unreachable!() };
+    map.with_session("live", &emit, |c| c.answer(&id, Answer::Deny)).unwrap();
+    let after_skip = until(&rx, 60, ended);
+    assert!(matches!(after_skip, ChatEvent::TurnEnded { outcome: super::super::chat_contract::TurnOutcome::Completed, .. }), "{after_skip:?}");
+    send("live", "Start a general subagent in the background that replies HI. Say STARTED, and once it has reported, say REPORTED.", Delivery::Now);
+    let reported = until(&rx, 90, |e| ended(e) || matches!(e, ChatEvent::Text { text, .. } if text.contains("REPORTED")));
+    assert!(!ended(&reported), "the turn ended before the report");
+    until(&rx, 60, ended);
+    send("live", "/compact", Delivery::Now);
+    send("live", "/compact", Delivery::Now);
+    println!("two summaries: {:?}", until(&rx, 60, ended));
+
     let stopped = Instant::now();
     map.stop("live");
     println!("stopped in {:?}", stopped.elapsed());
     let history = start("again");
     assert!(history.iter().any(|e| matches!(e, ChatEvent::UserMessage { text, .. } if text.starts_with("Remember"))), "{history:?}");
-    send("again", "Which word? Reply with only it.", Delivery::Now);
+    send("again", "Which word did I ask you to remember? Reply with only it.", Delivery::Now);
     until(&rx, 60, |e| matches!(e, ChatEvent::Text { text, .. } if text.contains("MANGO")));
     until(&rx, 60, ended);
     map.stop_all();
@@ -431,7 +446,7 @@ fn live_opencode_answers_asks_stops_and_resumes() {
     assert!(sent.status.success(), "{sent:?}");
     thread::sleep(Duration::from_secs(1));
     start("service");
-    assert!(!stop_in_service(&args), "the start has already stopped it");
+    assert_eq!(stop_in_service(&args), Ok(false), "the start has already stopped it");
     send("service", "Which word did I ask you to remember? Reply with only it.", Delivery::Now);
     until(&rx, 60, |e| matches!(e, ChatEvent::Text { text, .. } if text.contains("MANGO")));
     map.stop_all();

@@ -2,6 +2,7 @@ import { useId, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import type { ChatAnswer, ChatQuestions } from "@/lib/chat";
+import { revealHiddenCharacters } from "@/lib/hiddenCharacters";
 
 type Props = {
   agent: string;
@@ -19,7 +20,7 @@ export function ChatQuestionCard({ agent, request, onAnswer }: Props) {
   const baseId = useId();
   const [drafts, setDrafts] = useState<Draft[]>(() => request.questions.map(() => ({ picked: [], other: "" })));
   const answers = drafts.map(answerOf);
-  const isComplete = answers.every((a) => a.length > 0);
+  const isComplete = answers.every((a, i) => a.length > 0 || !request.questions[i].required);
 
   const change = (index: number, next: Draft) => setDrafts(drafts.map((d, i) => (i === index ? next : d)));
 
@@ -32,12 +33,13 @@ export function ChatQuestionCard({ agent, request, onAnswer }: Props) {
         if (isComplete) onAnswer({ type: "answers", answers });
       }}
     >
-      {request.questions.map(({ question, options, multiSelect }, index) => {
+      {request.intro && <p className="text-sm break-words whitespace-pre-wrap text-foreground select-text">{revealHiddenCharacters(request.intro)}</p>}
+      {request.questions.map(({ question, options, multiSelect, required, custom }, index) => {
         const draft = drafts[index];
         const name = `${baseId}-${index}`;
         return (
           <fieldset key={name} className="m-0 flex flex-col gap-1 border-0 p-0">
-            <legend className="mb-1 text-sm font-medium text-foreground">{question}</legend>
+            <legend className="mb-1 text-sm font-medium text-foreground">{question}{!required && <span className="font-normal text-muted-foreground"> (optional)</span>}</legend>
             {options.map(({ label, description }, i) => (
               <label key={label} htmlFor={`${name}-${i}`} className="flex cursor-pointer items-start gap-2 rounded-md px-2 py-1 text-sm hover:bg-surface-1">
                 <input
@@ -58,13 +60,15 @@ export function ChatQuestionCard({ agent, request, onAnswer }: Props) {
                 </span>
               </label>
             ))}
-            <Input
-              id={`${name}-other`}
-              aria-label={`Other answer: ${question}`}
-              placeholder="Other answer"
-              value={draft.other}
-              onChange={(e) => change(index, { picked: multiSelect ? draft.picked : [], other: e.target.value })}
-            />
+            {custom && (
+              <Input
+                id={`${name}-other`}
+                aria-label={`Other answer: ${question}`}
+                placeholder="Other answer"
+                value={draft.other}
+                onChange={(e) => change(index, { picked: multiSelect ? draft.picked : [], other: e.target.value })}
+              />
+            )}
           </fieldset>
         );
       })}
