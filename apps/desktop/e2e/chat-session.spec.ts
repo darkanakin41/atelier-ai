@@ -16,11 +16,16 @@ test("holds a conversation, answers an approval and opens the terminal", async (
   await page.keyboard.press("Escape");
   await launchWorkspaceWithSession(page);
 
+  const trust = page.getByRole("region", { name: "Trust this folder?" });
+  await expect(trust).toContainText("C:/atelier-e2e/chat");
+  await page.screenshot({ path: test.info().outputPath("trust.png") });
+  await trust.getByRole("button", { name: "Trust and start" }).click();
+
   const composer = page.getByRole("textbox", { name: "Message Claude" });
   await composer.fill("Clean the build folder");
   await composer.press("Enter");
   await expect.poll(() => sent(page, "chat_send")).toMatchObject([{ text: "Clean the build folder", delivery: "now" }]);
-  const [{ args }] = (await sent(page, "chat_start")) as { args: { id: string } }[];
+  const [, { args }] = (await sent(page, "chat_start")) as { args: { id: string } }[];
 
   await emit(page, args.id, [
     { type: "userMessage", id: "u1", text: "Clean the build folder", waiting: false },
@@ -63,5 +68,5 @@ test("holds a conversation, answers an approval and opens the terminal", async (
   await page.getByRole("menuitem", { name: "Open as chat" }).click();
   await page.getByRole("button", { name: "Open as chat" }).click();
   await expect(composer).toBeVisible();
-  expect(await sent(page, "chat_start")).toHaveLength(2);
+  expect(await sent(page, "chat_start")).toHaveLength(3);
 });

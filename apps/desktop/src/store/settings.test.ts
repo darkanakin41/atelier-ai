@@ -62,6 +62,7 @@ beforeEach(() => {
     usageBudgetUsd: 0,
     onboardingTipsDismissed: false,
     chatSessions: false,
+    trustedChatFolders: {},
     layout: DEFAULT_LAYOUT,
     loaded: false,
   });
@@ -193,6 +194,7 @@ describe("useSettings.update", () => {
       usageBudgetUsd: 0,
       onboardingTipsDismissed: false,
       chatSessions: false,
+      trustedChatFolders: {},
       shortcutOverrides: {},
       layout: DEFAULT_LAYOUT,
     });

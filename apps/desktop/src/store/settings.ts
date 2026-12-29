@@ -95,6 +95,8 @@ export type Settings = {
   onboardingTipsDismissed: boolean;
   // Offers chat sessions at launch. Turning it off leaves the open ones as they are.
   chatSessions: boolean;
+  // Host key -> folders in which the user lets chats run. Claude Code keeps its own list.
+  trustedChatFolders: Record<string, string[]>;
   // Shortcut id -> chord override (e.g. command-palette -> "Ctrl+Shift+K").
   shortcutOverrides: Record<string, string>;
   layout: LayoutSettings;
@@ -130,6 +132,7 @@ const DEFAULTS: Settings = {
   usageBudgetUsd: 0,
   onboardingTipsDismissed: false,
   chatSessions: false,
+  trustedChatFolders: {},
   shortcutOverrides: {},
   layout: DEFAULT_LAYOUT,
 };
@@ -164,6 +167,7 @@ function serialize(s: Settings): Settings {
     usageBudgetUsd: s.usageBudgetUsd,
     onboardingTipsDismissed: s.onboardingTipsDismissed,
     chatSessions: s.chatSessions,
+    trustedChatFolders: s.trustedChatFolders,
     shortcutOverrides: s.shortcutOverrides,
     layout: s.layout,
   };

@@ -121,7 +121,9 @@ export async function installTauriMock(page: Page, seed: TauriMockSeed = {}): Pr
           listeners.push({ event: payload.event as string, handler: payload.handler as number });
           return payload.handler;
         case "chat_start":
-          return [];
+          return (payload.args as { trustedFolders: string[] }).trustedFolders.length
+            ? { type: "started", history: [] }
+            : { type: "untrusted", folder: "C:/atelier-e2e/chat" };
         case "plugin:store|load":
         case "plugin:store|get_store":
           return ridForPath(payload.path as string);

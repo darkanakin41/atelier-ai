@@ -2,14 +2,16 @@ import { useEffect } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { toast } from "sonner";
-import { isChatSession, type ChatAnswer, type ChatDelivery, type ChatEvent, type ChatSetting, type ChatState } from "@/lib/chat";
+import { isChatSession, type ChatAnswer, type ChatDelivery, type ChatEvent, type ChatSetting, type ChatStart, type ChatState } from "@/lib/chat";
 import { shouldMarkClaudeSessionStarted } from "@/lib/claudeSession";
+import { hostKeyFor } from "@/lib/claudeProfiles";
 import { parseError } from "@/lib/error";
 import { findLeafByPtyId, findSessionByPtyId } from "@/lib/paneTree";
 import type { SessionEvent } from "@/lib/sessionStatus";
 import { deriveSessionTitle } from "@/lib/sessionTitle";
 import { ptyIdFor, type Session } from "@/lib/workspaceTypes";
 import { useChats } from "@/store/chat";
+import { useSettings } from "@/store/settings";
 import { useWorkspaces } from "@/store/workspaces";
 
 export type ChatLaunch = {
@@ -78,14 +80,25 @@ export function useChatListener() {
 }
 
 /** Does nothing when the chat already runs, as when its pane mounts again. */
-export async function startChat({ session, cwd, host, env, configDir, firstMessage }: ChatLaunch): Promise<void> {
+export async function startChat(launch: ChatLaunch): Promise<void> {
+  if (!useChats.getState().chats[ptyIdFor(launch.session)]) await launchChat(launch);
+}
+
+/** The user's answer to "Trust this folder?". */
+export async function trustAndStartChat(launch: ChatLaunch, folder: string): Promise<void> {
+  const key = hostKeyFor(launch.host);
+  const { trustedChatFolders: trusted, update } = useSettings.getState();
+  void update({ trustedChatFolders: { ...trusted, [key]: [...new Set([...(trusted[key] ?? []), folder])] } });
+  await launchChat(launch);
+}
+
+async function launchChat({ session, cwd, host, env, configDir, firstMessage }: ChatLaunch): Promise<void> {
   const id = ptyIdFor(session);
-  const { chats, open, apply, markReady } = useChats.getState();
-  if (chats[id]) return;
+  const { open, apply, markReady, askTrust } = useChats.getState();
   open(id);
   const resume = !!session.claudeSessionStarted;
   try {
-    const history = await invoke<ChatEvent[]>("chat_start", {
+    const start = await invoke<ChatStart>("chat_start", {
       args: {
         id,
         sessionId: session.claudeSessionId,
@@ -98,12 +111,15 @@ export async function startChat({ session, cwd, host, env, configDir, firstMessa
         effort: session.launchOptions?.effort,
         planMode: session.launchOptions?.planMode ?? false,
         extraArgs: session.launchOptions?.extraArgs ?? "",
+        trustedFolders: useSettings.getState().trustedChatFolders[hostKeyFor(host)] ?? [],
       },
     });
-    apply(id, history);
-    markReady(id);
     const target = findLeafByPtyId(useWorkspaces.getState().layouts, id);
     if (target) useWorkspaces.getState().markShellReady(target.workspaceId, target.sessionId);
+    if (start.type === "untrusted") return askTrust(id, start.folder);
+    const { history } = start;
+    apply(id, history);
+    markReady(id);
     // A terminal can become a chat in its first turn, before its pane knows of a conversation.
     const goesOn = resume || history.length > 0;
     if (target && goesOn && !resume) useWorkspaces.getState().markClaudeSessionStarted(target.workspaceId, target.sessionId);
