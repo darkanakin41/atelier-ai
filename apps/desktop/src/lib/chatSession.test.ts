@@ -75,6 +75,7 @@ describe("startChat", () => {
     await startChat(launch);
     expect(m.invoke).toHaveBeenCalledTimes(1);
     expect(useChats.getState().chats["s:0"]).toMatchObject({ phase: "untrusted", untrustedFolder: "/repo" });
+    expect(m.markShellReady).toHaveBeenCalledWith("w", "s");
     await trustAndStartChat(launch, "/repo");
     expect(settings.update).toHaveBeenCalledWith({ trustedChatFolders: { local: ["/other"], prod: ["/old", "/repo"] } });
     expect(m.invoke.mock.calls[1]).toEqual(["chat_start", { args: expect.objectContaining({ trustedFolders: ["/old", "/repo"] }) }]);

@@ -114,12 +114,12 @@ async function launchChat({ session, cwd, host, env, configDir, firstMessage }: 
         trustedFolders: useSettings.getState().trustedChatFolders[hostKeyFor(host)] ?? [],
       },
     });
+    const target = findLeafByPtyId(useWorkspaces.getState().layouts, id);
+    if (target) useWorkspaces.getState().markShellReady(target.workspaceId, target.sessionId);
     if (start.type === "untrusted") return askTrust(id, start.folder);
     const { history } = start;
     apply(id, history);
     markReady(id);
-    const target = findLeafByPtyId(useWorkspaces.getState().layouts, id);
-    if (target) useWorkspaces.getState().markShellReady(target.workspaceId, target.sessionId);
     // A terminal can become a chat in its first turn, before its pane knows of a conversation.
     const goesOn = resume || history.length > 0;
     if (target && goesOn && !resume) useWorkspaces.getState().markClaudeSessionStarted(target.workspaceId, target.sessionId);
