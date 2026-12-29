@@ -1,3 +1,19 @@
+## [2.52.0](https://github.com/darkanakin41/atelier-ai/compare/v2.51.0...v2.52.0) (2026-12-29)
+
+### Features
+
+* **chat:** add experimental chat sessions for Claude Code ([e444977](https://github.com/darkanakin41/atelier-ai/commit/e444977d9ccacf0548945a473b2b27e28fa5b7e7)), closes [#73](https://github.com/darkanakin41/atelier-ai/issues/73)
+* **chat:** change mode, model and effort, and open a terminal as a chat ([c3af6e3](https://github.com/darkanakin41/atelier-ai/commit/c3af6e35645625bfbdcc15c0de428d65c8686ef9)), closes [#73](https://github.com/darkanakin41/atelier-ai/issues/73)
+* **chat:** run chat sessions on SSH hosts ([4c2a979](https://github.com/darkanakin41/atelier-ai/commit/4c2a979ce23c46bc5c9b9c6bc840f4560aa184f1)), closes [#73](https://github.com/darkanakin41/atelier-ai/issues/73)
+
+### Bug Fixes
+
+* **chat:** keep unsent text, stop unread messages and follow /clear ([d769a89](https://github.com/darkanakin41/atelier-ai/commit/d769a8939c62681fdcb059affa068a004752280c)), closes [#73](https://github.com/darkanakin41/atelier-ai/issues/73)
+
+### Documentation
+
+* **changelog:** sync v2.51.0 [skip ci] ([3be2a6d](https://github.com/darkanakin41/atelier-ai/commit/3be2a6d4003f19cbf2ae8c559a695ba0e20900f0))
+
 ## [2.51.0](https://github.com/darkanakin41/atelier-ai/compare/v2.50.1...v2.51.0) (2026-12-28)
 
 ### Features
