@@ -33,7 +33,7 @@ import { useLiveLayouts } from "@/lib/useLiveLayouts";
 import { useLiveStatsRefresh } from "@/lib/useLiveStatsRefresh";
 import { useFiveHourWindows } from "@/lib/useFiveHourWindows";
 import { useMachineReachability } from "@/lib/useMachineReachability";
-import { sendToSession } from "@/lib/sendToSession";
+import { interruptSession } from "@/lib/sendToSession";
 import { isInTurn } from "@/lib/sessionStatus";
 import { closePane } from "@/lib/closePane";
 import { jumpAndFocusSession } from "@/lib/jumpAndFocusSession";
@@ -58,7 +58,6 @@ import { buildResumeItems, type ResumeFilter, type ResumeItem } from "@/lib/resu
 const COMPACT_BELOW_PX = 900;
 const WIDE_FROM_PX = 1500;
 const NO_PROFILES: ProfilesByHost = {};
-const ESCAPE = "\x1b";
 
 type Props = {
   onClose: () => void;
@@ -162,7 +161,7 @@ export function Dashboard({ onClose, onOpenProject, onOpenFolder, onOpenRemoteFo
   function interrupt(row: LiveSession) {
     const session = sessionOf(row);
     if (!session) return;
-    sendToSession(session, ESCAPE).catch(() =>
+    interruptSession(session).catch(() =>
       toast.error(`Couldn't interrupt ${row.sessionName}`, { description: "Open the workspace and press Esc there." }),
     );
   }

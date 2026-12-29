@@ -35,6 +35,13 @@ describe("sessionRestore tree blueprints", () => {
     expect(activeSessionId).toBe(rc.session.sessionId);
   });
 
+  it("restores a chat as a chat that waits for a message", () => {
+    const chat = leaf("a");
+    chat.session.launchOptions = { chat: true };
+    const { root } = rehydrate(toBlueprint({ root: chat, activeSessionId: "a" }));
+    expect((root as LeafNode).session).toMatchObject({ status: "idle", launchOptions: { chat: true } });
+  });
+
   it("round-trips a single-leaf root", () => {
     const layout: WorkspaceLayout = { root: leaf("a"), activeSessionId: "a" };
     const { root, activeSessionId } = rehydrate(toBlueprint(layout));

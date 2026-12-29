@@ -60,6 +60,7 @@ import { useNotificationWatcher } from "@/lib/useNotificationWatcher";
 import { useSharedChangeChecks } from "@/lib/useSharedChangeChecks";
 import { useGlobalStatusListener } from "@/lib/globalStatusListener";
 import { useGlobalExitListener } from "@/lib/globalExitListener";
+import { useChatListener } from "@/lib/chatSession";
 import { useResizeMode } from "@/lib/useResizeMode";
 import { useWorkspaceScopedLayoutField } from "@/lib/useWorkspaceScopedLayoutField";
 import { getPanelWidthMax } from "@/lib/panelWidth";
@@ -142,6 +143,7 @@ function App() {
   useSharedChangeChecks();
   useGlobalStatusListener();
   useGlobalExitListener();
+  useChatListener();
   const workspaces = useWorkspaces((s) => s.workspaces);
   const activeId = useWorkspaces((s) => s.activeId);
   const layouts = useWorkspaces((s) => s.layouts);

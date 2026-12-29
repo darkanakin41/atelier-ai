@@ -61,6 +61,7 @@ beforeEach(() => {
     billingPlan: "apiCredits" as const,
     usageBudgetUsd: 0,
     onboardingTipsDismissed: false,
+    chatSessions: false,
     layout: DEFAULT_LAYOUT,
     loaded: false,
   });
@@ -191,6 +192,7 @@ describe("useSettings.update", () => {
       billingPlan: "apiCredits",
       usageBudgetUsd: 0,
       onboardingTipsDismissed: false,
+      chatSessions: false,
       shortcutOverrides: {},
       layout: DEFAULT_LAYOUT,
     });

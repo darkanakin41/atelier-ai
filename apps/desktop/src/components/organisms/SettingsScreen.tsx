@@ -326,6 +326,13 @@ export function SettingsScreen({
             onChange={(next) => settings.update({ defaultLaunchOptions: next })}
           />
         </FormRow>
+        <ToggleRow
+          id="settings-chat-sessions"
+          label="Chat sessions (experimental)"
+          helper="Adds a Chat option to the launch options. Atelier then shows the conversation and its approvals itself, instead of Claude Code's terminal UI. For Claude Code only."
+          checked={settings.chatSessions}
+          onChange={(v) => settings.update({ chatSessions: v })}
+        />
       </>
     ),
     usage: (

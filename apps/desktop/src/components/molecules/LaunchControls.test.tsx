@@ -1,9 +1,10 @@
 import { describe, it, expect, vi, beforeAll } from "vitest";
-import { render, screen, fireEvent } from "@testing-library/react";
+import { act, render, screen, fireEvent } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { LaunchControls } from "./LaunchControls";
 import type { LaunchOptions } from "@/lib/agents";
+import { useSettings } from "@/store/settings";
 
 beforeAll(() => {
   // jsdom lacks these APIs that Radix Select relies on for pointer interaction.
@@ -14,6 +15,18 @@ beforeAll(() => {
 });
 
 describe("LaunchControls", () => {
+  it("offers Chat only with the setting on, for an agent that has it", () => {
+    const onChange = vi.fn();
+    const { rerender } = render(<LaunchControls agentId="claude" value={{}} onChange={onChange} />);
+    expect(screen.queryByLabelText("Chat")).not.toBeInTheDocument();
+    act(() => useSettings.setState({ chatSessions: true }));
+    fireEvent.click(screen.getByLabelText("Chat"));
+    expect(onChange).toHaveBeenCalledWith({ chat: true });
+    rerender(<LaunchControls agentId="codex" value={{}} onChange={onChange} />);
+    expect(screen.queryByLabelText("Chat")).not.toBeInTheDocument();
+    act(() => useSettings.setState({ chatSessions: false }));
+  });
+
   it("toggling plan mode emits planMode:true", () => {
     const onChange = vi.fn();
     render(<LaunchControls agentId="claude" value={{}} onChange={onChange} />);

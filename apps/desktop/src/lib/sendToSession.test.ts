@@ -6,10 +6,14 @@ vi.mock("@/lib/SessionManager", () => ({ writePtyAwaited }));
 const layouts = vi.hoisted(() => ({ current: {} as Record<string, unknown> }));
 vi.mock("@/store/workspaces", () => ({ useWorkspaces: { getState: () => ({ layouts: layouts.current }) } }));
 
-import { pasteIntoSession, sendToSession } from "./sendToSession";
+import { interruptSession, pasteIntoSession, sendToSession } from "./sendToSession";
 import { makeLeaf } from "./paneTree";
+import { useChats } from "@/store/chat";
 import { registerPromptGuard, registerTerminalInput } from "./terminalBufferRegistry";
 import type { SessionStatus } from "./sessionStatus";
+
+const invoke = vi.hoisted(() => vi.fn(() => Promise.resolve()));
+vi.mock("@tauri-apps/api/core", () => ({ invoke }));
 
 let unregister: (() => void) | undefined;
 
@@ -39,6 +43,24 @@ describe("sendToSession", () => {
   it("rejects when the PTY write fails", async () => {
     writePtyAwaited.mockRejectedValue(new Error("gone"));
     await expect(sendToSession({ sessionId: "s1" }, "1")).rejects.toThrow("gone");
+  });
+});
+
+describe("a chat session", () => {
+  const chat = { sessionId: "s1", kind: "agent" as const, launchOptions: { chat: true } };
+
+  it("gets pasted text as a draft, also while it asks something", async () => {
+    layouts.current = { w1: { root: makeLeaf({ ...chat, status: "blocked" }), activeSessionId: "s1" } };
+    await pasteIntoSession(chat, "one\n\u200btwo");
+    expect(useChats.getState().drafts["s1:0"]).toBe("one\ntwo");
+    expect(writePtyAwaited).not.toHaveBeenCalled();
+  });
+
+  it("is interrupted through its protocol, a terminal with Escape", async () => {
+    await interruptSession(chat);
+    expect(invoke).toHaveBeenCalledWith("chat_interrupt", { id: "s1:0" });
+    await interruptSession({ ...chat, launchOptions: {} });
+    expect(writePtyAwaited.mock.calls).toEqual([["s1:0", "\x1b"]]);
   });
 });
 

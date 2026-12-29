@@ -93,6 +93,8 @@ export type Settings = {
   // Monthly USD budget shown as a meter on the Usage view. 0 disables it.
   usageBudgetUsd: number;
   onboardingTipsDismissed: boolean;
+  // Offers chat sessions at launch. Turning it off leaves the open ones as they are.
+  chatSessions: boolean;
   // Shortcut id -> chord override (e.g. command-palette -> "Ctrl+Shift+K").
   shortcutOverrides: Record<string, string>;
   layout: LayoutSettings;
@@ -127,6 +129,7 @@ const DEFAULTS: Settings = {
   billingPlan: "apiCredits",
   usageBudgetUsd: 0,
   onboardingTipsDismissed: false,
+  chatSessions: false,
   shortcutOverrides: {},
   layout: DEFAULT_LAYOUT,
 };
@@ -160,6 +163,7 @@ function serialize(s: Settings): Settings {
     billingPlan: s.billingPlan,
     usageBudgetUsd: s.usageBudgetUsd,
     onboardingTipsDismissed: s.onboardingTipsDismissed,
+    chatSessions: s.chatSessions,
     shortcutOverrides: s.shortcutOverrides,
     layout: s.layout,
   };

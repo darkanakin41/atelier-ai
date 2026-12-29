@@ -296,6 +296,10 @@ export type State = {
   renameSession: (workspaceId: string, sessionId: string, name: string) => void;
   applyDerivedTitle: (workspaceId: string, sessionId: string, title: string) => void;
   resetSession: (workspaceId: string, sessionId: string) => void;
+  /** A new process on the same conversation. The caller has ended the old one. */
+  relaunchSession: (workspaceId: string, sessionId: string, chat: boolean) => void;
+  /** For the next start of this pane's agent. */
+  keepLaunchOption: (workspaceId: string, sessionId: string, option: Pick<LaunchOptions, "model" | "effort">) => void;
   flagSession: (workspaceId: string, sessionId: string, flagged: boolean) => void;
   // Takes finished agents off the "To review" list. Named by scrollbackId, the
   // one id that a pane keeps from its restore blueprint to its open workspace.
@@ -303,6 +307,8 @@ export type State = {
   muteSession: (workspaceId: string, sessionId: string, muted: boolean) => void;
   setHandoffNote: (workspaceId: string, sessionId: string, note: string) => void;
   markClaudeSessionStarted: (workspaceId: string, sessionId: string) => void;
+  /** The agent goes on in another conversation, which exists already. */
+  adoptConversation: (workspaceId: string, sessionId: string, claudeSessionId: string) => void;
   markAgentSessionStarted: (workspaceId: string, sessionId: string) => void;
   focusAdjacentPane: (direction: "left" | "right" | "up" | "down") => void;
   focusNextBlockedSession: () => boolean;

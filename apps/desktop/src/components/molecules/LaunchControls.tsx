@@ -7,6 +7,7 @@ import { Chip } from "@/components/atoms/Chip";
 import { cn } from "@/lib/utils";
 import { AGENTS, MODEL_ALIASES, MODEL_ALIAS_LABELS, type AgentId, type LaunchOptions } from "@/lib/agents";
 import { resolveInheritedLaunchDefaults } from "@/lib/resolveInheritedConfig";
+import { useSettings } from "@/store/settings";
 
 const ALIASES = MODEL_ALIASES;
 const DEFAULT = "__default__";
@@ -67,6 +68,8 @@ export function LaunchControls({
   // Without this flag, clearing the model string would silently flip the select back to Default.
   const [customMode, setCustomMode] = useState(false);
   const modelSource = inheritedSource(value, inheritedProject, inheritedGlobal, "model");
+  const chatSessions = useSettings((s) => s.chatSessions);
+  const chatSource = inheritedSource(value, inheritedProject, inheritedGlobal, "chat");
   const planModeSource = inheritedSource(value, inheritedProject, inheritedGlobal, "planMode");
   const extraArgsSource = inheritedSource(value, inheritedProject, inheritedGlobal, "extraArgs");
   // Same cascade inheritedSource resolves per-field — resolving it once here
@@ -81,6 +84,7 @@ export function LaunchControls({
   const modelId = `${baseId}-model`;
   const extraArgsId = `${baseId}-extra-args`;
   const planModeId = `${baseId}-plan-mode`;
+  const chatId = `${baseId}-chat`;
   return (
     <div className="flex flex-col gap-4">
       <FormRow label="Model" htmlFor={modelId}>
@@ -136,6 +140,18 @@ export function LaunchControls({
             onChange={(v) => onChange({ ...value, planMode: v })}
           />
           {planModeSource && <Chip tone="info">{SOURCE_LABEL[planModeSource]}</Chip>}
+        </div>
+      )}
+
+      {chatSessions && AGENTS[agentId].capabilities.supportsChat && (
+        <div className="flex flex-col gap-1">
+          <ToggleRow
+            id={chatId}
+            label="Chat"
+            checked={effective.chat ?? false}
+            onChange={(v) => onChange({ ...value, chat: v })}
+          />
+          {chatSource && <Chip tone="info">{SOURCE_LABEL[chatSource]}</Chip>}
         </div>
       )}
 

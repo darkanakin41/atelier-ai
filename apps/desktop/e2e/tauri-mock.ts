@@ -33,6 +33,10 @@ export type MockPty = {
 declare global {
   interface Window {
     __mockPty: MockPty;
+    /** Sends a backend event to the app, as Rust's `emit` does. */
+    __mockEmit: (event: string, payload: unknown) => void;
+    /** Every chat command the app sent, in order. */
+    __mockChat: { cmd: string; payload: Record<string, unknown> }[];
   }
 }
 
@@ -104,8 +108,20 @@ export async function installTauriMock(page: Page, seed: TauriMockSeed = {}): Pr
     };
     window.__mockPty = pty;
 
+    const listeners: { event: string; handler: number }[] = [];
+    window.__mockEmit = (event, payload) => {
+      for (const l of listeners) if (l.event === event) callbacks[l.handler]({ event, id: l.handler, payload });
+    };
+    window.__mockChat = [];
+
     function handle(cmd: string, payload: Record<string, unknown>): unknown {
+      if (cmd.startsWith("chat_")) window.__mockChat.push({ cmd, payload });
       switch (cmd) {
+        case "plugin:event|listen":
+          listeners.push({ event: payload.event as string, handler: payload.handler as number });
+          return payload.handler;
+        case "chat_start":
+          return [];
         case "plugin:store|load":
         case "plugin:store|get_store":
           return ridForPath(payload.path as string);

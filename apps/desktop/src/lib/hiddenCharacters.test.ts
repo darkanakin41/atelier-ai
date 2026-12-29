@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { HIDDEN_CHARACTER, stripHiddenCharacters } from "./hiddenCharacters";
+import { HIDDEN_CHARACTER, revealHiddenCharacters, stripHiddenCharacters } from "./hiddenCharacters";
 
 describe("hidden characters", () => {
   it.each([
@@ -18,6 +18,10 @@ describe("hidden characters", () => {
   ])("finds and removes a %s", (_name, character) => {
     expect(HIDDEN_CHARACTER.test(`a${character}b`)).toBe(true);
     expect(stripHiddenCharacters(`a${character}b${character}`)).toBe("ab");
+  });
+
+  it("writes out what a reader would not see", () => {
+    expect(revealHiddenCharacters("rm\u200b a\u{e0041}é")).toBe("rm<U+200B> a<U+E0041>é");
   });
 
   it("keeps visible text in any script", () => {

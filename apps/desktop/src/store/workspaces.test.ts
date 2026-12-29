@@ -2529,6 +2529,60 @@ describe("tree layout actions", () => {
     expect(session?.status).toBe("working");
   });
 
+  describe("chat sessions", () => {
+    afterEach(() => useSettings.setState({ chatSessions: false, defaultLaunchOptions: {} }));
+
+    const addChat = (over = {}) => {
+      useSettings.setState({ chatSessions: true, defaultLaunchOptions: { chat: true }, ...over });
+      const id = seedActiveWorkspace();
+      useWorkspaces.getState().addSession(id);
+      return { id, session: leavesOf(id)[0].session };
+    };
+
+    it("launches as a chat that waits for a message", () => {
+      expect(addChat().session).toMatchObject({ status: "idle", launchOptions: { chat: true } });
+    });
+
+    it("launches as a chat on a remote host too", () => {
+      useSettings.setState({ chatSessions: true, defaultLaunchOptions: { chat: true } });
+      const id = seedActiveWorkspace();
+      useWorkspaces.setState((s) => ({ workspaces: s.workspaces.map((w) => ({ ...w, remoteHost: "prod" })) }));
+      useWorkspaces.getState().addSession(id);
+      expect(leavesOf(id)[0].session.launchOptions?.chat).toBe(true);
+    });
+
+    it("launches as a terminal while the setting is off", () => {
+      const { session } = addChat({ chatSessions: false });
+      expect(session.launchOptions?.chat).toBeUndefined();
+      expect(session.status).toBe("working");
+    });
+
+    it("keepLaunchOption keeps the model and effort for the next start", () => {
+      const { id, session } = addChat();
+      useWorkspaces.getState().keepLaunchOption(id, session.sessionId, { effort: "max" });
+      useWorkspaces.getState().keepLaunchOption(id, session.sessionId, { model: "haiku" });
+      expect(leavesOf(id)[0].session.launchOptions).toMatchObject({ chat: true, model: "haiku", effort: "max" });
+    });
+
+    it("adoptConversation resumes the new conversation at the next start", () => {
+      const { id, session } = addChat();
+      useWorkspaces.getState().adoptConversation(id, session.sessionId, "c-2");
+      expect(leavesOf(id)[0].session).toMatchObject({ claudeSessionId: "c-2", claudeSessionStarted: true });
+    });
+
+    it("relaunchSession moves the same conversation between chat and terminal", () => {
+      const { id, session } = addChat();
+      useWorkspaces.getState().applySessionEvent(id, session.sessionId, "exited", 1);
+      useWorkspaces.getState().relaunchSession(id, session.sessionId, false);
+      const terminal = leavesOf(id)[0].session;
+      expect(terminal).toMatchObject({ epoch: 1, status: "working", claudeSessionId: session.claudeSessionId });
+      expect(terminal.launchOptions?.chat).toBeUndefined();
+      expect(terminal.exitCode).toBeUndefined();
+      useWorkspaces.getState().relaunchSession(id, session.sessionId, true);
+      expect(leavesOf(id)[0].session).toMatchObject({ epoch: 2, status: "idle", launchOptions: { chat: true } });
+    });
+  });
+
   it("applySessionEvent records the exit code on an exited event", () => {
     const id = seedActiveWorkspace();
     useWorkspaces.getState().addSession(id);
