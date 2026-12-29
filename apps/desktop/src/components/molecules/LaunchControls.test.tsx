@@ -22,6 +22,9 @@ describe("LaunchControls", () => {
     act(() => useSettings.setState({ chatSessions: true }));
     fireEvent.click(screen.getByLabelText("Chat"));
     expect(onChange).toHaveBeenCalledWith({ chat: true });
+    expect(screen.queryByText(/On this machine only/)).not.toBeInTheDocument();
+    rerender(<LaunchControls agentId="opencode" value={{}} onChange={onChange} />);
+    expect(screen.getByText(/On this machine only/)).toBeInTheDocument();
     rerender(<LaunchControls agentId="codex" value={{}} onChange={onChange} />);
     expect(screen.queryByLabelText("Chat")).not.toBeInTheDocument();
     act(() => useSettings.setState({ chatSessions: false }));

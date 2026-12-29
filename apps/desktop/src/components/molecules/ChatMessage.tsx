@@ -4,7 +4,7 @@ import { Markdown } from "@/components/molecules/Markdown";
 import type { ChatEntry } from "@/lib/chat";
 import { cn } from "@/lib/utils";
 
-export const ChatMessage = memo(function ChatMessage({ entry }: { entry: ChatEntry }) {
+export const ChatMessage = memo(function ChatMessage({ entry, agent }: { entry: ChatEntry; agent: string }) {
   switch (entry.kind) {
     case "user":
       return (
@@ -13,13 +13,13 @@ export const ChatMessage = memo(function ChatMessage({ entry }: { entry: ChatEnt
           <p className="rounded-lg border border-border bg-surface-1 px-3 py-2 text-sm break-words whitespace-pre-wrap text-foreground select-text">
             {entry.text}
           </p>
-          {entry.waiting && <span className="text-xs text-subtle-foreground">Claude reads this after its current step</span>}
+          {entry.waiting && <span className="text-xs text-subtle-foreground">{agent} reads this after its current step</span>}
         </div>
       );
     case "text":
       return (
         <div className="text-sm select-text">
-          <span className="sr-only">Claude</span>
+          <span className="sr-only">{agent}</span>
           <Markdown>{entry.text}</Markdown>
         </div>
       );

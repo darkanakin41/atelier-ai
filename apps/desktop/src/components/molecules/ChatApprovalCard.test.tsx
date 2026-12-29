@@ -15,7 +15,7 @@ const onAnswer = vi.fn();
 const show = (over: Partial<ChatApproval> = {}) =>
   render(
     <div data-pane-focus-wrapper="s">
-      <ChatApprovalCard sessionId="s" request={{ ...request, ...over }} visible onAnswer={onAnswer} />
+      <ChatApprovalCard agent="Claude" sessionId="s" request={{ ...request, ...over }} visible onAnswer={onAnswer} />
     </div>,
   );
 const click = (name: string) => fireEvent.click(screen.getByRole("button", { name }));

@@ -22,7 +22,7 @@ const onShortcut = vi.fn(() => false);
 const setChat = (over: Partial<ChatState>) => useChats.setState({ chats: { "s:0": { ...NEW_CHAT, phase: "ready", ...over } } });
 const show = () => {
   const ref = createRef<TerminalHandle>();
-  render(<ChatView ref={ref} launch={{ session, cwd: "/w" }} visible onShortcut={onShortcut} onResume={onResume} onOpenInTerminal={onOpenInTerminal} onSetting={onSetting} />);
+  render(<ChatView ref={ref} launch={{ session, agentId: "claude", cwd: "/w" }} visible onShortcut={onShortcut} onResume={onResume} onOpenInTerminal={onOpenInTerminal} onSetting={onSetting} />);
   return ref.current!;
 };
 const composer = () => screen.getByRole("textbox", { name: "Message Claude" });
@@ -41,12 +41,12 @@ describe("ChatView", () => {
     fireEvent.click(screen.getByRole("button", { name: "Open in terminal" }));
     expect(onOpenInTerminal).toHaveBeenCalledOnce();
     fireEvent.click(screen.getByRole("button", { name: "Trust and start" }));
-    expect(m.trustAndStartChat).toHaveBeenCalledWith({ session, cwd: "/w" }, "/repo");
+    expect(m.trustAndStartChat).toHaveBeenCalledWith({ session, agentId: "claude", cwd: "/w" }, "/repo");
   });
 
   it("starts its chat, and cannot send before it is ready", () => {
     show();
-    expect(m.startChat).toHaveBeenCalledWith({ session, cwd: "/w" });
+    expect(m.startChat).toHaveBeenCalledWith({ session, agentId: "claude", cwd: "/w" });
     fireEvent.change(composer(), { target: { value: "hi" } });
     fireEvent.keyDown(composer(), { key: "Enter" });
     expect(m.sendChatMessage).not.toHaveBeenCalled();
@@ -121,7 +121,7 @@ describe("ChatView", () => {
   it("says when only the connection ended", () => {
     setChat({ phase: "exited" });
     const lost = { ...session, status: "exited" as const, exitCode: 255 };
-    render(<ChatView launch={{ session: lost, cwd: "/w", host: "prod" }} visible onShortcut={onShortcut} onResume={onResume} onOpenInTerminal={onOpenInTerminal} onSetting={onSetting} />);
+    render(<ChatView launch={{ agentId: "claude", session: lost, cwd: "/w", host: "prod" }} visible onShortcut={onShortcut} onResume={onResume} onOpenInTerminal={onOpenInTerminal} onSetting={onSetting} />);
     expect(screen.getByText(/connection to prod ended/)).toBeInTheDocument();
   });
 

@@ -13,9 +13,9 @@ const request = {
   ],
 };
 
-it("needs an answer to each question and joins several choices", async () => {
+it("needs an answer to each question and keeps several choices apart", async () => {
   const onAnswer = vi.fn();
-  render(<ChatQuestionCard request={request} onAnswer={onAnswer} />);
+  render(<ChatQuestionCard agent="Claude" request={request} onAnswer={onAnswer} />);
   const submit = screen.getByRole("button", { name: "Answer" });
   await userEvent.click(screen.getByRole("radio", { name: "Tea" }));
   expect(submit).toBeDisabled();
@@ -24,16 +24,16 @@ it("needs an answer to each question and joins several choices", async () => {
   await userEvent.click(screen.getByRole("checkbox", { name: "Milk" }));
   await userEvent.type(screen.getByLabelText("Other answer: Extras?"), "Honey");
   await userEvent.click(submit);
-  expect(onAnswer).toHaveBeenCalledWith({ type: "answers", answers: ["Tea", "Sugar, Honey"] });
+  expect(onAnswer).toHaveBeenCalledWith({ type: "answers", answers: [["Tea"], ["Sugar", "Honey"]] });
 });
 
 it("replaces a single choice with a written answer, and can be skipped", async () => {
   const onAnswer = vi.fn();
-  render(<ChatQuestionCard request={{ ...request, questions: [request.questions[0]] }} onAnswer={onAnswer} />);
+  render(<ChatQuestionCard agent="Claude" request={{ ...request, questions: [request.questions[0]] }} onAnswer={onAnswer} />);
   await userEvent.click(screen.getByRole("radio", { name: "Tea" }));
   await userEvent.type(screen.getByLabelText("Other answer: Drink?"), "Water");
   expect(screen.getByRole("radio", { name: "Tea" })).not.toBeChecked();
   await userEvent.click(screen.getByRole("button", { name: "Answer" }));
   await userEvent.click(screen.getByRole("button", { name: "Skip" }));
-  expect(onAnswer.mock.calls).toEqual([[{ type: "answers", answers: ["Water"] }], [{ type: "deny" }]]);
+  expect(onAnswer.mock.calls).toEqual([[{ type: "answers", answers: [["Water"]] }], [{ type: "deny" }]]);
 });

@@ -5,8 +5,8 @@ export type AgentId = "claude" | "opencode" | "codex" | "pi";
 export type AgentCapabilities = {
   supportsModel: boolean;
   supportsPlanMode: boolean;
-  // Atelier can run it as a chat (see src-tauri/src/commands/chat.rs).
-  supportsChat?: boolean;
+  // Where Atelier can run it as a chat (see src-tauri/src/commands/chat.rs).
+  chat?: "local" | "localAndRemote";
   // The agent's TUI can be heuristically classified by classifyScreen.ts as a
   // last-resort fallback when deterministic status install fails.
   supportsScreenClassifyFallback: boolean;
@@ -26,6 +26,8 @@ export const AGENTS: Record<
   AgentId,
   {
     label: string;
+    // For sentences, when the label is long.
+    shortLabel?: string;
     command: string;
     args: string[];
     capabilities: AgentCapabilities;
@@ -33,13 +35,14 @@ export const AGENTS: Record<
 > = {
   claude: {
     label: "Claude Code",
+    shortLabel: "Claude",
     // pwsh hosts claude so PATH / .cmd resolution work as expected on Windows
     command: "pwsh.exe",
     args: ["-NoLogo", "-NoProfile", "-Command", "claude"],
     capabilities: {
       supportsModel: true,
       supportsPlanMode: true,
-      supportsChat: true,
+      chat: "localAndRemote",
       supportsScreenClassifyFallback: true,
       sessionResume: { assignFlag: "--session-id", resumeFlag: "--resume" },
     },
@@ -53,6 +56,7 @@ export const AGENTS: Record<
     capabilities: {
       supportsModel: false,
       supportsPlanMode: false,
+      chat: "local",
       supportsScreenClassifyFallback: false,
       // `--session` creates the session when the id is new, so one flag covers
       // both launches. OpenCode rejects ids that don't start with "ses".
@@ -94,6 +98,20 @@ export const AGENTS: Record<
 // Persisted data may name an agent this build no longer knows.
 export function agentLabel(agentId: AgentId): string {
   return AGENTS[agentId]?.label ?? agentId;
+}
+
+export function agentShortLabel(agentId: AgentId): string {
+  return AGENTS[agentId]?.shortLabel ?? agentLabel(agentId);
+}
+
+export function canChat(agentId: AgentId | undefined, remoteHost: string | undefined): boolean {
+  const chat = agentId && AGENTS[agentId]?.capabilities.chat;
+  return remoteHost ? chat === "localAndRemote" : !!chat;
+}
+
+/** The pane's conversation id in the form that the agent's CLI accepts. */
+export function agentSessionId(agentId: AgentId, id: string): string {
+  return AGENTS[agentId].capabilities.sessionResume?.formatId?.(id) ?? id;
 }
 
 // The first token of an agent's final launch arg is the binary that must
@@ -235,7 +253,7 @@ function buildLaunchArgs(agentId: AgentId, launch?: LaunchOptions, quoteModel = 
   const out: string[] = [];
   const model = launch.model?.trim();
   if (model && caps.supportsModel) out.push("--model", quoteModel ? `'${escapeSingleQuotes(model)}'` : model);
-  if (launch.effort && caps.supportsChat) out.push("--effort", launch.effort);
+  if (launch.effort && caps.chat) out.push("--effort", launch.effort);
   if (launch.planMode && caps.supportsPlanMode) out.push("--permission-mode", "plan");
   if (launch.extraArgs?.trim()) out.push(launch.extraArgs.trim());
   return out;
@@ -253,7 +271,7 @@ function buildSessionArgs(agentId: AgentId, claudeSession?: ClaudeSessionArg, qu
   const sessionResume = AGENTS[agentId].capabilities.sessionResume;
   if (!claudeSession || !sessionResume) return [];
   const flag = claudeSession.resume ? sessionResume.resumeFlag : sessionResume.assignFlag;
-  const rawId = sessionResume.formatId ? sessionResume.formatId(claudeSession.id) : claudeSession.id;
+  const rawId = agentSessionId(agentId, claudeSession.id);
   const id = quoteId ? `'${escapeSingleQuotes(rawId)}'` : rawId;
   return [flag, id];
 }

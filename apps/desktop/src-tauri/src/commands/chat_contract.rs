@@ -1,5 +1,5 @@
 //! What Atelier and any agent's chat adapter say to each other. The frontend
-//! mirror is `lib/chat.ts`; an adapter (`chat_claude.rs`) translates it to and
+//! mirror is `lib/chat.ts`; an adapter (`chat_claude.rs`, `chat_opencode.rs`) translates it to and
 //! from its agent's own protocol.
 use serde::{Deserialize, Serialize};
 
@@ -119,11 +119,11 @@ pub enum Delivery {
 pub enum Answer {
     Allow { remember: bool },
     Deny,
-    /// One text per question, in order.
-    Answers { answers: Vec<String> },
+    /// For each question, in order: the options picked and the user's own text.
+    Answers { answers: Vec<Vec<String>> },
 }
 
-/// What an adapter wants done after an input: lines for the agent, then events for the pane.
+/// What an adapter wants done after an input: messages for the agent, then events for the pane.
 #[derive(Default, Debug)]
 pub struct Step {
     pub writes: Vec<serde_json::Value>,

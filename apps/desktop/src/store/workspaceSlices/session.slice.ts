@@ -1,5 +1,5 @@
 import type { StoreApi } from "zustand";
-import { AGENTS, resolveLaunchOptions, type AgentId, type LaunchOptions } from "@/lib/agents";
+import { canChat, resolveLaunchOptions, type AgentId, type LaunchOptions } from "@/lib/agents";
 import { resolveInheritedLaunchDefaults } from "@/lib/resolveInheritedConfig";
 import { useSettings } from "../settings";
 import { useProjects } from "../projects";
@@ -185,9 +185,8 @@ function spawnSession(
     );
     const sessionAgent = agentId ?? anchor?.agentId ?? ws?.agentId;
     const launchOptions = kind === "agent" ? resolveLaunchOptions(effectiveDefaults, override) : undefined;
-    const canChat =
-      useSettings.getState().chatSessions && !!sessionAgent && !!AGENTS[sessionAgent]?.capabilities.supportsChat;
-    if (launchOptions && !canChat) launchOptions.chat = undefined;
+    const chats = useSettings.getState().chatSessions && canChat(sessionAgent, ws?.remoteHost);
+    if (launchOptions && !chats) launchOptions.chat = undefined;
     const session = makeSession(kind, launchOptions, initialPrompt, sessionAgent);
     const root: PaneNode = splitOrSeed(layout, resolveAnchor(layout), direction, session);
     nextWorkspaces = s.workspaces.map((w) =>

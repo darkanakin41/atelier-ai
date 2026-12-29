@@ -12,6 +12,7 @@ type Props = {
   disabled: boolean;
   queue: QueuedMessage[];
   status: string;
+  agent: string;
   settings: ReactNode;
   onDraftChange: (draft: string) => void;
   onSend: (delivery: ChatDelivery) => void;
@@ -22,7 +23,7 @@ type Props = {
 };
 
 export const ChatComposer = forwardRef<HTMLTextAreaElement, Props>(function ChatComposer(
-  { id, draft, working, disabled, queue, status, settings, onDraftChange, onSend, onStop, onSendQueued, onRemoveQueued, onShortcut },
+  { id, agent, draft, working, disabled, queue, status, settings, onDraftChange, onSend, onStop, onSendQueued, onRemoveQueued, onShortcut },
   ref,
 ) {
   const canSend = !disabled && draft.trim() !== "";
@@ -60,10 +61,10 @@ export const ChatComposer = forwardRef<HTMLTextAreaElement, Props>(function Chat
         <textarea
           ref={ref}
           id={`chat-composer-${id}`}
-          aria-label="Message Claude"
+          aria-label={`Message ${agent}`}
           value={draft}
           rows={Math.min(10, Math.max(2, draft.split("\n").length))}
-          placeholder={working ? "Add to what Claude is doing…" : "Message Claude…"}
+          placeholder={working ? `Add to what ${agent} is doing…` : `Message ${agent}…`}
           onChange={(e) => onDraftChange(e.target.value)}
           onKeyDown={handleKeyDown}
           className="w-full resize-none bg-transparent px-1 text-sm text-foreground outline-none placeholder:text-subtle-foreground"

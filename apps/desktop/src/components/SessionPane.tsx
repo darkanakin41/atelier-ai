@@ -48,7 +48,7 @@ import { useState } from "react";
 import type { Session, SplitDirection } from "@/store/workspaces";
 import { statusSpokenWord, type SessionEvent } from "@/lib/sessionStatus";
 import { defaultSessionLabel } from "@/lib/sessionLabel";
-import { AGENTS, type AgentId } from "@/lib/agents";
+import { agentShortLabel, canChat, type AgentId } from "@/lib/agents";
 import { useWorkspaces } from "@/store/workspaces";
 import { resolveWikilinkPath } from "@/lib/wikilinks";
 
@@ -238,7 +238,7 @@ export const SessionPane = memo(function SessionPane({
       !busy ||
       (await confirmReset({
         title: isChat ? "Open in terminal?" : "Open as chat?",
-        description: "Claude is working. This stops its current step. The conversation goes on in the new view.",
+        description: `${agentShortLabel(agentId)} is working. This stops its current step. The conversation goes on in the new view.`,
         confirmLabel: isChat ? "Open in terminal" : "Open as chat",
       }));
     if (sure) onRelaunch?.(!isChat);
@@ -305,7 +305,7 @@ export const SessionPane = memo(function SessionPane({
   const isChat = isChatSession(session);
   const chatSessions = useSettings((s) => s.chatSessions);
   const canOpenAsChat =
-    chatSessions && !isChat && session.kind === "agent" && !!session.claudeSessionId && !!agentId && !!AGENTS[agentId]?.capabilities.supportsChat;
+    chatSessions && !isChat && session.kind === "agent" && !!session.claudeSessionId && canChat(agentId, remoteHost);
   const defaultLabel = defaultSessionLabel(session.kind, index);
   const label = session.name ?? defaultLabel;
 
@@ -898,7 +898,7 @@ export const SessionPane = memo(function SessionPane({
           ) : isChat ? (
             <ChatView
               ref={termRef}
-              launch={{ session, cwd: cwd ?? "", host: remoteHost, env, configDir: claudeConfigDir, firstMessage }}
+              launch={{ session, agentId, cwd: cwd ?? "", host: remoteHost, env, configDir: claudeConfigDir, firstMessage }}
               visible={visible && !covered}
               onShortcut={onShortcut}
               onResume={() => onRelaunch?.(true)}

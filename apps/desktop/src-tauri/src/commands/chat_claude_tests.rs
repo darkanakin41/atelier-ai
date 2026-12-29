@@ -1,3 +1,5 @@
+use super::super::chat_agent::MAX_TOOL_OUTPUT;
+use super::super::chat_contract::Delivery;
 use super::*;
 use crate::commands::chat_contract::QuestionOption;
 
@@ -31,7 +33,7 @@ fn replay(recording: &str) -> Vec<ChatEvent> {
                 let id = text_of(&recorded["response"], "request_id");
                 let response = &recorded["response"]["response"];
                 let answer = if let Some(answers) = response["updatedInput"]["answers"].as_object() {
-                    Answer::Answers { answers: answers.values().map(|a| a.as_str().unwrap().into()).collect() }
+                    Answer::Answers { answers: answers.values().map(|a| vec![a.as_str().unwrap().into()]).collect() }
                 } else if response["behavior"] == "allow" {
                     Answer::Allow { remember: false }
                 } else {
@@ -47,7 +49,7 @@ fn replay(recording: &str) -> Vec<ChatEvent> {
         };
         events.extend(step.events);
     }
-    assert!(chat.pending.is_empty() && !chat.working && chat.unread.is_empty());
+    assert!(chat.pending.is_empty() && !chat.outbox.working && chat.outbox.unread.is_empty());
     events
 }
 
@@ -185,7 +187,7 @@ fn a_stop_keeps_the_queue_for_the_user() {
     assert!(step.writes.is_empty());
     assert_eq!(step.events, [ChatEvent::TurnEnded { outcome: TurnOutcome::Interrupted, message: None }]);
     assert_eq!(chat.send_queued("m2").writes[0]["message"]["content"], "two");
-    assert!(chat.queue.is_empty());
+    assert!(chat.outbox.queue.is_empty());
 }
 
 #[test]
@@ -329,7 +331,7 @@ fn a_question_needs_one_answer_for_each_question() {
     ask(&mut chat, json!({ "subtype": "can_use_tool", "tool_name": "AskUserQuestion", "input": questions }));
     assert!(chat.answer("r1", Answer::Allow { remember: false }).is_err());
     assert!(chat.answer("r1", Answer::Answers { answers: vec![] }).is_err());
-    let step = chat.answer("r1", Answer::Answers { answers: vec!["A".into()] }).unwrap();
+    let step = chat.answer("r1", Answer::Answers { answers: vec![vec!["A".into()]] }).unwrap();
     assert_eq!(step.writes[0]["response"]["response"]["updatedInput"]["answers"], json!({ "Which?": "A" }));
 }
 
@@ -387,7 +389,7 @@ fn a_stop_takes_back_what_claude_has_not_read() {
     assert_eq!(step.events, [ChatEvent::UserMessageReturned { id: "m2".into() }, ChatEvent::Queue { items: queue.clone() }]);
     let step = chat.on_line(DONE);
     assert_eq!(step.events, [ChatEvent::TurnEnded { outcome: TurnOutcome::Interrupted, message: None }]);
-    assert!(step.writes.is_empty() && chat.queue == queue);
+    assert!(step.writes.is_empty() && chat.outbox.queue == queue);
 }
 
 #[test]

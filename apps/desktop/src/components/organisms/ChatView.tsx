@@ -19,6 +19,7 @@ import {
   trustAndStartChat,
   type ChatLaunch,
 } from "@/lib/chatSession";
+import { agentShortLabel } from "@/lib/agents";
 import { registerPaneFocus } from "@/lib/paneFocusRegistry";
 import { ptyIdFor } from "@/lib/workspaceTypes";
 import { useChats } from "@/store/chat";
@@ -37,6 +38,7 @@ const AT_END_PX = 40;
 export const ChatView = forwardRef<TerminalHandle, Props>(function ChatView({ launch, visible, onShortcut, onResume, onOpenInTerminal, onSetting }, ref) {
   const { sessionId } = launch.session;
   const id = ptyIdFor(launch.session);
+  const agent = agentShortLabel(launch.agentId);
   const chat = useChats((s) => s.chats[id]) ?? NEW_CHAT;
   const draft = useChats((s) => s.drafts[id]) ?? "";
   const { setDraft, appendDraft } = useChats.getState();
@@ -88,9 +90,9 @@ export const ChatView = forwardRef<TerminalHandle, Props>(function ChatView({ la
   const lostConnection = !!launch.host && launch.session.exitCode === 255;
 
   const statusText =
-    chat.phase === "starting" ? (launch.host ? `Starting Claude on ${launch.host}…` : "Starting Claude…")
+    chat.phase === "starting" ? (launch.host ? `Starting ${agent} on ${launch.host}…` : `Starting ${agent}…`)
     : request ? "Waiting for your answer"
-    : chat.working ? "Claude is working…"
+    : chat.working ? `${agent} is working…`
     : "";
 
   return (
@@ -111,10 +113,10 @@ export const ChatView = forwardRef<TerminalHandle, Props>(function ChatView({ la
           <div className="mx-auto flex max-w-3xl flex-col gap-3">
             {chat.entries.length === 0 && (chat.phase === "starting" || chat.phase === "ready") && (
               <p className="py-8 text-center text-sm text-subtle-foreground">
-                {chat.phase === "starting" ? "Starting Claude…" : "Write a message to start."}
+                {chat.phase === "starting" ? `Starting ${agent}…` : "Write a message to start."}
               </p>
             )}
-            {chat.entries.map((entry) => <ChatMessage key={`${entry.kind}:${entry.id}`} entry={entry} />)}
+            {chat.entries.map((entry) => <ChatMessage key={`${entry.kind}:${entry.id}`} entry={entry} agent={agent} />)}
           </div>
         </div>
         {!followsEnd && (
@@ -129,11 +131,12 @@ export const ChatView = forwardRef<TerminalHandle, Props>(function ChatView({ la
             <p className="text-xs text-muted-foreground">{chat.requests.length} requests wait for you. This is the first.</p>
           )}
           {request?.type === "approvalRequested" && (
-            <ChatApprovalCard key={request.id} sessionId={sessionId} request={request} visible={visible} onAnswer={answer} />
+            <ChatApprovalCard key={request.id} agent={agent} sessionId={sessionId} request={request} visible={visible} onAnswer={answer} />
           )}
-          {request?.type === "questionRequested" && <ChatQuestionCard key={request.id} request={request} onAnswer={answer} />}
+          {request?.type === "questionRequested" && <ChatQuestionCard key={request.id} agent={agent} request={request} onAnswer={answer} />}
           {chat.phase === "untrusted" ? (
             <ChatTrustCard
+              agent={agent}
               folder={chat.untrustedFolder ?? ""}
               host={launch.host}
               onTrust={() => void trustAndStartChat(launch, chat.untrustedFolder ?? "")}
@@ -143,8 +146,8 @@ export const ChatView = forwardRef<TerminalHandle, Props>(function ChatView({ la
             <div className="flex items-center gap-2 text-sm text-muted-foreground">
               <span className="flex-1">
               {lostConnection
-                ? `The connection to ${launch.host} ended. Claude may still be finishing its step there: Resume waits for it.`
-                : "Claude is not running. The conversation is saved."}
+                ? `The connection to ${launch.host} ended. ${agent} may still be finishing its step there: Resume waits for it.`
+                : `${agent} is not running. The conversation is saved.`}
             </span>
               <Button size="sm" onClick={onResume}>Resume</Button>
             </div>
@@ -152,12 +155,13 @@ export const ChatView = forwardRef<TerminalHandle, Props>(function ChatView({ la
             <ChatComposer
               ref={composerRef}
               id={id}
+              agent={agent}
               draft={draft}
               working={chat.working}
               disabled={chat.phase !== "ready"}
               queue={chat.queue}
               status={statusText}
-              settings={<ChatSettings chat={chat} visible={visible} onChange={onSetting} />}
+              settings={<ChatSettings agent={agent} chat={chat} visible={visible} onChange={onSetting} />}
               onDraftChange={(text) => setDraft(id, text)}
               onSend={(delivery) => void send(delivery)}
               onStop={() => void interruptChat(id)}

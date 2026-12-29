@@ -1,12 +1,11 @@
 //! Claude Code's stream-json protocol, as spoken by one live `claude -p`
 //! process. The message shapes come from the Agent SDK's types and from the
 //! recorded session in `chat_fixtures/`, not from the CLI's documentation.
-use super::chat_contract::{Answer, ChatEvent, Choice, Delivery, ModelChoice, Question, QueuedMessage, Setting, Step, TurnOutcome};
+use super::chat_agent::{choice, result_text, string_of, text_of, tool_detail, tool_summary, ChatAgent, Outbox, DENIED, NOT_WAITING};
+use super::chat_contract::{Answer, ChatEvent, ModelChoice, Question, QueuedMessage, Setting, Step, TurnOutcome};
 use serde_json::{json, Map, Value};
 use std::collections::{HashMap, HashSet};
 
-const MAX_TOOL_OUTPUT: usize = 20_000;
-const NOT_WAITING: &str = "This request is no longer waiting for an answer.";
 
 /// The modes of `set_permission_mode` that a person would pick. The names are
 /// the terminal UI's.
@@ -29,15 +28,12 @@ enum Control {
 
 #[derive(Default)]
 pub struct ClaudeChat {
-    working: bool,
+    outbox: Outbox,
     interrupting: bool,
     /// The agent has started on the turn, so a result ends it.
     turn_runs: bool,
-    /// Written to the agent, which has not started on them yet.
-    unread: Vec<QueuedMessage>,
     /// Unread at the last stop, which must stop them too.
     stopping: HashSet<String>,
-    queue: Vec<QueuedMessage>,
     /// Requests that wait for the user, by request id.
     pending: HashMap<String, Value>,
     streaming_message: String,
@@ -46,43 +42,6 @@ pub struct ClaudeChat {
     reset_from: Option<String>,
     controls: HashMap<String, Control>,
     sent_controls: u32,
-}
-
-fn text_of<'a>(value: &'a Value, key: &str) -> &'a str {
-    value[key].as_str().unwrap_or_default()
-}
-
-fn field_text(value: &Value) -> String {
-    match value {
-        Value::String(s) => s.clone(),
-        other => serde_json::to_string_pretty(other).unwrap_or_default(),
-    }
-}
-
-/// Every field of a tool call, the main one first and bare. The description is
-/// left out because it is the summary shown beside it.
-fn tool_detail(tool: &str, input: &Value) -> String {
-    let main = match tool {
-        "Bash" => "command",
-        "ExitPlanMode" => "plan",
-        _ => "",
-    };
-    let Some(fields) = input.as_object() else { return field_text(input) };
-    let mut parts: Vec<String> = fields.get(main).map(field_text).into_iter().collect();
-    for (key, value) in fields.iter().filter(|(key, _)| *key != main && *key != "description") {
-        let text = field_text(value);
-        parts.push(if text.contains('\n') { format!("{key}:\n{text}") } else { format!("{key}: {text}") });
-    }
-    parts.join("\n")
-}
-
-fn tool_summary(input: &Value) -> String {
-    ["description", "file_path", "pattern", "query", "url", "skill", "path"]
-        .iter()
-        .map(|key| text_of(input, key))
-        .find(|s| !s.is_empty())
-        .unwrap_or_default()
-        .to_string()
 }
 
 /// What "Always allow" adds. Claude can propose a rule for the command together
@@ -130,25 +89,6 @@ fn describe_suggestions(suggestions: &Value) -> Option<String> {
         })
         .collect();
     described.filter(|d| !d.is_empty()).map(|d| d.join("; "))
-}
-
-fn result_text(content: &Value) -> String {
-    let text = match content {
-        Value::Array(blocks) => blocks
-            .iter()
-            .map(|b| match text_of(b, "type") {
-                "text" => text_of(b, "text").to_string(),
-                other => format!("[{other}]"),
-            })
-            .collect::<Vec<_>>()
-            .join("\n"),
-        Value::Null => String::new(),
-        other => field_text(other),
-    };
-    match text.char_indices().nth(MAX_TOOL_OUTPUT) {
-        Some((end, _)) => format!("{}\n[output shortened by Atelier]", &text[..end]),
-        None => text,
-    }
 }
 
 fn is_subagent(message: &Value) -> bool {
@@ -227,10 +167,6 @@ pub fn history_events(transcript: &str) -> Vec<ChatEvent> {
     events
 }
 
-fn choice(value: &str, name: &str, description: &str) -> Choice {
-    Choice { value: value.into(), name: name.into(), description: description.into() }
-}
-
 fn options_of(initialized: &Value) -> ChatEvent {
     let models = initialized["models"].as_array().map(Vec::as_slice).unwrap_or_default();
     ChatEvent::Options {
@@ -244,10 +180,6 @@ fn options_of(initialized: &Value) -> ChatEvent {
             })
             .collect(),
     }
-}
-
-fn string_of(value: &Value, key: &str) -> Option<String> {
-    value[key].as_str().map(str::to_string)
 }
 
 impl ClaudeChat {
@@ -271,17 +203,6 @@ impl ClaudeChat {
 
     fn ask_settings(&mut self, step: &mut Step) {
         self.control(Control::Settings, json!({ "subtype": "get_settings" }), step);
-    }
-
-    pub fn set(&mut self, setting: Setting) -> Step {
-        let mut step = Step::default();
-        let request = match &setting {
-            Setting::Mode(mode) => json!({ "subtype": "set_permission_mode", "mode": mode }),
-            Setting::Model(model) => json!({ "subtype": "set_model", "model": model }),
-            Setting::Effort(effort) => json!({ "subtype": "apply_flag_settings", "settings": { "effortLevel": effort } }),
-        };
-        self.control(Control::Set(setting), request, &mut step);
-        step
     }
 
     fn on_control_response(&mut self, message: &Value, step: &mut Step) {
@@ -321,29 +242,22 @@ impl ClaudeChat {
     /// result follows. An older Claude cancels nothing: `mark_read` stops it then.
     fn on_interrupted(&mut self, cancelled: &Value, step: &mut Step) {
         let is_cancelled = |m: &QueuedMessage| cancelled.as_array().is_some_and(|ids| ids.iter().any(|id| *id == *m.id));
-        let (returned, unread): (Vec<_>, Vec<_>) = std::mem::take(&mut self.unread).into_iter().partition(is_cancelled);
-        self.unread = unread;
-        if returned.is_empty() {
+        if !self.outbox.take_back(is_cancelled, step) {
             return;
         }
-        for message in &returned {
-            self.stopping.remove(&message.id);
-            step.events.push(ChatEvent::UserMessageReturned { id: message.id.clone() });
-        }
-        self.queue.splice(0..0, returned);
-        step.events.push(self.queue_event());
-        if self.working && !self.turn_runs && self.unread.is_empty() {
-            self.working = false;
+        let unread = &self.outbox.unread;
+        self.stopping.retain(|id| unread.iter().any(|m| m.id == *id));
+        if self.outbox.working && !self.turn_runs && unread.is_empty() {
             self.interrupting = false;
-            step.events.push(ChatEvent::TurnEnded { outcome: TurnOutcome::Interrupted, message: None });
+            self.outbox.end_turn(TurnOutcome::Interrupted, None, step);
         }
     }
 
     fn mark_read(&mut self, id: &str, step: &mut Step) {
-        let Some(index) = self.unread.iter().position(|m| m.id == id) else { return };
-        self.unread.remove(index);
+        if !self.outbox.mark_read(id, step) {
+            return;
+        }
         self.turn_runs = true;
-        step.events.push(ChatEvent::UserMessageRead { id: id.to_string() });
         if self.stopping.remove(id) {
             // Only this message: what was sent after the stop must still run.
             self.interrupting = true;
@@ -351,165 +265,11 @@ impl ClaudeChat {
         }
     }
 
-    fn write_message(&mut self, message: QueuedMessage, step: &mut Step) {
-        let QueuedMessage { id, text } = message.clone();
-        step.writes.push(json!({
-            "type": "user",
-            "message": { "role": "user", "content": text },
-            "parent_tool_use_id": null,
-            "uuid": id,
-        }));
-        self.unread.push(message);
-        step.events.push(ChatEvent::UserMessage { id, text, waiting: self.working });
-        self.start_turn(step);
-    }
-
-    fn start_turn(&mut self, step: &mut Step) {
-        if !self.working {
-            self.working = true;
-            step.events.push(ChatEvent::TurnStarted);
-        }
-    }
-
-    fn queue_event(&self) -> ChatEvent {
-        ChatEvent::Queue { items: self.queue.clone() }
-    }
-
-    pub fn send(&mut self, message: QueuedMessage, delivery: Delivery) -> Step {
-        let mut step = Step::default();
-        if self.working && delivery == Delivery::AfterTurn {
-            self.queue.push(message);
-            step.events.push(self.queue_event());
-        } else {
-            self.write_message(message, &mut step);
-        }
-        step
-    }
-
-    fn take_queued(&mut self, id: &str) -> Option<QueuedMessage> {
-        let index = self.queue.iter().position(|m| m.id == id)?;
-        Some(self.queue.remove(index))
-    }
-
-    pub fn send_queued(&mut self, id: &str) -> Step {
-        let mut step = Step::default();
-        if let Some(message) = self.take_queued(id) {
-            step.events.push(self.queue_event());
-            self.write_message(message, &mut step);
-        }
-        step
-    }
-
-    pub fn remove_queued(&mut self, id: &str) -> Step {
-        let mut step = Step::default();
-        if self.take_queued(id).is_some() {
-            step.events.push(self.queue_event());
-        }
-        step
-    }
-
-    pub fn interrupt(&mut self) -> Step {
-        let mut step = Step::default();
-        if self.working {
-            self.interrupting = true;
-            self.stopping = self.unread.iter().map(|m| m.id.clone()).collect();
-            self.control(Control::Interrupt, json!({ "subtype": "interrupt", "cancel_queued": true }), &mut step);
-        }
-        step
-    }
-
-    /// Refused once the request is closed: the answer was for what the user saw then.
-    pub fn answer(&mut self, id: &str, answer: Answer) -> Result<Step, String> {
-        let request = self.pending.get(id).ok_or(NOT_WAITING)?;
-        let input = &request["input"];
-        let is_question = text_of(request, "tool_name") == "AskUserQuestion";
-        let response = match answer {
-            Answer::Deny => json!({ "behavior": "deny", "message": "The user denied this request." }),
-            Answer::Allow { .. } if is_question => return Err("This request needs an answer to each question.".into()),
-            Answer::Allow { remember } => {
-                let mut response = json!({ "behavior": "allow", "updatedInput": input });
-                if remember {
-                    describe_suggestions(&lasting_permissions(&request))
-                        .ok_or("This request cannot be remembered.")?;
-                    response["updatedPermissions"] = lasting_permissions(&request);
-                }
-                response
-            }
-            Answer::Answers { answers } => {
-                let questions = input["questions"].as_array().filter(|q| is_question && q.len() == answers.len());
-                let questions = questions.ok_or("The answers do not match the questions.")?;
-                let by_question: Map<String, Value> = questions
-                    .iter()
-                    .zip(answers)
-                    .map(|(q, a)| (text_of(q, "question").to_string(), Value::String(a)))
-                    .collect();
-                let mut updated = input.clone();
-                updated["answers"] = Value::Object(by_question);
-                json!({ "behavior": "allow", "updatedInput": updated })
-            }
-        };
-        self.pending.remove(id);
-        Ok(Step {
-            writes: vec![json!({
-                "type": "control_response",
-                "response": { "subtype": "success", "request_id": id, "response": response },
-            })],
-            events: vec![ChatEvent::RequestClosed { id: id.to_string() }],
-        })
-    }
-
-    pub fn on_line(&mut self, line: &str) -> Step {
-        let mut step = Step::default();
-        // A shell shim can print a banner before the first message.
-        let Ok(message) = serde_json::from_str::<Value>(line) else { return step };
-        let session = text_of(&message, "session_id");
-        if !session.is_empty() && self.reset_from.as_deref().is_some_and(|old| old != session) {
-            self.reset_from = None;
-            step.events.push(ChatEvent::ConversationStarted { id: session.to_string() });
-        }
-        match text_of(&message, "type") {
-            // It announces an id too, but not the one that `--resume` accepts.
-            "conversation_reset" => {
-                self.reset_from = Some(session.to_string());
-                self.open_text = None;
-                step.events.push(ChatEvent::ConversationReset);
-            }
-            "system" => self.on_system(&message, &mut step),
-            "command_lifecycle" => self.on_lifecycle(&message, &mut step),
-            "stream_event" => self.on_stream(&message, &mut step),
-            "assistant" => {
-                self.start_turn(&mut step);
-                self.turn_runs = true;
-                let open_text = if is_subagent(&message) { None } else { self.open_text.clone() };
-                step.events.extend(assistant_events(&message, open_text));
-            }
-            "user" => {
-                // An older Claude sends no `command_lifecycle`, only this copy.
-                if message["isReplay"] == true {
-                    self.mark_read(text_of(&message, "uuid"), &mut step);
-                }
-                step.events.extend(tool_results(&message));
-            }
-            "result" => self.on_result(&message, &mut step),
-            "control_request" => self.on_request(&message, &mut step),
-            "control_cancel_request" => {
-                let id = text_of(&message, "request_id");
-                if self.pending.remove(id).is_some() {
-                    step.events.push(ChatEvent::RequestClosed { id: id.to_string() });
-                }
-            }
-            "control_response" => self.on_control_response(&message, &mut step),
-            "rate_limit_event" | "keep_alive" | "tool_progress" => {}
-            _ => step.events.push(ChatEvent::Notice { text: line.to_string() }),
-        }
-        step
-    }
-
     fn on_system(&mut self, message: &Value, step: &mut Step) {
         match text_of(message, "subtype") {
             // Repeated at the start of each turn, also of one that the agent starts itself.
             "init" => {
-                self.start_turn(step);
+                self.outbox.start_turn(step);
                 step.events.push(ChatEvent::Info {
                     model: string_of(message, "model"),
                     mode: string_of(message, "permissionMode"),
@@ -576,18 +336,14 @@ impl ClaudeChat {
             let text = message["result"].as_str().into_iter().chain(errors).collect::<Vec<_>>().join("\n");
             if text.is_empty() { text_of(message, "subtype").to_string() } else { text }
         });
-        if !self.unread.is_empty() {
+        if !self.outbox.unread.is_empty() {
             // A message sent as the turn ended starts the next one.
             step.events.extend(failure.map(|text| ChatEvent::Notice { text }));
             return;
         }
-        self.working = false;
-        step.events.push(ChatEvent::TurnEnded { outcome, message: failure });
-        // After a stop or a failure the queue waits for the user.
-        if outcome == TurnOutcome::Completed && !self.queue.is_empty() {
-            let next = self.queue.remove(0);
-            step.events.push(self.queue_event());
-            self.write_message(next, step);
+        self.outbox.end_turn(outcome, failure, step);
+        if outcome == TurnOutcome::Completed {
+            self.write_next(step);
         }
     }
 
@@ -629,6 +385,129 @@ impl ClaudeChat {
         };
         self.pending.insert(id.clone(), request.clone());
         step.events.push(event);
+    }
+}
+
+impl ChatAgent for ClaudeChat {
+    fn outbox(&mut self) -> &mut Outbox {
+        &mut self.outbox
+    }
+
+    fn encode(&mut self, message: &QueuedMessage) -> Value {
+        json!({
+            "type": "user",
+            "message": { "role": "user", "content": message.text },
+            "parent_tool_use_id": null,
+            "uuid": message.id,
+        })
+    }
+
+    fn set(&mut self, setting: Setting) -> Step {
+        let mut step = Step::default();
+        let request = match &setting {
+            Setting::Mode(mode) => json!({ "subtype": "set_permission_mode", "mode": mode }),
+            Setting::Model(model) => json!({ "subtype": "set_model", "model": model }),
+            Setting::Effort(effort) => json!({ "subtype": "apply_flag_settings", "settings": { "effortLevel": effort } }),
+        };
+        self.control(Control::Set(setting), request, &mut step);
+        step
+    }
+
+    fn interrupt(&mut self) -> Step {
+        let mut step = Step::default();
+        if self.outbox.working {
+            self.interrupting = true;
+            self.stopping = self.outbox.unread.iter().map(|m| m.id.clone()).collect();
+            self.control(Control::Interrupt, json!({ "subtype": "interrupt", "cancel_queued": true }), &mut step);
+        }
+        step
+    }
+
+    /// Refused once the request is closed: the answer was for what the user saw then.
+    fn answer(&mut self, id: &str, answer: Answer) -> Result<Step, String> {
+        let request = self.pending.get(id).ok_or(NOT_WAITING)?;
+        let input = &request["input"];
+        let is_question = text_of(request, "tool_name") == "AskUserQuestion";
+        let response = match answer {
+            Answer::Deny => json!({ "behavior": "deny", "message": DENIED }),
+            Answer::Allow { .. } if is_question => return Err("This request needs an answer to each question.".into()),
+            Answer::Allow { remember } => {
+                let mut response = json!({ "behavior": "allow", "updatedInput": input });
+                if remember {
+                    describe_suggestions(&lasting_permissions(&request))
+                        .ok_or("This request cannot be remembered.")?;
+                    response["updatedPermissions"] = lasting_permissions(&request);
+                }
+                response
+            }
+            Answer::Answers { answers } => {
+                let questions = input["questions"].as_array().filter(|q| is_question && q.len() == answers.len());
+                let questions = questions.ok_or("The answers do not match the questions.")?;
+                let by_question: Map<String, Value> = questions
+                    .iter()
+                    .zip(answers)
+                    .map(|(q, a)| (text_of(q, "question").to_string(), Value::String(a.join(", "))))
+                    .collect();
+                let mut updated = input.clone();
+                updated["answers"] = Value::Object(by_question);
+                json!({ "behavior": "allow", "updatedInput": updated })
+            }
+        };
+        self.pending.remove(id);
+        Ok(Step {
+            writes: vec![json!({
+                "type": "control_response",
+                "response": { "subtype": "success", "request_id": id, "response": response },
+            })],
+            events: vec![ChatEvent::RequestClosed { id: id.to_string() }],
+        })
+    }
+
+    fn on_line(&mut self, line: &str) -> Step {
+        let mut step = Step::default();
+        // A shell shim can print a banner before the first message.
+        let Ok(message) = serde_json::from_str::<Value>(line) else { return step };
+        let session = text_of(&message, "session_id");
+        if !session.is_empty() && self.reset_from.as_deref().is_some_and(|old| old != session) {
+            self.reset_from = None;
+            step.events.push(ChatEvent::ConversationStarted { id: session.to_string() });
+        }
+        match text_of(&message, "type") {
+            // It announces an id too, but not the one that `--resume` accepts.
+            "conversation_reset" => {
+                self.reset_from = Some(session.to_string());
+                self.open_text = None;
+                step.events.push(ChatEvent::ConversationReset);
+            }
+            "system" => self.on_system(&message, &mut step),
+            "command_lifecycle" => self.on_lifecycle(&message, &mut step),
+            "stream_event" => self.on_stream(&message, &mut step),
+            "assistant" => {
+                self.outbox.start_turn(&mut step);
+                self.turn_runs = true;
+                let open_text = if is_subagent(&message) { None } else { self.open_text.clone() };
+                step.events.extend(assistant_events(&message, open_text));
+            }
+            "user" => {
+                // An older Claude sends no `command_lifecycle`, only this copy.
+                if message["isReplay"] == true {
+                    self.mark_read(text_of(&message, "uuid"), &mut step);
+                }
+                step.events.extend(tool_results(&message));
+            }
+            "result" => self.on_result(&message, &mut step),
+            "control_request" => self.on_request(&message, &mut step),
+            "control_cancel_request" => {
+                let id = text_of(&message, "request_id");
+                if self.pending.remove(id).is_some() {
+                    step.events.push(ChatEvent::RequestClosed { id: id.to_string() });
+                }
+            }
+            "control_response" => self.on_control_response(&message, &mut step),
+            "rate_limit_event" | "keep_alive" | "tool_progress" => {}
+            _ => step.events.push(ChatEvent::Notice { text: line.to_string() }),
+        }
+        step
     }
 }
 

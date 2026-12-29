@@ -55,7 +55,7 @@ export type ChatDelivery = "now" | "afterTurn";
 export type ChatAnswer =
   | { type: "allow"; remember: boolean }
   | { type: "deny" }
-  | { type: "answers"; answers: string[] };
+  | { type: "answers"; answers: string[][] };
 
 export type ChatApproval = Extract<ChatEvent, { type: "approvalRequested" }>;
 export type ChatQuestions = Extract<ChatEvent, { type: "questionRequested" }>;

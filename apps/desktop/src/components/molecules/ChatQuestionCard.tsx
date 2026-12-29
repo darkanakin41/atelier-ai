@@ -4,30 +4,32 @@ import { Input } from "@/components/ui/input";
 import type { ChatAnswer, ChatQuestions } from "@/lib/chat";
 
 type Props = {
+  agent: string;
   request: ChatQuestions;
   onAnswer: (answer: ChatAnswer) => void;
 };
 
 type Draft = { picked: string[]; other: string };
 
-function answerOf({ picked, other }: Draft): string {
-  return [...picked, other.trim()].filter(Boolean).join(", ");
+function answerOf({ picked, other }: Draft): string[] {
+  return [...picked, other.trim()].filter(Boolean);
 }
 
-export function ChatQuestionCard({ request, onAnswer }: Props) {
+export function ChatQuestionCard({ agent, request, onAnswer }: Props) {
   const baseId = useId();
   const [drafts, setDrafts] = useState<Draft[]>(() => request.questions.map(() => ({ picked: [], other: "" })));
   const answers = drafts.map(answerOf);
+  const isComplete = answers.every((a) => a.length > 0);
 
   const change = (index: number, next: Draft) => setDrafts(drafts.map((d, i) => (i === index ? next : d)));
 
   return (
     <form
-      aria-label="Claude has a question"
+      aria-label={`${agent} has a question`}
       className="flex max-h-96 flex-col gap-3 overflow-y-auto rounded-md border border-signal-amber/40 bg-signal-amber/10 p-3"
       onSubmit={(e) => {
         e.preventDefault();
-        if (answers.every(Boolean)) onAnswer({ type: "answers", answers });
+        if (isComplete) onAnswer({ type: "answers", answers });
       }}
     >
       {request.questions.map(({ question, options, multiSelect }, index) => {
@@ -67,7 +69,7 @@ export function ChatQuestionCard({ request, onAnswer }: Props) {
         );
       })}
       <div className="flex gap-2">
-        <Button type="submit" size="sm" disabled={!answers.every(Boolean)}>Answer</Button>
+        <Button type="submit" size="sm" disabled={!isComplete}>Answer</Button>
         <Button type="button" size="sm" variant="outline" onClick={() => onAnswer({ type: "deny" })}>Skip</Button>
       </div>
     </form>

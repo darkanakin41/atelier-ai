@@ -2,6 +2,7 @@ import { useEffect } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { toast } from "sonner";
+import { agentSessionId, type AgentId } from "@/lib/agents";
 import { isChatSession, type ChatAnswer, type ChatDelivery, type ChatEvent, type ChatSetting, type ChatStart, type ChatState } from "@/lib/chat";
 import { shouldMarkClaudeSessionStarted } from "@/lib/claudeSession";
 import { hostKeyFor } from "@/lib/claudeProfiles";
@@ -16,6 +17,7 @@ import { useWorkspaces } from "@/store/workspaces";
 
 export type ChatLaunch = {
   session: Session;
+  agentId: AgentId;
   /** On `host` when there is one. */
   cwd: string;
   host?: string;
@@ -92,7 +94,7 @@ export async function trustAndStartChat(launch: ChatLaunch, folder: string): Pro
   await launchChat(launch);
 }
 
-async function launchChat({ session, cwd, host, env, configDir, firstMessage }: ChatLaunch): Promise<void> {
+async function launchChat({ session, agentId, cwd, host, env, configDir, firstMessage }: ChatLaunch): Promise<void> {
   const id = ptyIdFor(session);
   const { open, apply, markReady, askTrust } = useChats.getState();
   open(id);
@@ -101,7 +103,8 @@ async function launchChat({ session, cwd, host, env, configDir, firstMessage }: 
     const start = await invoke<ChatStart>("chat_start", {
       args: {
         id,
-        sessionId: session.claudeSessionId,
+        agent: agentId,
+        sessionId: agentSessionId(agentId, session.claudeSessionId ?? ""),
         resume,
         cwd,
         remoteHost: host,

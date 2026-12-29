@@ -267,6 +267,7 @@ dependencies = [
  "chrono",
  "dirs 5.0.1",
  "futures",
+ "getrandom 0.3.4",
  "git2",
  "ignore",
  "image",

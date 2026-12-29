@@ -32,7 +32,7 @@ const pick = async (menu: RegExp, option: RegExp) => {
 beforeEach(() => onChange.mockReset());
 
 it("shows what Claude runs with, and changes the model and the effort", async () => {
-  render(<ChatSettings chat={chat} visible onChange={onChange} />);
+  render(<ChatSettings agent="Claude" chat={chat} visible onChange={onChange} />);
   expect(screen.getAllByRole("combobox").map((c) => c.getAttribute("aria-label"))).toEqual([
     "Permission mode: Ask first", "Model: Opus", "Effort: High effort",
   ]);
@@ -42,7 +42,7 @@ it("shows what Claude runs with, and changes the model and the effort", async ()
 });
 
 it("asks before it bypasses permissions", async () => {
-  render(<ChatSettings chat={chat} visible onChange={onChange} />);
+  render(<ChatSettings agent="Claude" chat={chat} visible onChange={onChange} />);
   await pick(/mode/, /Bypass/);
   await userEvent.click(await screen.findByRole("button", { name: "Cancel" }));
   expect(onChange).not.toHaveBeenCalled();
@@ -52,9 +52,9 @@ it("asks before it bypasses permissions", async () => {
 });
 
 it("names a model that is not in the list, without an effort, and shows nothing before Claude reports", () => {
-  const { rerender, container } = render(<ChatSettings chat={{ ...chat, model: "custom-1" }} visible onChange={onChange} />);
+  const { rerender, container } = render(<ChatSettings agent="Claude" chat={{ ...chat, model: "custom-1" }} visible onChange={onChange} />);
   expect(screen.getByRole("combobox", { name: "Model: custom-1" })).toBeInTheDocument();
   expect(screen.queryByRole("combobox", { name: /Effort/ })).not.toBeInTheDocument();
-  rerender(<ChatSettings chat={{}} visible onChange={onChange} />);
+  rerender(<ChatSettings agent="Claude" chat={{}} visible onChange={onChange} />);
   expect(container).toBeEmptyDOMElement();
 });

@@ -143,11 +143,12 @@ export function LaunchControls({
         </div>
       )}
 
-      {chatSessions && AGENTS[agentId].capabilities.supportsChat && (
+      {chatSessions && AGENTS[agentId].capabilities.chat && (
         <div className="flex flex-col gap-1">
           <ToggleRow
             id={chatId}
             label="Chat"
+            helper={AGENTS[agentId].capabilities.chat === "local" ? "On this machine only. Over SSH, the session opens in a terminal." : undefined}
             checked={effective.chat ?? false}
             onChange={(v) => onChange({ ...value, chat: v })}
           />
