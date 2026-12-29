@@ -90,7 +90,7 @@ impl PtyMap {
 // and can block until conhost drains — under the lock that would stall the IPC
 // thread and block other panes. kill() still fires so a child ignoring the closed
 // pipe is reaped by the reader thread blocked in child.wait().
-fn close_session_detached(mut session: PtySession) {
+fn close_session_detached(mut session: PtySession) -> thread::JoinHandle<()> {
     // Here and not on the thread: nothing read once pty_kill has returned is saved.
     // It also lets a paused reader go on, since on Windows the drop below waits
     // until the output is drained.
@@ -98,7 +98,7 @@ fn close_session_detached(mut session: PtySession) {
     thread::spawn(move || {
         let _ = session.killer.kill();
         drop(session);
-    });
+    })
 }
 
 /// Core of `pty_attach`: if a session is registered for `id`, run `swap` on it
@@ -328,7 +328,7 @@ pub fn pty_start(
         }
         // A concurrent pty_start for the same id won the race and inserted
         // first — close the displaced (old) session off-lock so it isn't leaked.
-        StartOutcome::Displaced(prev) => close_session_detached(prev),
+        StartOutcome::Displaced(prev) => drop(close_session_detached(prev)),
         StartOutcome::Inserted => {}
     }
 
@@ -489,6 +489,18 @@ pub fn pty_kill(state: State<'_, PtyMap>, id: String) {
     if let Some(session) = session {
         close_session_detached(session);
     }
+}
+
+/// `pty_kill` that resolves once the terminal is closed, so that another
+/// process can take over its conversation.
+#[tauri::command]
+pub async fn pty_stop(state: State<'_, PtyMap>, id: String) -> Result<(), String> {
+    let session = state.lock().sessions.remove(&id);
+    if let Some(session) = session {
+        let closing = close_session_detached(session);
+        tauri::async_runtime::spawn_blocking(move || closing.join()).await.map_err(|e| e.to_string())?.map_err(|_| "Couldn't close the terminal")?;
+    }
+    Ok(())
 }
 
 #[cfg(test)]

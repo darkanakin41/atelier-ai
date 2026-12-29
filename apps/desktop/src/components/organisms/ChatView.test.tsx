@@ -16,11 +16,12 @@ Element.prototype.scrollTo = () => {};
 
 const session: Session = { sessionId: "s", kind: "agent", status: "idle", launchOptions: { chat: true } };
 const onResume = vi.fn();
+const onSetting = vi.fn();
 const onShortcut = vi.fn(() => false);
 const setChat = (over: Partial<ChatState>) => useChats.setState({ chats: { "s:0": { ...NEW_CHAT, phase: "ready", ...over } } });
 const show = () => {
   const ref = createRef<TerminalHandle>();
-  render(<ChatView ref={ref} launch={{ session, cwd: "/w" }} visible onShortcut={onShortcut} onResume={onResume} />);
+  render(<ChatView ref={ref} launch={{ session, cwd: "/w" }} visible onShortcut={onShortcut} onResume={onResume} onSetting={onSetting} />);
   return ref.current!;
 };
 const composer = () => screen.getByRole("textbox", { name: "Message Claude" });
@@ -109,7 +110,7 @@ describe("ChatView", () => {
   it("says when only the connection ended", () => {
     setChat({ phase: "exited" });
     const lost = { ...session, status: "exited" as const, exitCode: 255 };
-    render(<ChatView launch={{ session: lost, cwd: "/w", host: "prod" }} visible onShortcut={onShortcut} onResume={onResume} />);
+    render(<ChatView launch={{ session: lost, cwd: "/w", host: "prod" }} visible onShortcut={onShortcut} onResume={onResume} onSetting={onSetting} />);
     expect(screen.getByText(/connection to prod ended/)).toBeInTheDocument();
   });
 

@@ -298,6 +298,8 @@ export type State = {
   resetSession: (workspaceId: string, sessionId: string) => void;
   /** A new process on the same conversation. The caller has ended the old one. */
   relaunchSession: (workspaceId: string, sessionId: string, chat: boolean) => void;
+  /** For the next start of this pane's agent. */
+  keepLaunchOption: (workspaceId: string, sessionId: string, option: Pick<LaunchOptions, "model" | "effort">) => void;
   flagSession: (workspaceId: string, sessionId: string, flagged: boolean) => void;
   // Takes finished agents off the "To review" list. Named by scrollbackId, the
   // one id that a pane keeps from its restore blueprint to its open workspace.

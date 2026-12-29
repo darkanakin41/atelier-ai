@@ -13,6 +13,7 @@ import { registerPromptAnswer, type AnswerOutcome } from "@/lib/terminalBufferRe
 import type { Session } from "@/store/workspaces";
 import type { SessionAttention } from "@/lib/workspaceTypes";
 import { useSessionStats } from "@/store/sessionStats";
+import { useSettings } from "@/store/settings";
 import type { SessionStats } from "@/lib/sessionStats";
 
 const mockDndContext = vi.hoisted(() => ({
@@ -1893,5 +1894,21 @@ describe("a chat session", () => {
     openOverflow();
     fireEvent.click(screen.getByRole("menuitem", { name: "Open in terminal" }));
     expect(onRelaunch).toHaveBeenCalledWith(false);
+  });
+
+  it("opens a Claude terminal as a chat, after a question while it works", async () => {
+    const onRelaunch = vi.fn();
+    useSettings.setState({ chatSessions: true });
+    const terminal = makeSession({ status: "working", claudeSessionId: "c-1" });
+    const { rerender } = render(<SessionPane {...baseProps} session={terminal} onRelaunch={onRelaunch} />);
+    openOverflow();
+    fireEvent.click(screen.getByRole("menuitem", { name: "Open as chat" }));
+    expect(onRelaunch).not.toHaveBeenCalled();
+    fireEvent.click(await screen.findByRole("button", { name: "Open as chat" }));
+    await waitFor(() => expect(onRelaunch).toHaveBeenCalledWith(true));
+    act(() => useSettings.setState({ chatSessions: false }));
+    rerender(<SessionPane {...baseProps} session={terminal} onRelaunch={onRelaunch} />);
+    openOverflow();
+    expect(screen.queryByRole("menuitem", { name: "Open as chat" })).not.toBeInTheDocument();
   });
 });

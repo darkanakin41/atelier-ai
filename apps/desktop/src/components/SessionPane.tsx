@@ -1,6 +1,6 @@
 import { useDraggable, useDroppable, useDndContext } from "@dnd-kit/core";
 import { CSS } from "@dnd-kit/utilities";
-import { GripVertical, Download, X, RotateCcw, SquareTerminal, Maximize2, Minimize2, SplitSquareHorizontal, SplitSquareVertical, Bookmark, BookmarkCheck, Bell, BellOff, Pencil, StickyNote, MoreHorizontal } from "lucide-react";
+import { GripVertical, Download, X, MessageSquare, RotateCcw, SquareTerminal, Maximize2, Minimize2, SplitSquareHorizontal, SplitSquareVertical, Bookmark, BookmarkCheck, Bell, BellOff, Pencil, StickyNote, MoreHorizontal } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, memo } from "react";
 import { save } from "@tauri-apps/plugin-dialog";
 import { toast } from "sonner";
@@ -24,6 +24,8 @@ import { Terminal, type TerminalHandle } from "@/components/Terminal";
 import { ChatView } from "@/components/organisms/ChatView";
 import { CodeViewer } from "@/components/organisms/CodeViewer";
 import { isChatSession } from "@/lib/chat";
+import { changeChatSetting } from "@/lib/chatSession";
+import { useSettings } from "@/store/settings";
 import { StatusBadge } from "@/components/molecules/StatusBadge";
 import { PaneIdentityBadge } from "@/components/atoms/PaneIdentityBadge";
 import { PaneDropZone } from "@/components/atoms/PaneDropZone";
@@ -46,7 +48,7 @@ import { useState } from "react";
 import type { Session, SplitDirection } from "@/store/workspaces";
 import { statusSpokenWord, type SessionEvent } from "@/lib/sessionStatus";
 import { defaultSessionLabel } from "@/lib/sessionLabel";
-import type { AgentId } from "@/lib/agents";
+import { AGENTS, type AgentId } from "@/lib/agents";
 import { useWorkspaces } from "@/store/workspaces";
 import { resolveWikilinkPath } from "@/lib/wikilinks";
 
@@ -230,6 +232,18 @@ export const SessionPane = memo(function SessionPane({
   const { confirm: confirmReset, confirmDialogJsx: resetConfirmDialogJsx } = useConfirm(inActiveWorkspace);
   const { requestClose, confirmDialogJsx: closeConfirmDialogJsx } = useConfirmedPaneClose(inActiveWorkspace);
 
+  const handleRelaunch = async () => {
+    const busy = session.status === "working" || session.status === "blocked";
+    const sure =
+      !busy ||
+      (await confirmReset({
+        title: isChat ? "Open in terminal?" : "Open as chat?",
+        description: "Claude is working. This stops its current step. The conversation goes on in the new view.",
+        confirmLabel: isChat ? "Open in terminal" : "Open as chat",
+      }));
+    if (sure) onRelaunch?.(!isChat);
+  };
+
   const handleExport = async () => {
     const content = termRef.current?.exportBuffer();
     if (!content) return;
@@ -289,6 +303,9 @@ export const SessionPane = memo(function SessionPane({
   };
 
   const isChat = isChatSession(session);
+  const chatSessions = useSettings((s) => s.chatSessions);
+  const canOpenAsChat =
+    chatSessions && !isChat && session.kind === "agent" && !!session.claudeSessionId && !!agentId && !!AGENTS[agentId]?.capabilities.supportsChat;
   const defaultLabel = defaultSessionLabel(session.kind, index);
   const label = session.name ?? defaultLabel;
 
@@ -654,10 +671,10 @@ export const SessionPane = memo(function SessionPane({
                     </DropdownMenuItem>
                   </>
                 )}
-                {isChat && (
-                  <DropdownMenuItem onSelect={() => onRelaunch?.(false)}>
-                    <SquareTerminal className="size-3" />
-                    Open in terminal
+                {(isChat || canOpenAsChat) && (
+                  <DropdownMenuItem onSelect={() => void handleRelaunch()}>
+                    {isChat ? <SquareTerminal className="size-3" /> : <MessageSquare className="size-3" />}
+                    {isChat ? "Open in terminal" : "Open as chat"}
                   </DropdownMenuItem>
                 )}
                 {session.kind !== "file" && (
@@ -885,6 +902,7 @@ export const SessionPane = memo(function SessionPane({
               visible={visible && !covered}
               onShortcut={onShortcut}
               onResume={() => onRelaunch?.(true)}
+              onSetting={(setting) => void changeChatSetting(workspaceId, session, setting)}
             />
           ) : (
             <Terminal

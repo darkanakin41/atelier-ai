@@ -10,8 +10,17 @@ export type ChatQuestion = {
   options: { label: string; description: string }[];
 };
 
+export type ChatChoice = { value: string; name: string; description: string };
+export type ChatModel = ChatChoice & { resolved: string; efforts: string[] };
+export type ChatOptions = { modes: ChatChoice[]; models: ChatModel[] };
+export type ChatSetting = { type: "mode" | "model" | "effort"; value: string };
+
+/** The mode in which Claude never asks. */
+export const BYPASS_MODE = "bypassPermissions";
+
 export type ChatEvent =
-  | { type: "info"; model: string | null; mode: string | null }
+  | { type: "info"; model: string | null; mode: string | null; effort: string | null }
+  | ({ type: "options" } & ChatOptions)
   | { type: "userMessage"; id: string; text: string; waiting: boolean }
   | { type: "userMessageRead"; id: string }
   | { type: "queue"; items: QueuedMessage[] }
@@ -71,6 +80,8 @@ export type ChatState = {
   requests: ChatRequest[];
   model?: string;
   mode?: string;
+  effort?: string;
+  options?: ChatOptions;
 };
 
 export const NEW_CHAT: ChatState = { phase: "starting", working: false, entries: [], queue: [], requests: [] };
@@ -105,7 +116,9 @@ export function stopRunningTools(entries: ChatEntry[]): ChatEntry[] {
 export function applyChatEvent(state: ChatState, event: ChatEvent): ChatState {
   switch (event.type) {
     case "info":
-      return { ...state, model: event.model ?? state.model, mode: event.mode ?? state.mode };
+      return { ...state, model: event.model ?? state.model, mode: event.mode ?? state.mode, effort: event.effort ?? state.effort };
+    case "options":
+      return { ...state, options: { modes: event.modes, models: event.models } };
     case "userMessage": {
       const { id, text, waiting } = event;
       return { ...state, entries: [...state.entries, { kind: "user", id, text, waiting }] };
@@ -156,6 +169,12 @@ export function applyChatEvent(state: ChatState, event: ChatEvent): ChatState {
         entries: stopRunningTools(event.message ? withNotice(state, event.message, "danger") : state.entries),
       };
   }
+}
+
+/** The entry of the model in use. "default" is an alias of another entry, which says more. */
+export function currentModel(models: ChatModel[], model: string | undefined): ChatModel | undefined {
+  const matches = models.filter((m) => m.resolved === model || m.value === model);
+  return matches.find((m) => m.value !== "default") ?? matches[0];
 }
 
 export function chatTranscript(entries: ChatEntry[]): string {

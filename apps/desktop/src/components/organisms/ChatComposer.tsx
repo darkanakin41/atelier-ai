@@ -1,4 +1,4 @@
-import { forwardRef, type KeyboardEvent } from "react";
+import { forwardRef, type KeyboardEvent, type ReactNode } from "react";
 import { ArrowUp, ListPlus, Square, X } from "lucide-react";
 import { IconButton } from "@/components/atoms/IconButton";
 import { Button } from "@/components/ui/button";
@@ -12,6 +12,7 @@ type Props = {
   disabled: boolean;
   queue: QueuedMessage[];
   status: string;
+  settings: ReactNode;
   onDraftChange: (draft: string) => void;
   onSend: (delivery: ChatDelivery) => void;
   onStop: () => void;
@@ -21,7 +22,7 @@ type Props = {
 };
 
 export const ChatComposer = forwardRef<HTMLTextAreaElement, Props>(function ChatComposer(
-  { id, draft, working, disabled, queue, status, onDraftChange, onSend, onStop, onSendQueued, onRemoveQueued, onShortcut },
+  { id, draft, working, disabled, queue, status, settings, onDraftChange, onSend, onStop, onSendQueued, onRemoveQueued, onShortcut },
   ref,
 ) {
   const canSend = !disabled && draft.trim() !== "";
@@ -67,8 +68,9 @@ export const ChatComposer = forwardRef<HTMLTextAreaElement, Props>(function Chat
           onKeyDown={handleKeyDown}
           className="w-full resize-none bg-transparent px-1 text-sm text-foreground outline-none placeholder:text-subtle-foreground"
         />
-        <div className="flex items-center gap-1.5">
-          <span className="min-w-0 flex-1 truncate text-xs text-subtle-foreground">{status}</span>
+        <div className="flex flex-wrap items-center gap-1.5">
+          {settings}
+          <span className="min-w-0 flex-1 truncate text-right text-xs text-subtle-foreground">{status}</span>
           {working && (
             <>
               <Button size="xs" variant="ghost" title="Stop (Esc)" onClick={onStop}>

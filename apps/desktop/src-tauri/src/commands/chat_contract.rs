@@ -27,6 +27,32 @@ pub struct Question {
     pub options: Vec<QuestionOption>,
 }
 
+#[derive(Serialize, Clone, Debug, PartialEq)]
+pub struct Choice {
+    pub value: String,
+    pub name: String,
+    pub description: String,
+}
+
+#[derive(Serialize, Clone, Debug, PartialEq)]
+pub struct ModelChoice {
+    #[serde(flatten)]
+    pub choice: Choice,
+    /// The model that `value` stands for, as `Info` names it.
+    pub resolved: String,
+    /// Empty for a model with no effort setting.
+    pub efforts: Vec<String>,
+}
+
+/// A change to the running agent, also in the middle of a turn.
+#[derive(Deserialize, Clone, Debug, PartialEq)]
+#[serde(tag = "type", content = "value", rename_all = "camelCase")]
+pub enum Setting {
+    Mode(String),
+    Model(String),
+    Effort(String),
+}
+
 #[derive(Serialize, Clone, Copy, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub enum TurnOutcome {
@@ -38,7 +64,10 @@ pub enum TurnOutcome {
 #[derive(Serialize, Clone, Debug, PartialEq)]
 #[serde(tag = "type", rename_all = "camelCase", rename_all_fields = "camelCase")]
 pub enum ChatEvent {
-    Info { model: Option<String>, mode: Option<String> },
+    /// What the agent runs with now; `None` leaves the last known value.
+    Info { model: Option<String>, mode: Option<String>, effort: Option<String> },
+    /// What the user can change it to.
+    Options { modes: Vec<Choice>, models: Vec<ModelChoice> },
     /// `waiting`: the agent has not read it yet (sent while it works).
     UserMessage { id: String, text: String, waiting: bool },
     UserMessageRead { id: String },

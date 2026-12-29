@@ -218,6 +218,8 @@ export type LaunchOptions = {
   accountId?: string;
   // Not a CLI flag either: the pane is a chat instead of the agent's own terminal UI.
   chat?: boolean;
+  // Set from a chat, and kept for its next start.
+  effort?: string;
 };
 
 // Ordered flags from launch options, capability-gated per agent. extraArgs is
@@ -233,6 +235,7 @@ function buildLaunchArgs(agentId: AgentId, launch?: LaunchOptions, quoteModel = 
   const out: string[] = [];
   const model = launch.model?.trim();
   if (model && caps.supportsModel) out.push("--model", quoteModel ? `'${escapeSingleQuotes(model)}'` : model);
+  if (launch.effort && caps.supportsChat) out.push("--effort", launch.effort);
   if (launch.planMode && caps.supportsPlanMode) out.push("--permission-mode", "plan");
   if (launch.extraArgs?.trim()) out.push(launch.extraArgs.trim());
   return out;
@@ -267,6 +270,7 @@ export function resolveLaunchOptions(
     extraArgs: override?.extraArgs ?? defaults?.extraArgs,
     accountId: override?.accountId ?? defaults?.accountId,
     chat: override?.chat ?? defaults?.chat,
+    effort: override?.effort ?? defaults?.effort,
   };
 }
 

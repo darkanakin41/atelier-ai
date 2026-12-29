@@ -2557,6 +2557,13 @@ describe("tree layout actions", () => {
       expect(session.status).toBe("working");
     });
 
+    it("keepLaunchOption keeps the model and effort for the next start", () => {
+      const { id, session } = addChat();
+      useWorkspaces.getState().keepLaunchOption(id, session.sessionId, { effort: "max" });
+      useWorkspaces.getState().keepLaunchOption(id, session.sessionId, { model: "haiku" });
+      expect(leavesOf(id)[0].session.launchOptions).toMatchObject({ chat: true, model: "haiku", effort: "max" });
+    });
+
     it("relaunchSession moves the same conversation between chat and terminal", () => {
       const { id, session } = addChat();
       useWorkspaces.getState().applySessionEvent(id, session.sessionId, "exited", 1);

@@ -52,12 +52,13 @@ describe("applyChatEvent", () => {
 
   it("keeps the last known model and mode, the queue and notices", () => {
     const state = play([
-      { type: "info", model: "haiku", mode: "default" },
-      { type: "info", model: null, mode: "plan" },
+      { type: "info", model: "haiku", mode: "default", effort: "high" },
+      { type: "info", model: null, mode: "plan", effort: null },
+      { type: "options", modes: [], models: [] },
       { type: "queue", items: [{ id: "m", text: "next" }] },
       { type: "notice", text: "raw" },
     ]);
-    expect(state).toMatchObject({ model: "haiku", mode: "plan", queue: [{ id: "m" }], entries: [{ kind: "notice", text: "raw" }] });
+    expect(state).toMatchObject({ model: "haiku", mode: "plan", effort: "high", options: { modes: [], models: [] }, queue: [{ id: "m" }], entries: [{ kind: "notice", text: "raw" }] });
   });
 });
 

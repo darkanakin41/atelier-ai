@@ -9,6 +9,7 @@ const m = vi.hoisted(() => ({
   applyDerivedTitle: vi.fn(),
   markShellReady: vi.fn(),
   relaunchSession: vi.fn(),
+  keepLaunchOption: vi.fn(),
 }));
 vi.mock("@tauri-apps/api/core", () => ({ invoke: m.invoke }));
 vi.mock("@tauri-apps/api/event", () => ({ listen: vi.fn() }));
@@ -16,7 +17,7 @@ vi.mock("sonner", () => ({ toast: { error: m.toastError } }));
 vi.mock("@/store/workspaces", () => ({ useWorkspaces: { getState: () => m } }));
 
 import type { ChatEvent } from "./chat";
-import { answerChat, handleChatEvent, relaunchChat, sendChatMessage, startChat } from "./chatSession";
+import { answerChat, changeChatSetting, handleChatEvent, relaunchChat, sendChatMessage, startChat } from "./chatSession";
 import { makeLeaf } from "./paneTree";
 import type { Session } from "./workspaceTypes";
 import { useChats } from "@/store/chat";
@@ -94,7 +95,9 @@ describe("handleChatEvent", () => {
 
   it("names the pane after its first message and marks the conversation as started", () => {
     handleChatEvent("s:0", { type: "userMessage", id: "m", text: "Fix the login bug", waiting: false });
-    handleChatEvent("s:0", { type: "info", model: null, mode: null });
+    handleChatEvent("s:0", { type: "info", model: null, mode: null, effort: null });
+    expect(m.markClaudeSessionStarted).not.toHaveBeenCalled();
+    handleChatEvent("s:0", { type: "userMessageRead", id: "m" });
     expect(m.applyDerivedTitle).toHaveBeenCalledWith("w", "s", expect.stringContaining("Fix the login bug"));
     expect(m.markClaudeSessionStarted).toHaveBeenCalledWith("w", "s");
     place({ ...session, name: "Mine" });
@@ -115,6 +118,23 @@ it("reports a message or an answer that did not reach the agent", async () => {
   expect(await sendChatMessage("s:0", "x", "now")).toBe(false);
   expect(await answerChat("s:0", "r", { type: "deny" })).toBe(false);
   expect(m.toastError).toHaveBeenLastCalledWith("Nothing was sent", { description: "gone" });
+});
+
+it("keeps a changed model or effort for the next start, but no mode and nothing that failed", async () => {
+  await changeChatSetting("w", session, { type: "mode", value: "bypassPermissions" });
+  expect(m.invoke).toHaveBeenCalledWith("chat_set", { id: "s:0", setting: { type: "mode", value: "bypassPermissions" } });
+  expect(m.keepLaunchOption).not.toHaveBeenCalled();
+  await changeChatSetting("w", session, { type: "effort", value: "max" });
+  expect(m.keepLaunchOption.mock.calls).toEqual([["w", "s", { effort: "max" }]]);
+  m.invoke.mockRejectedValue("gone");
+  await changeChatSetting("w", session, { type: "model", value: "opus" });
+  expect(m.keepLaunchOption).toHaveBeenCalledTimes(1);
+});
+
+it("closes the terminal before the chat takes over its conversation", async () => {
+  await relaunchChat("w", { ...session, launchOptions: {} }, true);
+  expect(m.invoke.mock.calls).toEqual([["pty_stop", { id: "s:0" }]]);
+  expect(m.relaunchSession).toHaveBeenCalledWith("w", "s", true);
 });
 
 it("waits for the process to end before the conversation opens elsewhere", async () => {

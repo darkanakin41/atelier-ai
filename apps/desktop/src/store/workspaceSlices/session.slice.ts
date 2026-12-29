@@ -243,6 +243,7 @@ export function createSessionSlice(
   | "applyDerivedTitle"
   | "resetSession"
   | "relaunchSession"
+  | "keepLaunchOption"
   | "flagSession"
   | "muteSession"
   | "setHandoffNote"
@@ -738,7 +739,20 @@ export function createSessionSlice(
       }
     },
 
+    keepLaunchOption: (workspaceId, sessionId, option) => {
+      set((s) => {
+        const layout = s.layouts[workspaceId];
+        if (!layout?.root) return s;
+        const root = replaceSession(layout.root, sessionId, (sess) => ({ ...sess, launchOptions: { ...sess.launchOptions, ...option } }));
+        return { layouts: { ...s.layouts, [workspaceId]: { ...layout, root } } };
+      });
+      void persistSessions(get().layouts, get().restorable);
+    },
+
     relaunchSession: (workspaceId, sessionId, chat) => {
+      // Ends what watched the old process. The caller has ended the process itself.
+      const old = findLeaf(get().layouts[workspaceId]?.root ?? null, sessionId)?.session;
+      if (old) teardownPtySession(ptyIdFor(old));
       let nextLayouts: Record<string, WorkspaceLayout> | undefined;
       set((s) => {
         const layout = s.layouts[workspaceId];
@@ -750,6 +764,11 @@ export function createSessionSlice(
           status: chat ? "idle" : "working",
           exitCode: undefined,
           turnStarted: undefined,
+          finishedAt: undefined,
+          backgroundActivity: undefined,
+          scheduled: undefined,
+          doneHeldByShell: undefined,
+          attention: undefined,
           shellReady: false,
           launchOptions: { ...before.launchOptions, chat: chat || undefined },
         };

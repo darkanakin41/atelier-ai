@@ -84,7 +84,7 @@ mod processes {
     fn a_message_goes_in_and_the_reply_and_exit_come_out() {
         let map = ChatMap::default();
         let (emit, rx) = collector();
-        let body = r#"read -r l; echo '{"type":"result","is_error":false}' | cat; case "$l" in *hello*) echo oops >&2; exit 3;; esac"#;
+        let body = r#"read -r init; read -r settings; read -r l; echo '{"type":"result","is_error":false}' | cat; case "$l" in *hello*) echo oops >&2; exit 3;; esac"#;
         map.start(start_args("a", &std::env::temp_dir()), script(body), emit.clone()).unwrap();
         // The script never reports the message as started, so the turn stays open.
         map.with_session("a", &emit, |c| Ok(c.send(QueuedMessage { id: "m".into(), text: "hello".into() }, Delivery::Now))).unwrap();
@@ -105,7 +105,7 @@ mod processes {
             std::fs::write(home.join(rc), "read -r stolen; echo 'Welcome!'; export PATH=\"$HOME:$PATH\"\n").unwrap();
         }
         let claude = home.join("claude");
-        std::fs::write(&claude, "#!/bin/sh\nread -r message\necho \"$PWD|$SECRET|$*|$message\" >&2\n").unwrap();
+        std::fs::write(&claude, "#!/bin/sh\nread -r init; read -r settings; read -r message\necho \"$PWD|$SECRET|$*|$message\" >&2\n").unwrap();
         std::fs::set_permissions(&claude, std::fs::Permissions::from_mode(0o755)).unwrap();
 
         let map = ChatMap::default();
@@ -121,6 +121,7 @@ mod processes {
         let _ = std::fs::remove_dir_all(&home);
         assert!(said.contains(&format!("{}|a 'b' $c|-p --input-format stream-json", folder.display())), "{said}");
         assert!(said.contains("\"content\":\"hello\""), "{said}");
+        assert!(said.contains(OFFER_BYPASS), "{said}");
     }
 
     #[test]
@@ -212,8 +213,26 @@ fn live_claude_answers_asks_stops_and_resumes() {
         map.start(args, command, emit.clone()).unwrap();
     };
     start(args("live", false));
+    let options = until(&rx, 60, |e| matches!(e, ChatEvent::Options { .. }));
+    assert!(matches!(&options, ChatEvent::Options { models, .. } if models.len() > 2), "{options:?}");
     send("live", "Remember the word MANGO. Reply only OK.", Delivery::Now);
     println!("turn 1: {:?}", until(&rx, 60, ended));
+
+    let set = |setting| map.with_session("live", &emit, |c| Ok(c.set(setting))).unwrap();
+    let info = |wanted: &dyn Fn(&ChatEvent) -> bool| println!("{:?}", until(&rx, 10, wanted));
+    set(Setting::Effort("low".into()));
+    info(&|e| matches!(e, ChatEvent::Info { effort: Some(effort), .. } if effort == "low"));
+    set(Setting::Model("sonnet".into()));
+    info(&|e| matches!(e, ChatEvent::Info { model: Some(model), .. } if model.contains("sonnet")));
+    set(Setting::Model("haiku".into()));
+    info(&|e| matches!(e, ChatEvent::Info { model: Some(model), .. } if model.contains("haiku")));
+    set(Setting::Mode("bypassPermissions".into()));
+    info(&|e| matches!(e, ChatEvent::Info { mode: Some(mode), .. } if mode == "bypassPermissions"));
+    send("live", "Run exactly this in one Bash call: `touch bypass.txt`. Then reply DONE.", Delivery::Now);
+    let next = until(&rx, 60, |e| matches!(e, ChatEvent::ApprovalRequested { .. } | ChatEvent::TurnEnded { .. }));
+    assert!(ended(&next) && has("bypass.txt"), "{next:?}");
+    set(Setting::Mode("default".into()));
+    info(&|e| matches!(e, ChatEvent::Info { mode: Some(mode), .. } if mode == "default"));
 
     send("live", "Run exactly this in one Bash call: `touch yes.txt`. Then reply DONE.", Delivery::Now);
     send("live", "Which word did I ask you to remember? Reply with only it.", Delivery::AfterTurn);

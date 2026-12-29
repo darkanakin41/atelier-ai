@@ -218,6 +218,60 @@ fn ask(chat: &mut ClaudeChat, request: Value) -> Step {
     chat.on_line(&json!({ "type": "control_request", "request_id": "r1", "request": request }).to_string())
 }
 
+fn respond(chat: &mut ClaudeChat, step: &Step, body: Value) -> Step {
+    let mut response = body;
+    response["request_id"] = step.writes[0]["request_id"].clone();
+    chat.on_line(&json!({ "type": "control_response", "response": response }).to_string())
+}
+
+#[test]
+fn a_start_asks_what_can_be_chosen() {
+    let mut chat = ClaudeChat::default();
+    let step = chat.begin(None);
+    let asked: Vec<&str> = step.writes.iter().map(|w| text_of(&w["request"], "subtype")).collect();
+    assert_eq!(asked, ["initialize", "get_settings"]);
+    let model = json!({ "value": "haiku", "resolvedModel": "claude-haiku-5-5", "displayName": "Haiku", "description": "Fast", "supportedEffortLevels": ["low", "high"] });
+    let events = respond(&mut chat, &step, json!({ "subtype": "success", "response": { "models": [model], "current_permission_mode": "plan" } })).events;
+    let ChatEvent::Options { modes, models } = &events[0] else { panic!("{events:?}") };
+    assert_eq!(modes.last().unwrap().value, "bypassPermissions");
+    assert_eq!(
+        serde_json::to_value(models).unwrap(),
+        json!([{ "value": "haiku", "name": "Haiku", "description": "Fast", "resolved": "claude-haiku-5-5", "efforts": ["low", "high"] }])
+    );
+    assert_eq!(events[1], ChatEvent::Info { model: None, mode: Some("plan".into()), effort: None });
+}
+
+#[test]
+fn a_kept_effort_is_set_again_at_the_start() {
+    let step = ClaudeChat::default().begin(Some("max".into()));
+    assert_eq!(step.writes[1]["request"], json!({ "subtype": "apply_flag_settings", "settings": { "effortLevel": "max" } }));
+}
+
+#[test]
+fn a_new_model_reports_the_effort_in_use_with_it() {
+    let mut chat = ClaudeChat::default();
+    let step = chat.set(serde_json::from_value(json!({ "type": "model", "value": "sonnet" })).unwrap());
+    assert_eq!(step.writes[0]["request"], json!({ "subtype": "set_model", "model": "sonnet" }));
+    let step = respond(&mut chat, &step, json!({ "subtype": "success", "response": { "model": "claude-sonnet-5-6" } }));
+    assert_eq!(step.writes[0]["request"]["subtype"], "get_settings");
+    let events = respond(&mut chat, &step, json!({ "subtype": "success", "response": { "applied": { "model": "claude-sonnet-5-6", "effort": "high" } } })).events;
+    assert_eq!(events, [ChatEvent::Info { model: Some("claude-sonnet-5-6".into()), mode: None, effort: Some("high".into()) }]);
+}
+
+#[test]
+fn a_refused_mode_is_shown_and_changes_nothing() {
+    let mut chat = ClaudeChat::default();
+    let step = chat.set(Setting::Mode("bypassPermissions".into()));
+    let events = respond(&mut chat, &step, json!({ "subtype": "error", "error": "Cannot set it" })).events;
+    assert_eq!(events, [ChatEvent::Notice { text: "Cannot set it".into() }]);
+}
+
+#[test]
+fn a_mode_that_claude_changes_itself_is_reported() {
+    let events = ClaudeChat::default().on_line(r#"{"type":"system","subtype":"status","status":null,"permissionMode":"default"}"#).events;
+    assert_eq!(events, [ChatEvent::Info { model: None, mode: Some("default".into()), effort: None }]);
+}
+
 #[test]
 fn an_answer_to_a_closed_request_is_refused() {
     let mut chat = working();

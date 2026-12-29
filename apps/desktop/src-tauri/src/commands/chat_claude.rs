@@ -1,12 +1,32 @@
 //! Claude Code's stream-json protocol, as spoken by one live `claude -p`
 //! process. The message shapes come from the Agent SDK's types and from the
 //! recorded session in `chat_fixtures/`, not from the CLI's documentation.
-use super::chat_contract::{Answer, ChatEvent, Delivery, Question, QueuedMessage, Step, TurnOutcome};
+use super::chat_contract::{Answer, ChatEvent, Choice, Delivery, ModelChoice, Question, QueuedMessage, Setting, Step, TurnOutcome};
 use serde_json::{json, Map, Value};
 use std::collections::{HashMap, HashSet};
 
 const MAX_TOOL_OUTPUT: usize = 20_000;
 const NOT_WAITING: &str = "This request is no longer waiting for an answer.";
+
+/// The modes of `set_permission_mode` that a person would pick. The names are
+/// the terminal UI's.
+const MODES: [(&str, &str, &str); 5] = [
+    ("default", "Ask first", "Asks before it edits files or runs commands"),
+    ("acceptEdits", "Accept edits", "Edits files without asking, and asks for the rest"),
+    ("plan", "Plan", "Reads and plans, and changes nothing until you approve the plan"),
+    ("auto", "Auto", "A model decides what is safe, and asks you when it cannot tell"),
+    (BYPASS, "Bypass permissions", "Never asks: runs every command and edit at once"),
+];
+const BYPASS: &str = "bypassPermissions";
+
+/// What one of our own requests was for, until Claude responds to it.
+enum Control {
+    Initialize,
+    Mode,
+    Model,
+    Effort,
+    Settings,
+}
 
 #[derive(Default)]
 pub struct ClaudeChat {
@@ -20,6 +40,8 @@ pub struct ClaudeChat {
     streaming_message: String,
     open_text: Option<String>,
     interrupts: u32,
+    controls: HashMap<String, Control>,
+    sent_controls: u32,
 }
 
 fn text_of<'a>(value: &'a Value, key: &str) -> &'a str {
@@ -86,7 +108,7 @@ fn describe_suggestions(suggestions: &Value) -> Option<String> {
                     })
                     .collect::<Vec<_>>()
                     .join(", "),
-                "setMode" => format!("{} mode", text_of(s, "mode")),
+                "setMode" if text_of(s, "mode") != BYPASS => format!("{} mode", text_of(s, "mode")),
                 "addDirectories" => {
                     let dirs: Vec<&str> = s["directories"].as_array()?.iter().filter_map(Value::as_str).collect();
                     format!("access to {}", dirs.join(", "))
@@ -201,7 +223,92 @@ pub fn history_events(transcript: &str) -> Vec<ChatEvent> {
     events
 }
 
+fn choice(value: &str, name: &str, description: &str) -> Choice {
+    Choice { value: value.into(), name: name.into(), description: description.into() }
+}
+
+fn options_of(initialized: &Value) -> ChatEvent {
+    let models = initialized["models"].as_array().map(Vec::as_slice).unwrap_or_default();
+    ChatEvent::Options {
+        modes: MODES.map(|(value, name, description)| choice(value, name, description)).into(),
+        models: models
+            .iter()
+            .map(|m| ModelChoice {
+                choice: choice(text_of(m, "value"), text_of(m, "displayName"), text_of(m, "description")),
+                resolved: text_of(m, "resolvedModel").to_string(),
+                efforts: m["supportedEffortLevels"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_string).collect(),
+            })
+            .collect(),
+    }
+}
+
+fn string_of(value: &Value, key: &str) -> Option<String> {
+    value[key].as_str().map(str::to_string)
+}
+
 impl ClaudeChat {
+    fn control(&mut self, kind: Control, request: Value, step: &mut Step) {
+        self.sent_controls += 1;
+        let id = format!("atelier-control-{}", self.sent_controls);
+        step.writes.push(json!({ "type": "control_request", "request_id": id, "request": request }));
+        self.controls.insert(id, kind);
+    }
+
+    /// Asks what can be chosen, which Claude answers before the first message.
+    pub fn begin(&mut self, effort: Option<String>) -> Step {
+        let mut step = Step::default();
+        self.control(Control::Initialize, json!({ "subtype": "initialize" }), &mut step);
+        match effort {
+            Some(effort) => step.writes.extend(self.set(Setting::Effort(effort)).writes),
+            None => self.ask_settings(&mut step),
+        }
+        step
+    }
+
+    fn ask_settings(&mut self, step: &mut Step) {
+        self.control(Control::Settings, json!({ "subtype": "get_settings" }), step);
+    }
+
+    pub fn set(&mut self, setting: Setting) -> Step {
+        let mut step = Step::default();
+        let (kind, request) = match setting {
+            Setting::Mode(mode) => (Control::Mode, json!({ "subtype": "set_permission_mode", "mode": mode })),
+            Setting::Model(model) => (Control::Model, json!({ "subtype": "set_model", "model": model })),
+            Setting::Effort(effort) => {
+                (Control::Effort, json!({ "subtype": "apply_flag_settings", "settings": { "effortLevel": effort } }))
+            }
+        };
+        self.control(kind, request, &mut step);
+        step
+    }
+
+    fn on_control_response(&mut self, message: &Value, step: &mut Step) {
+        let response = &message["response"];
+        // Claude also repeats our answers to its own requests.
+        let Some(kind) = self.controls.remove(text_of(response, "request_id")) else { return };
+        if text_of(response, "subtype") == "error" {
+            // An older Claude without these two still chats.
+            if !matches!(kind, Control::Initialize | Control::Settings) {
+                step.events.push(ChatEvent::Notice { text: text_of(response, "error").to_string() });
+            }
+            return;
+        }
+        let body = &response["response"];
+        match kind {
+            Control::Initialize => {
+                step.events.push(options_of(body));
+                step.events.push(ChatEvent::Info { model: None, mode: string_of(body, "current_permission_mode"), effort: None });
+            }
+            Control::Mode => step.events.push(ChatEvent::Info { model: None, mode: string_of(body, "mode"), effort: None }),
+            // The model limits the effort, so the effort in use can change with it.
+            Control::Model | Control::Effort => self.ask_settings(step),
+            Control::Settings => {
+                let applied = &body["applied"];
+                step.events.push(ChatEvent::Info { model: string_of(applied, "model"), mode: None, effort: string_of(applied, "effort") });
+            }
+        }
+    }
+
     fn write_message(&mut self, message: QueuedMessage, step: &mut Step) {
         let QueuedMessage { id, text } = message;
         step.writes.push(json!({
@@ -335,7 +442,8 @@ impl ClaudeChat {
                     step.events.push(ChatEvent::RequestClosed { id: id.to_string() });
                 }
             }
-            "control_response" | "rate_limit_event" | "keep_alive" | "tool_progress" => {}
+            "control_response" => self.on_control_response(&message, &mut step),
+            "rate_limit_event" | "keep_alive" | "tool_progress" => {}
             _ => step.events.push(ChatEvent::Notice { text: line.to_string() }),
         }
         step
@@ -347,9 +455,14 @@ impl ClaudeChat {
             "init" => {
                 self.start_turn(step);
                 step.events.push(ChatEvent::Info {
-                    model: message["model"].as_str().map(str::to_string),
-                    mode: message["permissionMode"].as_str().map(str::to_string),
+                    model: string_of(message, "model"),
+                    mode: string_of(message, "permissionMode"),
+                    effort: None,
                 });
+            }
+            // Claude changes the mode by itself too, as after an approved plan.
+            "status" if message["permissionMode"].is_string() => {
+                step.events.push(ChatEvent::Info { model: None, mode: string_of(message, "permissionMode"), effort: None });
             }
             "compact_boundary" => {
                 step.events.push(ChatEvent::Notice { text: "Claude summarized the conversation to free up context.".into() });

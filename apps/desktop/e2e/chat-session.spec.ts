@@ -25,7 +25,12 @@ test("holds a conversation, answers an approval and opens the terminal", async (
   await emit(page, args.id, [
     { type: "userMessage", id: "u1", text: "Clean the build folder", waiting: false },
     { type: "turnStarted" },
-    { type: "info", model: "claude-opus-5-6", mode: "default" },
+    { type: "info", model: "claude-opus-5-6", mode: "default", effort: "high" },
+    {
+      type: "options",
+      modes: [{ value: "default", name: "Ask first", description: "Asks before it edits files or runs commands" }, { value: "plan", name: "Plan", description: "Reads and plans" }],
+      models: [{ value: "opus", name: "Opus 5.6", description: "For complex work", resolved: "claude-opus-5-6", efforts: ["low", "high"] }],
+    },
     { type: "text", id: "t1", text: "I'll look at **what is there** first:\n\n- `dist/`\n- `target/`" },
     { type: "toolStarted", id: "c1", tool: "Bash", summary: "List the build output", detail: "ls -la dist target", subagent: false },
     { type: "toolEnded", id: "c1", output: "dist  target", failed: false },
@@ -43,8 +48,20 @@ test("holds a conversation, answers an approval and opens the terminal", async (
   await emit(page, args.id, [{ type: "requestClosed", id: "r1" }]);
   await expect(card).not.toBeVisible();
 
+  await page.getByRole("combobox", { name: /Permission mode/ }).click();
+  await page.screenshot({ path: test.info().outputPath("modes.png") });
+  await page.getByRole("option", { name: /Plan/ }).click();
+  await expect.poll(() => sent(page, "chat_set")).toMatchObject([{ setting: { type: "mode", value: "plan" } }]);
+
+  await emit(page, args.id, [{ type: "turnEnded", outcome: "interrupted", message: null }]);
   await page.getByRole("button", { name: "More actions" }).click();
   await page.getByRole("menuitem", { name: "Open in terminal" }).click();
   await expect.poll(() => page.evaluate(() => window.__mockPty.started)).toBe(true);
   expect(await sent(page, "chat_stop")).toMatchObject([{ id: args.id }]);
+
+  await page.getByRole("button", { name: "More actions" }).click();
+  await page.getByRole("menuitem", { name: "Open as chat" }).click();
+  await page.getByRole("button", { name: "Open as chat" }).click();
+  await expect(composer).toBeVisible();
+  expect(await sent(page, "chat_start")).toHaveLength(2);
 });

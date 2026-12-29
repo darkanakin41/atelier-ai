@@ -1,12 +1,13 @@
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from "react";
 import { ArrowDown } from "lucide-react";
 import { ChatApprovalCard } from "@/components/molecules/ChatApprovalCard";
+import { ChatSettings } from "@/components/molecules/ChatSettings";
 import { ChatMessage } from "@/components/molecules/ChatMessage";
 import { ChatQuestionCard } from "@/components/molecules/ChatQuestionCard";
 import { ChatComposer } from "@/components/organisms/ChatComposer";
 import type { TerminalHandle } from "@/components/Terminal";
 import { Button } from "@/components/ui/button";
-import { chatTranscript, NEW_CHAT, type ChatAnswer, type ChatDelivery } from "@/lib/chat";
+import { chatTranscript, NEW_CHAT, type ChatAnswer, type ChatDelivery, type ChatSetting } from "@/lib/chat";
 import {
   answerChat,
   interruptChat,
@@ -25,11 +26,12 @@ type Props = {
   visible: boolean;
   onShortcut: (e: KeyboardEvent) => boolean;
   onResume: () => void;
+  onSetting: (setting: ChatSetting) => void;
 };
 
 const AT_END_PX = 40;
 
-export const ChatView = forwardRef<TerminalHandle, Props>(function ChatView({ launch, visible, onShortcut, onResume }, ref) {
+export const ChatView = forwardRef<TerminalHandle, Props>(function ChatView({ launch, visible, onShortcut, onResume, onSetting }, ref) {
   const { sessionId } = launch.session;
   const id = ptyIdFor(launch.session);
   const chat = useChats((s) => s.chats[id]) ?? NEW_CHAT;
@@ -86,7 +88,7 @@ export const ChatView = forwardRef<TerminalHandle, Props>(function ChatView({ la
     chat.phase === "starting" ? (launch.host ? `Starting Claude on ${launch.host}…` : "Starting Claude…")
     : request ? "Waiting for your answer"
     : chat.working ? "Claude is working…"
-    : [chat.model, chat.mode && `${chat.mode} mode`].filter(Boolean).join(" · ");
+    : "";
 
   return (
     <div className="flex h-full min-h-0 flex-col">
@@ -145,6 +147,7 @@ export const ChatView = forwardRef<TerminalHandle, Props>(function ChatView({ la
               disabled={chat.phase !== "ready"}
               queue={chat.queue}
               status={statusText}
+              settings={<ChatSettings chat={chat} visible={visible} onChange={onSetting} />}
               onDraftChange={(text) => setDraft(id, text)}
               onSend={(delivery) => void send(delivery)}
               onStop={() => void interruptChat(id)}
