@@ -15,10 +15,12 @@ const m = vi.hoisted(() => ({
 vi.mock("@tauri-apps/api/core", () => ({ invoke: m.invoke }));
 vi.mock("@tauri-apps/api/event", () => ({ listen: vi.fn() }));
 vi.mock("sonner", () => ({ toast: { error: m.toastError } }));
+const settings = vi.hoisted(() => ({ trustedChatFolders: {} as Record<string, string[]>, update: vi.fn() }));
+vi.mock("@/store/settings", () => ({ useSettings: { getState: () => settings } }));
 vi.mock("@/store/workspaces", () => ({ useWorkspaces: { getState: () => m } }));
 
 import type { ChatEvent } from "./chat";
-import { answerChat, changeChatSetting, handleChatEvent, relaunchChat, sendChatMessage, startChat } from "./chatSession";
+import { answerChat, changeChatSetting, handleChatEvent, relaunchChat, sendChatMessage, startChat, trustAndStartChat } from "./chatSession";
 import { makeLeaf } from "./paneTree";
 import type { Session } from "./workspaceTypes";
 import { useChats } from "@/store/chat";
@@ -28,13 +30,16 @@ const session: Session = {
   launchOptions: { chat: true, model: "opus", planMode: true, extraArgs: "--x" },
 };
 const place = (s: Session) => { m.layouts = { w: { root: makeLeaf(s), activeSessionId: "s" } }; };
+const started = (...history: ChatEvent[]) => ({ type: "started", history });
 const statuses = () => m.applySessionEvent.mock.calls.map((c) => c[2]);
 const approval: ChatEvent = { type: "approvalRequested", id: "r", tool: "Bash", summary: "", detail: "ls", subagent: false, remember: null };
 const ended = (outcome: "completed" | "interrupted"): ChatEvent => ({ type: "turnEnded", outcome, message: null });
 
 beforeEach(() => {
   vi.clearAllMocks();
-  m.invoke.mockReset().mockResolvedValue([]);
+  m.invoke.mockReset().mockResolvedValue(started());
+  settings.trustedChatFolders = {};
+  settings.update.mockImplementation((patch) => Object.assign(settings, patch));
   useChats.setState({ chats: {}, drafts: {} });
   place(session);
 });
@@ -43,7 +48,7 @@ describe("startChat", () => {
   it("starts the agent with the launch options, then sends the first message", async () => {
     await startChat({ session, cwd: "/w", host: "prod", env: { A: "1" }, configDir: "/c", firstMessage: "Go" });
     expect(m.invoke.mock.calls[0]).toEqual(["chat_start", {
-      args: { id: "s:0", sessionId: "c-1", resume: false, cwd: "/w", remoteHost: "prod", env: { A: "1" }, configDir: "/c", model: "opus", planMode: true, extraArgs: "--x" },
+      args: { id: "s:0", sessionId: "c-1", resume: false, cwd: "/w", remoteHost: "prod", env: { A: "1" }, configDir: "/c", model: "opus", planMode: true, extraArgs: "--x", trustedFolders: [] },
     }]);
     expect(m.invoke.mock.calls[1]).toEqual(["chat_send", expect.objectContaining({ id: "s:0", text: "Go", delivery: "now" })]);
     expect(m.markShellReady).toHaveBeenCalledWith("w", "s");
@@ -56,11 +61,25 @@ describe("startChat", () => {
   });
 
   it("shows a resumed conversation and does not send the first message again", async () => {
-    m.invoke.mockResolvedValue([{ type: "text", id: "t", text: "Before" }]);
+    m.invoke.mockResolvedValue(started({ type: "text", id: "t", text: "Before" }));
     await startChat({ session: { ...session, claudeSessionStarted: true }, cwd: "/w", firstMessage: "Go" });
     expect(m.invoke).toHaveBeenCalledTimes(1);
     expect(useChats.getState().chats["s:0"].entries).toEqual([{ kind: "text", id: "t", text: "Before" }]);
     expect(m.applySessionEvent).not.toHaveBeenCalled();
+  });
+
+  it("runs nothing in an untrusted folder, and starts once the user trusts it", async () => {
+    settings.trustedChatFolders = { local: ["/other"], prod: ["/old"] };
+    m.invoke.mockResolvedValueOnce({ type: "untrusted", folder: "/repo" });
+    const launch = { session, cwd: "/repo/a", host: "prod", firstMessage: "Go" };
+    await startChat(launch);
+    expect(m.invoke).toHaveBeenCalledTimes(1);
+    expect(useChats.getState().chats["s:0"]).toMatchObject({ phase: "untrusted", untrustedFolder: "/repo" });
+    await trustAndStartChat(launch, "/repo");
+    expect(settings.update).toHaveBeenCalledWith({ trustedChatFolders: { local: ["/other"], prod: ["/old", "/repo"] } });
+    expect(m.invoke.mock.calls[1]).toEqual(["chat_start", { args: expect.objectContaining({ trustedFolders: ["/old", "/repo"] }) }]);
+    expect(m.invoke.mock.calls[2]).toEqual(["chat_send", expect.objectContaining({ text: "Go" })]);
+    expect(useChats.getState().chats["s:0"].phase).toBe("ready");
   });
 
   it("shows why it could not start", async () => {
@@ -138,7 +157,7 @@ it("follows the agent into the conversation after a reset", () => {
 });
 
 it("does not repeat the first message of a terminal that became a chat in its first turn", async () => {
-  m.invoke.mockResolvedValue([{ type: "userMessage", id: "u", text: "Go", waiting: false }]);
+  m.invoke.mockResolvedValue(started({ type: "userMessage", id: "u", text: "Go", waiting: false }));
   await startChat({ session, cwd: "/w", firstMessage: "Go" });
   expect(m.invoke).toHaveBeenCalledTimes(1);
   expect(m.markClaudeSessionStarted).toHaveBeenCalledWith("w", "s");

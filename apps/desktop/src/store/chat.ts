@@ -11,6 +11,7 @@ type State = {
   open: (id: string) => void;
   apply: (id: string, events: ChatEvent[]) => void;
   markReady: (id: string) => void;
+  askTrust: (id: string, folder: string) => void;
   setDraft: (id: string, draft: string) => void;
   /** Adds text for the user to read and send. */
   appendDraft: (id: string, text: string) => void;
@@ -39,6 +40,9 @@ export const useChats = create<State>((set, get) => ({
       // A resumed conversation can end in a call that never got its result.
       return { chats: { ...s.chats, [id]: { ...chat, phase: "ready", entries: stopRunningTools(chat.entries) } } };
     }),
+
+  askTrust: (id, folder) =>
+    set((s) => (s.chats[id] ? { chats: { ...s.chats, [id]: { ...NEW_CHAT, phase: "untrusted", untrustedFolder: folder } } } : s)),
 
   setDraft: (id, draft) => set((s) => ({ drafts: { ...s.drafts, [id]: draft } })),
 

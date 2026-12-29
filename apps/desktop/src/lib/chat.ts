@@ -48,6 +48,8 @@ export type ChatEvent =
   | { type: "notice"; text: string }
   | { type: "exited"; code: number | null; message: string | null };
 
+export type ChatStart = { type: "started"; history: ChatEvent[] } | { type: "untrusted"; folder: string };
+
 export type ChatDelivery = "now" | "afterTurn";
 
 export type ChatAnswer =
@@ -77,7 +79,9 @@ export type ChatEntry =
   | { kind: "notice"; id: string; text: string; tone: "neutral" | "danger" };
 
 export type ChatState = {
-  phase: "starting" | "ready" | "exited";
+  /** "untrusted": nothing runs until the user trusts `untrustedFolder`. */
+  phase: "starting" | "untrusted" | "ready" | "exited";
+  untrustedFolder?: string;
   working: boolean;
   entries: ChatEntry[];
   queue: QueuedMessage[];

@@ -250,6 +250,10 @@ fn live_claude_answers_asks_stops_and_resumes() {
         let command = agent_command(&args).unwrap();
         map.start(args, command, emit.clone()).unwrap();
     };
+    let folder = dir.display().to_string();
+    let untrusted = |trusted: &[String]| untrusted_folder(host.as_deref(), &folder, None, trusted).unwrap();
+    assert_eq!(untrusted(&[]), Some(folder.clone()));
+    assert_eq!(untrusted(&[folder.clone()]), None);
     start(args("live", false));
     let options = until(&rx, 60, |e| matches!(e, ChatEvent::Options { .. }));
     assert!(matches!(&options, ChatEvent::Options { models, .. } if models.len() > 2), "{options:?}");

@@ -6,6 +6,7 @@ use super::agents::hide_window;
 use super::agents::local_agent_path;
 use super::chat_claude::{history_events, ClaudeChat};
 use super::chat_contract::{Answer, ChatEvent, Delivery, QueuedMessage, Setting, Step};
+use super::chat_trust::untrusted_folder;
 use super::claude_config_dir::{local_projects_dir, profile_dir};
 use super::pending_registry::{reap_if, start_or_reject, stop_or_mark_pending, StartOutcome};
 use super::session_stats::{find_transcript, validate};
@@ -74,6 +75,18 @@ pub struct ChatStartArgs {
     env: HashMap<String, String>,
     config_dir: Option<String>,
     remote_host: Option<String>,
+    /// The folders on this machine or host that the user trusts for chats.
+    #[serde(default)]
+    trusted_folders: Vec<String>,
+}
+
+#[derive(Serialize, Debug)]
+#[serde(tag = "type", rename_all = "camelCase")]
+pub enum ChatStart {
+    /// With the conversation that it resumes, empty for a new one.
+    Started { history: Vec<ChatEvent> },
+    /// Nothing runs: the user must trust `folder` first.
+    Untrusted { folder: String },
 }
 
 #[derive(Serialize, Clone)]
@@ -193,6 +206,13 @@ fn remote_history_command(session_id: &str, config_dir: Option<&str>) -> String 
         wait_script(session_id)
     );
     format!("sh -c {}", shell_quote(&script))
+}
+
+fn check_trust(args: &ChatStartArgs) -> Result<Option<String>, String> {
+    if args.remote_host.is_none() {
+        std::fs::read_dir(&args.cwd).map_err(|e| start_error(args, &e))?;
+    }
+    untrusted_folder(args.remote_host.as_deref(), &args.cwd, config_dir(args), &args.trusted_folders)
 }
 
 /// `None` without a transcript: Claude starts a conversation only then, and
@@ -435,19 +455,26 @@ fn emitter(app: &AppHandle) -> Emit {
     })
 }
 
-/// Starts the agent and returns the conversation it resumes, empty for a new one.
+/// Starts the agent, in a folder that the user trusts only.
 #[tauri::command]
-pub async fn chat_start(app: AppHandle, mut args: ChatStartArgs) -> Result<Vec<ChatEvent>, String> {
+pub async fn chat_start(app: AppHandle, mut args: ChatStartArgs) -> Result<ChatStart, String> {
     let map = app.state::<ChatMap>().inner().clone();
     let emit = emitter(&app);
     tauri::async_runtime::spawn_blocking(move || {
         validate(&args.session_id)?;
         // The pane does not know yet of a conversation whose first turn still ran.
-        let history = history(&args)?;
+        let (untrusted, history) = thread::scope(|s| {
+            let history = s.spawn(|| history(&args));
+            (check_trust(&args), history.join())
+        });
+        if let Some(folder) = untrusted? {
+            return Ok(ChatStart::Untrusted { folder });
+        }
+        let history = history.map_err(|_| "Couldn't read the conversation")??;
         args.resume |= history.is_some();
         let command = agent_command(&args)?;
         map.start(args, command, emit)?;
-        Ok(history.unwrap_or_default())
+        Ok(ChatStart::Started { history: history.unwrap_or_default() })
     })
     .await
     .map_err(|e| e.to_string())?

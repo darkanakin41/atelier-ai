@@ -9,7 +9,7 @@ import { useChats } from "@/store/chat";
 import { ChatView } from "./ChatView";
 
 const m = vi.hoisted(() => ({
-  startChat: vi.fn(), sendChatMessage: vi.fn(), sendQueuedNow: vi.fn(), removeQueued: vi.fn(), interruptChat: vi.fn(), answerChat: vi.fn(),
+  startChat: vi.fn(), sendChatMessage: vi.fn(), sendQueuedNow: vi.fn(), removeQueued: vi.fn(), interruptChat: vi.fn(), answerChat: vi.fn(), trustAndStartChat: vi.fn(),
 }));
 vi.mock("@/lib/chatSession", () => m);
 Element.prototype.scrollTo = () => {};
@@ -17,11 +17,12 @@ Element.prototype.scrollTo = () => {};
 const session: Session = { sessionId: "s", kind: "agent", status: "idle", launchOptions: { chat: true } };
 const onResume = vi.fn();
 const onSetting = vi.fn();
+const onOpenInTerminal = vi.fn();
 const onShortcut = vi.fn(() => false);
 const setChat = (over: Partial<ChatState>) => useChats.setState({ chats: { "s:0": { ...NEW_CHAT, phase: "ready", ...over } } });
 const show = () => {
   const ref = createRef<TerminalHandle>();
-  render(<ChatView ref={ref} launch={{ session, cwd: "/w" }} visible onShortcut={onShortcut} onResume={onResume} onSetting={onSetting} />);
+  render(<ChatView ref={ref} launch={{ session, cwd: "/w" }} visible onShortcut={onShortcut} onResume={onResume} onOpenInTerminal={onOpenInTerminal} onSetting={onSetting} />);
   return ref.current!;
 };
 const composer = () => screen.getByRole("textbox", { name: "Message Claude" });
@@ -33,6 +34,16 @@ beforeEach(() => {
 });
 
 describe("ChatView", () => {
+  it("asks for trust in the place of the composer", () => {
+    setChat({ phase: "untrusted", untrustedFolder: "/repo" });
+    show();
+    expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Open in terminal" }));
+    expect(onOpenInTerminal).toHaveBeenCalledOnce();
+    fireEvent.click(screen.getByRole("button", { name: "Trust and start" }));
+    expect(m.trustAndStartChat).toHaveBeenCalledWith({ session, cwd: "/w" }, "/repo");
+  });
+
   it("starts its chat, and cannot send before it is ready", () => {
     show();
     expect(m.startChat).toHaveBeenCalledWith({ session, cwd: "/w" });
@@ -110,7 +121,7 @@ describe("ChatView", () => {
   it("says when only the connection ended", () => {
     setChat({ phase: "exited" });
     const lost = { ...session, status: "exited" as const, exitCode: 255 };
-    render(<ChatView launch={{ session: lost, cwd: "/w", host: "prod" }} visible onShortcut={onShortcut} onResume={onResume} onSetting={onSetting} />);
+    render(<ChatView launch={{ session: lost, cwd: "/w", host: "prod" }} visible onShortcut={onShortcut} onResume={onResume} onOpenInTerminal={onOpenInTerminal} onSetting={onSetting} />);
     expect(screen.getByText(/connection to prod ended/)).toBeInTheDocument();
   });
 

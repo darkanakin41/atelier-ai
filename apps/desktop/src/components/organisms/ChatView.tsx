@@ -4,6 +4,7 @@ import { ChatApprovalCard } from "@/components/molecules/ChatApprovalCard";
 import { ChatSettings } from "@/components/molecules/ChatSettings";
 import { ChatMessage } from "@/components/molecules/ChatMessage";
 import { ChatQuestionCard } from "@/components/molecules/ChatQuestionCard";
+import { ChatTrustCard } from "@/components/molecules/ChatTrustCard";
 import { ChatComposer } from "@/components/organisms/ChatComposer";
 import type { TerminalHandle } from "@/components/Terminal";
 import { Button } from "@/components/ui/button";
@@ -15,6 +16,7 @@ import {
   sendChatMessage,
   sendQueuedNow,
   startChat,
+  trustAndStartChat,
   type ChatLaunch,
 } from "@/lib/chatSession";
 import { registerPaneFocus } from "@/lib/paneFocusRegistry";
@@ -26,12 +28,13 @@ type Props = {
   visible: boolean;
   onShortcut: (e: KeyboardEvent) => boolean;
   onResume: () => void;
+  onOpenInTerminal: () => void;
   onSetting: (setting: ChatSetting) => void;
 };
 
 const AT_END_PX = 40;
 
-export const ChatView = forwardRef<TerminalHandle, Props>(function ChatView({ launch, visible, onShortcut, onResume, onSetting }, ref) {
+export const ChatView = forwardRef<TerminalHandle, Props>(function ChatView({ launch, visible, onShortcut, onResume, onOpenInTerminal, onSetting }, ref) {
   const { sessionId } = launch.session;
   const id = ptyIdFor(launch.session);
   const chat = useChats((s) => s.chats[id]) ?? NEW_CHAT;
@@ -106,7 +109,7 @@ export const ChatView = forwardRef<TerminalHandle, Props>(function ChatView({ la
           className="h-full overflow-y-auto px-3 py-3 focus-ring"
         >
           <div className="mx-auto flex max-w-3xl flex-col gap-3">
-            {chat.entries.length === 0 && chat.phase !== "exited" && (
+            {chat.entries.length === 0 && (chat.phase === "starting" || chat.phase === "ready") && (
               <p className="py-8 text-center text-sm text-subtle-foreground">
                 {chat.phase === "starting" ? "Starting Claude…" : "Write a message to start."}
               </p>
@@ -129,7 +132,14 @@ export const ChatView = forwardRef<TerminalHandle, Props>(function ChatView({ la
             <ChatApprovalCard key={request.id} sessionId={sessionId} request={request} visible={visible} onAnswer={answer} />
           )}
           {request?.type === "questionRequested" && <ChatQuestionCard key={request.id} request={request} onAnswer={answer} />}
-          {chat.phase === "exited" ? (
+          {chat.phase === "untrusted" ? (
+            <ChatTrustCard
+              folder={chat.untrustedFolder ?? ""}
+              host={launch.host}
+              onTrust={() => void trustAndStartChat(launch, chat.untrustedFolder ?? "")}
+              onOpenInTerminal={onOpenInTerminal}
+            />
+          ) : chat.phase === "exited" ? (
             <div className="flex items-center gap-2 text-sm text-muted-foreground">
               <span className="flex-1">
               {lostConnection
