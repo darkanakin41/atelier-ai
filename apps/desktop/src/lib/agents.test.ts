@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, it, expect, vi } from "vitest";
-import { AGENTS, agentBinaryName, agentLabel, buildCommand, buildSshWrapArgs, buildTerminalCommand, remoteBashScript, remoteEnvExports, remotePathArg, resolveLaunchOptions, PWSH_OSC_PROLOGUE, POSIX_OSC_PROLOGUE, REMOTE_CLEAR_SCREEN } from "./agents";
+import { AGENTS, agentBinaryName, agentLabel, agentSessionId, agentShortLabel, buildCommand, canChat, buildSshWrapArgs, buildTerminalCommand, remoteBashScript, remoteEnvExports, remotePathArg, resolveLaunchOptions, PWSH_OSC_PROLOGUE, POSIX_OSC_PROLOGUE, REMOTE_CLEAR_SCREEN } from "./agents";
 import { LINUX_USER_AGENT, WINDOWS_USER_AGENT } from "@/test/userAgents";
 import { decodeRemoteScript } from "@/test/decodeRemoteScript";
 import { LOGIN_SHELL_HANDOFF } from "@/test/loginShellHandoff";
@@ -50,6 +50,19 @@ describe("agentLabel", () => {
 
   it("falls back to the id of an agent this build no longer knows", () => {
     expect(agentLabel("retired" as never)).toBe("retired");
+  });
+});
+
+describe("chat", () => {
+  it("runs Claude anywhere, OpenCode on this machine, and no other agent", () => {
+    expect([canChat("claude", undefined), canChat("claude", "prod")]).toEqual([true, true]);
+    expect([canChat("opencode", undefined), canChat("opencode", "prod")]).toEqual([true, false]);
+    expect([canChat("codex", undefined), canChat(undefined, undefined)]).toEqual([false, false]);
+  });
+
+  it("uses each agent's own id form and a short name", () => {
+    expect([agentSessionId("claude", "a-b"), agentSessionId("opencode", "a-b")]).toEqual(["a-b", "ses_ab"]);
+    expect([agentShortLabel("claude"), agentShortLabel("opencode")]).toEqual(["Claude", "OpenCode"]);
   });
 });
 

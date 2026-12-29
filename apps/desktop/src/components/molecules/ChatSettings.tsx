@@ -3,6 +3,7 @@ import { BYPASS_MODE, currentModel, type ChatSetting, type ChatState } from "@/l
 import { useConfirm } from "@/lib/useConfirm";
 
 type Props = {
+  agent: string;
   chat: Pick<ChatState, "options" | "mode" | "model" | "effort">;
   /** The pane is on screen. */
   visible: boolean;
@@ -11,7 +12,7 @@ type Props = {
 
 const capitalized = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
-export function ChatSettings({ chat: { options, mode, model, effort }, visible, onChange }: Props) {
+export function ChatSettings({ agent, chat: { options, mode, model, effort }, visible, onChange }: Props) {
   const { confirm, confirmDialogJsx } = useConfirm(visible);
   if (!options) return null;
   const chosen = currentModel(options.models, model);
@@ -21,7 +22,7 @@ export function ChatSettings({ chat: { options, mode, model, effort }, visible, 
       value !== BYPASS_MODE ||
       (await confirm({
         title: "Bypass permissions?",
-        description: "Claude will run every command and edit every file without asking, until you change the mode or this session restarts.",
+        description: `${agent} will run every command and edit every file without asking, until you change the mode or this session restarts.`,
         confirmLabel: "Bypass permissions",
         destructive: true,
       }));
@@ -29,7 +30,7 @@ export function ChatSettings({ chat: { options, mode, model, effort }, visible, 
   };
 
   return (
-    <div role="group" aria-label="Claude settings" className="flex flex-wrap items-center gap-0.5">
+    <div role="group" aria-label={`${agent} settings`} className="flex flex-wrap items-center gap-0.5">
       <ChatSettingSelect
         label="Permission mode"
         shown={options.modes.find((m) => m.value === mode)?.name ?? mode ?? "Mode"}

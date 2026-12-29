@@ -33,7 +33,7 @@ describe("applyChatEvent", () => {
   });
 
   it("keeps requests in order until each is closed", () => {
-    const question: ChatEvent = { type: "questionRequested", id: "q", questions: [] };
+    const question: ChatEvent = { type: "questionRequested", id: "q", intro: null, questions: [] };
     const approval: ChatEvent = { type: "approvalRequested", id: "r", tool: "Bash", summary: "", detail: "ls", subagent: false, remember: null };
     const state = play([approval, question]);
     expect(state.requests.map((r) => r.id)).toEqual(["r", "q"]);
@@ -43,7 +43,7 @@ describe("applyChatEvent", () => {
   it("drops what waited on the agent when it exits, and shows its last words", () => {
     const state = play([
       { type: "turnStarted" },
-      { type: "questionRequested", id: "q", questions: [] },
+      { type: "questionRequested", id: "q", intro: null, questions: [] },
       { type: "exited", code: 1, message: "Not logged in" },
     ]);
     expect(state).toMatchObject({ phase: "exited", working: false, requests: [], entries: [{ text: "Not logged in", tone: "danger" }] });

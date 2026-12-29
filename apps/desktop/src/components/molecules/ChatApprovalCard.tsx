@@ -12,6 +12,7 @@ import { attentionOptionFromEvent } from "@/lib/shortcuts";
 import { cn } from "@/lib/utils";
 
 type Props = {
+  agent: string;
   sessionId: string;
   request: ChatApproval;
   /** The pane is on screen, so the user can read the request. */
@@ -19,7 +20,7 @@ type Props = {
   onAnswer: (answer: ChatAnswer) => void;
 };
 
-export function ChatApprovalCard({ sessionId, request, visible, onAnswer }: Props) {
+export function ChatApprovalCard({ agent, sessionId, request, visible, onAnswer }: Props) {
   const boxRef = useRef<HTMLDivElement>(null);
   const textRef = useRef<HTMLElement>(null);
   const shownAtRef = useRef(0);
@@ -55,7 +56,7 @@ export function ChatApprovalCard({ sessionId, request, visible, onAnswer }: Prop
   });
 
   return (
-    <div role="region" aria-label="Claude needs your approval" className="flex flex-col gap-2 rounded-md border border-signal-amber/40 bg-signal-amber/10 p-2">
+    <div role="region" aria-label={`${agent} needs your approval`} className="flex flex-col gap-2 rounded-md border border-signal-amber/40 bg-signal-amber/10 p-2">
       <div className="flex items-center gap-2 text-xs">
         <span className={cn(ATTENTION_BUTTON_CLASSES, "shrink-0 rounded-sm px-1.5 py-px")}>{isPlan ? "Plan" : request.tool}</span>
         <span className="min-w-0 flex-1 break-words text-foreground">{request.summary}</span>

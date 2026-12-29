@@ -2551,6 +2551,18 @@ describe("tree layout actions", () => {
       expect(leavesOf(id)[0].session.launchOptions?.chat).toBe(true);
     });
 
+    it("launches OpenCode as a chat on this machine, and as a terminal on a host", () => {
+      useSettings.setState({ chatSessions: true, defaultLaunchOptions: { chat: true } });
+      const id = seedActiveWorkspace();
+      const launch = (remoteHost?: string) => {
+        useWorkspaces.setState((s) => ({ workspaces: s.workspaces.map((w) => ({ ...w, agentId: "opencode" as const, remoteHost })) }));
+        useWorkspaces.getState().addSession(id);
+        return leavesOf(id).find((l) => l.session.sessionId === useWorkspaces.getState().layouts[id].activeSessionId)!.session;
+      };
+      expect(launch().launchOptions?.chat).toBe(true);
+      expect(launch("prod").launchOptions?.chat).toBeUndefined();
+    });
+
     it("launches as a terminal while the setting is off", () => {
       const { session } = addChat({ chatSessions: false });
       expect(session.launchOptions?.chat).toBeUndefined();

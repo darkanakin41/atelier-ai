@@ -1,21 +1,25 @@
-//! Chat sessions: one live agent process per session, fed over stdin. This
-//! module owns the processes; `ClaudeChat` owns what their messages mean.
+//! Chat sessions: one live agent process per session. This
+//! module owns the processes; each agent's `ChatAgent` owns what their messages mean.
 use super::agent_sync::kill_tree;
 use super::agents::hide_window;
 #[cfg(windows)]
 use super::agents::local_agent_path;
+use super::chat_agent::ChatAgent;
 use super::chat_claude::{history_events, ClaudeChat};
 use super::chat_contract::{Answer, ChatEvent, Delivery, QueuedMessage, Setting, Step};
+use super::chat_opencode::{self, OpenCodeChat};
+use super::chat_opencode_server::{new_password, Server, OLD_PASSWORD_VARIABLE, PASSWORD_VARIABLE, SERVE_ARGS};
 use super::chat_trust::untrusted_folder;
 use super::claude_config_dir::{local_projects_dir, profile_dir};
+use super::id_validation::is_safe_id;
 use super::pending_registry::{reap_if, start_or_reject, stop_or_mark_pending, StartOutcome};
-use super::session_stats::{find_transcript, validate};
+use super::session_stats::find_transcript;
 use super::ssh::{check_ssh_output, remote_path_arg, shell_quote, ssh_exec_batch, ssh_exec_own_connection, BATCH_MODE_OPTS};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::Path;
-use std::process::{Child, Command, ExitStatus, Stdio};
+use std::process::{Child, ChildStdin, ChildStdout, Command, ExitStatus, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{mpsc, Arc, Mutex, MutexGuard};
 use std::thread;
@@ -25,7 +29,7 @@ use tauri::{AppHandle, Emitter, Manager, State};
 /// Lets the user pick the mode that never asks; the session does not start in
 /// it. Claude refuses to start with this flag as root.
 const OFFER_BYPASS: &str = "--allow-dangerously-skip-permissions";
-/// An interrupted Claude ends within about 0.3 s; one that does not is killed.
+/// An interrupted agent ends within about 0.3 s; one that does not is killed.
 const STOP_GRACE: Duration = Duration::from_secs(2);
 const POLL: Duration = Duration::from_millis(25);
 const STDERR_TAIL: usize = 20;
@@ -46,7 +50,7 @@ struct ChatSession {
     /// Dropping it closes the agent's stdin.
     input: mpsc::Sender<String>,
     child: Arc<Mutex<Child>>,
-    chat: ClaudeChat,
+    chat: Box<dyn ChatAgent>,
 }
 
 #[derive(Default)]
@@ -58,10 +62,35 @@ struct Inner {
 #[derive(Default, Clone)]
 pub struct ChatMap(Arc<Mutex<Inner>>);
 
+#[derive(Deserialize, Clone, Copy, Debug, PartialEq)]
+#[serde(rename_all = "lowercase")]
+pub enum Agent {
+    Claude,
+    OpenCode,
+}
+
+impl Agent {
+    fn label(self) -> &'static str {
+        match self {
+            Agent::Claude => "Claude Code",
+            Agent::OpenCode => "OpenCode",
+        }
+    }
+
+    fn binary(self) -> &'static str {
+        match self {
+            Agent::Claude => "claude",
+            Agent::OpenCode => "opencode",
+        }
+    }
+}
+
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ChatStartArgs {
     id: String,
+    agent: Agent,
+    /// In the agent's own form.
     session_id: String,
     resume: bool,
     cwd: String,
@@ -150,26 +179,37 @@ fn start_error(args: &ChatStartArgs, error: &std::io::Error) -> String {
     if let Some(host) = &args.remote_host {
         format!("Couldn't start ssh to {host}: {error}")
     } else if Path::new(cwd).is_dir() {
-        format!("Couldn't start Claude Code in \"{cwd}\": {error}")
+        format!("Couldn't start {} in \"{cwd}\": {error}", args.agent.label())
     } else {
         format!("The folder of this workspace does not exist on this machine, or cannot be opened: \"{cwd}\"")
     }
 }
 
-/// Starts Claude from the interactive login shell `shell`, as in a terminal pane,
-/// for its PATH and secrets. That shell's startup files get no stdin, or they
-/// could take the first message.
+/// Starts the agent from the interactive login shell `shell`, as in a terminal
+/// pane, for its PATH and secrets. That shell's startup files get no stdin, or
+/// they could take the first message.
 fn login_shell_script(args: &ChatStartArgs, shell: &str) -> String {
-    let line: Vec<String> = claude_args(args).iter().map(|a| shell_quote(a)).collect();
-    let claude = shell_quote(&format!("claude {}", line.join(" ")));
-    format!(
-        "exec 3<&0 </dev/null; bypass=; [ \"$(id -u)\" = 0 ] || bypass=' {OFFER_BYPASS}'; exec {shell} -l -i -c {claude}\"$bypass <&3\""
-    )
+    match args.agent {
+        Agent::Claude => {
+            let claude = shell_quote(&command_line("claude", &claude_args(args)));
+            format!(
+                "exec 3<&0 </dev/null; bypass=; [ \"$(id -u)\" = 0 ] || bypass=' {OFFER_BYPASS}'; exec {shell} -l -i -c {claude}\"$bypass <&3\""
+            )
+        }
+        Agent::OpenCode => {
+            let opencode = shell_quote(&format!("{} <&3", command_line("opencode", &SERVE_ARGS)));
+            format!("exec 3<&0 </dev/null; exec {shell} -l -i -c {opencode}")
+        }
+    }
+}
+
+fn command_line(program: &str, args: &[impl AsRef<str>]) -> String {
+    args.iter().fold(program.to_string(), |line, arg| format!("{line} {}", shell_quote(arg.as_ref())))
 }
 
 /// What `bash -s` runs on the host. It travels over stdin, so the environment
 /// never shows in the host's process list; bash reads stdin one line at a time,
-/// and what follows this one is Claude's.
+/// and what follows this one is the agent's.
 fn remote_script(args: &ChatStartArgs) -> String {
     let exports: String = args
         .env
@@ -218,6 +258,10 @@ fn check_trust(args: &ChatStartArgs) -> Result<Option<String>, String> {
 /// `None` without a transcript: Claude starts a conversation only then, and
 /// resumes one only otherwise.
 fn history(args: &ChatStartArgs) -> Result<Option<Vec<ChatEvent>>, String> {
+    // Its server hands over the conversation once it runs.
+    if args.agent == Agent::OpenCode {
+        return Ok(None);
+    }
     let transcript = match &args.remote_host {
         Some(host) => {
             let command = remote_history_command(&args.session_id, config_dir(args));
@@ -241,9 +285,7 @@ fn history(args: &ChatStartArgs) -> Result<Option<Vec<ChatEvent>>, String> {
     if transcript.is_empty() {
         return Ok(None);
     }
-    let mut events = history_events(&String::from_utf8_lossy(&transcript));
-    events.drain(..events.len().saturating_sub(MAX_HISTORY));
-    Ok(Some(events))
+    Ok(Some(newest(history_events(&String::from_utf8_lossy(&transcript)))))
 }
 
 fn agent_command(args: &ChatStartArgs) -> Result<Command, String> {
@@ -259,10 +301,17 @@ fn agent_command(args: &ChatStartArgs) -> Result<Command, String> {
 
 #[cfg(windows)]
 fn local_command(args: &ChatStartArgs) -> Result<Command, String> {
-    let claude = local_agent_path("claude").ok_or("Claude Code is not installed, or not on PATH.")?;
-    let mut cmd = Command::new(claude);
-    cmd.args(claude_args(args)).arg(OFFER_BYPASS);
+    let mut cmd = Command::new(installed(args.agent)?);
+    match args.agent {
+        Agent::Claude => cmd.args(claude_args(args)).arg(OFFER_BYPASS),
+        Agent::OpenCode => cmd.args(SERVE_ARGS),
+    };
     Ok(cmd)
+}
+
+#[cfg(windows)]
+fn installed(agent: Agent) -> Result<String, String> {
+    local_agent_path(agent.binary()).ok_or_else(|| format!("{} is not installed, or not on PATH.", agent.label()))
 }
 
 #[cfg(not(windows))]
@@ -270,6 +319,32 @@ fn local_command(args: &ChatStartArgs) -> Result<Command, String> {
     let mut cmd = Command::new("/bin/sh");
     cmd.args(["-c", &login_shell_script(args, "\"${SHELL:-/bin/sh}\"")]);
     Ok(cmd)
+}
+
+/// Interrupts the conversation in OpenCode's background service, which runs the
+/// turns of its terminals. False when nothing ran there.
+fn stop_in_service(args: &ChatStartArgs) -> Result<bool, String> {
+    let api = ["api", "POST", &format!("/api/session/{}/interrupt", args.session_id)];
+    #[cfg(windows)]
+    let mut cmd = Command::new(installed(args.agent)?);
+    #[cfg(windows)]
+    cmd.args(api);
+    #[cfg(not(windows))]
+    let mut cmd = Command::new("/bin/sh");
+    #[cfg(not(windows))]
+    cmd.args(["-c", &format!("exec \"${{SHELL:-/bin/sh}}\" -l -i -c {}", shell_quote(&command_line(args.agent.binary(), &api)))]);
+    cmd.current_dir(&args.cwd).envs(&args.env).stdin(Stdio::null());
+    hide_window(&mut cmd);
+    lead_session(&mut cmd);
+    let output = cmd.output().map_err(|e| e.to_string())?;
+    let said = String::from_utf8_lossy(&output.stdout);
+    match [true, false].into_iter().find(|b| said.contains(&format!("\"interrupted\":{b}"))) {
+        Some(was_running) => Ok(was_running),
+        None => Err(format!(
+            "A turn may still run in OpenCode's background service, and Atelier couldn't stop it.\n{}",
+            stderr_tail(output.stderr.as_slice())
+        )),
+    }
 }
 
 /// Lets `kill_tree` reach what the agent started. The process also leaves the
@@ -328,9 +403,17 @@ impl ChatMap {
         locked(&self.0)
     }
 
-    fn start(&self, args: ChatStartArgs, mut cmd: Command, emit: Emit) -> Result<(), String> {
+    /// Returns the conversation when the agent itself keeps it, else nothing.
+    fn start(&self, args: ChatStartArgs, mut cmd: Command, emit: Emit) -> Result<Vec<ChatEvent>, String> {
         if args.remote_host.is_none() {
             cmd.current_dir(&args.cwd).envs(&args.env);
+        }
+        let password = match args.agent {
+            Agent::Claude => String::new(),
+            Agent::OpenCode => new_password()?,
+        };
+        if args.agent == Agent::OpenCode {
+            cmd.env(PASSWORD_VARIABLE, &password).env_remove(OLD_PASSWORD_VARIABLE);
         }
         cmd.stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -338,30 +421,28 @@ impl ChatMap {
         hide_window(&mut cmd);
         lead_session(&mut cmd);
         let mut child = cmd.spawn().map_err(|e| start_error(&args, &e))?;
-        let (Some(mut stdin), Some(stdout), Some(stderr)) = (child.stdin.take(), child.stdout.take(), child.stderr.take())
+        let (Some(stdin), Some(stdout), Some(stderr)) = (child.stdin.take(), child.stdout.take(), child.stderr.take())
         else {
-            return Err("Couldn't open Claude Code's input and output".into());
+            return Err(format!("Couldn't open the input and output of {}", args.agent.label()));
         };
 
-        let (input, lines) = mpsc::channel::<String>();
-        if args.remote_host.is_some() {
-            let _ = input.send(remote_script(&args));
-        }
-        thread::spawn(move || {
-            for line in lines {
-                if writeln!(stdin, "{line}").and_then(|()| stdin.flush()).is_err() {
-                    break;
-                }
-            }
-        });
         let errors = thread::spawn(move || stderr_tail(stderr));
 
         let generation = NEXT_GENERATION.fetch_add(1, Ordering::Relaxed);
         let child = Arc::new(Mutex::new(child));
-        let mut chat = ClaudeChat::default();
-        for write in chat.begin(args.effort.clone()).writes {
-            let _ = input.send(write.to_string());
-        }
+        let (input, written) = mpsc::channel::<String>();
+        let chat: Box<dyn ChatAgent> = match args.agent {
+            Agent::Claude => {
+                let mut chat = ClaudeChat::default();
+                let script = args.remote_host.is_some().then(|| remote_script(&args));
+                let first = chat.begin(args.effort.clone()).writes;
+                for line in script.into_iter().chain(first.iter().map(ToString::to_string)) {
+                    let _ = input.send(line);
+                }
+                Box::new(chat)
+            }
+            Agent::OpenCode => Box::new(OpenCodeChat::new(&args.session_id, &args.cwd)),
+        };
         let session = ChatSession { generation, input, child: child.clone(), chat };
         let outcome = {
             let mut inner = self.lock();
@@ -379,13 +460,29 @@ impl ChatMap {
             StartOutcome::Inserted => {}
         }
 
+        let opened = match args.agent {
+            Agent::Claude => Ok((pipe_lines(written, stdin, stdout), Vec::new())),
+            Agent::OpenCode => self.open_opencode(&args, generation, written, (stdin, stdout), password, &emit),
+        };
+        let (lines, history) = match opened {
+            Ok(opened) => opened,
+            Err(error) => {
+                let failed = self.lock().sessions.extract_if(|id, s| *id == args.id && s.generation == generation).next();
+                if let Some((_, session)) = failed {
+                    session.stop();
+                }
+                let said = errors.join().unwrap_or_default();
+                return Err(format!("{error}\n{said}").trim().to_string());
+            }
+        };
+
         let map = self.clone();
         let id = args.id;
         thread::spawn(move || {
-            for line in BufReader::new(stdout).split(b'\n').map_while(Result::ok) {
+            for line in lines {
                 let mut inner = map.lock();
                 let Some(session) = inner.sessions.get_mut(&id).filter(|s| s.generation == generation) else { continue };
-                let step = session.chat.on_line(&String::from_utf8_lossy(&line));
+                let step = session.chat.on_line(&line);
                 session.apply(&id, step, &emit);
             }
             let status = wait_for_exit(&child, None);
@@ -395,18 +492,40 @@ impl ChatMap {
                 emit(&id, ChatEvent::Exited { code: status.and_then(|s| s.code()), message });
             }
         });
-        Ok(())
+        Ok(history)
+    }
+
+    fn open_opencode(
+        &self,
+        args: &ChatStartArgs,
+        generation: u64,
+        requests: mpsc::Receiver<String>,
+        (stdin, stdout): (ChildStdin, ChildStdout),
+        password: String,
+        emit: &Emit,
+    ) -> Result<(Lines, Vec<ChatEvent>), String> {
+        let server = Server::connect(stdout, password)?;
+        let conversation = server.open(&args.session_id, &args.cwd, || stop_in_service(args))?;
+        let lines = server.run(requests, stdin)?;
+        let mut inner = self.lock();
+        let session = inner.sessions.get_mut(&args.id).filter(|s| s.generation == generation);
+        let session = session.ok_or("The session was closed while it started")?;
+        let mut chat = OpenCodeChat::new(&args.session_id, &args.cwd);
+        let step = chat.begin(&conversation.session);
+        session.chat = Box::new(chat);
+        session.apply(&args.id, step, emit);
+        Ok((Box::new(lines), newest(chat_opencode::history_events(&conversation.messages))))
     }
 
     fn with_session(
         &self,
         id: &str,
         emit: &Emit,
-        act: impl FnOnce(&mut ClaudeChat) -> Result<Step, String>,
+        act: impl FnOnce(&mut dyn ChatAgent) -> Result<Step, String>,
     ) -> Result<(), String> {
         let mut inner = self.lock();
         let session = inner.sessions.get_mut(id).ok_or("This chat is not running.")?;
-        let step = act(&mut session.chat)?;
+        let step = act(session.chat.as_mut())?;
         session.apply(id, step, emit);
         Ok(())
     }
@@ -432,6 +551,25 @@ impl ChatMap {
     }
 }
 
+type Lines = Box<dyn Iterator<Item = String> + Send>;
+
+/// For an agent that speaks over stdin and stdout.
+fn pipe_lines(written: mpsc::Receiver<String>, mut stdin: ChildStdin, stdout: ChildStdout) -> Lines {
+    thread::spawn(move || {
+        for line in written {
+            if writeln!(stdin, "{line}").and_then(|()| stdin.flush()).is_err() {
+                break;
+            }
+        }
+    });
+    Box::new(BufReader::new(stdout).split(b'\n').map_while(Result::ok).map(|line| String::from_utf8_lossy(&line).into_owned()))
+}
+
+fn newest(mut events: Vec<ChatEvent>) -> Vec<ChatEvent> {
+    events.drain(..events.len().saturating_sub(MAX_HISTORY));
+    events
+}
+
 fn stderr_tail(stderr: impl Read) -> String {
     let mut tail = VecDeque::new();
     for line in BufReader::new(stderr).split(b'\n').map_while(Result::ok) {
@@ -455,13 +593,21 @@ fn emitter(app: &AppHandle) -> Emit {
     })
 }
 
+/// It becomes part of a script and of a path. An OpenCode id has a `_`.
+fn validate_session(id: &str) -> Result<(), String> {
+    if is_safe_id(&id.replacen('_', "", 1)) { Ok(()) } else { Err("invalid session id".into()) }
+}
+
 /// Starts the agent, in a folder that the user trusts only.
 #[tauri::command]
 pub async fn chat_start(app: AppHandle, mut args: ChatStartArgs) -> Result<ChatStart, String> {
     let map = app.state::<ChatMap>().inner().clone();
     let emit = emitter(&app);
     tauri::async_runtime::spawn_blocking(move || {
-        validate(&args.session_id)?;
+        validate_session(&args.session_id)?;
+        if args.agent == Agent::OpenCode && args.remote_host.is_some() {
+            return Err("An OpenCode chat runs on this machine only, for now. Open this session in a terminal.".into());
+        }
         // The pane does not know yet of a conversation whose first turn still ran.
         let (untrusted, history) = thread::scope(|s| {
             let history = s.spawn(|| history(&args));
@@ -473,8 +619,8 @@ pub async fn chat_start(app: AppHandle, mut args: ChatStartArgs) -> Result<ChatS
         let history = history.map_err(|_| "Couldn't read the conversation")??;
         args.resume |= history.is_some();
         let command = agent_command(&args)?;
-        map.start(args, command, emit)?;
-        Ok(ChatStart::Started { history: history.unwrap_or_default() })
+        let kept = map.start(args, command, emit)?;
+        Ok(ChatStart::Started { history: history.unwrap_or(kept) })
     })
     .await
     .map_err(|e| e.to_string())?
@@ -522,7 +668,7 @@ pub async fn chat_stop(map: State<'_, ChatMap>, id: String) -> Result<(), String
 #[tauri::command]
 pub async fn chat_wait(host: String, session_id: String) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || {
-        validate(&session_id)?;
+        validate_session(&session_id)?;
         let output = ssh_exec_batch(&host, &format!("sh -c {}", shell_quote(&wait_script(&session_id)))).output().map_err(|e| e.to_string())?;
         check_ssh_output(&output).map(|_| ())
     })

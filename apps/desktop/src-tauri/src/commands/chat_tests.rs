@@ -3,7 +3,7 @@ use std::sync::mpsc::Receiver;
 
 fn start_args(id: &str, cwd: &std::path::Path) -> ChatStartArgs {
     serde_json::from_value(serde_json::json!({
-        "id": id, "sessionId": "00000000-0000-4000-8000-000000000001", "resume": false, "cwd": cwd,
+        "id": id, "agent": "claude", "sessionId": "00000000-0000-4000-8000-000000000001", "resume": false, "cwd": cwd,
     }))
     .unwrap()
 }
@@ -42,6 +42,14 @@ fn launch_arguments_follow_the_options() {
     args.extra_args = "--add-dir x".into();
     let full = claude_args(&args).join(" ");
     assert!(full.ends_with("--model opus --permission-mode plan --add-dir x") && full.contains("--resume "));
+}
+
+#[test]
+fn a_session_id_is_a_plain_word_in_the_form_of_either_agent() {
+    assert!(validate_session("ab-12").is_ok() && validate_session("ses_ab12").is_ok());
+    for id in ["", "../x", "ses_a/b", "a;b", "ses_a_b"] {
+        assert!(validate_session(id).is_err(), "{id}");
+    }
 }
 
 #[test]
@@ -146,6 +154,26 @@ mod processes {
         assert!(said.contains("--add-dir it's here") && said.contains("\"content\":\"hello\""), "{said}");
         // SAFETY: geteuid(2) takes nothing and can't fail.
         assert_eq!(said.contains(OFFER_BYPASS), unsafe { libc::geteuid() } != 0, "{said}");
+    }
+
+    #[test]
+    fn an_opencode_that_cannot_serve_says_why_and_leaves_nothing_behind() {
+        use std::os::unix::fs::PermissionsExt;
+        let home = std::env::temp_dir().join(format!("atelier-opencode-home-{}", std::process::id()));
+        std::fs::create_dir_all(&home).unwrap();
+        std::fs::write(home.join(".bash_profile"), "echo 'Welcome!'; export PATH=\"$HOME:$PATH\"\n").unwrap();
+        let opencode = home.join("opencode");
+        std::fs::write(&opencode, "#!/bin/sh\necho \"$*|${#OPENCODE_PASSWORD}|$OPENCODE_SERVER_PASSWORD|\" >&2\n").unwrap();
+        std::fs::set_permissions(&opencode, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let map = ChatMap::default();
+        let (emit, _rx) = collector();
+        let args = ChatStartArgs { agent: Agent::OpenCode, ..start_args("o", &home) };
+        let mut command = agent_command(&args).unwrap();
+        command.env("HOME", &home).env("SHELL", "/bin/bash").env(OLD_PASSWORD_VARIABLE, "old");
+        let error = map.start(args, command, emit).unwrap_err();
+        let _ = std::fs::remove_dir_all(&home);
+        assert!(error.contains("needs OpenCode 2") && error.contains("serve --stdio --hostname 127.0.0.1 --port 0|64||"), "{error}");
+        assert!(map.lock().sessions.is_empty());
     }
 
     #[test]
@@ -316,4 +344,111 @@ fn live_claude_answers_asks_stops_and_resumes() {
     until(&rx, 60, |e| matches!(e, ChatEvent::Text { text, .. } if text.contains("MANGO")));
     map.stop_all();
     sh(&format!("rm -r {}; rm ~/.claude/projects/*/{session_id}.jsonl", dir.display()));
+}
+
+/// Spends a few short turns of OpenCode's default model, or of the one in
+/// `ATELIER_LIVE_MODEL`: `cargo test --lib live_opencode -- --ignored --nocapture`
+#[test]
+#[ignore]
+fn live_opencode_answers_asks_stops_and_resumes() {
+    let dir = std::env::temp_dir().join(format!("atelier-live-opencode-{}", std::process::id()));
+    std::fs::create_dir(&dir).unwrap();
+    std::fs::write(dir.join("opencode.json"), r#"{"permissions":[{"action":"shell","resource":"*","effect":"ask"}]}"#).unwrap();
+    let map = ChatMap::default();
+    let (emit, rx) = collector();
+    let session_id = format!("ses_{:032x}", std::process::id() as u128 + (1 << 100));
+    let start = |id: &str| {
+        let args = ChatStartArgs { agent: Agent::OpenCode, session_id: session_id.clone(), ..start_args(id, &dir) };
+        let command = agent_command(&args).unwrap();
+        let started = Instant::now();
+        let history = map.start(args, command, emit.clone()).unwrap();
+        println!("started in {:?}, history {}", started.elapsed(), history.len());
+        history
+    };
+    let mut n = 0;
+    let mut send = |id: &str, text: &str, delivery| {
+        n += 1;
+        let message = QueuedMessage { id: format!("00000000-0000-4000-8000-{:06}{n:06}", std::process::id() % 1_000_000), text: text.into() };
+        map.with_session(id, &emit, |c| Ok(c.send(message, delivery))).unwrap();
+    };
+    let ended = |e: &ChatEvent| matches!(e, ChatEvent::TurnEnded { .. });
+    let asked = |e: &ChatEvent| matches!(e, ChatEvent::ApprovalRequested { .. });
+    let answer = |answer| {
+        let ChatEvent::ApprovalRequested { id, detail, .. } = until(&rx, 60, asked) else { unreachable!() };
+        println!("approval: {detail:?}");
+        map.with_session("live", &emit, |c| c.answer(&id, answer)).unwrap();
+    };
+
+    assert!(start("live").is_empty());
+    let options = until(&rx, 20, |e| matches!(e, ChatEvent::Options { models, .. } if !models.is_empty()));
+    let ChatEvent::Options { modes, .. } = &options else { unreachable!() };
+    println!("modes: {:?}", modes.iter().map(|m| &m.name).collect::<Vec<_>>());
+    let set = |setting| map.with_session("live", &emit, |c| Ok(c.set(setting))).unwrap();
+    if let Ok(model) = std::env::var("ATELIER_LIVE_MODEL") {
+        set(Setting::Model(model.clone()));
+        until(&rx, 10, |e| matches!(e, ChatEvent::Info { model: Some(m), .. } if *m == model));
+    }
+    set(Setting::Mode("plan".into()));
+    until(&rx, 10, |e| matches!(e, ChatEvent::Info { mode: Some(m), .. } if m == "plan"));
+    set(Setting::Mode("build".into()));
+
+    send("live", "Remember the word MANGO. Run exactly this in one shell call: `touch yes.txt`. Then reply DONE.", Delivery::Now);
+    send("live", "Which word did I ask you to remember? Reply with only it.", Delivery::AfterTurn);
+    answer(Answer::Allow { remember: false });
+    until(&rx, 60, ended);
+    assert!(dir.join("yes.txt").exists());
+    until(&rx, 60, |e| matches!(e, ChatEvent::Text { text, .. } if text.contains("MANGO")));
+    until(&rx, 60, ended);
+
+    send("live", "Run exactly this in one shell call: `touch no.txt`. If refused, do not retry and reply only REFUSED.", Delivery::Now);
+    answer(Answer::Deny);
+    assert!(matches!(until(&rx, 60, ended), ChatEvent::TurnEnded { outcome: super::super::chat_contract::TurnOutcome::Completed, .. }));
+    assert!(!dir.join("no.txt").exists());
+
+    send("live", "Run exactly this in one shell call, in the foreground: `sleep 30; touch late.txt`", Delivery::Now);
+    answer(Answer::Allow { remember: false });
+    thread::sleep(Duration::from_secs(1));
+    send("live", "Reply only BANANA.", Delivery::Now);
+    map.with_session("live", &emit, |c| Ok(c.interrupt())).unwrap();
+    until(&rx, 10, |e| matches!(e, ChatEvent::UserMessageReturned { .. }));
+    until(&rx, 10, ended);
+
+    send("live", "/goal clear", Delivery::Now);
+    println!("failed command: {:?}", until(&rx, 30, ended));
+    send("live", "Call your question tool now: ask me Red or Blue. If it gives no answer, reply only SKIPPED.", Delivery::Now);
+    let ChatEvent::QuestionRequested { id, .. } = until(&rx, 60, |e| matches!(e, ChatEvent::QuestionRequested { .. })) else { unreachable!() };
+    map.with_session("live", &emit, |c| c.answer(&id, Answer::Deny)).unwrap();
+    let after_skip = until(&rx, 60, ended);
+    assert!(matches!(after_skip, ChatEvent::TurnEnded { outcome: super::super::chat_contract::TurnOutcome::Completed, .. }), "{after_skip:?}");
+    send("live", "Start a general subagent in the background that replies HI. Say STARTED, and once it has reported, say REPORTED.", Delivery::Now);
+    let reported = until(&rx, 90, |e| ended(e) || matches!(e, ChatEvent::Text { text, .. } if text.contains("REPORTED")));
+    assert!(!ended(&reported), "the turn ended before the report");
+    until(&rx, 60, ended);
+    send("live", "/compact", Delivery::Now);
+    send("live", "/compact", Delivery::Now);
+    println!("two summaries: {:?}", until(&rx, 60, ended));
+
+    let stopped = Instant::now();
+    map.stop("live");
+    println!("stopped in {:?}", stopped.elapsed());
+    let history = start("again");
+    assert!(history.iter().any(|e| matches!(e, ChatEvent::UserMessage { text, .. } if text.starts_with("Remember"))), "{history:?}");
+    send("again", "Which word did I ask you to remember? Reply with only it.", Delivery::Now);
+    until(&rx, 60, |e| matches!(e, ChatEvent::Text { text, .. } if text.contains("MANGO")));
+    until(&rx, 60, ended);
+    map.stop_all();
+    assert!(!dir.join("late.txt").exists());
+
+    // A closed terminal leaves its turn to OpenCode's background service.
+    let args = ChatStartArgs { agent: Agent::OpenCode, session_id: session_id.clone(), ..start_args("service", &dir) };
+    let body = r#"{"text":"Count from 1 to 2000 in words, one per line. Use no tools."}"#;
+    let sent = Command::new("opencode").args(["api", "POST", &format!("/api/session/{session_id}/prompt"), "-d", body]).output().unwrap();
+    assert!(sent.status.success(), "{sent:?}");
+    thread::sleep(Duration::from_secs(1));
+    start("service");
+    assert_eq!(stop_in_service(&args), Ok(false), "the start has already stopped it");
+    send("service", "Which word did I ask you to remember? Reply with only it.", Delivery::Now);
+    until(&rx, 60, |e| matches!(e, ChatEvent::Text { text, .. } if text.contains("MANGO")));
+    map.stop_all();
+    let _ = std::fs::remove_dir_all(&dir);
 }

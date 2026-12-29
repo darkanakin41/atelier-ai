@@ -1,5 +1,5 @@
 //! What Atelier and any agent's chat adapter say to each other. The frontend
-//! mirror is `lib/chat.ts`; an adapter (`chat_claude.rs`) translates it to and
+//! mirror is `lib/chat.ts`; an adapter (`chat_claude.rs`, `chat_opencode.rs`) translates it to and
 //! from its agent's own protocol.
 use serde::{Deserialize, Serialize};
 
@@ -25,6 +25,16 @@ pub struct Question {
     #[serde(default)]
     pub multi_select: bool,
     pub options: Vec<QuestionOption>,
+    /// Else the user can leave it open.
+    #[serde(default = "yes")]
+    pub required: bool,
+    /// The user can answer in their own words.
+    #[serde(default = "yes")]
+    pub custom: bool,
+}
+
+fn yes() -> bool {
+    true
 }
 
 #[derive(Serialize, Clone, Debug, PartialEq)]
@@ -99,7 +109,12 @@ pub enum ChatEvent {
         /// What "always allow" would add; `None` when that cannot be offered.
         remember: Option<String>,
     },
-    QuestionRequested { id: String, questions: Vec<Question> },
+    QuestionRequested {
+        id: String,
+        /// Who asks and why, when that is not the agent itself.
+        intro: Option<String>,
+        questions: Vec<Question>,
+    },
     RequestClosed { id: String },
     Notice { text: String },
     Exited { code: Option<i32>, message: Option<String> },
@@ -119,11 +134,11 @@ pub enum Delivery {
 pub enum Answer {
     Allow { remember: bool },
     Deny,
-    /// One text per question, in order.
-    Answers { answers: Vec<String> },
+    /// For each question, in order: the options picked and the user's own text.
+    Answers { answers: Vec<Vec<String>> },
 }
 
-/// What an adapter wants done after an input: lines for the agent, then events for the pane.
+/// What an adapter wants done after an input: messages for the agent, then events for the pane.
 #[derive(Default, Debug)]
 pub struct Step {
     pub writes: Vec<serde_json::Value>,

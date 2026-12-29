@@ -46,23 +46,28 @@ beforeEach(() => {
 
 describe("startChat", () => {
   it("starts the agent with the launch options, then sends the first message", async () => {
-    await startChat({ session, cwd: "/w", host: "prod", env: { A: "1" }, configDir: "/c", firstMessage: "Go" });
+    await startChat({ session, agentId: "claude", cwd: "/w", host: "prod", env: { A: "1" }, configDir: "/c", firstMessage: "Go" });
     expect(m.invoke.mock.calls[0]).toEqual(["chat_start", {
-      args: { id: "s:0", sessionId: "c-1", resume: false, cwd: "/w", remoteHost: "prod", env: { A: "1" }, configDir: "/c", model: "opus", planMode: true, extraArgs: "--x", trustedFolders: [] },
+      args: { id: "s:0", agent: "claude", sessionId: "c-1", resume: false, cwd: "/w", remoteHost: "prod", env: { A: "1" }, configDir: "/c", model: "opus", planMode: true, extraArgs: "--x", trustedFolders: [] },
     }]);
     expect(m.invoke.mock.calls[1]).toEqual(["chat_send", expect.objectContaining({ id: "s:0", text: "Go", delivery: "now" })]);
     expect(m.markShellReady).toHaveBeenCalledWith("w", "s");
     expect(useChats.getState().chats["s:0"].phase).toBe("ready");
   });
 
+  it("gives OpenCode the conversation id in its own form", async () => {
+    await startChat({ session: { ...session, claudeSessionId: "ab-c" }, agentId: "opencode", cwd: "/w" });
+    expect(m.invoke.mock.calls[0]).toEqual(["chat_start", { args: expect.objectContaining({ agent: "opencode", sessionId: "ses_abc" }) }]);
+  });
+
   it("starts once, also when the pane mounts again", async () => {
-    await Promise.all([startChat({ session, cwd: "/w" }), startChat({ session, cwd: "/w" })]);
+    await Promise.all([startChat({ session, agentId: "claude", cwd: "/w" }), startChat({ session, agentId: "claude", cwd: "/w" })]);
     expect(m.invoke).toHaveBeenCalledTimes(1);
   });
 
   it("shows a resumed conversation and does not send the first message again", async () => {
     m.invoke.mockResolvedValue(started({ type: "text", id: "t", text: "Before" }));
-    await startChat({ session: { ...session, claudeSessionStarted: true }, cwd: "/w", firstMessage: "Go" });
+    await startChat({ session: { ...session, claudeSessionStarted: true }, agentId: "claude", cwd: "/w", firstMessage: "Go" });
     expect(m.invoke).toHaveBeenCalledTimes(1);
     expect(useChats.getState().chats["s:0"].entries).toEqual([{ kind: "text", id: "t", text: "Before" }]);
     expect(m.applySessionEvent).not.toHaveBeenCalled();
@@ -71,7 +76,7 @@ describe("startChat", () => {
   it("runs nothing in an untrusted folder, and starts once the user trusts it", async () => {
     settings.trustedChatFolders = { local: ["/other"], prod: ["/old"] };
     m.invoke.mockResolvedValueOnce({ type: "untrusted", folder: "/repo" });
-    const launch = { session, cwd: "/repo/a", host: "prod", firstMessage: "Go" };
+    const launch = { session, agentId: "claude" as const, cwd: "/repo/a", host: "prod", firstMessage: "Go" };
     await startChat(launch);
     expect(m.invoke).toHaveBeenCalledTimes(1);
     expect(useChats.getState().chats["s:0"]).toMatchObject({ phase: "untrusted", untrustedFolder: "/repo" });
@@ -85,7 +90,7 @@ describe("startChat", () => {
 
   it("shows why it could not start", async () => {
     m.invoke.mockRejectedValue("Claude Code is not installed");
-    await startChat({ session, cwd: "/w" });
+    await startChat({ session, agentId: "claude", cwd: "/w" });
     expect(useChats.getState().chats["s:0"]).toMatchObject({ phase: "exited", entries: [{ text: "Claude Code is not installed" }] });
     expect(statuses()).toEqual(["exited"]);
   });
@@ -159,7 +164,7 @@ it("follows the agent into the conversation after a reset", () => {
 
 it("does not repeat the first message of a terminal that became a chat in its first turn", async () => {
   m.invoke.mockResolvedValue(started({ type: "userMessage", id: "u", text: "Go", waiting: false }));
-  await startChat({ session, cwd: "/w", firstMessage: "Go" });
+  await startChat({ session, agentId: "claude", cwd: "/w", firstMessage: "Go" });
   expect(m.invoke).toHaveBeenCalledTimes(1);
   expect(m.markClaudeSessionStarted).toHaveBeenCalledWith("w", "s");
 });

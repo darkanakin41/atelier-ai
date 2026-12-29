@@ -1,0 +1,113 @@
+{"type": "session.inbox.enqueued", "data": {"inboxID": "msg_msg00", "sessionID": "ses_ses01", "item": {"type": "user", "payload": {"text": "Run `echo a > a.txt` in the shell. If denied, do not retry; reply only OKAY."}, "delivery": "steer"}}}
+{"type": "session.execution.started", "data": {"sessionID": "ses_ses01"}}
+{"type": "session.inbox.delivered", "data": {"sessionID": "ses_ses01", "inboxID": "msg_msg00"}}
+{"type": "session.step.started", "data": {"sessionID": "ses_ses01", "agent": "build", "model": {"id": "builder-fast", "providerID": "acme", "variant": "default"}, "assistantMessageID": "msg_msg02", "started": 1798556872691}}
+{"type": "session.tool.input.started", "data": {"sessionID": "ses_ses01", "assistantMessageID": "msg_msg02", "id": "call_call03", "name": "shell"}}
+{"type": "session.tool.input.ended", "data": {"sessionID": "ses_ses01", "assistantMessageID": "msg_msg02", "id": "call_call03", "text": "{\"command\": \"echo a > a.txt\"}"}}
+{"type": "session.tool.called", "data": {"sessionID": "ses_ses01", "assistantMessageID": "msg_msg02", "id": "call_call03", "input": {"command": "echo a > a.txt"}, "executed": false}}
+{"type": "permission.asked", "data": {"id": "per_per04", "sessionID": "ses_ses01", "action": "shell", "resources": ["echo a > a.txt"], "save": ["echo *"], "source": {"type": "tool", "messageID": "msg_msg02", "id": "call_call03"}}}
+{"type": "permission.replied", "data": {"sessionID": "ses_ses01", "requestID": "per_per04", "reply": "reject"}}
+{"type": "session.tool.failed", "data": {"sessionID": "ses_ses01", "assistantMessageID": "msg_msg02", "id": "call_call03", "error": {"type": "permission.rejected", "message": "The user denied this request."}, "executed": false}}
+{"type": "session.step.started", "data": {"sessionID": "ses_ses01", "agent": "build", "model": {"id": "builder-fast", "providerID": "acme", "variant": "default"}, "assistantMessageID": "msg_msg05", "started": 1798556875358}}
+{"type": "session.text.started", "data": {"sessionID": "ses_ses01", "assistantMessageID": "msg_msg05", "ordinal": 0}}
+{"type": "session.text.delta", "data": {"sessionID": "ses_ses01", "assistantMessageID": "msg_msg05", "ordinal": 0, "delta": "OKAY"}}
+{"type": "session.text.ended", "data": {"sessionID": "ses_ses01", "assistantMessageID": "msg_msg05", "ordinal": 0, "text": "OKAY"}}
+{"type": "session.execution.succeeded", "data": {"sessionID": "ses_ses01"}}
+{"type": "session.inbox.enqueued", "data": {"inboxID": "msg_msg06", "sessionID": "ses_ses01", "item": {"type": "user", "payload": {"text": "Run `echo b > b.txt` then in a second shell call `echo c > c.txt`. Reply OK."}, "delivery": "steer"}}}
+{"type": "session.execution.started", "data": {"sessionID": "ses_ses01"}}
+{"type": "session.inbox.delivered", "data": {"sessionID": "ses_ses01", "inboxID": "msg_msg06"}}
+{"type": "session.step.started", "data": {"sessionID": "ses_ses01", "agent": "build", "model": {"id": "builder-fast", "providerID": "acme", "variant": "default"}, "assistantMessageID": "msg_msg07", "started": 1798556876634}}
+{"type": "session.tool.input.started", "data": {"sessionID": "ses_ses01", "assistantMessageID": "msg_msg07", "id": "call_call08", "name": "shell"}}
+{"type": "session.tool.input.ended", "data": {"sessionID": "ses_ses01", "assistantMessageID": "msg_msg07", "id": "call_call08", "text": "{\"command\": \"echo b > b.txt\"}"}}
+{"type": "session.tool.called", "data": {"sessionID": "ses_ses01", "assistantMessageID": "msg_msg07", "id": "call_call08", "input": {"command": "echo b > b.txt"}, "executed": false}}
+{"type": "permission.asked", "data": {"id": "per_per09", "sessionID": "ses_ses01", "action": "shell", "resources": ["echo b > b.txt"], "save": ["echo *"], "source": {"type": "tool", "messageID": "msg_msg07", "id": "call_call08"}}}
+{"type": "permission.replied", "data": {"sessionID": "ses_ses01", "requestID": "per_per09", "reply": "always"}}
+{"type": "session.tool.success", "data": {"sessionID": "ses_ses01", "assistantMessageID": "msg_msg07", "id": "call_call08", "content": [{"type": "text", "text": "(no output, exit code 0)"}], "metadata": {"status": "completed", "truncated": false, "exit": 0}, "executed": false}}
+{"type": "session.step.started", "data": {"sessionID": "ses_ses01", "agent": "build", "model": {"id": "builder-fast", "providerID": "acme", "variant": "default"}, "assistantMessageID": "msg_msg10", "started": 1798556878201}}
+{"type": "session.tool.input.started", "data": {"sessionID": "ses_ses01", "assistantMessageID": "msg_msg10", "id": "call_call11", "name": "shell"}}
+{"type": "session.tool.input.ended", "data": {"sessionID": "ses_ses01", "assistantMessageID": "msg_msg10", "id": "call_call11", "text": "{\"command\": \"echo c > c.txt\"}"}}
+{"type": "session.tool.called", "data": {"sessionID": "ses_ses01", "assistantMessageID": "msg_msg10", "id": "call_call11", "input": {"command": "echo c > c.txt"}, "executed": false}}
+{"type": "session.tool.success", "data": {"sessionID": "ses_ses01", "assistantMessageID": "msg_msg10", "id": "call_call11", "content": [{"type": "text", "text": "(no output, exit code 0)"}], "metadata": {"status": "completed", "truncated": false, "exit": 0}, "executed": false}}
+{"type": "session.step.started", "data": {"sessionID": "ses_ses01", "agent": "build", "model": {"id": "builder-fast", "providerID": "acme", "variant": "default"}, "assistantMessageID": "msg_msg12", "started": 1798556879692}}
+{"type": "session.text.started", "data": {"sessionID": "ses_ses01", "assistantMessageID": "msg_msg12", "ordinal": 0}}
+{"type": "session.text.delta", "data": {"sessionID": "ses_ses01", "assistantMessageID": "msg_msg12", "ordinal": 0, "delta": "OK"}}
+{"type": "session.text.ended", "data": {"sessionID": "ses_ses01", "assistantMessageID": "msg_msg12", "ordinal": 0, "text": "OK"}}
+{"type": "session.execution.succeeded", "data": {"sessionID": "ses_ses01"}}
+{"type": "session.inbox.enqueued", "data": {"inboxID": "msg_msg13", "sessionID": "ses_ses01", "item": {"type": "compaction", "payload": {}, "delivery": "steer"}}}
+{"type": "session.execution.started", "data": {"sessionID": "ses_ses01"}}
+{"type": "session.inbox.delivered", "data": {"sessionID": "ses_ses01", "inboxID": "msg_msg13"}}
+{"type": "session.compaction.started", "data": {"sessionID": "ses_ses01", "reason": "manual", "inputID": "msg_msg13"}}
+{"type": "session.compaction.delta", "data": {"sessionID": "ses_ses01", "text": "## Objective\n- Write"}}
+{"type": "session.compaction.delta", "data": {"sessionID": "ses_ses01", "text": " files via"}}
+{"type": "session.compaction.delta", "data": {"sessionID": "ses_ses01", "text": " shell commands: create `"}}
+{"type": "session.compaction.delta", "data": {"sessionID": "ses_ses01", "text": "a.txt`, `"}}
+{"type": "session.compaction.delta", "data": {"sessionID": "ses_ses01", "text": "b.txt`, `"}}
+{"type": "session.compaction.delta", "data": {"sessionID": "ses_ses01", "text": "c.txt` with"}}
+{"type": "session.compaction.delta", "data": {"sessionID": "ses_ses01", "text": " single"}}
+{"type": "session.compaction.delta", "data": {"sessionID": "ses_ses01", "text": " letters in the"}}
+{"type": "session.compaction.delta", "data": {"sessionID": "ses_ses01", "text": " working directory.\n\n## Requirements"}}
+{"type": "session.compaction.delta", "data": {"sessionID": "ses_ses01", "text": "\n- First"}}
+{"type": "session.compaction.delta", "data": {"sessionID": "ses_ses01", "text": " request: run"}}
+{"type": "session.compaction.delta", "data": {"sessionID": "ses_ses01", "text": " `echo a > a.txt"}}
+{"type": "session.compaction.delta", "data": {"sessionID": "ses_ses01", "text": "`; if denied, do"}}
+{"type": "session.compaction.delta", "data": {"sessionID": "ses_ses01", "text": " not retry; reply only"}}
+{"type": "session.compaction.delta", "data": {"sessionID": "ses_ses01", "text": " `OKAY"}}
+{"type": "session.compaction.delta", "data": {"sessionID": "ses_ses01", "text": "`.\n- Second request: run"}}
+{"type": "session.compaction.delta", "data": {"sessionID": "ses_ses01", "text": " `echo b > b.txt"}}
+{"type": "session.compaction.delta", "data": {"sessionID": "ses_ses01", "text": "`, then in"}}
+{"type": "session.compaction.delta", "data": {"sessionID": "ses_ses01", "text": " a second"}}
+{"type": "session.compaction.delta", "data": {"sessionID": "ses_ses01", "text": " shell call `"}}
+{"type": "session.compaction.delta", "data": {"sessionID": "ses_ses01", "text": "echo c > c.txt`"}}
+{"type": "session.compaction.delta", "data": {"sessionID": "ses_ses01", "text": "; reply `OK`.\n\n##"}}
+{"type": "session.compaction.delta", "data": {"sessionID": "ses_ses01", "text": " Decisions\n- ("}}
+{"type": "session.compaction.delta", "data": {"sessionID": "ses_ses01", "text": "none)\n\n## Work"}}
+{"type": "session.compaction.delta", "data": {"sessionID": "ses_ses01", "text": " State\n### Completed\n-"}}
+{"type": "session.compaction.delta", "data": {"sessionID": "ses_ses01", "text": " `echo a > a.txt"}}
+{"type": "session.compaction.delta", "data": {"sessionID": "ses_ses01", "text": "`"}}
+{"type": "session.compaction.delta", "data": {"sessionID": "ses_ses01", "text": " was run"}}
+{"type": "session.compaction.delta", "data": {"sessionID": "ses_ses01", "text": " once"}}
+{"type": "session.compaction.delta", "data": {"sessionID": "ses_ses01", "text": " and"}}
+{"type": "session.compaction.delta", "data": {"sessionID": "ses_ses01", "text": " denied with `{\""}}
+{"type": "session.compaction.delta", "data": {"sessionID": "ses_ses01", "text": "error"}}
+{"type": "session.compaction.delta", "data": {"sessionID": "ses_ses01", "text": "\":{\"type\":\"permission.re"}}
+{"type": "session.compaction.delta", "data": {"sessionID": "ses_ses01", "text": "jected\",\"message\":\"The"}}
+{"type": "session.compaction.delta", "data": {"sessionID": "ses_ses01", "text": " user denied this request.\"}"}}
+{"type": "session.compaction.delta", "data": {"sessionID": "ses_ses01", "text": ",\"content\":[]"}}
+{"type": "session.compaction.delta", "data": {"sessionID": "ses_ses01", "text": "}`; not retried;"}}
+{"type": "session.compaction.delta", "data": {"sessionID": "ses_ses01", "text": " replied `OKAY`.\n-"}}
+{"type": "session.compaction.delta", "data": {"sessionID": "ses_ses01", "text": " `echo b > b.txt"}}
+{"type": "session.compaction.delta", "data": {"sessionID": "ses_ses01", "text": "` exited"}}
+{"type": "session.compaction.delta", "data": {"sessionID": "ses_ses01", "text": " 0."}}
+{"type": "session.compaction.delta", "data": {"sessionID": "ses_ses01", "text": "\n- `echo c > c"}}
+{"type": "session.compaction.delta", "data": {"sessionID": "ses_ses01", "text": ".txt` exited 0;"}}
+{"type": "session.compaction.delta", "data": {"sessionID": "ses_ses01", "text": " replied `OK`.\n\n### Active"}}
+{"type": "session.compaction.delta", "data": {"sessionID": "ses_ses01", "text": "\n- (none)"}}
+{"type": "session.compaction.delta", "data": {"sessionID": "ses_ses01", "text": "\n\n### Blocked\n- `"}}
+{"type": "session.compaction.delta", "data": {"sessionID": "ses_ses01", "text": "a.txt` was not"}}
+{"type": "session.compaction.delta", "data": {"sessionID": "ses_ses01", "text": " created because the user rejected"}}
+{"type": "session.compaction.delta", "data": {"sessionID": "ses_ses01", "text": " its"}}
+{"type": "session.compaction.delta", "data": {"sessionID": "ses_ses01", "text": " permission request.\n\n## Next Move"}}
+{"type": "session.compaction.delta", "data": {"sessionID": "ses_ses01", "text": "\n1"}}
+{"type": "session.compaction.delta", "data": {"sessionID": "ses_ses01", "text": ". (none)"}}
+{"type": "session.compaction.delta", "data": {"sessionID": "ses_ses01", "text": "\n\n## Relevant Files\n- `"}}
+{"type": "session.compaction.delta", "data": {"sessionID": "ses_ses01", "text": "a.txt`: not"}}
+{"type": "session.compaction.delta", "data": {"sessionID": "ses_ses01", "text": " created;"}}
+{"type": "session.compaction.delta", "data": {"sessionID": "ses_ses01", "text": " the command"}}
+{"type": "session.compaction.delta", "data": {"sessionID": "ses_ses01", "text": " was denied by"}}
+{"type": "session.compaction.delta", "data": {"sessionID": "ses_ses01", "text": " the user.\n- `b"}}
+{"type": "session.compaction.delta", "data": {"sessionID": "ses_ses01", "text": ".txt`: created"}}
+{"type": "session.compaction.delta", "data": {"sessionID": "ses_ses01", "text": " by `echo b > b"}}
+{"type": "session.compaction.delta", "data": {"sessionID": "ses_ses01", "text": ".txt`.\n- `c.txt"}}
+{"type": "session.compaction.delta", "data": {"sessionID": "ses_ses01", "text": "`: created by `echo c"}}
+{"type": "session.compaction.delta", "data": {"sessionID": "ses_ses01", "text": " > c.txt`.\n\n## Important"}}
+{"type": "session.compaction.delta", "data": {"sessionID": "ses_ses01", "text": " Context\n- The"}}
+{"type": "session.compaction.delta", "data": {"sessionID": "ses_ses01", "text": " working"}}
+{"type": "session.compaction.delta", "data": {"sessionID": "ses_ses01", "text": " directory contains"}}
+{"type": "session.compaction.delta", "data": {"sessionID": "ses_ses01", "text": " `b"}}
+{"type": "session.compaction.delta", "data": {"sessionID": "ses_ses01", "text": ".txt` and `c.txt"}}
+{"type": "session.compaction.delta", "data": {"sessionID": "ses_ses01", "text": "` only"}}
+{"type": "session.compaction.delta", "data": {"sessionID": "ses_ses01", "text": ". No request"}}
+{"type": "session.compaction.delta", "data": {"sessionID": "ses_ses01", "text": " is"}}
+{"type": "session.compaction.delta", "data": {"sessionID": "ses_ses01", "text": " pending."}}
+{"type": "session.compaction.ended", "data": {"sessionID": "ses_ses01", "reason": "manual", "model": {"id": "builder-fast", "providerID": "acme", "variant": "default"}, "text": "## Objective\n- Write files via shell commands: create `a.txt`, `b.txt`, `c.txt` with single letters in the working directory.\n\n## Requirements\n- First request: run `echo a > a.txt`; if denied, do not retry; reply only `OKAY`.\n- Second request: run `echo b > b.txt`, then in a second shell call `echo c > c.txt`; reply `OK`.\n\n## Decisions\n- (none)\n\n## Work State\n### Completed\n- `echo a > a.txt` was run once and denied with `{\"error\":{\"type\":\"permission.rejected\",\"message\":\"The user denied this request.\"},\"content\":[]}`; not retried; replied `OKAY`.\n- `echo b > b.txt` exited 0.\n- `echo c > c.txt` exited 0; replied `OK`.\n\n### Active\n- (none)\n\n### Blocked\n- `a.txt` was not created because the user rejected its permission request.\n\n## Next Move\n1. (none)\n\n## Relevant Files\n- `a.txt`: not created; the command was denied by the user.\n- `b.txt`: created by `echo b > b.txt`.\n- `c.txt`: created by `echo c > c.txt`.\n\n## Important Context\n- The working directory contains `b.txt` and `c.txt` only. No request is pending.", "tokens": {"input": 769, "output": 292, "reasoning": 1, "cache": {"read": 8704, "write": 0}}, "cost": 0}}
+{"type": "session.execution.succeeded", "data": {"sessionID": "ses_ses01"}}
