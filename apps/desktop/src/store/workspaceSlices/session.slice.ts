@@ -178,7 +178,7 @@ function spawnSession(
     const sessionAgent = agentId ?? anchor?.agentId ?? ws?.agentId;
     const launchOptions = kind === "agent" ? resolveLaunchOptions(effectiveDefaults, override) : undefined;
     const canChat =
-      useSettings.getState().chatSessions && !ws?.remoteHost && !!sessionAgent && !!AGENTS[sessionAgent]?.capabilities.supportsChat;
+      useSettings.getState().chatSessions && !!sessionAgent && !!AGENTS[sessionAgent]?.capabilities.supportsChat;
     if (launchOptions && !canChat) launchOptions.chat = undefined;
     const session = makeSession(kind, launchOptions, initialPrompt, sessionAgent);
     const root: PaneNode = splitOrSeed(layout, resolveAnchor(layout), direction, session);

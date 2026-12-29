@@ -148,7 +148,6 @@ export function LaunchControls({
           <ToggleRow
             id={chatId}
             label="Chat"
-            helper="Local workspaces only. A remote one opens the terminal UI."
             checked={effective.chat ?? false}
             onChange={(v) => onChange({ ...value, chat: v })}
           />

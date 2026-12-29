@@ -457,7 +457,7 @@ fn read_remote(host: &str, config_dir: Option<&str>, session_id: &str, known_ver
     })
 }
 
-fn validate(session_id: &str) -> Result<(), String> {
+pub(crate) fn validate(session_id: &str) -> Result<(), String> {
     if is_safe_id(session_id) {
         Ok(())
     } else {

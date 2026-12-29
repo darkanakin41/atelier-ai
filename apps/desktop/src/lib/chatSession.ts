@@ -14,7 +14,9 @@ import { useWorkspaces } from "@/store/workspaces";
 
 export type ChatLaunch = {
   session: Session;
+  /** On `host` when there is one. */
   cwd: string;
+  host?: string;
   env?: Record<string, string>;
   configDir?: string;
   firstMessage?: string;
@@ -70,7 +72,7 @@ export function useChatListener() {
 }
 
 /** Does nothing when the chat already runs, as when its pane mounts again. */
-export async function startChat({ session, cwd, env, configDir, firstMessage }: ChatLaunch): Promise<void> {
+export async function startChat({ session, cwd, host, env, configDir, firstMessage }: ChatLaunch): Promise<void> {
   const id = ptyIdFor(session);
   const { chats, open, apply, markReady } = useChats.getState();
   if (chats[id]) return;
@@ -83,6 +85,7 @@ export async function startChat({ session, cwd, env, configDir, firstMessage }: 
         sessionId: session.claudeSessionId,
         resume,
         cwd,
+        remoteHost: host,
         env: env ?? {},
         configDir,
         model: session.launchOptions?.model,

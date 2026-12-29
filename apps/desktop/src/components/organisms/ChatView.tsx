@@ -79,8 +79,11 @@ export const ChatView = forwardRef<TerminalHandle, Props>(function ChatView({ la
     composerRef.current?.focus();
   };
 
+  // ssh exits with 255 for its own errors, and with the command's code otherwise.
+  const lostConnection = !!launch.host && launch.session.exitCode === 255;
+
   const statusText =
-    chat.phase === "starting" ? "Starting Claude…"
+    chat.phase === "starting" ? (launch.host ? `Starting Claude on ${launch.host}…` : "Starting Claude…")
     : request ? "Waiting for your answer"
     : chat.working ? "Claude is working…"
     : [chat.model, chat.mode && `${chat.mode} mode`].filter(Boolean).join(" · ");
@@ -126,7 +129,11 @@ export const ChatView = forwardRef<TerminalHandle, Props>(function ChatView({ la
           {request?.type === "questionRequested" && <ChatQuestionCard key={request.id} request={request} onAnswer={answer} />}
           {chat.phase === "exited" ? (
             <div className="flex items-center gap-2 text-sm text-muted-foreground">
-              <span className="flex-1">Claude is not running. The conversation is saved.</span>
+              <span className="flex-1">
+              {lostConnection
+                ? `The connection to ${launch.host} ended. Claude may still be finishing its step there: Resume waits for it.`
+                : "Claude is not running. The conversation is saved."}
+            </span>
               <Button size="sm" onClick={onResume}>Resume</Button>
             </div>
           ) : (

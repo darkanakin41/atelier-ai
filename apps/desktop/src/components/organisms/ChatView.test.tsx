@@ -106,6 +106,13 @@ describe("ChatView", () => {
     expect(onResume).toHaveBeenCalled();
   });
 
+  it("says when only the connection ended", () => {
+    setChat({ phase: "exited" });
+    const lost = { ...session, status: "exited" as const, exitCode: 255 };
+    render(<ChatView launch={{ session: lost, cwd: "/w", host: "prod" }} visible onShortcut={onShortcut} onResume={onResume} />);
+    expect(screen.getByText(/connection to prod ended/)).toBeInTheDocument();
+  });
+
   it("shows each kind of entry, with the tool call's text on demand", () => {
     setChat({
       entries: [

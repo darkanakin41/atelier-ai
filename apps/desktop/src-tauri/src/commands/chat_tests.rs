@@ -47,7 +47,7 @@ fn launch_arguments_follow_the_options() {
 #[test]
 fn stderr_keeps_the_last_lines() {
     let lines: String = (0..30).map(|i| format!("line {i}\r\n")).collect();
-    let tail = stderr_tail(lines.as_bytes());
+    let tail = stderr_tail(format!("{lines}bash: no job control in this shell\n").as_bytes());
     assert!(tail.starts_with("line 10\n") && tail.ends_with("line 29"));
 }
 
@@ -55,6 +55,18 @@ fn stderr_keeps_the_last_lines() {
 fn commands_for_an_unknown_chat_are_refused() {
     let (emit, _rx) = collector();
     assert!(ChatMap::default().with_session("none", &emit, |c| Ok(c.interrupt())).is_err());
+}
+
+#[test]
+fn a_failed_start_names_the_folder_or_the_program_at_fault() {
+    let (emit, _rx) = collector();
+    let start = |cwd: &std::path::Path| {
+        ChatMap::default().start(start_args("d", cwd), Command::new("atelier-no-such-program"), emit.clone()).unwrap_err()
+    };
+    let missing = std::env::temp_dir().join("atelier-no-such-folder");
+    let error = start(&missing);
+    assert!(error.contains("does not exist") && error.contains("atelier-no-such-folder"), "{error}");
+    assert!(start(&std::env::temp_dir()).starts_with("Couldn't start Claude Code in"));
 }
 
 #[cfg(unix)]
@@ -81,6 +93,67 @@ mod processes {
         assert!(map.lock().sessions.is_empty());
     }
 
+    // Plays the host: the same `bash -s` as ssh runs there, and the user's real
+    // login shell, with a home where `claude` is a script.
+    #[test]
+    fn a_remote_start_hands_the_rest_of_stdin_to_claude_in_its_folder() {
+        use std::os::unix::fs::PermissionsExt;
+        let home = std::env::temp_dir().join(format!("atelier-remote-home-{}", std::process::id()));
+        let folder = home.join("it's here");
+        std::fs::create_dir_all(&folder).unwrap();
+        for rc in [".bash_profile", ".zshrc", ".profile"] {
+            std::fs::write(home.join(rc), "read -r stolen; echo 'Welcome!'; export PATH=\"$HOME:$PATH\"\n").unwrap();
+        }
+        let claude = home.join("claude");
+        std::fs::write(&claude, "#!/bin/sh\nread -r message\necho \"$PWD|$SECRET|$*|$message\" >&2\n").unwrap();
+        std::fs::set_permissions(&claude, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+        let map = ChatMap::default();
+        let (emit, rx) = collector();
+        let mut args = start_args("r", std::path::Path::new("~/it's here"));
+        args.remote_host = Some("host".into());
+        args.env = HashMap::from([("SECRET".into(), "a 'b' $c".into()), ("bad-name; x".into(), "1".into())]);
+        let mut bash = Command::new("bash");
+        bash.args(["--norc", "-s"]).env("HOME", &home).env_remove("ZDOTDIR");
+        map.start(args, bash, emit.clone()).unwrap();
+        map.with_session("r", &emit, |c| Ok(c.send(QueuedMessage { id: "m".into(), text: "hello".into() }, Delivery::Now))).unwrap();
+        let ChatEvent::Exited { message: Some(said), .. } = until(&rx, 10, |e| matches!(e, ChatEvent::Exited { .. })) else { panic!("no output") };
+        let _ = std::fs::remove_dir_all(&home);
+        assert!(said.contains(&format!("{}|a 'b' $c|-p --input-format stream-json", folder.display())), "{said}");
+        assert!(said.contains("\"content\":\"hello\""), "{said}");
+    }
+
+    #[test]
+    fn a_remote_start_in_a_missing_folder_says_so() {
+        let (emit, rx) = collector();
+        let mut args = start_args("r", std::path::Path::new("/atelier-no-such-folder"));
+        args.remote_host = Some("host".into());
+        ChatMap::default().start(args, { let mut c = Command::new("bash"); c.args(["--norc", "-s"]); c }, emit).unwrap();
+        let ChatEvent::Exited { message: Some(said), .. } = until(&rx, 5, |e| matches!(e, ChatEvent::Exited { .. })) else { panic!("no output") };
+        assert!(said.contains("/atelier-no-such-folder"), "{said}");
+    }
+
+    #[test]
+    fn a_remote_resume_waits_for_the_claude_that_lost_its_connection() {
+        let id = format!("atelier-test-{}", std::process::id());
+        let config = std::env::temp_dir().join(&id);
+        std::fs::create_dir_all(config.join("projects/p")).unwrap();
+        std::fs::write(config.join(format!("projects/p/{id}.jsonl")), "before").unwrap();
+        let mut old = Command::new("sh").args(["-c", "sleep 1.5; :", "claude", "--resume", &id]).spawn().unwrap();
+        let read = |id: &str| {
+            let command = remote_history_command(id, config.to_str());
+            Command::new("sh").args(["-c", &command]).output().unwrap()
+        };
+        let started = Instant::now();
+        let output = read(&id);
+        assert!(started.elapsed() > Duration::from_secs(1), "waits for the old process");
+        let _ = old.wait();
+        assert_eq!(String::from_utf8_lossy(&output.stdout), "before");
+        let none = read("no-such-conversation");
+        assert!(none.status.success() && none.stdout.is_empty());
+        let _ = std::fs::remove_dir_all(&config);
+    }
+
     #[test]
     fn a_stop_kills_what_ignores_the_end_of_its_input_and_reports_no_exit() {
         let map = ChatMap::default();
@@ -104,12 +177,21 @@ mod processes {
 
 /// Spends a few short turns of the logged-in account:
 /// `cargo test --lib live_claude -- --ignored --nocapture`
+/// With `ATELIER_LIVE_HOST=user@host`, Claude runs on that host.
 #[test]
 #[ignore]
 fn live_claude_answers_asks_stops_and_resumes() {
     let dir = std::env::temp_dir().join(format!("atelier-live-chat-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
-    let claude = || Command::new(local_agent_path("claude").expect("claude installed"));
+    let host = std::env::var("ATELIER_LIVE_HOST").ok();
+    let sh = |script: &str| {
+        let output = match &host {
+            Some(host) => ssh_exec_batch(host, script).output(),
+            None => Command::new("sh").args(["-c", script]).output(),
+        };
+        output.unwrap().status.success()
+    };
+    let has = |file: &str| sh(&format!("test -e {}/{file}", dir.display()));
+    assert!(sh(&format!("mkdir {}", dir.display())));
     let map = ChatMap::default();
     let (emit, rx) = collector();
     let mut n = 0;
@@ -122,10 +204,14 @@ fn live_claude_answers_asks_stops_and_resumes() {
     let session_id = format!("00000000-0000-4000-9000-{:012}", std::process::id());
     let args = |id: &str, resume| ChatStartArgs {
         session_id: session_id.clone(), resume, model: Some("haiku".into()),
-        extra_args: "--setting-sources local".into(), ..start_args(id, &dir)
+        extra_args: "--setting-sources local".into(), remote_host: host.clone(), ..start_args(id, &dir)
     };
 
-    map.start(args("live", false), claude(), emit.clone()).unwrap();
+    let start = |args: ChatStartArgs| {
+        let command = agent_command(&args).unwrap();
+        map.start(args, command, emit.clone()).unwrap();
+    };
+    start(args("live", false));
     send("live", "Remember the word MANGO. Reply only OK.", Delivery::Now);
     println!("turn 1: {:?}", until(&rx, 60, ended));
 
@@ -135,7 +221,7 @@ fn live_claude_answers_asks_stops_and_resumes() {
     println!("approval: {detail:?} remember={remember:?}");
     map.with_session("live", &emit, |c| c.answer(&id, Answer::Allow { remember: true })).unwrap();
     println!("turn 2: {:?}", until(&rx, 60, ended));
-    assert!(dir.join("yes.txt").exists());
+    assert!(has("yes.txt"));
     println!("queued turn: {:?}", until(&rx, 60, |e| matches!(e, ChatEvent::Text { text, .. } if text.contains("MANGO"))));
     until(&rx, 60, ended);
 
@@ -148,19 +234,17 @@ fn live_claude_answers_asks_stops_and_resumes() {
     map.with_session("live", &emit, |c| Ok(c.interrupt())).unwrap();
     println!("closed by the stop: {:?}", until(&rx, 20, |e| matches!(e, ChatEvent::RequestClosed { .. })));
     assert!(matches!(until(&rx, 20, ended), ChatEvent::TurnEnded { outcome: super::super::chat_contract::TurnOutcome::Interrupted, .. }));
-    assert!(!dir.join("no.txt").exists());
+    assert!(!has("no.txt"));
 
     let started = Instant::now();
     map.stop("live");
     println!("stopped in {:?}", started.elapsed());
 
-    let transcript = find_transcript(&local_projects_dir(None), &session_id).expect("transcript");
-    let history = history_events(&std::fs::read_to_string(&transcript).unwrap());
+    let history = history(&args("again", true)).unwrap();
     println!("history: {} events, first {:?}", history.len(), history.first());
-    map.start(args("again", true), claude(), emit.clone()).unwrap();
+    start(args("again", true));
     send("again", "Which word? Reply with only it.", Delivery::Now);
     until(&rx, 60, |e| matches!(e, ChatEvent::Text { text, .. } if text.contains("MANGO")));
     map.stop_all();
-    let _ = std::fs::remove_file(transcript);
-    let _ = std::fs::remove_dir_all(dir);
+    sh(&format!("rm -r {}; rm ~/.claude/projects/*/{session_id}.jsonl", dir.display()));
 }

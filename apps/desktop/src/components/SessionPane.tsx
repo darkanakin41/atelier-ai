@@ -881,7 +881,7 @@ export const SessionPane = memo(function SessionPane({
           ) : isChat ? (
             <ChatView
               ref={termRef}
-              launch={{ session, cwd: cwd ?? "", env, configDir: claudeConfigDir, firstMessage }}
+              launch={{ session, cwd: cwd ?? "", host: remoteHost, env, configDir: claudeConfigDir, firstMessage }}
               visible={visible && !covered}
               onShortcut={onShortcut}
               onResume={() => onRelaunch?.(true)}

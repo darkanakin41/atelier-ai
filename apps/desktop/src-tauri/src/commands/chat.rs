@@ -6,10 +6,12 @@ use super::chat_claude::{history_events, ClaudeChat};
 use super::chat_contract::{Answer, ChatEvent, Delivery, QueuedMessage, Step};
 use super::claude_config_dir::local_projects_dir;
 use super::pending_registry::{reap_if, start_or_reject, stop_or_mark_pending, StartOutcome};
-use super::session_stats::find_transcript;
+use super::session_stats::{find_transcript, validate};
+use super::ssh::{check_ssh_output, remote_path_arg, shell_quote, ssh_exec_batch, ssh_exec_own_connection, BATCH_MODE_OPTS};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::io::{BufRead, BufReader, Read, Write};
+use std::path::Path;
 use std::process::{Child, Command, ExitStatus, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{mpsc, Arc, Mutex, MutexGuard};
@@ -23,6 +25,12 @@ const POLL: Duration = Duration::from_millis(25);
 const STDERR_TAIL: usize = 20;
 /// The newest events of a resumed conversation that are shown again.
 const MAX_HISTORY: usize = 600;
+/// The end of a remote transcript that is enough for them.
+const REMOTE_TRANSCRIPT_BYTES: u32 = 4_000_000;
+/// How long to wait for a Claude that lost its connection to end its step.
+const REMOTE_WAIT_SECS: u32 = 90;
+/// Ends a connection that is gone after about a minute, so the pane can say so.
+const KEEP_ALIVE_OPTS: [&str; 4] = ["-o", "ServerAliveInterval=15", "-o", "ServerAliveCountMax=4"];
 
 static NEXT_GENERATION: AtomicU64 = AtomicU64::new(0);
 
@@ -60,6 +68,7 @@ pub struct ChatStartArgs {
     #[serde(default)]
     env: HashMap<String, String>,
     config_dir: Option<String>,
+    remote_host: Option<String>,
 }
 
 #[derive(Serialize, Clone)]
@@ -111,6 +120,86 @@ fn claude_args(args: &ChatStartArgs) -> Vec<String> {
     out
 }
 
+// A terminal pane opens in the home folder instead, but there an agent would
+// change files that the user did not choose.
+fn start_error(args: &ChatStartArgs, error: &std::io::Error) -> String {
+    let cwd = &args.cwd;
+    if let Some(host) = &args.remote_host {
+        format!("Couldn't start ssh to {host}: {error}")
+    } else if Path::new(cwd).is_dir() {
+        format!("Couldn't start Claude Code in \"{cwd}\": {error}")
+    } else {
+        format!("The folder of this workspace does not exist on this machine, or cannot be opened: \"{cwd}\"")
+    }
+}
+
+/// What `bash -s` runs on the host. It travels over stdin, so the environment
+/// never shows in the host's process list; bash reads stdin one line at a time,
+/// and what follows this one is Claude's. Claude starts from the user's
+/// interactive login shell, as in a terminal pane, for its PATH and secrets. That
+/// shell's startup files get no stdin, or they could take the first message.
+fn remote_script(args: &ChatStartArgs) -> String {
+    let exports: String = args
+        .env
+        .iter()
+        .filter(|(key, _)| is_env_name(key))
+        .map(|(key, value)| format!("export {key}={}; ", shell_quote(value)))
+        .collect();
+    let line: Vec<String> = claude_args(args).iter().map(|a| shell_quote(a)).collect();
+    let claude = shell_quote(&format!("claude {} <&3", line.join(" ")));
+    format!(
+        "{exports}cd {} || exit $?; exec 3<&0 </dev/null; shell=$(getent passwd \"$(id -u)\" 2>/dev/null | cut -d: -f7); exec \"${{shell:-${{SHELL:-/bin/sh}}}}\" -l -i -c {claude}",
+        remote_path_arg(&args.cwd)
+    )
+}
+
+fn is_env_name(key: &str) -> bool {
+    !key.starts_with(|c: char| c.is_ascii_digit()) && !key.is_empty() && key.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+}
+
+/// Prints the end of the conversation's transcript. A Claude that lost its
+/// connection goes on with its step, and a second one on the same conversation
+/// would write to the same transcript, so this waits for the first to end.
+fn remote_history_command(session_id: &str, config_dir: Option<&str>) -> String {
+    let home = config_dir.map_or("\"${CLAUDE_CONFIG_DIR:-$HOME/.claude}\"".to_string(), shell_quote);
+    let script = format!(
+        "i=0; while pgrep -f \"[-]-(session-id|resume).{{1,4}}{session_id}\" >/dev/null 2>&1; do \
+         i=$((i+1)); [ $i -gt {REMOTE_WAIT_SECS} ] && {{ echo \"Claude is still working on this conversation on the host. Resume it when it is done.\" >&2; exit 1; }}; sleep 1; done; \
+         set -- {home}/projects/*/{session_id}.jsonl; [ ! -f \"$1\" ] || tail -c {REMOTE_TRANSCRIPT_BYTES} \"$1\""
+    );
+    format!("sh -c {}", shell_quote(&script))
+}
+
+fn history(args: &ChatStartArgs) -> Result<Vec<ChatEvent>, String> {
+    let transcript = match &args.remote_host {
+        Some(host) => {
+            let command = remote_history_command(&args.session_id, args.config_dir.as_deref());
+            let output = ssh_exec_batch(host, &command).output().map_err(|e| e.to_string())?;
+            check_ssh_output(&output)?;
+            output.stdout
+        }
+        None => find_transcript(&local_projects_dir(args.config_dir.as_deref()), &args.session_id)
+            .and_then(|p| std::fs::read(p).ok())
+            .unwrap_or_default(),
+    };
+    let mut events = history_events(&String::from_utf8_lossy(&transcript));
+    events.drain(..events.len().saturating_sub(MAX_HISTORY));
+    Ok(events)
+}
+
+fn agent_command(args: &ChatStartArgs) -> Result<Command, String> {
+    match &args.remote_host {
+        Some(host) => {
+            // No terminal can show ssh's question for a password here.
+            let options: Vec<&str> = BATCH_MODE_OPTS.into_iter().chain(KEEP_ALIVE_OPTS).collect();
+            Ok(ssh_exec_own_connection(host, "bash --norc -s", &options))
+        }
+        None => local_agent_path("claude")
+            .map(Command::new)
+            .ok_or_else(|| "Claude Code is not installed, or not on PATH.".to_string()),
+    }
+}
+
 fn wait_for_exit(child: &Mutex<Child>, limit: Option<Duration>) -> Option<ExitStatus> {
     let deadline = limit.map(|l| Instant::now() + l);
     loop {
@@ -156,21 +245,24 @@ impl ChatMap {
     }
 
     fn start(&self, args: ChatStartArgs, mut cmd: Command, emit: Emit) -> Result<(), String> {
-        cmd.args(claude_args(&args))
-            .current_dir(&args.cwd)
-            .envs(&args.env)
-            .stdin(Stdio::piped())
+        if args.remote_host.is_none() {
+            cmd.args(claude_args(&args)).current_dir(&args.cwd).envs(&args.env);
+        }
+        cmd.stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
         hide_window(&mut cmd);
         lead_process_group(&mut cmd);
-        let mut child = cmd.spawn().map_err(|e| format!("Couldn't start Claude Code: {e}"))?;
+        let mut child = cmd.spawn().map_err(|e| start_error(&args, &e))?;
         let (Some(mut stdin), Some(stdout), Some(stderr)) = (child.stdin.take(), child.stdout.take(), child.stderr.take())
         else {
             return Err("Couldn't open Claude Code's input and output".into());
         };
 
         let (input, lines) = mpsc::channel::<String>();
+        if args.remote_host.is_some() {
+            let _ = input.send(remote_script(&args));
+        }
         thread::spawn(move || {
             for line in lines {
                 if writeln!(stdin, "{line}").and_then(|()| stdin.flush()).is_err() {
@@ -255,10 +347,15 @@ impl ChatMap {
 fn stderr_tail(stderr: impl Read) -> String {
     let mut tail = VecDeque::new();
     for line in BufReader::new(stderr).split(b'\n').map_while(Result::ok) {
+        let line = String::from_utf8_lossy(&line).trim_end().to_string();
+        // Every interactive bash without a terminal says these.
+        if line.contains("cannot set terminal process group") || line.ends_with("no job control in this shell") {
+            continue;
+        }
         if tail.len() == STDERR_TAIL {
             tail.pop_front();
         }
-        tail.push_back(String::from_utf8_lossy(&line).trim_end().to_string());
+        tail.push_back(line);
     }
     Vec::from(tail).join("\n").trim().to_string()
 }
@@ -276,14 +373,10 @@ pub async fn chat_start(app: AppHandle, args: ChatStartArgs) -> Result<Vec<ChatE
     let map = app.state::<ChatMap>().inner().clone();
     let emit = emitter(&app);
     tauri::async_runtime::spawn_blocking(move || {
-        let path = local_agent_path("claude").ok_or("Claude Code is not installed, or not on PATH.")?;
-        let mut history = Vec::new();
-        if args.resume {
-            let transcript = find_transcript(&local_projects_dir(args.config_dir.as_deref()), &args.session_id);
-            history = transcript.and_then(|p| std::fs::read(p).ok()).map(|b| history_events(&String::from_utf8_lossy(&b))).unwrap_or_default();
-            history.drain(..history.len().saturating_sub(MAX_HISTORY));
-        }
-        map.start(args, Command::new(path), emit)?;
+        validate(&args.session_id)?;
+        let command = agent_command(&args)?;
+        let history = if args.resume { history(&args)? } else { Vec::new() };
+        map.start(args, command, emit)?;
         Ok(history)
     })
     .await

@@ -39,9 +39,9 @@ beforeEach(() => {
 
 describe("startChat", () => {
   it("starts the agent with the launch options, then sends the first message", async () => {
-    await startChat({ session, cwd: "/w", env: { A: "1" }, configDir: "/c", firstMessage: "Go" });
+    await startChat({ session, cwd: "/w", host: "prod", env: { A: "1" }, configDir: "/c", firstMessage: "Go" });
     expect(m.invoke.mock.calls[0]).toEqual(["chat_start", {
-      args: { id: "s:0", sessionId: "c-1", resume: false, cwd: "/w", env: { A: "1" }, configDir: "/c", model: "opus", planMode: true, extraArgs: "--x" },
+      args: { id: "s:0", sessionId: "c-1", resume: false, cwd: "/w", remoteHost: "prod", env: { A: "1" }, configDir: "/c", model: "opus", planMode: true, extraArgs: "--x" },
     }]);
     expect(m.invoke.mock.calls[1]).toEqual(["chat_send", expect.objectContaining({ id: "s:0", text: "Go", delivery: "now" })]);
     expect(m.markShellReady).toHaveBeenCalledWith("w", "s");

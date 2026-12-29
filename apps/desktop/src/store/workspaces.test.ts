@@ -2543,6 +2543,14 @@ describe("tree layout actions", () => {
       expect(addChat().session).toMatchObject({ status: "idle", launchOptions: { chat: true } });
     });
 
+    it("launches as a chat on a remote host too", () => {
+      useSettings.setState({ chatSessions: true, defaultLaunchOptions: { chat: true } });
+      const id = seedActiveWorkspace();
+      useWorkspaces.setState((s) => ({ workspaces: s.workspaces.map((w) => ({ ...w, remoteHost: "prod" })) }));
+      useWorkspaces.getState().addSession(id);
+      expect(leavesOf(id)[0].session.launchOptions?.chat).toBe(true);
+    });
+
     it("launches as a terminal while the setting is off", () => {
       const { session } = addChat({ chatSessions: false });
       expect(session.launchOptions?.chat).toBeUndefined();

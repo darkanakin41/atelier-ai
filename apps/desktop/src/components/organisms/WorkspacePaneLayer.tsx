@@ -16,6 +16,7 @@ import { remoteStatusFilePath, remoteRootPidFilePath } from "@/lib/statusFile";
 import { AGENTS, composePrompt, type AgentId, type LaunchOptions } from "@/lib/agents";
 import { isMultiRoot } from "@/lib/multiRootContext";
 import { relaunchChat } from "@/lib/chatSession";
+import { isChatSession } from "@/lib/chat";
 import { sessionAgentId } from "@/lib/sessionAgent";
 import { resolveSessionCommand, supportsRemoteBackgroundShellDetection } from "@/lib/resolveSessionCommand";
 import { useMultiRootContext } from "@/lib/useMultiRootContext";
@@ -217,7 +218,7 @@ export const WorkspacePaneLayer = memo(function WorkspacePaneLayer({
                   ptyId={ptyId}
                   command={cmd.command}
                   args={cmd.args}
-                  cwd={cmd.cwd}
+                  cwd={isChatSession(session) ? ws.folder : cmd.cwd}
                   stdin={cmd.stdin}
                   agentId={agentId}
                   remoteHost={ws.remoteHost}
