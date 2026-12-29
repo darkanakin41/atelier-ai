@@ -21,8 +21,12 @@ export const BYPASS_MODE = "bypassPermissions";
 export type ChatEvent =
   | { type: "info"; model: string | null; mode: string | null; effort: string | null }
   | ({ type: "options" } & ChatOptions)
+  | { type: "settingChanged"; setting: ChatSetting }
+  | { type: "conversationReset" }
+  | { type: "conversationStarted"; id: string }
   | { type: "userMessage"; id: string; text: string; waiting: boolean }
   | { type: "userMessageRead"; id: string }
+  | { type: "userMessageReturned"; id: string }
   | { type: "queue"; items: QueuedMessage[] }
   | { type: "turnStarted" }
   | { type: "turnEnded"; outcome: "completed" | "interrupted" | "failed"; message: string | null }
@@ -125,6 +129,13 @@ export function applyChatEvent(state: ChatState, event: ChatEvent): ChatState {
     }
     case "userMessageRead":
       return { ...state, entries: patchEntry(state.entries, "user", event.id, (e) => ({ ...e, waiting: false })) ?? state.entries };
+    case "userMessageReturned":
+      return { ...state, entries: state.entries.filter((e) => e.kind !== "user" || e.id !== event.id) };
+    case "settingChanged":
+    case "conversationStarted":
+      return state;
+    case "conversationReset":
+      return { ...state, entries: state.entries.filter((e) => e.kind === "user" && e.waiting) };
     case "queue":
       return { ...state, queue: event.items };
     case "turnStarted":
@@ -169,6 +180,12 @@ export function applyChatEvent(state: ChatState, event: ChatEvent): ChatState {
         entries: stopRunningTools(event.message ? withNotice(state, event.message, "danger") : state.entries),
       };
   }
+}
+
+/** What the user wrote that the agent has not read, as text to send again. */
+export function unsentText(chat: ChatState | undefined, draft: string | undefined): string {
+  const waiting = chat?.entries.filter((e) => e.kind === "user" && e.waiting) ?? [];
+  return [...waiting, ...(chat?.queue ?? [])].map((m) => ("text" in m ? m.text : "")).concat(draft ?? "").filter(Boolean).join("\n\n");
 }
 
 /** The entry of the model in use. "default" is an alias of another entry, which says more. */

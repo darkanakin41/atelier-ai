@@ -54,6 +54,11 @@ export function handleChatEvent(id: string, event: ChatEvent): void {
   if (event.type === "userMessageRead" && shouldMarkClaudeSessionStarted(session)) {
     workspaces.markClaudeSessionStarted(workspaceId, sessionId);
   }
+  if (event.type === "conversationStarted") workspaces.adoptConversation(workspaceId, sessionId, event.id);
+  // Not the mode: one that never asks must not come back by itself.
+  if (event.type === "settingChanged" && event.setting.type !== "mode") {
+    workspaces.keepLaunchOption(workspaceId, sessionId, { [event.setting.type]: event.setting.value });
+  }
   if (event.type === "userMessage" && !session.name) {
     const title = deriveSessionTitle(event.text);
     if (title) workspaces.applyDerivedTitle(workspaceId, sessionId, title);
@@ -99,7 +104,10 @@ export async function startChat({ session, cwd, host, env, configDir, firstMessa
     markReady(id);
     const target = findLeafByPtyId(useWorkspaces.getState().layouts, id);
     if (target) useWorkspaces.getState().markShellReady(target.workspaceId, target.sessionId);
-    if (firstMessage && !resume) await sendChatMessage(id, firstMessage, "now");
+    // A terminal can become a chat in its first turn, before its pane knows of a conversation.
+    const goesOn = resume || history.length > 0;
+    if (target && goesOn && !resume) useWorkspaces.getState().markClaudeSessionStarted(target.workspaceId, target.sessionId);
+    if (firstMessage && !goesOn) await sendChatMessage(id, firstMessage, "now");
   } catch (err) {
     handleChatEvent(id, { type: "exited", code: null, message: parseError(err) });
   }
@@ -136,19 +144,24 @@ export function answerChat(id: string, requestId: string, answer: ChatAnswer): P
   return run("chat_answer", { id, requestId, answer }, "Nothing was sent");
 }
 
-/** Changes the running agent. The pane keeps a model and an effort for its next
- * start, but not a mode: one that never asks must not come back by itself. */
-export async function changeChatSetting(workspaceId: string, session: Session, setting: ChatSetting): Promise<void> {
-  const changed = await run("chat_set", { id: ptyIdFor(session), setting }, "Couldn't change the setting");
-  if (!changed || setting.type === "mode") return;
-  useWorkspaces.getState().keepLaunchOption(workspaceId, session.sessionId, { [setting.type]: setting.value });
+export function changeChatSetting(id: string, setting: ChatSetting): Promise<boolean> {
+  return run("chat_set", { id, setting }, "Couldn't change the setting");
 }
 
 /** Starts the pane's agent again on the same conversation, as a chat or in its own terminal. */
-export async function relaunchChat(workspaceId: string, session: Session, chat: boolean): Promise<void> {
+export async function relaunchChat(workspaceId: string, session: Session, chat: boolean, host?: string): Promise<void> {
   // Two processes on one conversation would both write to its transcript.
   const id = ptyIdFor(session);
-  if (isChatSession(session)) await useChats.getState().close(id).catch(() => {});
-  else await invoke("pty_stop", { id }).catch(() => {});
+  await invoke(isChatSession(session) ? "chat_stop" : "pty_stop", { id }).catch(() => {});
+  // A chat waits for this itself when it starts.
+  if (host && !chat) {
+    try {
+      await invoke("chat_wait", { host, sessionId: session.claudeSessionId });
+    } catch (err) {
+      handleChatEvent(id, { type: "exited", code: null, message: parseError(err) });
+      return;
+    }
+  }
+  useChats.getState().handOver(id, ptyIdFor({ ...session, epoch: (session.epoch ?? 0) + 1 }));
   useWorkspaces.getState().relaunchSession(workspaceId, session.sessionId, chat);
 }

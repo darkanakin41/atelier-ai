@@ -210,6 +210,7 @@ pub fn run() {
             commands::chat::chat_answer,
             commands::chat::chat_set,
             commands::chat::chat_stop,
+            commands::chat::chat_wait,
             commands::pty::pty_start,
             commands::pty::pty_attach,
             commands::pty::pty_detach,

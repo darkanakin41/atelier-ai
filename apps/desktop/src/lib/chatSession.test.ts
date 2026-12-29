@@ -10,6 +10,7 @@ const m = vi.hoisted(() => ({
   markShellReady: vi.fn(),
   relaunchSession: vi.fn(),
   keepLaunchOption: vi.fn(),
+  adoptConversation: vi.fn(),
 }));
 vi.mock("@tauri-apps/api/core", () => ({ invoke: m.invoke }));
 vi.mock("@tauri-apps/api/event", () => ({ listen: vi.fn() }));
@@ -120,15 +121,51 @@ it("reports a message or an answer that did not reach the agent", async () => {
   expect(m.toastError).toHaveBeenLastCalledWith("Nothing was sent", { description: "gone" });
 });
 
-it("keeps a changed model or effort for the next start, but no mode and nothing that failed", async () => {
-  await changeChatSetting("w", session, { type: "mode", value: "bypassPermissions" });
-  expect(m.invoke).toHaveBeenCalledWith("chat_set", { id: "s:0", setting: { type: "mode", value: "bypassPermissions" } });
+it("keeps a model or effort that the agent took for the next start, but no mode", async () => {
+  useChats.getState().open("s:0");
+  await changeChatSetting("s:0", { type: "effort", value: "max" });
+  expect(m.invoke).toHaveBeenCalledWith("chat_set", { id: "s:0", setting: { type: "effort", value: "max" } });
   expect(m.keepLaunchOption).not.toHaveBeenCalled();
-  await changeChatSetting("w", session, { type: "effort", value: "max" });
+  handleChatEvent("s:0", { type: "settingChanged", setting: { type: "effort", value: "max" } });
+  handleChatEvent("s:0", { type: "settingChanged", setting: { type: "mode", value: "bypassPermissions" } });
   expect(m.keepLaunchOption.mock.calls).toEqual([["w", "s", { effort: "max" }]]);
-  m.invoke.mockRejectedValue("gone");
-  await changeChatSetting("w", session, { type: "model", value: "opus" });
-  expect(m.keepLaunchOption).toHaveBeenCalledTimes(1);
+});
+
+it("follows the agent into the conversation after a reset", () => {
+  useChats.getState().open("s:0");
+  handleChatEvent("s:0", { type: "conversationStarted", id: "c-2" });
+  expect(m.adoptConversation).toHaveBeenCalledWith("w", "s", "c-2");
+});
+
+it("does not repeat the first message of a terminal that became a chat in its first turn", async () => {
+  m.invoke.mockResolvedValue([{ type: "userMessage", id: "u", text: "Go", waiting: false }]);
+  await startChat({ session, cwd: "/w", firstMessage: "Go" });
+  expect(m.invoke).toHaveBeenCalledTimes(1);
+  expect(m.markClaudeSessionStarted).toHaveBeenCalledWith("w", "s");
+});
+
+it("keeps the draft and the queue when the pane starts again", async () => {
+  useChats.getState().open("s:0");
+  useChats.getState().apply("s:0", [{ type: "queue", items: [{ id: "q", text: "queued" }] }]);
+  useChats.getState().setDraft("s:0", "draft");
+  await relaunchChat("w", session, true, "prod");
+  expect(m.invoke.mock.calls).toEqual([["chat_stop", { id: "s:0" }]]);
+  expect(useChats.getState()).toMatchObject({ chats: {}, drafts: { "s:1": "queued\n\ndraft" } });
+});
+
+it("opens a remote terminal only once Claude has ended on the host", async () => {
+  useChats.getState().open("s:0");
+  await relaunchChat("w", session, false, "prod");
+  expect(m.invoke.mock.calls).toEqual([["chat_stop", { id: "s:0" }], ["chat_wait", { host: "prod", sessionId: "c-1" }]]);
+  expect(m.relaunchSession).toHaveBeenCalledTimes(1);
+
+  useChats.getState().open("s:0");
+  useChats.getState().setDraft("s:0", "draft");
+  m.invoke.mockImplementation((command) => (command === "chat_wait" ? Promise.reject("still running") : Promise.resolve()));
+  await relaunchChat("w", session, false, "prod");
+  expect(m.relaunchSession).toHaveBeenCalledTimes(1);
+  expect(useChats.getState().chats["s:0"]).toMatchObject({ phase: "exited", entries: [{ text: "still running" }] });
+  expect(useChats.getState().drafts["s:0"]).toBe("draft");
 });
 
 it("closes the terminal before the chat takes over its conversation", async () => {

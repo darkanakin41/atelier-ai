@@ -902,7 +902,7 @@ export const SessionPane = memo(function SessionPane({
               visible={visible && !covered}
               onShortcut={onShortcut}
               onResume={() => onRelaunch?.(true)}
-              onSetting={(setting) => void changeChatSetting(workspaceId, session, setting)}
+              onSetting={(setting) => void changeChatSetting(ptyId, setting)}
             />
           ) : (
             <Terminal

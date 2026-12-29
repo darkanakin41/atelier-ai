@@ -45,7 +45,7 @@ pub struct ModelChoice {
 }
 
 /// A change to the running agent, also in the middle of a turn.
-#[derive(Deserialize, Clone, Debug, PartialEq)]
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(tag = "type", content = "value", rename_all = "camelCase")]
 pub enum Setting {
     Mode(String),
@@ -68,9 +68,17 @@ pub enum ChatEvent {
     Info { model: Option<String>, mode: Option<String>, effort: Option<String> },
     /// What the user can change it to.
     Options { modes: Vec<Choice>, models: Vec<ModelChoice> },
+    /// The agent took this setting, so it can be kept for the next start.
+    SettingChanged { setting: Setting },
+    /// The agent forgot the conversation, as after `/clear`.
+    ConversationReset,
+    /// The id under which the agent keeps the conversation that follows a reset.
+    ConversationStarted { id: String },
     /// `waiting`: the agent has not read it yet (sent while it works).
     UserMessage { id: String, text: String, waiting: bool },
     UserMessageRead { id: String },
+    /// A stop came before the agent read it: it is back in the queue.
+    UserMessageReturned { id: String },
     /// The whole queue, on every change.
     Queue { items: Vec<QueuedMessage> },
     TurnStarted,

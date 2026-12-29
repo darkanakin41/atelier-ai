@@ -373,3 +373,82 @@ fn history_keeps_the_conversation_and_drops_internal_lines() {
         ]
     );
 }
+
+#[test]
+fn a_stop_takes_back_what_claude_has_not_read() {
+    let mut chat = working();
+    chat.send(message("q", "later"), Delivery::AfterTurn);
+    chat.send(message("m2", "also do X"), Delivery::Now);
+    let stop = chat.interrupt();
+    assert_eq!(stop.writes[0]["request"]["cancel_queued"], true);
+    assert!(chat.on_line(r#"{"type":"command_lifecycle","command_uuid":"m2","state":"cancelled"}"#).events.is_empty());
+    let step = respond(&mut chat, &stop, json!({ "response": { "still_queued": [], "cancelled": ["m2"] } }));
+    let queue = vec![message("m2", "also do X"), message("q", "later")];
+    assert_eq!(step.events, [ChatEvent::UserMessageReturned { id: "m2".into() }, ChatEvent::Queue { items: queue.clone() }]);
+    let step = chat.on_line(DONE);
+    assert_eq!(step.events, [ChatEvent::TurnEnded { outcome: TurnOutcome::Interrupted, message: None }]);
+    assert!(step.writes.is_empty() && chat.queue == queue);
+}
+
+#[test]
+fn a_stop_before_the_turn_begins_ends_it_without_a_result() {
+    let mut chat = ClaudeChat::default();
+    chat.send(message("m1", "go"), Delivery::Now);
+    let stop = chat.interrupt();
+    let step = respond(&mut chat, &stop, json!({ "response": { "cancelled": ["m1"] } }));
+    assert_eq!(outcomes(&step.events), [TurnOutcome::Interrupted]);
+    assert_eq!(chat.send_queued("m1").writes.len(), 1);
+}
+
+#[test]
+fn a_claude_that_cancels_nothing_is_stopped_again_at_the_message() {
+    let mut chat = working();
+    chat.send(message("m2", "also do X"), Delivery::Now);
+    let stop = chat.interrupt();
+    respond(&mut chat, &stop, json!({}));
+    // Sent after the stop, so the stop does not cover it.
+    chat.send(message("m3", "instead"), Delivery::Now);
+    assert!(chat.on_line(DONE).events.is_empty());
+    let read = |id: &str| format!(r#"{{"type":"command_lifecycle","command_uuid":"{id}","state":"started"}}"#);
+    assert_eq!(chat.on_line(&read("m2")).writes[0]["request"]["subtype"], "interrupt");
+    chat.on_line(DONE);
+    assert!(chat.on_line(&read("m3")).writes.is_empty());
+    assert_eq!(outcomes(&chat.on_line(DONE).events), [TurnOutcome::Completed]);
+}
+
+#[test]
+fn a_claude_without_lifecycle_messages_still_ends_its_turn() {
+    let mut chat = ClaudeChat::default();
+    chat.send(message("m1", "go"), Delivery::Now);
+    let step = chat.on_line(r#"{"type":"user","uuid":"m1","isReplay":true,"message":{"role":"user","content":"go"}}"#);
+    assert_eq!(step.events, [ChatEvent::UserMessageRead { id: "m1".into() }]);
+    assert_eq!(outcomes(&chat.on_line(DONE).events), [TurnOutcome::Completed]);
+}
+
+#[test]
+fn a_cleared_conversation_goes_on_under_the_id_of_the_next_messages() {
+    let mut chat = working();
+    let step = chat.on_line(r#"{"type":"conversation_reset","new_conversation_id":"other","session_id":"old"}"#);
+    assert_eq!(step.events, [ChatEvent::ConversationReset]);
+    assert!(chat.on_line(r#"{"type":"system","subtype":"x","session_id":"old"}"#).events.is_empty());
+    let step = chat.on_line(r#"{"type":"system","subtype":"x","session_id":"new"}"#);
+    assert_eq!(step.events, [ChatEvent::ConversationStarted { id: "new".into() }]);
+    assert!(chat.on_line(r#"{"type":"system","subtype":"x","session_id":"new"}"#).events.is_empty());
+}
+
+#[test]
+fn only_a_setting_that_claude_took_is_reported_as_changed() {
+    let mut chat = ClaudeChat::default();
+    let model = Setting::Model("opus".into());
+    let ask = chat.set(model.clone());
+    assert!(respond(&mut chat, &ask, json!({})).events.contains(&ChatEvent::SettingChanged { setting: model.clone() }));
+    let id = chat.set(model).writes[0]["request_id"].clone();
+    let refusal = json!({ "type": "control_response", "response": { "subtype": "error", "request_id": id, "error": "no" } });
+    assert_eq!(chat.on_line(&refusal.to_string()).events, [ChatEvent::Notice { text: "no".into() }]);
+}
+
+#[test]
+fn the_output_of_a_local_command_is_shown() {
+    let step = ClaudeChat::default().on_line(r#"{"type":"system","subtype":"local_command_output","uuid":"u","content":"5% used"}"#);
+    assert_eq!(step.events, [ChatEvent::Text { id: "u".into(), text: "5% used".into() }]);
+}

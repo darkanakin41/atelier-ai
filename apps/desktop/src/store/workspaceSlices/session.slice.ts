@@ -123,6 +123,28 @@ function toggleSessionField<F extends "flagged" | "muted" | "handoffNote">(
   if (nextLayouts) void persistSessions(nextLayouts, get().restorable);
 }
 
+// For what is part of the restore blueprint: persists immediately, same as
+// flagSession. No-op (and no persist) if the patch returns the same session or the
+// session isn't found — replaceSession returns the same root reference.
+function patchSession(
+  get: StoreApi<State>["getState"],
+  set: StoreApi<State>["setState"],
+  workspaceId: string,
+  sessionId: string,
+  patch: (session: Session) => Session,
+) {
+  let nextLayouts: Record<string, WorkspaceLayout> | undefined;
+  set((s) => {
+    const layout = s.layouts[workspaceId];
+    if (!layout || !layout.root) return s;
+    const root = replaceSession(layout.root, sessionId, patch);
+    if (root === layout.root) return s;
+    nextLayouts = { ...s.layouts, [workspaceId]: { ...layout, root } };
+    return { layouts: nextLayouts };
+  });
+  if (nextLayouts) void persistSessions(nextLayouts, get().restorable);
+}
+
 function markSessionFlagOnce(
   get: StoreApi<State>["getState"],
   set: StoreApi<State>["setState"],
@@ -130,21 +152,7 @@ function markSessionFlagOnce(
   sessionId: string,
   field: "claudeSessionStarted" | "agentSessionStarted",
 ) {
-  // These flags are part of the restore blueprint — persist immediately, same
-  // as flagSession. No-op (and no persist) if already true or the session isn't
-  // found — replaceSession returns the same root reference.
-  let nextLayouts: Record<string, WorkspaceLayout> | undefined;
-  set((s) => {
-    const layout = s.layouts[workspaceId];
-    if (!layout || !layout.root) return s;
-    const root = replaceSession(layout.root, sessionId, (sess) =>
-      sess[field] ? sess : { ...sess, [field]: true },
-    );
-    if (root === layout.root) return s;
-    nextLayouts = { ...s.layouts, [workspaceId]: { ...layout, root } };
-    return { layouts: nextLayouts };
-  });
-  if (nextLayouts) void persistSessions(nextLayouts, get().restorable);
+  patchSession(get, set, workspaceId, sessionId, (sess) => (sess[field] ? sess : { ...sess, [field]: true }));
 }
 
 // Shared by addSessionOfKind and splitPane: both create a session, resolve its
@@ -248,6 +256,7 @@ export function createSessionSlice(
   | "muteSession"
   | "setHandoffNote"
   | "markClaudeSessionStarted"
+  | "adoptConversation"
   | "markAgentSessionStarted"
 > {
   return {
@@ -739,15 +748,11 @@ export function createSessionSlice(
       }
     },
 
-    keepLaunchOption: (workspaceId, sessionId, option) => {
-      set((s) => {
-        const layout = s.layouts[workspaceId];
-        if (!layout?.root) return s;
-        const root = replaceSession(layout.root, sessionId, (sess) => ({ ...sess, launchOptions: { ...sess.launchOptions, ...option } }));
-        return { layouts: { ...s.layouts, [workspaceId]: { ...layout, root } } };
-      });
-      void persistSessions(get().layouts, get().restorable);
-    },
+    keepLaunchOption: (workspaceId, sessionId, option) =>
+      patchSession(get, set, workspaceId, sessionId, (sess) => ({ ...sess, launchOptions: { ...sess.launchOptions, ...option } })),
+
+    adoptConversation: (workspaceId, sessionId, claudeSessionId) =>
+      patchSession(get, set, workspaceId, sessionId, (sess) => ({ ...sess, claudeSessionId, claudeSessionStarted: true })),
 
     relaunchSession: (workspaceId, sessionId, chat) => {
       // Ends what watched the old process. The caller has ended the process itself.

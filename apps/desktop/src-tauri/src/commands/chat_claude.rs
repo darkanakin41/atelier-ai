@@ -22,24 +22,28 @@ const BYPASS: &str = "bypassPermissions";
 /// What one of our own requests was for, until Claude responds to it.
 enum Control {
     Initialize,
-    Mode,
-    Model,
-    Effort,
+    Set(Setting),
     Settings,
+    Interrupt,
 }
 
 #[derive(Default)]
 pub struct ClaudeChat {
     working: bool,
     interrupting: bool,
+    /// The agent has started on the turn, so a result ends it.
+    turn_runs: bool,
     /// Written to the agent, which has not started on them yet.
-    unread: HashSet<String>,
+    unread: Vec<QueuedMessage>,
+    /// Unread at the last stop, which must stop them too.
+    stopping: HashSet<String>,
     queue: Vec<QueuedMessage>,
     /// Requests that wait for the user, by request id.
     pending: HashMap<String, Value>,
     streaming_message: String,
     open_text: Option<String>,
-    interrupts: u32,
+    /// The session id before a reset, until a message carries the new one.
+    reset_from: Option<String>,
     controls: HashMap<String, Control>,
     sent_controls: u32,
 }
@@ -81,7 +85,6 @@ fn tool_summary(input: &Value) -> String {
         .to_string()
 }
 
-/// `None` when a suggestion is of a kind this build cannot put into words.
 /// What "Always allow" adds. Claude can propose a rule for the command together
 /// with a mode that accepts every later edit: the mode is left out then.
 fn lasting_permissions(request: &Value) -> Value {
@@ -93,6 +96,7 @@ fn lasting_permissions(request: &Value) -> Value {
     Value::Array(suggestions)
 }
 
+/// `None` when a suggestion is of a kind this build cannot put into words.
 fn describe_suggestions(suggestions: &Value) -> Option<String> {
     let described: Option<Vec<String>> = suggestions
         .as_array()?
@@ -271,14 +275,12 @@ impl ClaudeChat {
 
     pub fn set(&mut self, setting: Setting) -> Step {
         let mut step = Step::default();
-        let (kind, request) = match setting {
-            Setting::Mode(mode) => (Control::Mode, json!({ "subtype": "set_permission_mode", "mode": mode })),
-            Setting::Model(model) => (Control::Model, json!({ "subtype": "set_model", "model": model })),
-            Setting::Effort(effort) => {
-                (Control::Effort, json!({ "subtype": "apply_flag_settings", "settings": { "effortLevel": effort } }))
-            }
+        let request = match &setting {
+            Setting::Mode(mode) => json!({ "subtype": "set_permission_mode", "mode": mode }),
+            Setting::Model(model) => json!({ "subtype": "set_model", "model": model }),
+            Setting::Effort(effort) => json!({ "subtype": "apply_flag_settings", "settings": { "effortLevel": effort } }),
         };
-        self.control(kind, request, &mut step);
+        self.control(Control::Set(setting), request, &mut step);
         step
     }
 
@@ -299,9 +301,15 @@ impl ClaudeChat {
                 step.events.push(options_of(body));
                 step.events.push(ChatEvent::Info { model: None, mode: string_of(body, "current_permission_mode"), effort: None });
             }
-            Control::Mode => step.events.push(ChatEvent::Info { model: None, mode: string_of(body, "mode"), effort: None }),
+            Control::Set(Setting::Mode(_)) => {
+                step.events.push(ChatEvent::Info { model: None, mode: string_of(body, "mode"), effort: None });
+            }
             // The model limits the effort, so the effort in use can change with it.
-            Control::Model | Control::Effort => self.ask_settings(step),
+            Control::Set(setting) => {
+                step.events.push(ChatEvent::SettingChanged { setting });
+                self.ask_settings(step);
+            }
+            Control::Interrupt => self.on_interrupted(&body["cancelled"], step),
             Control::Settings => {
                 let applied = &body["applied"];
                 step.events.push(ChatEvent::Info { model: string_of(applied, "model"), mode: None, effort: string_of(applied, "effort") });
@@ -309,15 +317,49 @@ impl ClaudeChat {
         }
     }
 
+    /// Puts back what the stop kept from Claude. Without a running turn, no
+    /// result follows. An older Claude cancels nothing: `mark_read` stops it then.
+    fn on_interrupted(&mut self, cancelled: &Value, step: &mut Step) {
+        let is_cancelled = |m: &QueuedMessage| cancelled.as_array().is_some_and(|ids| ids.iter().any(|id| *id == *m.id));
+        let (returned, unread): (Vec<_>, Vec<_>) = std::mem::take(&mut self.unread).into_iter().partition(is_cancelled);
+        self.unread = unread;
+        if returned.is_empty() {
+            return;
+        }
+        for message in &returned {
+            self.stopping.remove(&message.id);
+            step.events.push(ChatEvent::UserMessageReturned { id: message.id.clone() });
+        }
+        self.queue.splice(0..0, returned);
+        step.events.push(self.queue_event());
+        if self.working && !self.turn_runs && self.unread.is_empty() {
+            self.working = false;
+            self.interrupting = false;
+            step.events.push(ChatEvent::TurnEnded { outcome: TurnOutcome::Interrupted, message: None });
+        }
+    }
+
+    fn mark_read(&mut self, id: &str, step: &mut Step) {
+        let Some(index) = self.unread.iter().position(|m| m.id == id) else { return };
+        self.unread.remove(index);
+        self.turn_runs = true;
+        step.events.push(ChatEvent::UserMessageRead { id: id.to_string() });
+        if self.stopping.remove(id) {
+            // Only this message: what was sent after the stop must still run.
+            self.interrupting = true;
+            self.control(Control::Interrupt, json!({ "subtype": "interrupt" }), step);
+        }
+    }
+
     fn write_message(&mut self, message: QueuedMessage, step: &mut Step) {
-        let QueuedMessage { id, text } = message;
+        let QueuedMessage { id, text } = message.clone();
         step.writes.push(json!({
             "type": "user",
             "message": { "role": "user", "content": text },
             "parent_tool_use_id": null,
             "uuid": id,
         }));
-        self.unread.insert(id.clone());
+        self.unread.push(message);
         step.events.push(ChatEvent::UserMessage { id, text, waiting: self.working });
         self.start_turn(step);
     }
@@ -370,12 +412,8 @@ impl ClaudeChat {
         let mut step = Step::default();
         if self.working {
             self.interrupting = true;
-            self.interrupts += 1;
-            step.writes.push(json!({
-                "type": "control_request",
-                "request_id": format!("atelier-interrupt-{}", self.interrupts),
-                "request": { "subtype": "interrupt" },
-            }));
+            self.stopping = self.unread.iter().map(|m| m.id.clone()).collect();
+            self.control(Control::Interrupt, json!({ "subtype": "interrupt", "cancel_queued": true }), &mut step);
         }
         step
     }
@@ -424,16 +462,34 @@ impl ClaudeChat {
         let mut step = Step::default();
         // A shell shim can print a banner before the first message.
         let Ok(message) = serde_json::from_str::<Value>(line) else { return step };
+        let session = text_of(&message, "session_id");
+        if !session.is_empty() && self.reset_from.as_deref().is_some_and(|old| old != session) {
+            self.reset_from = None;
+            step.events.push(ChatEvent::ConversationStarted { id: session.to_string() });
+        }
         match text_of(&message, "type") {
+            // It announces an id too, but not the one that `--resume` accepts.
+            "conversation_reset" => {
+                self.reset_from = Some(session.to_string());
+                self.open_text = None;
+                step.events.push(ChatEvent::ConversationReset);
+            }
             "system" => self.on_system(&message, &mut step),
             "command_lifecycle" => self.on_lifecycle(&message, &mut step),
             "stream_event" => self.on_stream(&message, &mut step),
             "assistant" => {
                 self.start_turn(&mut step);
+                self.turn_runs = true;
                 let open_text = if is_subagent(&message) { None } else { self.open_text.clone() };
                 step.events.extend(assistant_events(&message, open_text));
             }
-            "user" => step.events.extend(tool_results(&message)),
+            "user" => {
+                // An older Claude sends no `command_lifecycle`, only this copy.
+                if message["isReplay"] == true {
+                    self.mark_read(text_of(&message, "uuid"), &mut step);
+                }
+                step.events.extend(tool_results(&message));
+            }
             "result" => self.on_result(&message, &mut step),
             "control_request" => self.on_request(&message, &mut step),
             "control_cancel_request" => {
@@ -464,6 +520,10 @@ impl ClaudeChat {
             "status" if message["permissionMode"].is_string() => {
                 step.events.push(ChatEvent::Info { model: None, mode: string_of(message, "permissionMode"), effort: None });
             }
+            "local_command_output" => step.events.push(ChatEvent::Text {
+                id: text_of(message, "uuid").to_string(),
+                text: text_of(message, "content").to_string(),
+            }),
             "compact_boundary" => {
                 step.events.push(ChatEvent::Notice { text: "Claude summarized the conversation to free up context.".into() });
             }
@@ -472,9 +532,10 @@ impl ClaudeChat {
     }
 
     fn on_lifecycle(&mut self, message: &Value, step: &mut Step) {
-        let id = text_of(message, "command_uuid");
-        if text_of(message, "state") != "queued" && self.unread.remove(id) {
-            step.events.push(ChatEvent::UserMessageRead { id: id.to_string() });
+        // The answer to the stop lists what it cancelled.
+        let cancelled_by_stop = text_of(message, "state") == "cancelled" && !self.stopping.is_empty();
+        if text_of(message, "state") != "queued" && !cancelled_by_stop {
+            self.mark_read(text_of(message, "command_uuid"), step);
         }
     }
 
@@ -509,6 +570,7 @@ impl ClaudeChat {
             TurnOutcome::Completed
         };
         self.interrupting = false;
+        self.turn_runs = false;
         let failure = (outcome == TurnOutcome::Failed).then(|| {
             let errors = message["errors"].as_array().into_iter().flatten().filter_map(Value::as_str);
             let text = message["result"].as_str().into_iter().chain(errors).collect::<Vec<_>>().join("\n");

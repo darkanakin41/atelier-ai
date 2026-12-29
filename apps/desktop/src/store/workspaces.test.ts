@@ -2564,6 +2564,12 @@ describe("tree layout actions", () => {
       expect(leavesOf(id)[0].session.launchOptions).toMatchObject({ chat: true, model: "haiku", effort: "max" });
     });
 
+    it("adoptConversation resumes the new conversation at the next start", () => {
+      const { id, session } = addChat();
+      useWorkspaces.getState().adoptConversation(id, session.sessionId, "c-2");
+      expect(leavesOf(id)[0].session).toMatchObject({ claudeSessionId: "c-2", claudeSessionStarted: true });
+    });
+
     it("relaunchSession moves the same conversation between chat and terminal", () => {
       const { id, session } = addChat();
       useWorkspaces.getState().applySessionEvent(id, session.sessionId, "exited", 1);

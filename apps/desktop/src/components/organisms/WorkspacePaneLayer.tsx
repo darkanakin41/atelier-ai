@@ -223,7 +223,7 @@ export const WorkspacePaneLayer = memo(function WorkspacePaneLayer({
                   agentId={agentId}
                   remoteHost={ws.remoteHost}
                   firstMessage={composePrompt(session.initialPrompt, isMultiRoot(ws.folders) ? combinedContext : undefined)}
-                  onRelaunch={(chat) => void relaunchChat(wsId, session, chat)}
+                  onRelaunch={(chat) => void relaunchChat(wsId, session, chat, ws.remoteHost)}
                   statusPath={remoteStatus}
                   rootPidPath={remoteRootPid}
                   claudeConfigDir={claudeConfigDir}

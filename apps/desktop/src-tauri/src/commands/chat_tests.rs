@@ -125,6 +125,44 @@ mod processes {
     }
 
     #[test]
+    fn a_local_start_uses_the_login_shell_of_a_terminal_pane() {
+        use std::os::unix::fs::PermissionsExt;
+        let home = std::env::temp_dir().join(format!("atelier-local-home-{}", std::process::id()));
+        std::fs::create_dir_all(&home).unwrap();
+        std::fs::write(home.join(".bash_profile"), "read -r stolen; export TOKEN=secret PATH=\"$HOME:$PATH\"\n").unwrap();
+        let claude = home.join("claude");
+        std::fs::write(&claude, "#!/bin/sh\nread -r init; read -r settings; read -r message\necho \"$PWD|$TOKEN|$*|$message\" >&2\n").unwrap();
+        std::fs::set_permissions(&claude, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let map = ChatMap::default();
+        let (emit, rx) = collector();
+        let args = ChatStartArgs { extra_args: "--add-dir \"it's here\"".into(), ..start_args("l", &home) };
+        let mut command = agent_command(&args).unwrap();
+        command.env("HOME", &home).env("SHELL", "/bin/bash");
+        map.start(args, command, emit.clone()).unwrap();
+        map.with_session("l", &emit, |c| Ok(c.send(QueuedMessage { id: "m".into(), text: "hello".into() }, Delivery::Now))).unwrap();
+        let ChatEvent::Exited { message: Some(said), .. } = until(&rx, 10, |e| matches!(e, ChatEvent::Exited { .. })) else { panic!("no output") };
+        let _ = std::fs::remove_dir_all(&home);
+        assert!(said.contains("|secret|-p --input-format stream-json"), "{said}");
+        assert!(said.contains("--add-dir it's here") && said.contains("\"content\":\"hello\""), "{said}");
+        // SAFETY: geteuid(2) takes nothing and can't fail.
+        assert_eq!(said.contains(OFFER_BYPASS), unsafe { libc::geteuid() } != 0, "{said}");
+    }
+
+    #[test]
+    fn a_conversation_is_found_in_the_config_folder_of_the_environment() {
+        let config = std::env::temp_dir().join(format!("atelier-config-{}", std::process::id()));
+        std::fs::create_dir_all(config.join("projects/p")).unwrap();
+        let mut args = start_args("h", &config);
+        args.env = HashMap::from([("CLAUDE_CONFIG_DIR".into(), config.display().to_string())]);
+        assert_eq!(history(&args).unwrap(), None);
+        let line = r#"{"type":"user","uuid":"u","message":{"role":"user","content":"Hi"}}"#;
+        std::fs::write(config.join(format!("projects/p/{}.jsonl", args.session_id)), line).unwrap();
+        let found = history(&args).unwrap();
+        let _ = std::fs::remove_dir_all(&config);
+        assert_eq!(found, Some(vec![ChatEvent::UserMessage { id: "u".into(), text: "Hi".into(), waiting: false }]));
+    }
+
+    #[test]
     fn a_remote_start_in_a_missing_folder_says_so() {
         let (emit, rx) = collector();
         let mut args = start_args("r", std::path::Path::new("/atelier-no-such-folder"));
@@ -255,11 +293,19 @@ fn live_claude_answers_asks_stops_and_resumes() {
     assert!(matches!(until(&rx, 20, ended), ChatEvent::TurnEnded { outcome: super::super::chat_contract::TurnOutcome::Interrupted, .. }));
     assert!(!has("no.txt"));
 
+    send("live", "Run exactly this in one Bash call: `touch other.txt`. Then reply DONE.", Delivery::Now);
+    let next = until(&rx, 60, |e| matches!(e, ChatEvent::ApprovalRequested { .. } | ChatEvent::TurnEnded { .. }));
+    assert!(!ended(&next), "Claude did not ask to run the command: {next:?}");
+    send("live", "Reply only BANANA.", Delivery::Now);
+    map.with_session("live", &emit, |c| Ok(c.interrupt())).unwrap();
+    println!("taken back: {:?}", until(&rx, 20, |e| matches!(e, ChatEvent::UserMessageReturned { .. })));
+    until(&rx, 20, ended);
+
     let started = Instant::now();
     map.stop("live");
     println!("stopped in {:?}", started.elapsed());
 
-    let history = history(&args("again", true)).unwrap();
+    let history = history(&args("again", true)).unwrap().unwrap();
     println!("history: {} events, first {:?}", history.len(), history.first());
     start(args("again", true));
     send("again", "Which word? Reply with only it.", Delivery::Now);

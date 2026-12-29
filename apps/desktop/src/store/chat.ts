@@ -1,7 +1,7 @@
 import { create } from "zustand";
 import { invoke } from "@tauri-apps/api/core";
 import { omitKey } from "@/lib/omitKey";
-import { applyChatEvent, NEW_CHAT, stopRunningTools, type ChatEvent, type ChatState } from "@/lib/chat";
+import { applyChatEvent, NEW_CHAT, stopRunningTools, unsentText, type ChatEvent, type ChatState } from "@/lib/chat";
 
 type State = {
   // Keyed by ptyId, so a reset pane gets a new chat. Kept here and not in the
@@ -14,6 +14,8 @@ type State = {
   setDraft: (id: string, draft: string) => void;
   /** Adds text for the user to read and send. */
   appendDraft: (id: string, text: string) => void;
+  /** Forgets the chat of a pane whose process is gone, and keeps its unsent text as the draft of `to`. */
+  handOver: (from: string, to: string) => void;
   /** Resolves once the agent's process is gone. */
   close: (id: string) => Promise<void>;
 };
@@ -46,9 +48,18 @@ export const useChats = create<State>((set, get) => ({
       return { drafts: { ...s.drafts, [id]: draft ? `${draft.trimEnd()}\n${text}` : text } };
     }),
 
+  handOver: (from, to) =>
+    set((s) => {
+      const text = unsentText(s.chats[from], s.drafts[from]);
+      const drafts = omitKey(s.drafts, from);
+      return { chats: omitKey(s.chats, from), drafts: text ? { ...drafts, [to]: text } : drafts };
+    }),
+
   close: async (id) => {
-    if (!get().chats[id]) return;
+    const isOpen = !!get().chats[id];
+    // A terminal can hold the draft of the chat it was before.
     set((s) => ({ chats: omitKey(s.chats, id), drafts: omitKey(s.drafts, id) }));
+    if (!isOpen) return;
     await invoke("chat_stop", { id });
   },
 }));

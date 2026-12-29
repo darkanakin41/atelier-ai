@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { applyChatEvent, chatTranscript, isChatSession, NEW_CHAT, type ChatEvent, type ChatState } from "./chat";
+import { applyChatEvent, chatTranscript, isChatSession, NEW_CHAT, unsentText, type ChatEvent, type ChatState } from "./chat";
 
 const play = (events: ChatEvent[], from: ChatState = NEW_CHAT) => events.reduce(applyChatEvent, from);
 const tool = (id: string): ChatEvent => ({ type: "toolStarted", id, tool: "Bash", summary: "List", detail: "ls", subagent: false });
@@ -54,6 +54,7 @@ describe("applyChatEvent", () => {
     const state = play([
       { type: "info", model: "haiku", mode: "default", effort: "high" },
       { type: "info", model: null, mode: "plan", effort: null },
+      { type: "settingChanged", setting: { type: "model", value: "haiku" } },
       { type: "options", modes: [], models: [] },
       { type: "queue", items: [{ id: "m", text: "next" }] },
       { type: "notice", text: "raw" },
@@ -76,4 +77,14 @@ it("knows a chat session from its launch options", () => {
   expect(isChatSession({ kind: "agent", launchOptions: { chat: true } })).toBe(true);
   expect(isChatSession({ kind: "agent", launchOptions: {} })).toBe(false);
   expect(isChatSession({ kind: "terminal", launchOptions: { chat: true } })).toBe(false);
+});
+
+it("drops what a reset forgot, and keeps what the user wrote and the agent did not read", () => {
+  const user = (id: string, waiting: boolean) => ({ type: "userMessage" as const, id, text: id, waiting });
+  const chat = [user("read", false), user("a", true), user("b", true), { type: "queue" as const, items: [{ id: "q", text: "q" }] }].reduce(applyChatEvent, NEW_CHAT);
+  expect(unsentText(chat, "draft")).toBe("a\n\nb\n\nq\n\ndraft");
+  expect(unsentText(undefined, undefined)).toBe("");
+  const ids = (event: ChatEvent) => applyChatEvent(chat, event).entries.map((e) => e.id);
+  expect(ids({ type: "conversationReset" })).toEqual(["a", "b"]);
+  expect(ids({ type: "userMessageReturned", id: "a" })).toEqual(["read", "b"]);
 });
