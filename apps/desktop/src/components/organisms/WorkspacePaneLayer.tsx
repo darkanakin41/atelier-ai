@@ -13,7 +13,9 @@ import { sessionLabel } from "@/lib/sessionLabel";
 import { collectLeaves } from "@/lib/paneTree";
 import { deriveSessionTitle } from "@/lib/sessionTitle";
 import { remoteStatusFilePath, remoteRootPidFilePath } from "@/lib/statusFile";
-import { AGENTS, type AgentId, type LaunchOptions } from "@/lib/agents";
+import { AGENTS, composePrompt, type AgentId, type LaunchOptions } from "@/lib/agents";
+import { isMultiRoot } from "@/lib/multiRootContext";
+import { relaunchChat } from "@/lib/chatSession";
 import { sessionAgentId } from "@/lib/sessionAgent";
 import { resolveSessionCommand, supportsRemoteBackgroundShellDetection } from "@/lib/resolveSessionCommand";
 import { useMultiRootContext } from "@/lib/useMultiRootContext";
@@ -219,6 +221,8 @@ export const WorkspacePaneLayer = memo(function WorkspacePaneLayer({
                   stdin={cmd.stdin}
                   agentId={agentId}
                   remoteHost={ws.remoteHost}
+                  firstMessage={composePrompt(session.initialPrompt, isMultiRoot(ws.folders) ? combinedContext : undefined)}
+                  onRelaunch={(chat) => void relaunchChat(wsId, session, chat)}
                   statusPath={remoteStatus}
                   rootPidPath={remoteRootPid}
                   claudeConfigDir={claudeConfigDir}

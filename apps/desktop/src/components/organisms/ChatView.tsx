@@ -1,0 +1,153 @@
+import { forwardRef, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from "react";
+import { ArrowDown } from "lucide-react";
+import { ChatApprovalCard } from "@/components/molecules/ChatApprovalCard";
+import { ChatMessage } from "@/components/molecules/ChatMessage";
+import { ChatQuestionCard } from "@/components/molecules/ChatQuestionCard";
+import { ChatComposer } from "@/components/organisms/ChatComposer";
+import type { TerminalHandle } from "@/components/Terminal";
+import { Button } from "@/components/ui/button";
+import { chatTranscript, NEW_CHAT, type ChatAnswer, type ChatDelivery } from "@/lib/chat";
+import {
+  answerChat,
+  interruptChat,
+  removeQueued,
+  sendChatMessage,
+  sendQueuedNow,
+  startChat,
+  type ChatLaunch,
+} from "@/lib/chatSession";
+import { registerPaneFocus } from "@/lib/paneFocusRegistry";
+import { ptyIdFor } from "@/lib/workspaceTypes";
+import { useChats } from "@/store/chat";
+
+type Props = {
+  launch: ChatLaunch;
+  visible: boolean;
+  onShortcut: (e: KeyboardEvent) => boolean;
+  onResume: () => void;
+};
+
+const AT_END_PX = 40;
+
+export const ChatView = forwardRef<TerminalHandle, Props>(function ChatView({ launch, visible, onShortcut, onResume }, ref) {
+  const { sessionId } = launch.session;
+  const id = ptyIdFor(launch.session);
+  const chat = useChats((s) => s.chats[id]) ?? NEW_CHAT;
+  const draft = useChats((s) => s.drafts[id]) ?? "";
+  const { setDraft, appendDraft } = useChats.getState();
+  const logRef = useRef<HTMLDivElement>(null);
+  const composerRef = useRef<HTMLTextAreaElement>(null);
+  const [followsEnd, setFollowsEnd] = useState(true);
+  const request = chat.requests[0];
+
+  const launchRef = useRef(launch);
+  useEffect(() => void startChat(launchRef.current), []);
+
+  const insertText = useCallback((text: string) => {
+    appendDraft(id, text);
+    composerRef.current?.focus();
+  }, [appendDraft, id]);
+
+  useImperativeHandle(ref, () => ({
+    exportBuffer: () => chatTranscript(useChats.getState().chats[id]?.entries ?? []),
+    focus: () => composerRef.current?.focus(),
+    insertText,
+  }), [id, insertText]);
+
+  useEffect(() => registerPaneFocus(sessionId, () => composerRef.current?.focus()), [sessionId]);
+  useEffect(() => {
+    const handler = (e: Event) => insertText((e as CustomEvent<string>).detail);
+    window.addEventListener(`insert-text:${sessionId}`, handler);
+    return () => window.removeEventListener(`insert-text:${sessionId}`, handler);
+  }, [sessionId, insertText]);
+
+  const scrollToEnd = () => logRef.current?.scrollTo({ top: logRef.current.scrollHeight });
+  // The request card takes room from the log, so its size matters too.
+  useLayoutEffect(() => {
+    if (followsEnd && visible) scrollToEnd();
+  }, [chat.entries, request, followsEnd, visible]);
+
+  const send = async (delivery: ChatDelivery) => {
+    const text = draft.trim();
+    setDraft(id, "");
+    setFollowsEnd(true);
+    if (!(await sendChatMessage(id, text, delivery))) appendDraft(id, text);
+  };
+
+  const answer = (choice: ChatAnswer) => {
+    void answerChat(id, request.id, choice);
+    composerRef.current?.focus();
+  };
+
+  const statusText =
+    chat.phase === "starting" ? "Starting Claude…"
+    : request ? "Waiting for your answer"
+    : chat.working ? "Claude is working…"
+    : [chat.model, chat.mode && `${chat.mode} mode`].filter(Boolean).join(" · ");
+
+  return (
+    <div className="flex h-full min-h-0 flex-col">
+      <div className="relative min-h-0 flex-1">
+        <div
+          ref={logRef}
+          role="log"
+          aria-label="Conversation"
+          // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- a scrollable region must be reachable by keyboard
+          tabIndex={0}
+          onScroll={(e) => {
+            const { scrollHeight, scrollTop, clientHeight } = e.currentTarget;
+            if (clientHeight > 0) setFollowsEnd(scrollHeight - scrollTop - clientHeight < AT_END_PX);
+          }}
+          className="h-full overflow-y-auto px-3 py-3 focus-ring"
+        >
+          <div className="mx-auto flex max-w-3xl flex-col gap-3">
+            {chat.entries.length === 0 && chat.phase !== "exited" && (
+              <p className="py-8 text-center text-sm text-subtle-foreground">
+                {chat.phase === "starting" ? "Starting Claude…" : "Write a message to start."}
+              </p>
+            )}
+            {chat.entries.map((entry) => <ChatMessage key={`${entry.kind}:${entry.id}`} entry={entry} />)}
+          </div>
+        </div>
+        {!followsEnd && (
+          <Button size="xs" variant="secondary" className="absolute bottom-2 left-1/2 -translate-x-1/2 shadow-md" onClick={() => setFollowsEnd(true)}>
+            <ArrowDown /> Latest
+          </Button>
+        )}
+      </div>
+      <div className="shrink-0 px-3 pb-3">
+        <div className="mx-auto flex max-w-3xl flex-col gap-2">
+          {chat.requests.length > 1 && (
+            <p className="text-xs text-muted-foreground">{chat.requests.length} requests wait for you. This is the first.</p>
+          )}
+          {request?.type === "approvalRequested" && (
+            <ChatApprovalCard key={request.id} sessionId={sessionId} request={request} visible={visible} onAnswer={answer} />
+          )}
+          {request?.type === "questionRequested" && <ChatQuestionCard key={request.id} request={request} onAnswer={answer} />}
+          {chat.phase === "exited" ? (
+            <div className="flex items-center gap-2 text-sm text-muted-foreground">
+              <span className="flex-1">Claude is not running. The conversation is saved.</span>
+              <Button size="sm" onClick={onResume}>Resume</Button>
+            </div>
+          ) : (
+            <ChatComposer
+              ref={composerRef}
+              id={id}
+              draft={draft}
+              working={chat.working}
+              disabled={chat.phase !== "ready"}
+              queue={chat.queue}
+              status={statusText}
+              onDraftChange={(text) => setDraft(id, text)}
+              onSend={(delivery) => void send(delivery)}
+              onStop={() => void interruptChat(id)}
+              onSendQueued={(messageId) => void sendQueuedNow(id, messageId)}
+              onRemoveQueued={(messageId) => void removeQueued(id, messageId)}
+              onShortcut={onShortcut}
+            />
+          )}
+        </div>
+      </div>
+    </div>
+  );
+});

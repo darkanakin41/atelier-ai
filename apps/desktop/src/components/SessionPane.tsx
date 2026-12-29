@@ -1,6 +1,6 @@
 import { useDraggable, useDroppable, useDndContext } from "@dnd-kit/core";
 import { CSS } from "@dnd-kit/utilities";
-import { GripVertical, Download, X, RotateCcw, Maximize2, Minimize2, SplitSquareHorizontal, SplitSquareVertical, Bookmark, BookmarkCheck, Bell, BellOff, Pencil, StickyNote, MoreHorizontal } from "lucide-react";
+import { GripVertical, Download, X, RotateCcw, SquareTerminal, Maximize2, Minimize2, SplitSquareHorizontal, SplitSquareVertical, Bookmark, BookmarkCheck, Bell, BellOff, Pencil, StickyNote, MoreHorizontal } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, memo } from "react";
 import { save } from "@tauri-apps/plugin-dialog";
 import { toast } from "sonner";
@@ -21,7 +21,9 @@ import { Popover, PopoverAnchor, PopoverContent } from "@/components/ui/popover"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { Terminal, type TerminalHandle } from "@/components/Terminal";
+import { ChatView } from "@/components/organisms/ChatView";
 import { CodeViewer } from "@/components/organisms/CodeViewer";
+import { isChatSession } from "@/lib/chat";
 import { StatusBadge } from "@/components/molecules/StatusBadge";
 import { PaneIdentityBadge } from "@/components/atoms/PaneIdentityBadge";
 import { PaneDropZone } from "@/components/atoms/PaneDropZone";
@@ -67,11 +69,15 @@ type Props = {
   statusPath?: string;
   rootPidPath?: string;
   claudeConfigDir?: string;
+  /** What a new chat sends by itself. A terminal gets it in its command line. */
+  firstMessage?: string;
   fontSize?: number;
   onFocus: () => void;
   onClose: () => void;
   onExit: (exitCode: number | undefined, elapsedMs: number) => void;
   onReset: () => void;
+  /** Same conversation in a new process: as a chat, or in the agent's terminal UI. */
+  onRelaunch?: (chat: boolean) => void;
   onToggleFullscreen: () => void;
   onSplit: (direction: SplitDirection) => void;
   isFullscreen: boolean;
@@ -109,11 +115,13 @@ export const SessionPane = memo(function SessionPane({
   statusPath,
   rootPidPath,
   claudeConfigDir,
+  firstMessage,
   fontSize,
   onFocus,
   onClose,
   onExit,
   onReset,
+  onRelaunch,
   onToggleFullscreen,
   onSplit,
   isFullscreen,
@@ -280,6 +288,7 @@ export const SessionPane = memo(function SessionPane({
     setNoteOpen(false);
   };
 
+  const isChat = isChatSession(session);
   const defaultLabel = defaultSessionLabel(session.kind, index);
   const label = session.name ?? defaultLabel;
 
@@ -645,6 +654,12 @@ export const SessionPane = memo(function SessionPane({
                     </DropdownMenuItem>
                   </>
                 )}
+                {isChat && (
+                  <DropdownMenuItem onSelect={() => onRelaunch?.(false)}>
+                    <SquareTerminal className="size-3" />
+                    Open in terminal
+                  </DropdownMenuItem>
+                )}
                 {session.kind !== "file" && (
                   <>
                     <DropdownMenuItem
@@ -729,7 +744,7 @@ export const SessionPane = memo(function SessionPane({
         onDismiss={() => setNoteDismissed(true)}
       />
 
-      {session.status === "exited" && session.kind !== "file" && (
+      {session.status === "exited" && session.kind !== "file" && !isChat && (
         <PaneExitedBar exitCode={session.exitCode} onRestart={onReset} onClose={onClose} />
       )}
 
@@ -862,6 +877,14 @@ export const SessionPane = memo(function SessionPane({
                     }
                   : undefined
               }
+            />
+          ) : isChat ? (
+            <ChatView
+              ref={termRef}
+              launch={{ session, cwd: cwd ?? "", env, configDir: claudeConfigDir, firstMessage }}
+              visible={visible && !covered}
+              onShortcut={onShortcut}
+              onResume={() => onRelaunch?.(true)}
             />
           ) : (
             <Terminal

@@ -1,5 +1,5 @@
 import type { StoreApi } from "zustand";
-import { resolveLaunchOptions, type AgentId, type LaunchOptions } from "@/lib/agents";
+import { AGENTS, resolveLaunchOptions, type AgentId, type LaunchOptions } from "@/lib/agents";
 import { resolveInheritedLaunchDefaults } from "@/lib/resolveInheritedConfig";
 import { useSettings } from "../settings";
 import { useProjects } from "../projects";
@@ -10,6 +10,7 @@ import { ptyIdFor, type Session, type SplitDirection, type WorkspaceLayout, type
 import { teardownPtySession } from "@/lib/ptySessionTeardown";
 import { collectLeaves, makeLeaf, splitLeaf, removeLeaf, replaceSession, findLeaf, appendRootSplit, placeOf, restoreLeaf } from "@/lib/paneTree";
 import { clearBlueprintFinished, rehydrate, toBlueprint } from "@/lib/sessionRestore";
+import { isChatSession } from "@/lib/chat";
 import { sessionAgentId } from "@/lib/sessionAgent";
 import { sessionLabel } from "@/lib/sessionLabel";
 import type { State } from "./state";
@@ -33,7 +34,8 @@ function makeSession(
   return {
     sessionId: crypto.randomUUID(),
     kind,
-    status: kind === "file" ? "idle" : "working",
+    // A chat works only once it has a message; a terminal shows its agent starting.
+    status: kind === "file" || launchOptions?.chat ? "idle" : "working",
     launchOptions,
     agentId: kind === "agent" ? agentId : undefined,
     initialPrompt,
@@ -173,8 +175,11 @@ function spawnSession(
       project?.launchDefaults,
       ws?.launchDefaults,
     );
-    const launchOptions = kind === "agent" ? resolveLaunchOptions(effectiveDefaults, override) : undefined;
     const sessionAgent = agentId ?? anchor?.agentId ?? ws?.agentId;
+    const launchOptions = kind === "agent" ? resolveLaunchOptions(effectiveDefaults, override) : undefined;
+    const canChat =
+      useSettings.getState().chatSessions && !ws?.remoteHost && !!sessionAgent && !!AGENTS[sessionAgent]?.capabilities.supportsChat;
+    if (launchOptions && !canChat) launchOptions.chat = undefined;
     const session = makeSession(kind, launchOptions, initialPrompt, sessionAgent);
     const root: PaneNode = splitOrSeed(layout, resolveAnchor(layout), direction, session);
     nextWorkspaces = s.workspaces.map((w) =>
@@ -237,6 +242,7 @@ export function createSessionSlice(
   | "renameSession"
   | "applyDerivedTitle"
   | "resetSession"
+  | "relaunchSession"
   | "flagSession"
   | "muteSession"
   | "setHandoffNote"
@@ -692,7 +698,7 @@ export function createSessionSlice(
         const root = replaceSession(layout.root, sessionId, (sess) => ({
           ...sess,
           epoch: (sess.epoch ?? 0) + 1,
-          status: "working" as const,
+          status: isChatSession(sess) ? ("idle" as const) : ("working" as const),
           unread: false,
           // The pre-reset pty (and anything tracked under it, e.g. background-
           // shell detection) is gone — a stale "shell" source must not survive
@@ -730,6 +736,31 @@ export function createSessionSlice(
         void persistSessions(nextLayouts, get().restorable);
         clearScrollback(oldScrollbackId);
       }
+    },
+
+    relaunchSession: (workspaceId, sessionId, chat) => {
+      let nextLayouts: Record<string, WorkspaceLayout> | undefined;
+      set((s) => {
+        const layout = s.layouts[workspaceId];
+        const before = findLeaf(layout?.root ?? null, sessionId)?.session;
+        if (!layout?.root || !before) return s;
+        const after: Session = {
+          ...before,
+          epoch: (before.epoch ?? 0) + 1,
+          status: chat ? "idle" : "working",
+          exitCode: undefined,
+          turnStarted: undefined,
+          shellReady: false,
+          launchOptions: { ...before.launchOptions, chat: chat || undefined },
+        };
+        nextLayouts = { ...s.layouts, [workspaceId]: { ...layout, root: replaceSession(layout.root, sessionId, () => after) } };
+        const wasLastFocused = s.lastFocusedTerminalPane[workspaceId] === ptyIdFor(before);
+        const lastFocusedTerminalPane = wasLastFocused
+          ? { ...s.lastFocusedTerminalPane, [workspaceId]: ptyIdFor(after) }
+          : s.lastFocusedTerminalPane;
+        return { layouts: nextLayouts, lastFocusedTerminalPane };
+      });
+      if (nextLayouts) void persistSessions(nextLayouts, get().restorable);
     },
 
     flagSession: (workspaceId, sessionId, flagged) =>

@@ -5,6 +5,8 @@ export type AgentId = "claude" | "opencode" | "codex" | "pi";
 export type AgentCapabilities = {
   supportsModel: boolean;
   supportsPlanMode: boolean;
+  // Atelier can run it as a chat (see src-tauri/src/commands/chat.rs).
+  supportsChat?: boolean;
   // The agent's TUI can be heuristically classified by classifyScreen.ts as a
   // last-resort fallback when deterministic status install fails.
   supportsScreenClassifyFallback: boolean;
@@ -37,6 +39,7 @@ export const AGENTS: Record<
     capabilities: {
       supportsModel: true,
       supportsPlanMode: true,
+      supportsChat: true,
       supportsScreenClassifyFallback: true,
       sessionResume: { assignFlag: "--session-id", resumeFlag: "--resume" },
     },
@@ -213,6 +216,8 @@ export type LaunchOptions = {
   // the pane's CLAUDE_CONFIG_DIR. "" = explicitly the host default, so a
   // session can opt out of a workspace default account.
   accountId?: string;
+  // Not a CLI flag either: the pane is a chat instead of the agent's own terminal UI.
+  chat?: boolean;
 };
 
 // Ordered flags from launch options, capability-gated per agent. extraArgs is
@@ -261,6 +266,7 @@ export function resolveLaunchOptions(
     planMode: override?.planMode ?? defaults?.planMode,
     extraArgs: override?.extraArgs ?? defaults?.extraArgs,
     accountId: override?.accountId ?? defaults?.accountId,
+    chat: override?.chat ?? defaults?.chat,
   };
 }
 
@@ -431,7 +437,7 @@ export function buildCommand(
   );
 }
 
-function composePrompt(initialPrompt?: string, combinedContext?: string): string | undefined {
+export function composePrompt(initialPrompt?: string, combinedContext?: string): string | undefined {
   const context = combinedContext?.trim();
   const base = initialPrompt?.trim();
   if (!context) return base;

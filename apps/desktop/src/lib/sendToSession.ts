@@ -4,6 +4,12 @@ import { toPastedLine } from "@/lib/terminalInput";
 import { ptyIdFor, type Session } from "@/lib/workspaceTypes";
 import { findSessionByPtyId } from "@/lib/paneTree";
 import { useWorkspaces } from "@/store/workspaces";
+import { useChats } from "@/store/chat";
+import { isChatSession } from "@/lib/chat";
+import { interruptChat } from "@/lib/chatSession";
+import { stripHiddenCharacters } from "@/lib/hiddenCharacters";
+
+const ESCAPE = "\x1b";
 
 const WAITING_FOR_ANSWER = "This agent needs you. Answer it, then send again.";
 
@@ -11,6 +17,11 @@ const WAITING_FOR_ANSWER = "This agent needs you. Answer it, then send again.";
 // straight to its PTY, so a pane in a background workspace still receives it.
 export function sendToSession(session: Pick<Session, "sessionId" | "epoch">, data: string): Promise<void> {
   return sendTerminalInput(session.sessionId, data) ? Promise.resolve() : writePtyAwaited(ptyIdFor(session), data);
+}
+
+export async function interruptSession(session: Pick<Session, "sessionId" | "epoch" | "kind" | "launchOptions">): Promise<void> {
+  if (isChatSession(session)) await interruptChat(ptyIdFor(session));
+  else await sendToSession(session, ESCAPE);
 }
 
 // Inserts text without submitting it, for text Atelier composes itself. It can
@@ -21,6 +32,11 @@ export function sendToSession(session: Pick<Session, "sessionId" | "epoch">, dat
 // Some other shells (dash, PowerShell) garble or drop the line, but run nothing.
 export async function pasteIntoSession(session: Pick<Session, "sessionId" | "epoch">, text: string): Promise<void> {
   const ptyId = ptyIdFor(session);
+  const target = findSessionByPtyId(useWorkspaces.getState().layouts, ptyId);
+  if (target && isChatSession(target)) {
+    useChats.getState().appendDraft(ptyId, stripHiddenCharacters(text));
+    return;
+  }
   const write = async () => {
     const status = findSessionByPtyId(useWorkspaces.getState().layouts, ptyId)?.status;
     if (status === "blocked") throw new Error(WAITING_FOR_ANSWER);

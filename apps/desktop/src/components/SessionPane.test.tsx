@@ -61,6 +61,7 @@ const mockToast = vi.hoisted(() => Object.assign(vi.fn(), { warning: vi.fn(), er
 vi.mock("sonner", () => ({ toast: mockToast }));
 const mockWriteText = vi.hoisted(() => vi.fn(() => Promise.resolve()));
 vi.mock("@tauri-apps/plugin-clipboard-manager", () => ({ writeText: mockWriteText }));
+vi.mock("@/components/organisms/ChatView", () => ({ ChatView: vi.fn(() => <div>chat view</div>) }));
 vi.mock("@/components/organisms/CodeViewer", () => ({ CodeViewer: vi.fn(() => null) }));
 const { mockStatsRefresh } = vi.hoisted(() => ({ mockStatsRefresh: vi.fn() }));
 vi.mock("@/lib/useSessionStatsRefresh", () => ({ useSessionStatsRefresh: mockStatsRefresh }));
@@ -1879,5 +1880,18 @@ describe("SessionPane session stats (#529)", () => {
     useSessionStats.setState({ byId: { "cs-1": null } });
     render(<SessionPane {...baseProps} session={makeSession({ claudeSessionId: "cs-1" })} />);
     expect(SessionStatsChip).not.toHaveBeenCalled();
+  });
+});
+
+describe("a chat session", () => {
+  it("shows the chat in place of the terminal, and can open the terminal UI", () => {
+    const onRelaunch = vi.fn();
+    vi.mocked(Terminal).mockClear();
+    render(<SessionPane {...baseProps} session={makeSession({ status: "exited", launchOptions: { chat: true } })} onRelaunch={onRelaunch} />);
+    expect(screen.getByText("chat view")).toBeInTheDocument();
+    expect(Terminal).not.toHaveBeenCalled();
+    openOverflow();
+    fireEvent.click(screen.getByRole("menuitem", { name: "Open in terminal" }));
+    expect(onRelaunch).toHaveBeenCalledWith(false);
   });
 });

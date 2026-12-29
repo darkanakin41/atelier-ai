@@ -4,6 +4,7 @@ import type {
 import type { AgentId, LaunchOptions } from "@/lib/agents";
 import { normalize } from "@/lib/paneSizes";
 import { makeLeaf, collectLeaves } from "@/lib/paneTree";
+import { isChatSession } from "@/lib/chat";
 
 export type RestorableNode =
   | {
@@ -96,7 +97,7 @@ function blueprintToNode(bp: RestorableNode): PaneNode {
     return makeLeaf({
       sessionId: crypto.randomUUID(),
       kind: bp.kind,
-      status: "working",
+      status: isChatSession(bp) ? "idle" : "working",
       name: bp.name,
       flagged: bp.flagged,
       muted: bp.muted,

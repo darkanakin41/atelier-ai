@@ -44,6 +44,7 @@ fn remove_orphaned_chat_store(app_data_dir: &std::path::Path) {
 
 // Also run by the updater, which on Windows ends the process itself to start the installer, without a RunEvent::Exit.
 pub(crate) fn flush_before_exit(app_handle: &tauri::AppHandle) {
+    app_handle.state::<commands::chat::ChatMap>().stop_all();
     app_handle
         .state::<commands::scrollback::ScrollbackLocks>()
         .flush_all_blocking();
@@ -115,6 +116,7 @@ pub fn run() {
             }
 
             app.manage(commands::pty::PtyMap::default());
+            app.manage(commands::chat::ChatMap::default());
             if let Ok(dir) = app.path().app_data_dir() {
                 remove_orphaned_chat_store(&dir);
             }
@@ -200,6 +202,13 @@ pub fn run() {
             }
         })
         .invoke_handler(tauri::generate_handler![
+            commands::chat::chat_start,
+            commands::chat::chat_send,
+            commands::chat::chat_send_queued,
+            commands::chat::chat_remove_queued,
+            commands::chat::chat_interrupt,
+            commands::chat::chat_answer,
+            commands::chat::chat_stop,
             commands::pty::pty_start,
             commands::pty::pty_attach,
             commands::pty::pty_detach,

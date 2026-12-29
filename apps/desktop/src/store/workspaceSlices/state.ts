@@ -296,6 +296,8 @@ export type State = {
   renameSession: (workspaceId: string, sessionId: string, name: string) => void;
   applyDerivedTitle: (workspaceId: string, sessionId: string, title: string) => void;
   resetSession: (workspaceId: string, sessionId: string) => void;
+  /** A new process on the same conversation. The caller has ended the old one. */
+  relaunchSession: (workspaceId: string, sessionId: string, chat: boolean) => void;
   flagSession: (workspaceId: string, sessionId: string, flagged: boolean) => void;
   // Takes finished agents off the "To review" list. Named by scrollbackId, the
   // one id that a pane keeps from its restore blueprint to its open workspace.

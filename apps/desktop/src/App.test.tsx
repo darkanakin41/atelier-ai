@@ -239,6 +239,7 @@ vi.mock("@/lib/paneFocusRegistry", () => ({
 vi.mock("@/lib/useNotificationWatcher", () => ({ useNotificationWatcher: vi.fn() }));
 vi.mock("@/lib/globalStatusListener", () => ({ useGlobalStatusListener: vi.fn() }));
 vi.mock("@/lib/globalExitListener", () => ({ useGlobalExitListener: vi.fn() }));
+vi.mock("@/lib/chatSession", () => ({ useChatListener: vi.fn() }));
 vi.mock("@/lib/useThemeVars", () => ({ useThemeVars: vi.fn() }));
 vi.mock("@/lib/highlight", () => ({ getHljs: vi.fn(() => Promise.resolve()) }));
 

@@ -3,6 +3,7 @@ import { statusTransport } from "./statusTransport";
 import { clearPendingState } from "./statusEventCorrelation";
 import { stopTracking } from "./backgroundShellDetector";
 import { stopTracking as stopRemoteTracking } from "./remoteBackgroundShellDetector";
+import { useChats } from "@/store/chat";
 
 // Fully tears down a genuinely-gone PTY session: the Rust process, its
 // local/remote status watcher, any pending debounced correlation state, and
@@ -24,4 +25,5 @@ export function teardownPtySession(ptyId: string): void {
   statusTransport.stopLocal(ptyId);
   statusTransport.stopRemote(ptyId);
   tauriTransport.kill(ptyId);
+  void useChats.getState().close(ptyId).catch(() => {});
 }

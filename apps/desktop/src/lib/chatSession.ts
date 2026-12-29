@@ -1,0 +1,139 @@
+import { useEffect } from "react";
+import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
+import { toast } from "sonner";
+import type { ChatAnswer, ChatDelivery, ChatEvent, ChatState } from "@/lib/chat";
+import { shouldMarkClaudeSessionStarted } from "@/lib/claudeSession";
+import { parseError } from "@/lib/error";
+import { findLeafByPtyId, findSessionByPtyId } from "@/lib/paneTree";
+import type { SessionEvent } from "@/lib/sessionStatus";
+import { deriveSessionTitle } from "@/lib/sessionTitle";
+import { ptyIdFor, type Session } from "@/lib/workspaceTypes";
+import { useChats } from "@/store/chat";
+import { useWorkspaces } from "@/store/workspaces";
+
+export type ChatLaunch = {
+  session: Session;
+  cwd: string;
+  env?: Record<string, string>;
+  configDir?: string;
+  firstMessage?: string;
+};
+
+/** What a chat event means for the pane's status. `chat` is the state after the event. */
+export function sessionEventOf(event: ChatEvent, chat: ChatState): SessionEvent | undefined {
+  switch (event.type) {
+    case "turnStarted":
+      return "submitted";
+    case "approvalRequested":
+    case "questionRequested":
+      return "blocked";
+    case "requestClosed":
+      return chat.working && chat.requests.length === 0 ? "submitted" : undefined;
+    case "turnEnded":
+      // The next queued message starts at once: the work is not finished.
+      return event.outcome === "completed" && chat.queue.length > 0 ? undefined : "done";
+    case "exited":
+      return "exited";
+    default:
+      return undefined;
+  }
+}
+
+export function handleChatEvent(id: string, event: ChatEvent): void {
+  useChats.getState().apply(id, [event]);
+  const chat = useChats.getState().chats[id];
+  const workspaces = useWorkspaces.getState();
+  const target = findLeafByPtyId(workspaces.layouts, id);
+  const session = findSessionByPtyId(workspaces.layouts, id);
+  if (!chat || !target || !session) return;
+  const { workspaceId, sessionId } = target;
+  if (event.type === "info" && shouldMarkClaudeSessionStarted(session)) {
+    workspaces.markClaudeSessionStarted(workspaceId, sessionId);
+  }
+  if (event.type === "userMessage" && !session.name) {
+    const title = deriveSessionTitle(event.text);
+    if (title) workspaces.applyDerivedTitle(workspaceId, sessionId, title);
+  }
+  const sessionEvent = sessionEventOf(event, chat);
+  if (!sessionEvent) return;
+  const exitCode = event.type === "exited" ? (event.code ?? undefined) : undefined;
+  workspaces.applySessionEvent(workspaceId, sessionId, sessionEvent, exitCode);
+}
+
+// Mounted once from App, like the PTY listeners: a chat goes on while its pane is not mounted.
+export function useChatListener() {
+  useEffect(() => {
+    const unlisten = listen<{ id: string; event: ChatEvent }>("chat-event", (e) => handleChatEvent(e.payload.id, e.payload.event));
+    return () => void unlisten.then((stop) => stop());
+  }, []);
+}
+
+/** Does nothing when the chat already runs, as when its pane mounts again. */
+export async function startChat({ session, cwd, env, configDir, firstMessage }: ChatLaunch): Promise<void> {
+  const id = ptyIdFor(session);
+  const { chats, open, apply, markReady } = useChats.getState();
+  if (chats[id]) return;
+  open(id);
+  const resume = !!session.claudeSessionStarted;
+  try {
+    const history = await invoke<ChatEvent[]>("chat_start", {
+      args: {
+        id,
+        sessionId: session.claudeSessionId,
+        resume,
+        cwd,
+        env: env ?? {},
+        configDir,
+        model: session.launchOptions?.model,
+        planMode: session.launchOptions?.planMode ?? false,
+        extraArgs: session.launchOptions?.extraArgs ?? "",
+      },
+    });
+    apply(id, history);
+    markReady(id);
+    const target = findLeafByPtyId(useWorkspaces.getState().layouts, id);
+    if (target) useWorkspaces.getState().markShellReady(target.workspaceId, target.sessionId);
+    if (firstMessage && !resume) await sendChatMessage(id, firstMessage, "now");
+  } catch (err) {
+    handleChatEvent(id, { type: "exited", code: null, message: parseError(err) });
+  }
+}
+
+async function run(command: string, args: Record<string, unknown>, failure: string): Promise<boolean> {
+  try {
+    await invoke(command, args);
+    return true;
+  } catch (err) {
+    toast.error(failure, { description: parseError(err) });
+    return false;
+  }
+}
+
+/** Resolves to false when the message did not reach the agent, so the caller keeps it. */
+export function sendChatMessage(id: string, text: string, delivery: ChatDelivery): Promise<boolean> {
+  return run("chat_send", { id, messageId: crypto.randomUUID(), text, delivery }, "Couldn't send the message");
+}
+
+export function sendQueuedNow(id: string, messageId: string): Promise<boolean> {
+  return run("chat_send_queued", { id, messageId }, "Couldn't send the message");
+}
+
+export function removeQueued(id: string, messageId: string): Promise<boolean> {
+  return run("chat_remove_queued", { id, messageId }, "Couldn't remove the message");
+}
+
+export function interruptChat(id: string): Promise<boolean> {
+  return run("chat_interrupt", { id }, "Couldn't stop the agent");
+}
+
+export function answerChat(id: string, requestId: string, answer: ChatAnswer): Promise<boolean> {
+  return run("chat_answer", { id, requestId, answer }, "Nothing was sent");
+}
+
+/** Starts the pane's agent again on the same conversation, as a chat or in its own terminal. */
+export async function relaunchChat(workspaceId: string, session: Session, chat: boolean): Promise<void> {
+  // Two processes on one conversation would both write to its transcript.
+  await useChats.getState().close(ptyIdFor(session)).catch(() => {});
+  useWorkspaces.getState().relaunchSession(workspaceId, session.sessionId, chat);
+}

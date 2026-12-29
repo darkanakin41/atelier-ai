@@ -36,6 +36,7 @@ How Atelier is wired together. Update this file whenever the structure changes.
 | Workspace persistence | `apps/desktop/src/store/workspaces.ts` |
 | Shared types + schemas | `packages/shared/src/types/` |
 | SSH connection + remote fs | `apps/desktop/src-tauri/src/commands/ssh.rs` (incl. per-host hostname/user/port/identity file), `commands::ssh_connection_test`, `commands::remote_file` |
+| Chat sessions | `apps/desktop/src-tauri/src/commands/chat*.rs`, `apps/desktop/src/lib/chatSession.ts`, `apps/desktop/src/store/chat.ts`, `components/organisms/ChatView.tsx` |
 | Agent status hooks (install/uninstall) | `apps/desktop/src-tauri/src/commands/status_hooks.rs` |
 | Agent status watch (local file + remote SSH poll) | `apps/desktop/src-tauri/src/commands/status_watch.rs`, `commands::remote_watch` (one poll per host), `apps/desktop/src/lib/statusTransport.ts` |
 | Local file and git state watch (`git-changed`) | `apps/desktop/src-tauri/src/commands/watcher.rs`: one recursive watch on Windows and macOS; on Linux one inotify watch per directory git doesn't ignore, extended as directories appear and when a `.gitignore` stops ignoring some. HEAD, the index and refs are watched too, also for a linked worktree |
@@ -1262,6 +1263,19 @@ split-button popover), each tier overriding the previous per-field via `resolveL
 (`resolveInheritedLaunchDefaults` composes the first three). The resolved options are stored
 on the `Session` and appended to the `claude` invocation by `buildCommand` (local `pwsh -Command`
 string on Windows, the login shell's `$1` line on Linux/macOS, and the remote base64 bash script). Default launch (no options) is byte-for-byte unchanged.
+
+### Chat sessions (experimental)
+
+A chat session is an agent session with `launchOptions.chat`: Atelier shows the conversation itself, instead of hosting the agent's terminal UI in a PTY. `spawnSession` keeps the option only when `settings.chatSessions` is on, the agent has `capabilities.supportsChat` (Claude Code) and the workspace is local. The type is fixed for a running process. "Open in terminal" ends the process, then resumes the same conversation in the terminal UI (`relaunchChat`).
+
+- **One process for the whole session.** `chat_start` (`commands/chat.rs`) starts `claude -p` with JSON lines on stdin and stdout, and keeps stdin open between turns. It starts the binary directly, with no shell, so a prompt or a path is never parsed by one. The user's own Claude settings, hooks and permission rules apply, as in a terminal.
+- **`chat_contract.rs`** is the agent-neutral side: the events that the view draws and the answers it sends. `lib/chat.ts` mirrors it and reduces the events to a `ChatState`.
+- **`chat_claude.rs`** is the Claude side: a state machine with no process and no clock. Claude Code does not document this protocol, so `chat_fixtures/` holds recordings of real sessions, and its tests replay them. Update them when a new CLI version changes the messages.
+- **Approvals.** A request is answered by its id, and a request that Claude has closed refuses the answer. A kind of request that Atelier does not know is refused and shown, never approved. The card shows every field of the call, and Allow does nothing until the text was scrolled to its end.
+- **Messages.** Enter sends now, and Claude reads the message after its current step. Ctrl+Enter queues it for after the turn. Atelier holds that queue. It sends one message after each completed turn, and keeps the rest when a turn is stopped or fails.
+- **Lifetime.** The state lives in `store/chat.ts` by `ptyId`, and `useChatListener` (mounted in `App`) feeds it, so a chat goes on while its pane is not mounted. It also drives the pane's status through `applySessionEvent`. Closing or resetting a pane goes through `teardownPtySession`, and app exit through `flush_before_exit`: both interrupt the turn, close stdin, and kill the process tree after 2 seconds. A restart resumes the conversation and redraws it from Claude's transcript.
+
+`cargo test --lib live_claude -- --ignored --nocapture` runs the backend against the installed Claude Code, and spends a few short turns of the logged-in account.
 
 ## Multi-root workspaces (v1)
 

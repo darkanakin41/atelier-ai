@@ -1,0 +1,110 @@
+> {"type": "user", "message": {"role": "user", "content": "Remember the word MANGO. Reply only OK."}, "parent_tool_use_id": null, "uuid": "id-280"}
+< {"type": "command_lifecycle", "command_uuid": "id-280", "state": "queued", "uuid": "id-281"}
+< {"type": "command_lifecycle", "command_uuid": "id-280", "state": "started", "uuid": "id-282"}
+< {"type": "system", "subtype": "init", "model": "claude-haiku-5-5", "permissionMode": "default", "uuid": "id-283"}
+< {"type": "user", "message": {"role": "user", "content": "Remember the word MANGO. Reply only OK."}, "parent_tool_use_id": null, "uuid": "id-280", "isReplay": true}
+< {"type": "stream_event", "event": {"type": "message_start", "message": {"model": "claude-haiku-5-5", "id": "id-284", "type": "message", "role": "assistant", "content": [], "stop_reason": null, "stop_sequence": null}}, "parent_tool_use_id": null, "uuid": "id-285"}
+< {"type": "stream_event", "event": {"type": "content_block_start", "index": 0, "content_block": {"type": "text", "text": ""}}, "parent_tool_use_id": null, "uuid": "id-286"}
+< {"type": "stream_event", "event": {"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": "OK"}}, "parent_tool_use_id": null, "uuid": "id-287"}
+< {"type": "assistant", "message": {"model": "claude-haiku-5-5", "id": "id-284", "type": "message", "role": "assistant", "content": [{"type": "text", "text": "OK"}], "stop_reason": null, "stop_sequence": null}, "parent_tool_use_id": null, "uuid": "id-288", "request_id": "id-289"}
+< {"type": "stream_event", "event": {"type": "content_block_stop", "index": 0}, "parent_tool_use_id": null, "uuid": "id-290"}
+< {"type": "stream_event", "event": {"type": "message_delta", "delta": {"stop_reason": "end_turn", "stop_sequence": null}}, "parent_tool_use_id": null, "uuid": "id-291"}
+< {"type": "stream_event", "event": {"type": "message_stop"}, "parent_tool_use_id": null, "uuid": "id-292"}
+< {"terminal_reason": "completed", "is_error": false, "subtype": "success", "result": "OK", "type": "result", "uuid": "id-293"}
+> {"type": "user", "message": {"role": "user", "content": "Run exactly this in one Bash call: `echo hi > ok.txt`"}, "parent_tool_use_id": null, "uuid": "id-294"}
+< {"type": "command_lifecycle", "command_uuid": "id-294", "state": "queued", "uuid": "id-295"}
+< {"type": "command_lifecycle", "command_uuid": "id-280", "state": "completed", "uuid": "id-296"}
+< {"type": "command_lifecycle", "command_uuid": "id-294", "state": "started", "uuid": "id-297"}
+< {"type": "system", "subtype": "init", "model": "claude-haiku-5-5", "permissionMode": "default", "uuid": "id-298"}
+< {"type": "user", "message": {"role": "user", "content": "Run exactly this in one Bash call: `echo hi > ok.txt`"}, "parent_tool_use_id": null, "uuid": "id-294", "isReplay": true}
+< {"type": "stream_event", "event": {"type": "message_start", "message": {"model": "claude-haiku-5-5", "id": "id-299", "type": "message", "role": "assistant", "content": [], "stop_reason": null, "stop_sequence": null}}, "parent_tool_use_id": null, "uuid": "id-300"}
+< {"type": "stream_event", "event": {"type": "content_block_start", "index": 0, "content_block": {"type": "thinking", "thinking": ""}}, "parent_tool_use_id": null, "uuid": "id-301"}
+< {"type": "stream_event", "event": {"type": "content_block_delta", "index": 0, "delta": {"type": "thinking_delta", "thinking": "", "estimated_tokens": null}}, "parent_tool_use_id": null, "uuid": "id-302"}
+< {"type": "assistant", "message": {"model": "claude-haiku-5-5", "id": "id-299", "type": "message", "role": "assistant", "content": [{"type": "thinking", "thinking": ""}], "stop_reason": null, "stop_sequence": null}, "parent_tool_use_id": null, "uuid": "id-304", "request_id": "id-305"}
+< {"type": "stream_event", "event": {"type": "content_block_stop", "index": 0}, "parent_tool_use_id": null, "uuid": "id-306"}
+< {"type": "stream_event", "event": {"type": "content_block_start", "index": 1, "content_block": {"type": "tool_use", "id": "id-307", "name": "Bash", "input": {}}}, "parent_tool_use_id": null, "uuid": "id-308"}
+< {"type": "assistant", "message": {"model": "claude-haiku-5-5", "id": "id-299", "type": "message", "role": "assistant", "content": [{"type": "tool_use", "id": "id-307", "name": "Bash", "input": {"command": "echo hi > ok.txt", "description": "Write \"hi\" into ok.txt in the current directory"}}], "stop_reason": null, "stop_sequence": null}, "parent_tool_use_id": null, "uuid": "id-318", "request_id": "id-305"}
+< {"type": "stream_event", "event": {"type": "content_block_stop", "index": 1}, "parent_tool_use_id": null, "uuid": "id-319"}
+< {"type": "control_request", "request_id": "id-320", "request": {"subtype": "can_use_tool", "tool_name": "Bash", "display_name": "Bash", "input": {"command": "echo hi > ok.txt", "description": "Write \"hi\" into ok.txt in the current directory"}, "description": "Write \"hi\" into ok.txt in the current directory", "permission_suggestions": [{"type": "addRules", "rules": [{"toolName": "Bash", "ruleContent": "echo hi *"}], "behavior": "allow", "destination": "localSettings"}, {"type": "addDirectories", "directories": ["/work"], "destination": "session"}], "blocked_path": "/work/ok.txt", "tool_use_id": "id-307"}}
+> {"type": "control_response", "response": {"subtype": "success", "request_id": "id-320", "response": {"behavior": "allow", "updatedInput": {"command": "echo hi > ok.txt", "description": "Write \"hi\" into ok.txt in the current directory"}}}}
+< {"type": "stream_event", "event": {"type": "message_delta", "delta": {"stop_reason": "tool_use", "stop_sequence": null}}, "parent_tool_use_id": null, "uuid": "id-321"}
+< {"type": "stream_event", "event": {"type": "message_stop"}, "parent_tool_use_id": null, "uuid": "id-322"}
+< {"type": "control_response", "response": {"subtype": "success", "request_id": "id-320", "response": {"behavior": "allow", "updatedInput": {"command": "echo hi > ok.txt", "description": "Write \"hi\" into ok.txt in the current directory"}}}}
+< {"type": "user", "message": {"role": "user", "content": [{"tool_use_id": "id-307", "type": "tool_result", "content": "(Bash completed with no output)", "is_error": false}]}, "parent_tool_use_id": null, "uuid": "id-323"}
+< {"type": "stream_event", "event": {"type": "message_start", "message": {"model": "claude-haiku-5-5", "id": "id-324", "type": "message", "role": "assistant", "content": [], "stop_reason": null, "stop_sequence": null}}, "parent_tool_use_id": null, "uuid": "id-325"}
+< {"type": "stream_event", "event": {"type": "content_block_start", "index": 0, "content_block": {"type": "text", "text": ""}}, "parent_tool_use_id": null, "uuid": "id-326"}
+< {"type": "stream_event", "event": {"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": "I ran `echo hi"}}, "parent_tool_use_id": null, "uuid": "id-327"}
+< {"type": "stream_event", "event": {"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": " > ok.txt` in"}}, "parent_tool_use_id": null, "uuid": "id-328"}
+< {"type": "stream_event", "event": {"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": " one"}}, "parent_tool_use_id": null, "uuid": "id-329"}
+< {"type": "stream_event", "event": {"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": " Bash call. It complet"}}, "parent_tool_use_id": null, "uuid": "id-330"}
+< {"type": "stream_event", "event": {"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": "ed with no output, as"}}, "parent_tool_use_id": null, "uuid": "id-331"}
+< {"type": "stream_event", "event": {"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": " expected. I did not read"}}, "parent_tool_use_id": null, "uuid": "id-332"}
+< {"type": "stream_event", "event": {"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": " the"}}, "parent_tool_use_id": null, "uuid": "id-333"}
+< {"type": "stream_event", "event": {"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": " file back to"}}, "parent_tool_use_id": null, "uuid": "id-334"}
+< {"type": "stream_event", "event": {"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": " confirm its"}}, "parent_tool_use_id": null, "uuid": "id-335"}
+< {"type": "stream_event", "event": {"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": " contents,"}}, "parent_tool_use_id": null, "uuid": "id-336"}
+< {"type": "stream_event", "event": {"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": " so `"}}, "parent_tool_use_id": null, "uuid": "id-337"}
+< {"type": "stream_event", "event": {"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": "ok.txt` should cont"}}, "parent_tool_use_id": null, "uuid": "id-338"}
+< {"type": "stream_event", "event": {"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": "ain `hi` in the working"}}, "parent_tool_use_id": null, "uuid": "id-339"}
+< {"type": "stream_event", "event": {"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": " directory,"}}, "parent_tool_use_id": null, "uuid": "id-340"}
+< {"type": "stream_event", "event": {"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": " but that is unverified."}}, "parent_tool_use_id": null, "uuid": "id-341"}
+< {"type": "assistant", "message": {"model": "claude-haiku-5-5", "id": "id-324", "type": "message", "role": "assistant", "content": [{"type": "text", "text": "I ran `echo hi > ok.txt` in one Bash call. It completed with no output, as expected. I did not read the file back to confirm its contents, so `ok.txt` should contain `hi` in the working directory, but that is unverified."}], "stop_reason": null, "stop_sequence": null}, "parent_tool_use_id": null, "uuid": "id-342", "request_id": "id-343"}
+< {"type": "stream_event", "event": {"type": "content_block_stop", "index": 0}, "parent_tool_use_id": null, "uuid": "id-344"}
+< {"type": "stream_event", "event": {"type": "message_delta", "delta": {"stop_reason": "end_turn", "stop_sequence": null}}, "parent_tool_use_id": null, "uuid": "id-345"}
+< {"type": "stream_event", "event": {"type": "message_stop"}, "parent_tool_use_id": null, "uuid": "id-346"}
+< {"terminal_reason": "completed", "is_error": false, "subtype": "success", "result": "I ran `echo hi > ok.txt` in one Bash call. It completed with no output, as expected. I did not read the file back to confirm its contents, so `ok.txt` should contain `hi` in the working directory, but that is unverified.", "type": "result", "uuid": "id-347"}
+> {"type": "user", "message": {"role": "user", "content": "Use the Write tool to create no.txt containing hi. If refused, stop, do not retry."}, "parent_tool_use_id": null, "uuid": "id-348"}
+< {"type": "command_lifecycle", "command_uuid": "id-348", "state": "queued", "uuid": "id-349"}
+< {"type": "command_lifecycle", "command_uuid": "id-294", "state": "completed", "uuid": "id-350"}
+< {"type": "command_lifecycle", "command_uuid": "id-348", "state": "started", "uuid": "id-351"}
+< {"type": "system", "subtype": "init", "model": "claude-haiku-5-5", "permissionMode": "default", "uuid": "id-352"}
+< {"type": "user", "message": {"role": "user", "content": "Use the Write tool to create no.txt containing hi. If refused, stop, do not retry."}, "parent_tool_use_id": null, "uuid": "id-348", "isReplay": true}
+< {"type": "stream_event", "event": {"type": "message_start", "message": {"model": "claude-haiku-5-5", "id": "id-353", "type": "message", "role": "assistant", "content": [], "stop_reason": null, "stop_sequence": null}}, "parent_tool_use_id": null, "uuid": "id-354"}
+< {"type": "stream_event", "event": {"type": "content_block_start", "index": 0, "content_block": {"type": "tool_use", "id": "id-355", "name": "Write", "input": {}}}, "parent_tool_use_id": null, "uuid": "id-356"}
+< {"type": "assistant", "message": {"model": "claude-haiku-5-5", "id": "id-353", "type": "message", "role": "assistant", "content": [{"type": "tool_use", "id": "id-355", "name": "Write", "input": {"file_path": "/work/no.txt", "content": "hi\n"}}], "stop_reason": null, "stop_sequence": null}, "parent_tool_use_id": null, "uuid": "id-370", "request_id": "id-371"}
+< {"type": "stream_event", "event": {"type": "content_block_stop", "index": 0}, "parent_tool_use_id": null, "uuid": "id-372"}
+< {"type": "control_request", "request_id": "id-373", "request": {"subtype": "can_use_tool", "tool_name": "Write", "display_name": "Write", "input": {"file_path": "/work/no.txt", "content": "hi\n"}, "description": "no.txt", "permission_suggestions": [{"type": "setMode", "mode": "acceptEdits", "destination": "session"}], "tool_use_id": "id-355"}}
+> {"type": "control_response", "response": {"subtype": "success", "request_id": "id-373", "response": {"behavior": "deny", "message": "User denied this."}}}
+< {"type": "stream_event", "event": {"type": "message_delta", "delta": {"stop_reason": "tool_use", "stop_sequence": null}}, "parent_tool_use_id": null, "uuid": "id-374"}
+< {"type": "stream_event", "event": {"type": "message_stop"}, "parent_tool_use_id": null, "uuid": "id-375"}
+< {"type": "control_response", "response": {"subtype": "success", "request_id": "id-373", "response": {"behavior": "deny", "message": "User denied this."}}}
+< {"type": "user", "message": {"role": "user", "content": [{"type": "tool_result", "content": "User denied this.", "is_error": true, "tool_use_id": "id-355"}]}, "parent_tool_use_id": null, "uuid": "id-376"}
+< {"type": "stream_event", "event": {"type": "message_start", "message": {"model": "claude-haiku-5-5", "id": "id-377", "type": "message", "role": "assistant", "content": [], "stop_reason": null, "stop_sequence": null}}, "parent_tool_use_id": null, "uuid": "id-378"}
+< {"type": "stream_event", "event": {"type": "content_block_start", "index": 0, "content_block": {"type": "text", "text": ""}}, "parent_tool_use_id": null, "uuid": "id-379"}
+< {"type": "stream_event", "event": {"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": "The"}}, "parent_tool_use_id": null, "uuid": "id-380"}
+< {"type": "stream_event", "event": {"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": " Write call"}}, "parent_tool_use_id": null, "uuid": "id-381"}
+< {"type": "stream_event", "event": {"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": " to"}}, "parent_tool_use_id": null, "uuid": "id-382"}
+< {"type": "stream_event", "event": {"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": " create"}}, "parent_tool_use_id": null, "uuid": "id-383"}
+< {"type": "stream_event", "event": {"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": " `no.txt` was den"}}, "parent_tool_use_id": null, "uuid": "id-384"}
+< {"type": "stream_event", "event": {"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": "ied, so I stopped without"}}, "parent_tool_use_id": null, "uuid": "id-385"}
+< {"type": "stream_event", "event": {"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": " retrying. No"}}, "parent_tool_use_id": null, "uuid": "id-386"}
+< {"type": "stream_event", "event": {"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": " file was created."}}, "parent_tool_use_id": null, "uuid": "id-387"}
+< {"type": "assistant", "message": {"model": "claude-haiku-5-5", "id": "id-377", "type": "message", "role": "assistant", "content": [{"type": "text", "text": "The Write call to create `no.txt` was denied, so I stopped without retrying. No file was created."}], "stop_reason": null, "stop_sequence": null}, "parent_tool_use_id": null, "uuid": "id-388", "request_id": "id-389"}
+< {"type": "stream_event", "event": {"type": "content_block_stop", "index": 0}, "parent_tool_use_id": null, "uuid": "id-390"}
+< {"type": "stream_event", "event": {"type": "message_delta", "delta": {"stop_reason": "end_turn", "stop_sequence": null}}, "parent_tool_use_id": null, "uuid": "id-391"}
+< {"type": "stream_event", "event": {"type": "message_stop"}, "parent_tool_use_id": null, "uuid": "id-392"}
+< {"terminal_reason": "completed", "is_error": false, "subtype": "success", "result": "The Write call to create `no.txt` was denied, so I stopped without retrying. No file was created.", "type": "result", "uuid": "id-393"}
+> {"type": "user", "message": {"role": "user", "content": "Use the AskUserQuestion tool to ask me one question: tea or coffee? (options Tea, Coffee). Then reply with only my choice."}, "parent_tool_use_id": null, "uuid": "id-394"}
+< {"type": "command_lifecycle", "command_uuid": "id-394", "state": "queued", "uuid": "id-395"}
+< {"type": "command_lifecycle", "command_uuid": "id-348", "state": "completed", "uuid": "id-396"}
+< {"type": "command_lifecycle", "command_uuid": "id-394", "state": "started", "uuid": "id-397"}
+< {"type": "system", "subtype": "init", "model": "claude-haiku-5-5", "permissionMode": "default", "uuid": "id-398"}
+< {"type": "user", "message": {"role": "user", "content": "Use the AskUserQuestion tool to ask me one question: tea or coffee? (options Tea, Coffee). Then reply with only my choice."}, "parent_tool_use_id": null, "uuid": "id-394", "isReplay": true}
+< {"type": "stream_event", "event": {"type": "message_start", "message": {"model": "claude-haiku-5-5", "id": "id-399", "type": "message", "role": "assistant", "content": [], "stop_reason": null, "stop_sequence": null}}, "parent_tool_use_id": null, "uuid": "id-400"}
+< {"type": "stream_event", "event": {"type": "content_block_start", "index": 0, "content_block": {"type": "tool_use", "id": "id-401", "name": "AskUserQuestion", "input": {}}}, "parent_tool_use_id": null, "uuid": "id-402"}
+< {"type": "assistant", "message": {"model": "claude-haiku-5-5", "id": "id-399", "type": "message", "role": "assistant", "content": [{"type": "tool_use", "id": "id-401", "name": "AskUserQuestion", "input": {"questions": [{"question": "Tea or coffee?", "header": "Drink", "multiSelect": false, "options": [{"label": "Tea", "description": "Tea"}, {"label": "Coffee", "description": "Coffee"}]}]}}], "stop_reason": null, "stop_sequence": null}, "parent_tool_use_id": null, "uuid": "id-415", "request_id": "id-416"}
+< {"type": "control_request", "request_id": "id-417", "request": {"subtype": "can_use_tool", "tool_name": "AskUserQuestion", "display_name": "AskUserQuestion", "input": {"questions": [{"question": "Tea or coffee?", "header": "Drink", "options": [{"label": "Tea", "description": "Tea"}, {"label": "Coffee", "description": "Coffee"}], "multiSelect": false}]}, "tool_use_id": "id-401", "requires_user_interaction": true}}
+> {"type": "control_response", "response": {"subtype": "success", "request_id": "id-417", "response": {"behavior": "allow", "updatedInput": {"questions": [{"question": "Tea or coffee?", "header": "Drink", "options": [{"label": "Tea", "description": "Tea"}, {"label": "Coffee", "description": "Coffee"}], "multiSelect": false}], "answers": {"Tea or coffee?": "Coffee"}}}}}
+< {"type": "stream_event", "event": {"type": "content_block_stop", "index": 0}, "parent_tool_use_id": null, "uuid": "id-418"}
+< {"type": "control_response", "response": {"subtype": "success", "request_id": "id-417", "response": {"behavior": "allow", "updatedInput": {"questions": [{"question": "Tea or coffee?", "header": "Drink", "options": [{"label": "Tea", "description": "Tea"}, {"label": "Coffee", "description": "Coffee"}], "multiSelect": false}], "answers": {"Tea or coffee?": "Coffee"}}}}}
+< {"type": "user", "message": {"role": "user", "content": [{"type": "tool_result", "content": "Your questions have been answered: \"Tea or coffee?\"=\"Coffee\". You can now continue with these answers in mind.", "tool_use_id": "id-401"}]}, "parent_tool_use_id": null, "uuid": "id-419"}
+< {"type": "stream_event", "event": {"type": "message_delta", "delta": {"stop_reason": "tool_use", "stop_sequence": null}}, "parent_tool_use_id": null, "uuid": "id-420"}
+< {"type": "stream_event", "event": {"type": "message_stop"}, "parent_tool_use_id": null, "uuid": "id-421"}
+< {"type": "stream_event", "event": {"type": "message_start", "message": {"model": "claude-haiku-5-5", "id": "id-422", "type": "message", "role": "assistant", "content": [], "stop_reason": null, "stop_sequence": null}}, "parent_tool_use_id": null, "uuid": "id-423"}
+< {"type": "stream_event", "event": {"type": "content_block_start", "index": 0, "content_block": {"type": "text", "text": ""}}, "parent_tool_use_id": null, "uuid": "id-424"}
+< {"type": "stream_event", "event": {"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": "Coffee"}}, "parent_tool_use_id": null, "uuid": "id-425"}
+< {"type": "assistant", "message": {"model": "claude-haiku-5-5", "id": "id-422", "type": "message", "role": "assistant", "content": [{"type": "text", "text": "Coffee"}], "stop_reason": null, "stop_sequence": null}, "parent_tool_use_id": null, "uuid": "id-426", "request_id": "id-427"}
+< {"type": "stream_event", "event": {"type": "content_block_stop", "index": 0}, "parent_tool_use_id": null, "uuid": "id-428"}
+< {"type": "stream_event", "event": {"type": "message_delta", "delta": {"stop_reason": "end_turn", "stop_sequence": null}}, "parent_tool_use_id": null, "uuid": "id-429"}
+< {"type": "stream_event", "event": {"type": "message_stop"}, "parent_tool_use_id": null, "uuid": "id-430"}
+< {"terminal_reason": "completed", "is_error": false, "subtype": "success", "result": "Coffee", "type": "result", "uuid": "id-431"}
