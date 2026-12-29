@@ -1,3 +1,17 @@
+## [2.54.0](https://github.com/darkanakin41/atelier-ai/compare/v2.53.0...v2.54.0) (2026-12-29)
+
+### Features
+
+* **chat:** add local chat sessions for OpenCode 2 ([840860c](https://github.com/darkanakin41/atelier-ai/commit/840860c8b7217b046bcaa3fa9b7bada08bc788ac)), closes [#73](https://github.com/darkanakin41/atelier-ai/issues/73)
+
+### Bug Fixes
+
+* **chat:** keep OpenCode chats in step with the server ([b4fb9a4](https://github.com/darkanakin41/atelier-ai/commit/b4fb9a480a7388cf3bf9bf5ac736980aa936f3b8)), closes [#73](https://github.com/darkanakin41/atelier-ai/issues/73)
+
+### Documentation
+
+* **changelog:** sync v2.53.0 [skip ci] ([4419f95](https://github.com/darkanakin41/atelier-ai/commit/4419f95adc8736268326f0662051220a7a18d2bd))
+
 ## [2.53.0](https://github.com/darkanakin41/atelier-ai/compare/v2.52.0...v2.53.0) (2026-12-29)
 
 ### Features
