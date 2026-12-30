@@ -7,6 +7,8 @@ export type AgentCapabilities = {
   supportsPlanMode: boolean;
   // Where Atelier can run it as a chat (see src-tauri/src/commands/chat.rs).
   chat?: "local" | "localAndRemote";
+  // Passes on the effort that was chosen in a chat.
+  effortFlag?: string;
   // The agent's TUI can be heuristically classified by classifyScreen.ts as a
   // last-resort fallback when deterministic status install fails.
   supportsScreenClassifyFallback: boolean;
@@ -41,6 +43,7 @@ export const AGENTS: Record<
       supportsModel: true,
       supportsPlanMode: true,
       chat: "localAndRemote",
+      effortFlag: "--effort",
       supportsScreenClassifyFallback: true,
       sessionResume: { assignFlag: "--session-id", resumeFlag: "--resume" },
     },
@@ -90,6 +93,7 @@ export const AGENTS: Record<
       supportsPlanMode: false,
       supportsScreenClassifyFallback: false,
       chat: "local",
+      effortFlag: "--thinking",
       // Creates the session when the id is new. Needs Pi 0.76.
       sessionResume: { assignFlag: "--session-id", resumeFlag: "--session-id" },
       discoverSessionFlag: "--session",
@@ -255,7 +259,7 @@ function buildLaunchArgs(agentId: AgentId, launch?: LaunchOptions, quoteModel = 
   const out: string[] = [];
   const model = launch.model?.trim();
   if (model && caps.supportsModel) out.push("--model", quoteModel ? `'${escapeSingleQuotes(model)}'` : model);
-  if (launch.effort && caps.chat) out.push("--effort", launch.effort);
+  if (launch.effort && caps.effortFlag) out.push(caps.effortFlag, launch.effort);
   if (launch.planMode && caps.supportsPlanMode) out.push("--permission-mode", "plan");
   if (launch.extraArgs?.trim()) out.push(launch.extraArgs.trim());
   return out;
