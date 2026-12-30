@@ -72,6 +72,10 @@ pub trait ChatAgent: Send {
     fn interrupt(&mut self) -> Step;
     fn answer(&mut self, id: &str, answer: Answer) -> Result<Step, String>;
     fn set(&mut self, setting: Setting) -> Step;
+    /// Whether this message must wait for the running turn to end.
+    fn holds(&self, _message: &QueuedMessage) -> bool {
+        false
+    }
 
     fn write_message(&mut self, message: QueuedMessage, step: &mut Step) {
         let write = self.encode(&message);
@@ -93,8 +97,9 @@ pub trait ChatAgent: Send {
 
     fn send(&mut self, message: QueuedMessage, delivery: Delivery) -> Step {
         let mut step = Step::default();
+        let must_wait = self.holds(&message) || delivery == Delivery::AfterTurn;
         let outbox = self.outbox();
-        if outbox.working && delivery == Delivery::AfterTurn {
+        if outbox.working && must_wait {
             outbox.queue.push(message);
             step.events.push(outbox.queue_event());
         } else {
@@ -105,6 +110,11 @@ pub trait ChatAgent: Send {
 
     fn send_queued(&mut self, id: &str) -> Step {
         let mut step = Step::default();
+        let queued = self.outbox().queue.iter().find(|m| m.id == id).cloned();
+        if queued.is_some_and(|m| self.holds(&m)) {
+            step.events.push(ChatEvent::Notice { text: "This command runs once the turn has ended.".into() });
+            return step;
+        }
         if let Some(message) = self.outbox().take_queued(id, &mut step) {
             self.write_message(message, &mut step);
         }
@@ -141,7 +151,7 @@ fn field_text(value: &Value) -> String {
 /// left out because it is the summary shown beside it.
 pub(super) fn tool_detail(tool: &str, input: &Value) -> String {
     let main = match tool {
-        "Bash" | "shell" => "command",
+        "Bash" | "bash" | "shell" => "command",
         "ExitPlanMode" => "plan",
         _ => "",
     };

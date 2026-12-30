@@ -3,6 +3,7 @@ import type { RefObject } from "react";
 import type { Terminal as XTerm } from "@xterm/xterm";
 import { invoke } from "@tauri-apps/api/core";
 import { toast } from "sonner";
+import { discoverPiSession } from "./piSession";
 import { AGENTS, type AgentId } from "./agents";
 import tauriTransport, { type OutputHandler } from "./SessionManager";
 import { isParseError, parseError } from "./error";
@@ -39,7 +40,6 @@ const CLASSIFY_DEBOUNCE_MS = 250;
 // ids are UUIDs; this pattern is deliberately loose (any hex/hyphen string)
 // rather than a strict UUID regex, so a future Pi id format change doesn't
 // silently break resume.
-const PI_SESSION_ID_PATTERN = /^[0-9a-f-]{8,64}$/i;
 
 // Per-app-session dedup of confirmed status-hook installs, keyed on
 // `${agentId}:${host}:${configDir}`. Once a launch has confirmed hooks are on disk for a
@@ -671,9 +671,9 @@ export function usePtySession(
       let launchArgs = options.args;
       const discoverFlag = AGENTS[options.agentId]?.capabilities.discoverSessionFlag;
       if (discoverFlag && options.agentSessionStarted && options.cwd && !options.remoteHost) {
-        const discovered = await invoke<string | null>("discover_pi_session", { cwd: options.cwd });
+        const discovered = await discoverPiSession(options.cwd);
         if (disposed) return;
-        if (discovered && PI_SESSION_ID_PATTERN.test(discovered)) {
+        if (discovered) {
           launchArgs = [...options.args];
           launchArgs[launchArgs.length - 1] = `${launchArgs[launchArgs.length - 1]} ${discoverFlag} ${discovered}`;
         }

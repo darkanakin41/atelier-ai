@@ -1,5 +1,5 @@
 //! What Atelier and any agent's chat adapter say to each other. The frontend
-//! mirror is `lib/chat.ts`; an adapter (`chat_claude.rs`, `chat_opencode.rs`) translates it to and
+//! mirror is `lib/chat.ts`; an adapter (`chat_claude.rs`, `chat_opencode.rs`, `chat_pi.rs`) translates it to and
 //! from its agent's own protocol.
 use serde::{Deserialize, Serialize};
 

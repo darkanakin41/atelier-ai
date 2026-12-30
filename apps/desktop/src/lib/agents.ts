@@ -7,6 +7,8 @@ export type AgentCapabilities = {
   supportsPlanMode: boolean;
   // Where Atelier can run it as a chat (see src-tauri/src/commands/chat.rs).
   chat?: "local" | "localAndRemote";
+  // Passes on the effort that was chosen in a chat.
+  effortFlag?: string;
   // The agent's TUI can be heuristically classified by classifyScreen.ts as a
   // last-resort fallback when deterministic status install fails.
   supportsScreenClassifyFallback: boolean;
@@ -14,11 +16,9 @@ export type AgentCapabilities = {
   // first launch, resumeFlag on every relaunch. formatId maps the pane's UUID
   // to the id shape the CLI accepts. Absent: every launch starts fresh.
   sessionResume?: { assignFlag: string; resumeFlag: string; formatId?: (id: string) => string };
-  // A flag to resume a session whose id must be *discovered* after the fact
-  // (the agent mints its own id and can't accept a pre-assigned one from
-  // Atelier), as opposed to sessionResume's assign-then-resume model.
-  // Resolved by usePtySession.ts, not buildCommand — see agents.ts's own
-  // buildSessionArgs, which is untouched by this field.
+  // Resumes the newest session of the folder, for a pane from before Atelier
+  // chose the agent's session ids (Session.agentSessionStarted). Resolved by
+  // usePtySession.ts, not buildCommand.
   discoverSessionFlag?: string;
 };
 
@@ -43,6 +43,7 @@ export const AGENTS: Record<
       supportsModel: true,
       supportsPlanMode: true,
       chat: "localAndRemote",
+      effortFlag: "--effort",
       supportsScreenClassifyFallback: true,
       sessionResume: { assignFlag: "--session-id", resumeFlag: "--resume" },
     },
@@ -84,12 +85,17 @@ export const AGENTS: Record<
   },
   pi: {
     label: "Pi Coding Agent",
+    shortLabel: "Pi",
     command: "pwsh.exe",
     args: ["-NoLogo", "-NoProfile", "-Command", "pi"],
     capabilities: {
       supportsModel: true,
       supportsPlanMode: false,
       supportsScreenClassifyFallback: false,
+      chat: "localAndRemote",
+      effortFlag: "--thinking",
+      // Creates the session when the id is new. Needs Pi 0.76.
+      sessionResume: { assignFlag: "--session-id", resumeFlag: "--session-id" },
       discoverSessionFlag: "--session",
     },
   },
@@ -253,7 +259,7 @@ function buildLaunchArgs(agentId: AgentId, launch?: LaunchOptions, quoteModel = 
   const out: string[] = [];
   const model = launch.model?.trim();
   if (model && caps.supportsModel) out.push("--model", quoteModel ? `'${escapeSingleQuotes(model)}'` : model);
-  if (launch.effort && caps.chat) out.push("--effort", launch.effort);
+  if (launch.effort && caps.effortFlag) out.push(caps.effortFlag, launch.effort);
   if (launch.planMode && caps.supportsPlanMode) out.push("--permission-mode", "plan");
   if (launch.extraArgs?.trim()) out.push(launch.extraArgs.trim());
   return out;

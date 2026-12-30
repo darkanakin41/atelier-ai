@@ -57,6 +57,7 @@ describe("chat", () => {
   it("runs Claude anywhere, OpenCode on this machine, and no other agent", () => {
     expect([canChat("claude", undefined), canChat("claude", "prod")]).toEqual([true, true]);
     expect([canChat("opencode", undefined), canChat("opencode", "prod")]).toEqual([true, false]);
+    expect([canChat("pi", undefined), canChat("pi", "prod")]).toEqual([true, true]);
     expect([canChat("codex", undefined), canChat(undefined, undefined)]).toEqual([false, false]);
   });
 
@@ -800,8 +801,14 @@ describe("pi agent", () => {
     expect(decodeRemoteScript(result)).toContain("pi --model 'openai/gpt-5'");
   });
 
-  it("has no sessionResume (the assign/resume path doesn't apply)", () => {
-    expect(AGENTS.pi.capabilities.sessionResume).toBeUndefined();
+  it("passes the effort chosen in a chat under each agent's own flag", () => {
+    const line = (agent: "claude" | "opencode" | "pi") => buildCommand(agent, "/p", undefined, undefined, { effort: "high" }).args[3];
+    expect([line("claude"), line("opencode"), line("pi")]).toEqual([wrapLocal("claude --effort high"), wrapLocal("opencode"), wrapLocal("pi --thinking high")]);
+  });
+
+  it.each([true, false])("keeps the pane's own session id (resume: %s)", (resume) => {
+    const result = buildCommand("pi", "/p", undefined, undefined, undefined, undefined, { id: "a-b", resume });
+    expect(result.args[3]).toBe(wrapLocal("pi --session-id a-b"));
   });
 
   it("does not support the classifyScreen fallback (unverified TUI chrome)", () => {

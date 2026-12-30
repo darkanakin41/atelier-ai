@@ -21,7 +21,6 @@ import { sessionAgentId } from "@/lib/sessionAgent";
 import { resolveSessionCommand, supportsRemoteBackgroundShellDetection } from "@/lib/resolveSessionCommand";
 import { useMultiRootContext } from "@/lib/useMultiRootContext";
 import { shouldMarkClaudeSessionStarted } from "@/lib/claudeSession";
-import { shouldMarkAgentSessionStarted } from "@/lib/agentSession";
 import { ptyIdFor } from "@/lib/workspaceTypes";
 import { resolveInheritedEnv } from "@/lib/resolveInheritedConfig";
 import { findProfile, withClaudeConfigDir } from "@/lib/claudeProfiles";
@@ -82,7 +81,6 @@ export const WorkspacePaneLayer = memo(function WorkspacePaneLayer({
   const muteSession = useWorkspaces((s) => s.muteSession);
   const setHandoffNote = useWorkspaces((s) => s.setHandoffNote);
   const markClaudeSessionStarted = useWorkspaces((s) => s.markClaudeSessionStarted);
-  const markAgentSessionStarted = useWorkspaces((s) => s.markAgentSessionStarted);
   const terminalFontSize = useSettings((s) => s.terminalFontSize);
   const statsById = useSessionStats((s) => s.byId);
   const project = useProjects((s) => s.projects.find((p) => p.id === ws.projectId));
@@ -223,7 +221,7 @@ export const WorkspacePaneLayer = memo(function WorkspacePaneLayer({
                   agentId={agentId}
                   remoteHost={ws.remoteHost}
                   firstMessage={composePrompt(session.initialPrompt, isMultiRoot(ws.folders) ? combinedContext : undefined)}
-                  onRelaunch={(chat) => void relaunchChat(wsId, session, chat, ws.remoteHost)}
+                  onRelaunch={(chat) => void relaunchChat(wsId, session, chat, ws.remoteHost, ws.folder)}
                   statusPath={remoteStatus}
                   rootPidPath={remoteRootPid}
                   claudeConfigDir={claudeConfigDir}
@@ -291,21 +289,9 @@ export const WorkspacePaneLayer = memo(function WorkspacePaneLayer({
                   }
                   onCwdChange={(cwd) => updateLiveCwd(wsId, session.sessionId, cwd)}
                   onShellReady={() => markShellReady(wsId, session.sessionId)}
-                  onFirstSubmit={(() => {
-                    // Every agent-kind session carries a claudeSessionId (see makeSession),
-                    // so marksClaude is also true for a Pi pane here — harmless, since
-                    // buildSessionArgs never emits a session flag for an agent without
-                    // sessionResume, leaving claudeSessionStarted dead state.
-                    const marksClaude = shouldMarkClaudeSessionStarted(session);
-                    const marksAgent =
-                      !!AGENTS[agentId]?.capabilities.discoverSessionFlag &&
-                      shouldMarkAgentSessionStarted(session);
-                    if (!marksClaude && !marksAgent) return undefined;
-                    return () => {
-                      if (marksClaude) markClaudeSessionStarted(wsId, session.sessionId);
-                      if (marksAgent) markAgentSessionStarted(wsId, session.sessionId);
-                    };
-                  })()}
+                  onFirstSubmit={
+                    shouldMarkClaudeSessionStarted(session) ? () => markClaudeSessionStarted(wsId, session.sessionId) : undefined
+                  }
                   onShortcut={isActiveWs ? handleShortcut : () => false}
                 />
               );

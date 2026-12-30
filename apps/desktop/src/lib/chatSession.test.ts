@@ -209,3 +209,13 @@ it("waits for the process to end before the conversation opens elsewhere", async
   await relaunch;
   expect(m.relaunchSession).toHaveBeenCalledWith("w", "s", false);
 });
+
+it("finds the conversation of an older Pi terminal before the chat opens it", async () => {
+  const older = { ...session, launchOptions: {}, agentSessionStarted: true };
+  const id = "0190abcd-1234-7abc-8def-1234567890ab";
+  m.invoke.mockImplementation((command) => Promise.resolve(command === "discover_pi_session" ? id : undefined));
+  await relaunchChat("w", older, true, undefined, "/work");
+  expect(m.invoke.mock.calls).toEqual([["pty_stop", { id: "s:0" }], ["discover_pi_session", { cwd: "/work" }]]);
+  expect(m.adoptConversation).toHaveBeenCalledWith("w", "s", id);
+  expect(m.relaunchSession).toHaveBeenCalledWith("w", "s", true);
+});

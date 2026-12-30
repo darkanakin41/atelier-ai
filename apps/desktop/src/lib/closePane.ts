@@ -20,15 +20,16 @@ import { useWorkspaces } from "@/store/workspaces";
 
 const TOAST_MS = 8_000;
 
-// Agents without a session id of Atelier's own always start a new conversation:
-// the newest one in the folder can belong to another pane, or to no pane at all.
-export function startsNewConversation(closed: ClosedPane): boolean {
-  return !!closed.agentId && !AGENTS[closed.agentId]?.capabilities.sessionResume;
+// Without a session id of Atelier's own, a pane starts a new conversation: the
+// newest one in the folder can belong to another pane, or to no pane at all.
+export function startsNewConversation({ agentId, blueprint: { root } }: ClosedPane): boolean {
+  return !!agentId && (!AGENTS[agentId]?.capabilities.sessionResume || (root?.type === "leaf" && !!root.agentSessionStarted));
 }
 
 async function conversationOf(closed: ClosedPane): Promise<ReopenedConversation> {
   const leaf = closed.blueprint.root;
   const resume = closed.agentId && AGENTS[closed.agentId]?.capabilities.sessionResume;
+  if (startsNewConversation(closed)) return { claudeSessionId: crypto.randomUUID() };
   if (!resume || leaf?.type !== "leaf" || !leaf.claudeSessionId) return {};
   if (leaf.claudeSessionStarted || resume.assignFlag === resume.resumeFlag) return { claudeSessionStarted: true };
 
