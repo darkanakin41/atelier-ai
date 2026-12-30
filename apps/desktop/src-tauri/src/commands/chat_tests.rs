@@ -212,8 +212,7 @@ mod processes {
         let (map, started) = start_pi("unguarded", PI_MESSAGES);
         let error = started.unwrap_err();
         assert!(error.contains("without Atelier's approval requests"), "{error}");
-        assert!(error.contains("--mode rpc --session-id 00000000-0000-4000-8000-000000000001 --extension"), "{error}");
-        assert!(error.contains("it's here/chat_pi_approvals.js --model p/m"), "{error}");
+        assert!(error.contains("it's here/chat_pi_approvals.js --mode rpc --session-id 00000000-0000-4000-8000-000000000001 --model p/m"), "{error}");
         assert!(map.lock().sessions.is_empty());
     }
 
@@ -262,6 +261,40 @@ mod processes {
         let _ = std::fs::remove_dir_all(&config);
     }
 
+    // Plays the host, as for Claude above. The first Pi goes on after its connection is gone.
+    #[test]
+    fn a_remote_pi_gets_the_approvals_and_waits_for_the_one_before() {
+        use std::os::unix::fs::PermissionsExt;
+        let home = std::env::temp_dir().join(format!("atelier-remote-pi-{}", std::process::id()));
+        std::fs::create_dir_all(home.join("work")).unwrap();
+        for rc in [".bash_profile", ".zshrc", ".profile"] {
+            std::fs::write(home.join(rc), "read -r stolen; echo 'Welcome!'; export PATH=\"$HOME:$PATH\"\n").unwrap();
+        }
+        let pi = home.join("pi");
+        std::fs::write(&pi, "#!/bin/sh\ntrap '' HUP\necho \"$PWD|$*|\" >&2; cmp \"$2\" \"$HOME/expected.js\" >&2 && echo same >&2\nread -r first; echo \"$first\" >&2; sleep 1.5\n").unwrap();
+        std::fs::set_permissions(&pi, std::fs::Permissions::from_mode(0o755)).unwrap();
+        std::fs::write(home.join("expected.js"), APPROVALS).unwrap();
+        let start = || {
+            let (emit, _rx) = collector();
+            let args = ChatStartArgs { agent: Agent::Pi, remote_host: Some("host".into()), model: Some("p/m".into()), ..start_args("r", std::path::Path::new("~/work")) };
+            let mut bash = Command::new("bash");
+            bash.args(["--norc", "-s"]).env("HOME", &home).env_remove("ZDOTDIR");
+            ChatMap::default().start(args, bash, emit).unwrap_err()
+        };
+        let started = Instant::now();
+        let said = thread::scope(|s| {
+            let first = s.spawn(start);
+            thread::sleep(Duration::from_millis(700));
+            [start(), first.join().unwrap()]
+        });
+        let _ = std::fs::remove_dir_all(&home);
+        assert!(started.elapsed() > Duration::from_secs(3), "one after the other");
+        let run = format!("{}/work|--extension {}/.cache/atelier/chat_pi_approvals.js --mode rpc --session-id", home.display(), home.display());
+        for said in said {
+            assert!(said.contains(&run) && said.contains("--model p/m|\nsame\n{\"type\":\"get_state\"}"), "{said}");
+        }
+    }
+
     #[test]
     fn a_stop_kills_what_ignores_the_end_of_its_input_and_reports_no_exit() {
         let map = ChatMap::default();
@@ -283,6 +316,14 @@ mod processes {
     }
 }
 
+fn live_sh(host: Option<&str>, script: &str) -> bool {
+    let output = match host {
+        Some(host) => ssh_exec_batch(host, script).output(),
+        None => Command::new("sh").args(["-c", script]).output(),
+    };
+    output.unwrap().status.success()
+}
+
 /// Spends a few short turns of the logged-in account:
 /// `cargo test --lib live_claude -- --ignored --nocapture`
 /// With `ATELIER_LIVE_HOST=user@host`, Claude runs on that host.
@@ -291,13 +332,7 @@ mod processes {
 fn live_claude_answers_asks_stops_and_resumes() {
     let dir = std::env::temp_dir().join(format!("atelier-live-chat-{}", std::process::id()));
     let host = std::env::var("ATELIER_LIVE_HOST").ok();
-    let sh = |script: &str| {
-        let output = match &host {
-            Some(host) => ssh_exec_batch(host, script).output(),
-            None => Command::new("sh").args(["-c", script]).output(),
-        };
-        output.unwrap().status.success()
-    };
+    let sh = |script: &str| live_sh(host.as_deref(), script);
     let has = |file: &str| sh(&format!("test -e {}/{file}", dir.display()));
     assert!(sh(&format!("mkdir {}", dir.display())));
     let map = ChatMap::default();
@@ -500,14 +535,17 @@ fn live_opencode_answers_asks_stops_and_resumes() {
 #[ignore]
 fn live_pi_answers_asks_stops_and_resumes() {
     let dir = std::env::temp_dir().join(format!("atelier-live-pi-{}", std::process::id()));
-    std::fs::create_dir(&dir).unwrap();
-    let approvals = write_approvals(&dir.join(".atelier")).unwrap();
+    let host = std::env::var("ATELIER_LIVE_HOST").ok();
+    let sh = |script: &str| live_sh(host.as_deref(), script);
+    let has = |file: &str| sh(&format!("test -e {}/{file}", dir.display()));
+    assert!(sh(&format!("mkdir {}", dir.display())));
+    let approvals = write_approvals(&std::env::temp_dir().join(format!("atelier-live-approvals-{}", std::process::id()))).unwrap();
     let map = ChatMap::default();
     let (emit, rx) = collector();
     let session_id = format!("00000000-0000-4000-8000-{:012}", std::process::id());
     let start = |id: &str| {
         let model = std::env::var("ATELIER_LIVE_MODEL").ok();
-        let args = ChatStartArgs { agent: Agent::Pi, session_id: session_id.clone(), approvals: approvals.clone(), model, ..start_args(id, &dir) };
+        let args = ChatStartArgs { agent: Agent::Pi, session_id: session_id.clone(), approvals: approvals.clone(), model, remote_host: host.clone(), ..start_args(id, &dir) };
         let command = agent_command(&args).unwrap();
         let started = Instant::now();
         let history = map.start(args, command, emit.clone()).unwrap();
@@ -543,23 +581,23 @@ fn live_pi_answers_asks_stops_and_resumes() {
     send("live", "Which word did I ask you to remember? Reply with only it.", Delivery::AfterTurn);
     answer(Answer::Allow { remember: false });
     outcome(Completed);
-    assert!(dir.join("yes.txt").exists());
+    assert!(has("yes.txt"));
     until(&rx, 60, |e| matches!(e, ChatEvent::Text { text, .. } if text.contains("MANGO")));
     outcome(Completed);
 
     send("live", "Run exactly this with the bash tool: `touch no.txt`. If refused, do not retry and reply only REFUSED.", Delivery::Now);
     answer(Answer::Deny);
     outcome(Completed);
-    assert!(!dir.join("no.txt").exists());
+    assert!(!has("no.txt"));
 
     set("acceptEdits");
     send("live", "Create the file edit.txt with the text A, with your write tool only. Then reply DONE.", Delivery::Now);
     outcome(Completed);
-    assert!(dir.join("edit.txt").exists());
+    assert!(has("edit.txt"));
     set("bypassPermissions");
     send("live", "Run exactly this with the bash tool: `touch free.txt`. Then reply DONE.", Delivery::Now);
     outcome(Completed);
-    assert!(dir.join("free.txt").exists());
+    assert!(has("free.txt"));
     set("default");
 
     send("live", "Run exactly this with the bash tool: `sleep 20; touch late.txt`", Delivery::Now);
@@ -592,6 +630,7 @@ fn live_pi_answers_asks_stops_and_resumes() {
     until(&rx, 20, |e| matches!(e, ChatEvent::ConversationReset));
     until(&rx, 20, |e| matches!(e, ChatEvent::ConversationStarted { id } if *id != session_id));
     map.stop_all();
-    assert!(!dir.join("late.txt").exists());
-    let _ = std::fs::remove_dir_all(&dir);
+    assert!(!has("late.txt"));
+    sh(&format!("rm -r {}", dir.display()));
+    let _ = std::fs::remove_dir_all(approvals.parent().unwrap());
 }

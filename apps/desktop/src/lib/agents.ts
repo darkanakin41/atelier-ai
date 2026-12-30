@@ -92,7 +92,7 @@ export const AGENTS: Record<
       supportsModel: true,
       supportsPlanMode: false,
       supportsScreenClassifyFallback: false,
-      chat: "local",
+      chat: "localAndRemote",
       effortFlag: "--thinking",
       // Creates the session when the id is new. Needs Pi 0.76.
       sessionResume: { assignFlag: "--session-id", resumeFlag: "--session-id" },

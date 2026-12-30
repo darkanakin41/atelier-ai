@@ -33,7 +33,7 @@ fn send(chat: &mut PiChat, id: &str, text: &str) -> Step {
 
 /// With a turn that has read the message `m1`.
 fn working() -> PiChat {
-    let mut chat = PiChat::new(OWN, "/work");
+    let mut chat = PiChat::new(OWN);
     send(&mut chat, "m1", "go");
     respond(&mut chat, "prompt", "m1", json!({ "disposition": "started" }));
     line(&mut chat, json!({ "type": "agent_start" }));
@@ -44,7 +44,9 @@ fn working() -> PiChat {
 fn call(chat: &mut PiChat, tool: &str, input: Value) -> Step {
     line(chat, json!({
         "type": "extension_ui_request", "id": "d", "method": "confirm", "title": TOOL_CALL,
-        "message": json!({ "call": "c", "tool": tool, "input": input }).to_string(),
+        "message": json!({
+            "call": "c", "tool": tool, "input": input, "folder": "/work", "realFolder": "/work", "realPath": "/work/src",
+        }).to_string(),
     }))
 }
 
@@ -105,9 +107,7 @@ fn an_allowed_call_is_remembered_exactly_and_a_new_conversation_forgets_it() {
 
 #[test]
 fn the_mode_decides_which_calls_ask() {
-    let folder = std::env::temp_dir().join(format!("atelier-pi-mode-{}", std::process::id()));
-    std::fs::create_dir_all(folder.join("src")).unwrap();
-    let mut chat = PiChat::new(OWN, folder.to_str().unwrap());
+    let mut chat = PiChat::new(OWN);
     let edit = json!({ "path": "src/new.rs" });
     let bash = json!({ "command": "ls" });
     assert!(runs(&mut chat, "read", json!({ "path": "/etc/hosts" })));
@@ -119,30 +119,20 @@ fn the_mode_decides_which_calls_ask() {
     assert_eq!(chat.mode, ACCEPT_EDITS);
     mode(&mut chat, BYPASS);
     assert!(runs(&mut chat, "bash", bash));
-    std::fs::remove_dir_all(folder).unwrap();
 }
 
 #[test]
 fn only_plain_files_inside_the_project_are_edited_without_asking() {
-    let root = std::env::temp_dir().join(format!("atelier-pi-paths-{}", std::process::id()));
-    let folder = root.join("project");
-    std::fs::create_dir_all(folder.join("src")).unwrap();
-    std::fs::create_dir_all(folder.join(".git")).unwrap();
-    let inside = |path: &str| is_plain_project_file(&folder, path);
-    assert!(inside("src/a.rs") && inside("./b.rs") && inside("new/deep/c.rs"));
-    assert!(inside(folder.join("src/a.rs").to_str().unwrap()));
-    for path in ["", "../a", "src/../../a", "/etc/hosts", "~/a", "@/etc/hosts", "file:///etc/hosts", ".git/hooks/pre-commit", ".env"] {
+    let asked = |path: &str, real: Value| json!({ "input": { "path": path }, "folder": "/link", "realFolder": "/work", "realPath": real });
+    let inside = |path: &str| is_plain_project_file(&asked(path, json!("/work/src")));
+    assert!(inside("src/a.rs") && inside("./b.rs") && inside("new/deep/c.rs") && inside("/link/src/a.rs"));
+    for path in ["", "../a", "src/../../a", "/etc/hosts", "/linked/a", "~/a", "@/etc/hosts", "file:///etc/hosts", ".git/hooks/pre-commit", ".env"] {
         assert!(!inside(path), "{path}");
     }
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::symlink;
-        symlink(&root, folder.join("out")).unwrap();
-        symlink(folder.join(".git"), folder.join("git")).unwrap();
-        symlink(root.join("missing"), folder.join("dangling")).unwrap();
-        assert!(!inside("out/a") && !inside("git/config") && !inside("dangling"));
+    for real in [json!("/"), json!("/work/.git"), json!("/worker"), json!(""), Value::Null] {
+        assert!(!is_plain_project_file(&asked("src/a.rs", real.clone())), "{real}");
     }
-    std::fs::remove_dir_all(root).unwrap();
+    assert!(!is_plain_project_file(&json!({ "input": { "path": "a" } })));
 }
 
 #[test]
@@ -219,7 +209,7 @@ fn a_stop_takes_back_what_pi_has_not_read() {
 
 #[test]
 fn a_stop_before_the_turn_starts_is_sent_again() {
-    let mut chat = PiChat::new(OWN, "/work");
+    let mut chat = PiChat::new(OWN);
     send(&mut chat, "m1", "go");
     chat.interrupt();
     assert!(respond(&mut chat, "abort", "", Value::Null).events.is_empty(), "the message is still on its way");
@@ -243,12 +233,12 @@ fn a_message_after_a_stop_is_not_stopped() {
 
 #[test]
 fn a_refused_message_returns_and_a_handled_one_ends_its_turn() {
-    let mut chat = PiChat::new(OWN, "/work");
+    let mut chat = PiChat::new(OWN);
     send(&mut chat, "m1", "go");
     let step = refuse(&mut chat, "prompt", "m1");
     assert_eq!(step.events[0], ChatEvent::UserMessageReturned { id: "m1".into() });
     assert_eq!(step.events.last(), Some(&ChatEvent::TurnEnded { outcome: TurnOutcome::Failed, message: Some("No.".into()) }));
-    let mut chat = PiChat::new(OWN, "/work");
+    let mut chat = PiChat::new(OWN);
     send(&mut chat, "m1", "/status");
     let step = respond(&mut chat, "prompt", "m1", json!({ "disposition": "handled" }));
     assert_eq!(step.events, [ChatEvent::UserMessageRead { id: "m1".into() }, ended(TurnOutcome::Completed)]);
@@ -270,7 +260,7 @@ fn commands_that_would_stop_a_turn_wait_for_its_end() {
 
 #[test]
 fn a_new_conversation_tells_its_id() {
-    let mut chat = PiChat::new(OWN, "/work");
+    let mut chat = PiChat::new(OWN);
     assert_eq!(types(&send(&mut chat, "m1", "/new")), ["new_session"]);
     let step = respond(&mut chat, "new_session", "m1", json!({ "cancelled": false }));
     assert_eq!(step.events, [ChatEvent::UserMessageRead { id: "m1".into() }, ChatEvent::ConversationReset, ended(TurnOutcome::Completed)]);
@@ -289,7 +279,7 @@ fn a_new_conversation_tells_its_id() {
 
 #[test]
 fn model_and_effort_change_when_pi_took_them() {
-    let mut chat = PiChat::new(OWN, "/work");
+    let mut chat = PiChat::new(OWN);
     respond(&mut chat, "get_state", "", json!({ "sessionId": OWN, "model": { "provider": "p", "id": "a/b" } }));
     let models = json!({ "models": [{ "provider": "p", "id": "a/b", "name": "B" }, { "provider": "q", "id": "c", "name": "C" }] });
     respond(&mut chat, "get_available_models", "", models);
@@ -354,7 +344,7 @@ fn opening_cancels_dialogs_and_returns_the_conversation() {
         json!({ "type": "response", "command": "get_messages", "success": true, "data": { "messages": messages } }).to_string(),
     ];
     let mut writes = Vec::new();
-    let mut chat = PiChat::new(OWN, "/work");
+    let mut chat = PiChat::new(OWN);
     let (step, history) = chat.open(&mut lines.into_iter(), |w| writes.push(w)).unwrap();
     assert_eq!(writes.last(), Some(&json!({ "type": "extension_ui_response", "id": "x", "cancelled": true })));
     assert_eq!(step.events, [ChatEvent::Notice { text: "careful".into() }, ChatEvent::Info { model: None, mode: Some(ASK.into()), effort: None }]);

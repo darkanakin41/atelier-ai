@@ -57,7 +57,7 @@ describe("chat", () => {
   it("runs Claude anywhere, OpenCode on this machine, and no other agent", () => {
     expect([canChat("claude", undefined), canChat("claude", "prod")]).toEqual([true, true]);
     expect([canChat("opencode", undefined), canChat("opencode", "prod")]).toEqual([true, false]);
-    expect([canChat("pi", undefined), canChat("pi", "prod")]).toEqual([true, false]);
+    expect([canChat("pi", undefined), canChat("pi", "prod")]).toEqual([true, true]);
     expect([canChat("codex", undefined), canChat(undefined, undefined)]).toEqual([false, false]);
   });
 

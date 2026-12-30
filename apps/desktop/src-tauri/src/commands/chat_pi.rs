@@ -5,7 +5,7 @@ use super::chat_agent::{choice, result_text, text_of, tool_detail, tool_summary,
 use super::chat_contract::{Answer, ChatEvent, ModelChoice, Question, QuestionOption, QueuedMessage, Setting, Step, TurnOutcome};
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
-use std::path::{Component, Path, PathBuf};
+use std::path::{Component, Path};
 
 pub(super) const APPROVALS: &str = include_str!("chat_pi_approvals.js");
 /// What the extension calls its requests and its sign that it runs.
@@ -31,7 +31,6 @@ enum Dialog {
 #[derive(Default)]
 pub struct PiChat {
     session: String,
-    folder: PathBuf,
     outbox: Outbox,
     /// The approval extension runs.
     guarded: bool,
@@ -84,25 +83,22 @@ fn compacts(text: &str) -> bool {
     is_command(text, &["compact"])
 }
 
-/// Whether an edit of `path` stays in the project. Hidden files are left out:
-/// they can hold hooks and settings that run code. So is a path in a form that
-/// Pi reads in its own way.
-fn is_plain_project_file(folder: &Path, path: &str) -> bool {
+/// Whether the edit that Pi asks for stays in the project. Hidden files are left
+/// out: they can hold hooks and settings that run code. So is a path in a form
+/// that Pi reads in its own way.
+fn is_plain_project_file(asked: &Value) -> bool {
+    let path = text_of(&asked["input"], "path");
     if path.is_empty() || path.starts_with(['~', '@']) || path.contains("://") {
         return false;
     }
-    let full = folder.join(path);
-    let Ok(inner) = full.strip_prefix(folder) else { return false };
     let is_plain = |c: Component| matches!(c, Component::Normal(name) if !name.to_string_lossy().starts_with('.'));
-    if !inner.components().all(|c| c == Component::CurDir || is_plain(c)) {
-        return false;
-    }
+    let stays = |folder: &str, path: &Path| {
+        let inner = path.strip_prefix(folder);
+        !folder.is_empty() && inner.is_ok_and(|inner| inner.components().all(|c| c == Component::CurDir || is_plain(c)))
+    };
+    let (folder, real_folder) = (text_of(asked, "folder"), text_of(asked, "realFolder"));
     // A link can lead out of the project.
-    let Some(real) = full.ancestors().find(|p| p.symlink_metadata().is_ok()) else { return false };
-    match (real.canonicalize(), folder.canonicalize()) {
-        (Ok(real), Ok(folder)) => real.strip_prefix(&folder).is_ok_and(|inner| inner.components().all(is_plain)),
-        _ => false,
-    }
+    stays(folder, &Path::new(folder).join(path)) && stays(real_folder, Path::new(text_of(asked, "realPath")))
 }
 
 /// The conversation so far, from Pi's messages in order.
@@ -132,8 +128,8 @@ fn history_events(messages: &Value) -> Vec<ChatEvent> {
 }
 
 impl PiChat {
-    pub fn new(session: &str, folder: &str) -> Self {
-        Self { session: session.into(), folder: folder.into(), mode: ASK.into(), ..Self::default() }
+    pub fn new(session: &str) -> Self {
+        Self { session: session.into(), mode: ASK.into(), ..Self::default() }
     }
 
     /// Reads Pi's state and conversation. Fails when the approval extension does
@@ -297,11 +293,11 @@ impl PiChat {
         }
     }
 
-    fn may_run(&self, tool: &str, input: &Value, rule: &str) -> bool {
+    fn may_run(&self, asked: &Value, tool: &str, rule: &str) -> bool {
         HARMLESS.contains(&tool)
             || self.mode == BYPASS
             || self.allowed.contains(rule)
-            || (self.mode == ACCEPT_EDITS && EDITS.contains(&tool) && is_plain_project_file(&self.folder, text_of(input, "path")))
+            || (self.mode == ACCEPT_EDITS && EDITS.contains(&tool) && is_plain_project_file(asked))
     }
 
     fn on_dialog(&mut self, message: &Value, step: &mut Step) {
@@ -312,7 +308,7 @@ impl PiChat {
             let asked: Value = serde_json::from_str(text_of(message, "message")).unwrap_or_default();
             let (tool, input) = (text_of(&asked, "tool"), &asked["input"]);
             let rule = Self::rule(tool, input);
-            if self.may_run(tool, input, &rule) {
+            if self.may_run(&asked, tool, &rule) {
                 step.writes.push(json!({ "type": "extension_ui_response", "id": id, "confirmed": true }));
                 return;
             }
