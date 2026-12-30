@@ -7,6 +7,7 @@ pub mod chat_claude;
 pub mod chat_contract;
 pub mod chat_opencode;
 pub mod chat_opencode_server;
+pub mod chat_pi;
 pub mod chat_trust;
 pub mod cherry_pick;
 pub mod claude_account;

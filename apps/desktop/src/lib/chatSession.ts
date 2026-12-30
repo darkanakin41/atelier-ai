@@ -3,6 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { toast } from "sonner";
 import { agentSessionId, type AgentId } from "@/lib/agents";
+import { discoverPiSession } from "@/lib/piSession";
 import { isChatSession, type ChatAnswer, type ChatDelivery, type ChatEvent, type ChatSetting, type ChatStart, type ChatState } from "@/lib/chat";
 import { shouldMarkClaudeSessionStarted } from "@/lib/claudeSession";
 import { hostKeyFor } from "@/lib/claudeProfiles";
@@ -168,7 +169,7 @@ export function changeChatSetting(id: string, setting: ChatSetting): Promise<boo
 }
 
 /** Starts the pane's agent again on the same conversation, as a chat or in its own terminal. */
-export async function relaunchChat(workspaceId: string, session: Session, chat: boolean, host?: string): Promise<void> {
+export async function relaunchChat(workspaceId: string, session: Session, chat: boolean, host?: string, folder?: string): Promise<void> {
   // Two processes on one conversation would both write to its transcript.
   const id = ptyIdFor(session);
   await invoke(isChatSession(session) ? "chat_stop" : "pty_stop", { id }).catch(() => {});
@@ -181,6 +182,9 @@ export async function relaunchChat(workspaceId: string, session: Session, chat: 
       return;
     }
   }
+  // This pane shows a conversation whose id it does not know.
+  const found = session.agentSessionStarted && folder && !host ? await discoverPiSession(folder).catch(() => undefined) : undefined;
+  if (found) useWorkspaces.getState().adoptConversation(workspaceId, session.sessionId, found);
   useChats.getState().handOver(id, ptyIdFor({ ...session, epoch: (session.epoch ?? 0) + 1 }));
   useWorkspaces.getState().relaunchSession(workspaceId, session.sessionId, chat);
 }

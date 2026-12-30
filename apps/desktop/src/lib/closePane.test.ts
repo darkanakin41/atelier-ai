@@ -96,7 +96,8 @@ describe("closePane", () => {
     ["a Claude session that never started", {}, NEW],
     ["an OpenCode session", { agentId: "opencode" }, KEPT],
     ["a Codex session", { agentId: "codex" }, NEW],
-    ["a Pi session, whose conversation cannot be told from others in the folder", { agentId: "pi", agentSessionStarted: true }, NEW],
+    ["a Pi session", { agentId: "pi" }, KEPT],
+    ["an older Pi session, whose conversation cannot be told from others in the folder", { agentId: "pi", agentSessionStarted: true }, NEW],
     ["a terminal", { kind: "terminal", claudeSessionId: undefined }, "Its output is kept. Reopen starts a new shell."],
   ])("says what is kept of %s", async (_name, session, description) => {
     open({ name: "api tests", ...session });
@@ -179,7 +180,7 @@ describe("reopenPane", () => {
     expect(session.claudeSessionStarted).toBeUndefined();
   });
 
-  it("does not resume a Pi session", async () => {
+  it("does not resume an older Pi session", async () => {
     open({ agentId: "pi", agentSessionStarted: true });
     await close();
     expect((await reopened()).agentSessionStarted).toBeUndefined();

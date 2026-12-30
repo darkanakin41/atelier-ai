@@ -145,16 +145,6 @@ function patchSession(
   if (nextLayouts) void persistSessions(nextLayouts, get().restorable);
 }
 
-function markSessionFlagOnce(
-  get: StoreApi<State>["getState"],
-  set: StoreApi<State>["setState"],
-  workspaceId: string,
-  sessionId: string,
-  field: "claudeSessionStarted" | "agentSessionStarted",
-) {
-  patchSession(get, set, workspaceId, sessionId, (sess) => (sess[field] ? sess : { ...sess, [field]: true }));
-}
-
 // Shared by addSessionOfKind and splitPane: both create a session, resolve its
 // launch options from the workspace's defaults, and splice it into the layout —
 // they differ only in which pane they split off (resolveAnchor) and the direction.
@@ -256,7 +246,6 @@ export function createSessionSlice(
   | "setHandoffNote"
   | "markClaudeSessionStarted"
   | "adoptConversation"
-  | "markAgentSessionStarted"
 > {
   return {
     layouts: {},
@@ -751,7 +740,7 @@ export function createSessionSlice(
       patchSession(get, set, workspaceId, sessionId, (sess) => ({ ...sess, launchOptions: { ...sess.launchOptions, ...option } })),
 
     adoptConversation: (workspaceId, sessionId, claudeSessionId) =>
-      patchSession(get, set, workspaceId, sessionId, (sess) => ({ ...sess, claudeSessionId, claudeSessionStarted: true })),
+      patchSession(get, set, workspaceId, sessionId, (sess) => ({ ...sess, claudeSessionId, claudeSessionStarted: true, agentSessionStarted: undefined })),
 
     relaunchSession: (workspaceId, sessionId, chat) => {
       // Ends what watched the old process. The caller has ended the process itself.
@@ -816,9 +805,6 @@ export function createSessionSlice(
     },
 
     markClaudeSessionStarted: (workspaceId, sessionId) =>
-      markSessionFlagOnce(get, set, workspaceId, sessionId, "claudeSessionStarted"),
-
-    markAgentSessionStarted: (workspaceId, sessionId) =>
-      markSessionFlagOnce(get, set, workspaceId, sessionId, "agentSessionStarted"),
+      patchSession(get, set, workspaceId, sessionId, (sess) => (sess.claudeSessionStarted ? sess : { ...sess, claudeSessionStarted: true })),
   };
 }

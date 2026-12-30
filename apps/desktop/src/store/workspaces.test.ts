@@ -1117,35 +1117,6 @@ describe("tree layout actions", () => {
     expect(leavesOf(id)[0].session).toEqual(before);
   });
 
-  it("markAgentSessionStarted flips agentSessionStarted to true", () => {
-    const id = seedActiveWorkspace();
-    useWorkspaces.getState().addSession(id);
-    const sid = leavesOf(id)[0].session.sessionId;
-    useWorkspaces.getState().markAgentSessionStarted(id, sid);
-    expect(leavesOf(id)[0].session.agentSessionStarted).toBe(true);
-  });
-
-  it("markAgentSessionStarted is idempotent — a second call does not re-persist", () => {
-    const id = seedActiveWorkspace();
-    useWorkspaces.getState().addSession(id);
-    const sid = leavesOf(id)[0].session.sessionId;
-    useWorkspaces.getState().markAgentSessionStarted(id, sid);
-
-    const before = leavesOf(id)[0].session;
-    useWorkspaces.getState().markAgentSessionStarted(id, sid);
-    const after = leavesOf(id)[0].session;
-
-    expect(after).toBe(before);
-  });
-
-  it("markAgentSessionStarted is a no-op for an unknown sessionId", () => {
-    const id = seedActiveWorkspace();
-    useWorkspaces.getState().addSession(id);
-    const before = leavesOf(id)[0].session;
-    useWorkspaces.getState().markAgentSessionStarted(id, "nonexistent-session");
-    expect(leavesOf(id)[0].session).toEqual(before);
-  });
-
   it("splitPane splits a specific pane in the requested direction and kind", () => {
     const id = seedActiveWorkspace();
     useWorkspaces.getState().addSession(id);
@@ -2751,8 +2722,7 @@ describe("tree layout actions", () => {
     const id = seedActiveWorkspace();
     useWorkspaces.getState().addSession(id);
     const sid = leavesOf(id)[0].session.sessionId;
-    useWorkspaces.getState().markAgentSessionStarted(id, sid);
-    expect(leavesOf(id)[0].session.agentSessionStarted).toBe(true);
+    leavesOf(id)[0].session.agentSessionStarted = true;
 
     useWorkspaces.getState().resetSession(id, sid);
     expect(leavesOf(id)[0].session.agentSessionStarted).toBeUndefined();

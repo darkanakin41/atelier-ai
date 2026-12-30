@@ -14,11 +14,9 @@ export type AgentCapabilities = {
   // first launch, resumeFlag on every relaunch. formatId maps the pane's UUID
   // to the id shape the CLI accepts. Absent: every launch starts fresh.
   sessionResume?: { assignFlag: string; resumeFlag: string; formatId?: (id: string) => string };
-  // A flag to resume a session whose id must be *discovered* after the fact
-  // (the agent mints its own id and can't accept a pre-assigned one from
-  // Atelier), as opposed to sessionResume's assign-then-resume model.
-  // Resolved by usePtySession.ts, not buildCommand — see agents.ts's own
-  // buildSessionArgs, which is untouched by this field.
+  // Resumes the newest session of the folder, for a pane from before Atelier
+  // chose the agent's session ids (Session.agentSessionStarted). Resolved by
+  // usePtySession.ts, not buildCommand.
   discoverSessionFlag?: string;
 };
 
@@ -84,12 +82,16 @@ export const AGENTS: Record<
   },
   pi: {
     label: "Pi Coding Agent",
+    shortLabel: "Pi",
     command: "pwsh.exe",
     args: ["-NoLogo", "-NoProfile", "-Command", "pi"],
     capabilities: {
       supportsModel: true,
       supportsPlanMode: false,
       supportsScreenClassifyFallback: false,
+      chat: "local",
+      // Creates the session when the id is new. Needs Pi 0.76.
+      sessionResume: { assignFlag: "--session-id", resumeFlag: "--session-id" },
       discoverSessionFlag: "--session",
     },
   },

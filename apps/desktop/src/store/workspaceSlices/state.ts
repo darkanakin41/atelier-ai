@@ -309,7 +309,6 @@ export type State = {
   markClaudeSessionStarted: (workspaceId: string, sessionId: string) => void;
   /** The agent goes on in another conversation, which exists already. */
   adoptConversation: (workspaceId: string, sessionId: string, claudeSessionId: string) => void;
-  markAgentSessionStarted: (workspaceId: string, sessionId: string) => void;
   focusAdjacentPane: (direction: "left" | "right" | "up" | "down") => void;
   focusNextBlockedSession: () => boolean;
   focusPreviousBlockedSession: () => boolean;

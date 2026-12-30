@@ -176,6 +176,47 @@ mod processes {
         assert!(map.lock().sessions.is_empty());
     }
 
+    /// Starts a program named `pi` that prints `says` once it has its four requests.
+    fn start_pi(name: &str, says: &str) -> (ChatMap, Result<Vec<ChatEvent>, String>) {
+        use std::os::unix::fs::PermissionsExt;
+        let home = std::env::temp_dir().join(format!("atelier-pi-{name}-{}", std::process::id()));
+        std::fs::create_dir_all(&home).unwrap();
+        std::fs::write(home.join(".bash_profile"), "echo 'Welcome!'; export PATH=\"$HOME:$PATH\"\n").unwrap();
+        let pi = home.join("pi");
+        std::fs::write(&pi, format!("#!/bin/sh\necho \"$*\" >&2\nread a; read b; read c; read d\ncat <<'END'\n{says}\nEND\n")).unwrap();
+        std::fs::set_permissions(&pi, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let map = ChatMap::default();
+        let (emit, _rx) = collector();
+        let approvals = write_approvals(&home.join("it's here")).unwrap();
+        assert_eq!(std::fs::read_to_string(&approvals).unwrap(), APPROVALS);
+        let args = ChatStartArgs { agent: Agent::Pi, approvals, model: Some("p/m".into()), ..start_args("p", &home) };
+        let mut command = agent_command(&args).unwrap();
+        command.env("HOME", &home).env("SHELL", "/bin/bash");
+        let started = map.start(args, command, emit);
+        let _ = std::fs::remove_dir_all(&home);
+        (map, started)
+    }
+
+    const PI_MESSAGES: &str = r#"{"type":"response","command":"get_messages","data":{"messages":[{"role":"user","content":"hi"}]}}"#;
+
+    #[test]
+    fn a_pi_that_asks_for_approval_opens_with_its_conversation() {
+        let ready = r#"{"type":"extension_ui_request","method":"setStatus","statusKey":"atelier","statusText":"ready"}"#;
+        let (map, started) = start_pi("ready", &format!("{ready}\n{PI_MESSAGES}"));
+        assert!(matches!(&started.unwrap()[..], [ChatEvent::UserMessage { text, .. }] if text == "hi"));
+        map.stop_all();
+    }
+
+    #[test]
+    fn a_pi_that_would_not_ask_for_approval_is_not_opened() {
+        let (map, started) = start_pi("unguarded", PI_MESSAGES);
+        let error = started.unwrap_err();
+        assert!(error.contains("without Atelier's approval requests"), "{error}");
+        assert!(error.contains("--mode rpc --session-id 00000000-0000-4000-8000-000000000001 --extension"), "{error}");
+        assert!(error.contains("it's here/chat_pi_approvals.js --model p/m"), "{error}");
+        assert!(map.lock().sessions.is_empty());
+    }
+
     #[test]
     fn a_conversation_is_found_in_the_config_folder_of_the_environment() {
         let config = std::env::temp_dir().join(format!("atelier-config-{}", std::process::id()));
@@ -450,5 +491,107 @@ fn live_opencode_answers_asks_stops_and_resumes() {
     send("service", "Which word did I ask you to remember? Reply with only it.", Delivery::Now);
     until(&rx, 60, |e| matches!(e, ChatEvent::Text { text, .. } if text.contains("MANGO")));
     map.stop_all();
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Spends a few short turns of Pi's default model, or of the one in
+/// `ATELIER_LIVE_MODEL`: `cargo test --lib live_pi -- --ignored --nocapture`
+#[test]
+#[ignore]
+fn live_pi_answers_asks_stops_and_resumes() {
+    let dir = std::env::temp_dir().join(format!("atelier-live-pi-{}", std::process::id()));
+    std::fs::create_dir(&dir).unwrap();
+    let approvals = write_approvals(&dir.join(".atelier")).unwrap();
+    let map = ChatMap::default();
+    let (emit, rx) = collector();
+    let session_id = format!("00000000-0000-4000-8000-{:012}", std::process::id());
+    let start = |id: &str| {
+        let model = std::env::var("ATELIER_LIVE_MODEL").ok();
+        let args = ChatStartArgs { agent: Agent::Pi, session_id: session_id.clone(), approvals: approvals.clone(), model, ..start_args(id, &dir) };
+        let command = agent_command(&args).unwrap();
+        let started = Instant::now();
+        let history = map.start(args, command, emit.clone()).unwrap();
+        println!("started in {:?}, history {}", started.elapsed(), history.len());
+        history
+    };
+    let mut n = 0;
+    let mut send = |id: &str, text: &str, delivery| {
+        n += 1;
+        map.with_session(id, &emit, |c| Ok(c.send(QueuedMessage { id: format!("m{n}"), text: text.into() }, delivery))).unwrap();
+    };
+    let ended = |e: &ChatEvent| matches!(e, ChatEvent::TurnEnded { .. });
+    let outcome = |wanted| {
+        let end = until(&rx, 60, ended);
+        assert!(matches!(&end, ChatEvent::TurnEnded { outcome, .. } if *outcome == wanted), "{end:?}");
+    };
+    use super::super::chat_contract::TurnOutcome::{Completed, Interrupted};
+    let answer = |answer| {
+        let asked = until(&rx, 60, |e| ended(e) || matches!(e, ChatEvent::ApprovalRequested { .. }));
+        let ChatEvent::ApprovalRequested { id, detail, .. } = asked else { panic!("not asked: {asked:?}") };
+        println!("approval: {detail:?}");
+        map.with_session("live", &emit, |c| c.answer(&id, answer)).unwrap();
+    };
+    let set = |mode: &str| map.with_session("live", &emit, |c| Ok(c.set(Setting::Mode(mode.into())))).unwrap();
+
+    assert!(start("live").is_empty());
+    until(&rx, 5, |e| matches!(e, ChatEvent::Options { models, .. } if !models.is_empty()));
+    send("live", "Say HI", Delivery::Now);
+    map.with_session("live", &emit, |c| Ok(c.interrupt())).unwrap();
+    outcome(Interrupted);
+
+    send("live", "Remember the word MANGO. Run exactly this with the bash tool: `touch yes.txt`. Then reply DONE.", Delivery::Now);
+    send("live", "Which word did I ask you to remember? Reply with only it.", Delivery::AfterTurn);
+    answer(Answer::Allow { remember: false });
+    outcome(Completed);
+    assert!(dir.join("yes.txt").exists());
+    until(&rx, 60, |e| matches!(e, ChatEvent::Text { text, .. } if text.contains("MANGO")));
+    outcome(Completed);
+
+    send("live", "Run exactly this with the bash tool: `touch no.txt`. If refused, do not retry and reply only REFUSED.", Delivery::Now);
+    answer(Answer::Deny);
+    outcome(Completed);
+    assert!(!dir.join("no.txt").exists());
+
+    set("acceptEdits");
+    send("live", "Create the file edit.txt with the text A, with your write tool only. Then reply DONE.", Delivery::Now);
+    outcome(Completed);
+    assert!(dir.join("edit.txt").exists());
+    set("bypassPermissions");
+    send("live", "Run exactly this with the bash tool: `touch free.txt`. Then reply DONE.", Delivery::Now);
+    outcome(Completed);
+    assert!(dir.join("free.txt").exists());
+    set("default");
+
+    send("live", "Run exactly this with the bash tool: `sleep 20; touch late.txt`", Delivery::Now);
+    answer(Answer::Allow { remember: false });
+    thread::sleep(Duration::from_secs(1));
+    send("live", "Reply only BANANA.", Delivery::Now);
+    // Pi queues a message only after its extensions have seen it.
+    thread::sleep(Duration::from_millis(500));
+    map.with_session("live", &emit, |c| Ok(c.interrupt())).unwrap();
+    until(&rx, 10, |e| matches!(e, ChatEvent::UserMessageReturned { .. }));
+    outcome(Interrupted);
+    send("live", "Run exactly this with the bash tool: `sleep 21; touch late.txt`", Delivery::Now);
+    answer(Answer::Allow { remember: false });
+    send("live", "Reply only BANANA.", Delivery::Now);
+    map.with_session("live", &emit, |c| Ok(c.interrupt())).unwrap();
+    outcome(Interrupted);
+    send("live", "/compact", Delivery::Now);
+    println!("summary: {:?}", until(&rx, 60, |e| matches!(e, ChatEvent::Notice { .. })));
+    until(&rx, 60, ended);
+
+    let stopped = Instant::now();
+    map.stop("live");
+    println!("stopped in {:?}", stopped.elapsed());
+    let history = start("again");
+    assert!(!history.is_empty());
+    send("again", "Which word did I ask you to remember? Reply with only it.", Delivery::Now);
+    until(&rx, 60, |e| matches!(e, ChatEvent::Text { text, .. } if text.contains("MANGO")));
+    outcome(Completed);
+    send("again", "/new", Delivery::Now);
+    until(&rx, 20, |e| matches!(e, ChatEvent::ConversationReset));
+    until(&rx, 20, |e| matches!(e, ChatEvent::ConversationStarted { id } if *id != session_id));
+    map.stop_all();
+    assert!(!dir.join("late.txt").exists());
     let _ = std::fs::remove_dir_all(&dir);
 }

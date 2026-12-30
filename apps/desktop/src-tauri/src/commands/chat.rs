@@ -9,6 +9,7 @@ use super::chat_claude::{history_events, ClaudeChat};
 use super::chat_contract::{Answer, ChatEvent, Delivery, QueuedMessage, Setting, Step};
 use super::chat_opencode::{self, OpenCodeChat};
 use super::chat_opencode_server::{new_password, Server, OLD_PASSWORD_VARIABLE, PASSWORD_VARIABLE, SERVE_ARGS};
+use super::chat_pi::{PiChat, APPROVALS};
 use super::chat_trust::untrusted_folder;
 use super::claude_config_dir::{local_projects_dir, profile_dir};
 use super::id_validation::is_safe_id;
@@ -18,7 +19,7 @@ use super::ssh::{check_ssh_output, remote_path_arg, shell_quote, ssh_exec_batch,
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::io::{BufRead, BufReader, Read, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, ChildStdout, Command, ExitStatus, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{mpsc, Arc, Mutex, MutexGuard};
@@ -40,6 +41,8 @@ const REMOTE_TRANSCRIPT_BYTES: u32 = 4_000_000;
 const OTHER_CLAUDE_WAIT_SECS: u32 = 90;
 /// Ends a connection that is gone after about a minute, so the pane can say so.
 const KEEP_ALIVE_OPTS: [&str; 4] = ["-o", "ServerAliveInterval=15", "-o", "ServerAliveCountMax=4"];
+
+const CLOSED_AT_START: &str = "The session was closed while it started";
 
 static NEXT_GENERATION: AtomicU64 = AtomicU64::new(0);
 
@@ -67,6 +70,7 @@ pub struct ChatMap(Arc<Mutex<Inner>>);
 pub enum Agent {
     Claude,
     OpenCode,
+    Pi,
 }
 
 impl Agent {
@@ -74,6 +78,7 @@ impl Agent {
         match self {
             Agent::Claude => "Claude Code",
             Agent::OpenCode => "OpenCode",
+            Agent::Pi => "Pi",
         }
     }
 
@@ -81,6 +86,7 @@ impl Agent {
         match self {
             Agent::Claude => "claude",
             Agent::OpenCode => "opencode",
+            Agent::Pi => "pi",
         }
     }
 }
@@ -107,6 +113,9 @@ pub struct ChatStartArgs {
     /// The folders on this machine or host that the user trusts for chats.
     #[serde(default)]
     trusted_folders: Vec<String>,
+    /// The file of the extension that makes Pi ask for approval.
+    #[serde(skip)]
+    approvals: PathBuf,
 }
 
 #[derive(Serialize, Debug)]
@@ -172,6 +181,28 @@ fn claude_args(args: &ChatStartArgs) -> Vec<String> {
     out
 }
 
+fn pi_args(args: &ChatStartArgs) -> Vec<String> {
+    let mut out: Vec<String> = ["--mode", "rpc", "--session-id", &args.session_id, "--extension"].map(String::from).into();
+    out.push(args.approvals.to_string_lossy().into_owned());
+    for (flag, value) in [("--model", &args.model), ("--thinking", &args.effort)] {
+        if let Some(value) = value.as_deref().map(str::trim).filter(|v| !v.is_empty()) {
+            out.extend([flag.into(), value.into()]);
+        }
+    }
+    out.extend(split_args(&args.extra_args));
+    out
+}
+
+/// Written only when it differs: another Pi can be reading it.
+fn write_approvals(folder: &Path) -> Result<PathBuf, String> {
+    let path = folder.join("chat_pi_approvals.js");
+    if std::fs::read(&path).ok().as_deref() != Some(APPROVALS.as_bytes()) {
+        let written = std::fs::create_dir_all(folder).and_then(|()| std::fs::write(&path, APPROVALS));
+        written.map_err(|e| format!("Couldn't write \"{}\": {e}", path.display()))?;
+    }
+    Ok(path)
+}
+
 // A terminal pane opens in the home folder instead, but there an agent would
 // change files that the user did not choose.
 fn start_error(args: &ChatStartArgs, error: &std::io::Error) -> String {
@@ -196,11 +227,13 @@ fn login_shell_script(args: &ChatStartArgs, shell: &str) -> String {
                 "exec 3<&0 </dev/null; bypass=; [ \"$(id -u)\" = 0 ] || bypass=' {OFFER_BYPASS}'; exec {shell} -l -i -c {claude}\"$bypass <&3\""
             )
         }
-        Agent::OpenCode => {
-            let opencode = shell_quote(&format!("{} <&3", command_line("opencode", &SERVE_ARGS)));
-            format!("exec 3<&0 </dev/null; exec {shell} -l -i -c {opencode}")
-        }
+        Agent::OpenCode => plain_shell_script(shell, &command_line("opencode", &SERVE_ARGS)),
+        Agent::Pi => plain_shell_script(shell, &command_line("pi", &pi_args(args))),
     }
+}
+
+fn plain_shell_script(shell: &str, command: &str) -> String {
+    format!("exec 3<&0 </dev/null; exec {shell} -l -i -c {}", shell_quote(&format!("{command} <&3")))
 }
 
 fn command_line(program: &str, args: &[impl AsRef<str>]) -> String {
@@ -258,8 +291,8 @@ fn check_trust(args: &ChatStartArgs) -> Result<Option<String>, String> {
 /// `None` without a transcript: Claude starts a conversation only then, and
 /// resumes one only otherwise.
 fn history(args: &ChatStartArgs) -> Result<Option<Vec<ChatEvent>>, String> {
-    // Its server hands over the conversation once it runs.
-    if args.agent == Agent::OpenCode {
+    // The others hand over the conversation once they run.
+    if args.agent != Agent::Claude {
         return Ok(None);
     }
     let transcript = match &args.remote_host {
@@ -305,6 +338,7 @@ fn local_command(args: &ChatStartArgs) -> Result<Command, String> {
     match args.agent {
         Agent::Claude => cmd.args(claude_args(args)).arg(OFFER_BYPASS),
         Agent::OpenCode => cmd.args(SERVE_ARGS),
+        Agent::Pi => cmd.args(pi_args(args)),
     };
     Ok(cmd)
 }
@@ -409,8 +443,8 @@ impl ChatMap {
             cmd.current_dir(&args.cwd).envs(&args.env);
         }
         let password = match args.agent {
-            Agent::Claude => String::new(),
             Agent::OpenCode => new_password()?,
+            Agent::Claude | Agent::Pi => String::new(),
         };
         if args.agent == Agent::OpenCode {
             cmd.env(PASSWORD_VARIABLE, &password).env_remove(OLD_PASSWORD_VARIABLE);
@@ -442,6 +476,7 @@ impl ChatMap {
                 Box::new(chat)
             }
             Agent::OpenCode => Box::new(OpenCodeChat::new(&args.session_id, &args.cwd)),
+            Agent::Pi => Box::new(PiChat::new(&args.session_id, &args.cwd)),
         };
         let session = ChatSession { generation, input, child: child.clone(), chat };
         let outcome = {
@@ -452,7 +487,7 @@ impl ChatMap {
         match outcome {
             StartOutcome::RejectedPendingKill(session) => {
                 session.stop();
-                return Err("The session was closed while it started".into());
+                return Err(CLOSED_AT_START.into());
             }
             StartOutcome::Displaced(previous) => {
                 thread::spawn(move || previous.stop());
@@ -463,6 +498,7 @@ impl ChatMap {
         let opened = match args.agent {
             Agent::Claude => Ok((pipe_lines(written, stdin, stdout), Vec::new())),
             Agent::OpenCode => self.open_opencode(&args, generation, written, (stdin, stdout), password, &emit),
+            Agent::Pi => self.open_pi(&args, generation, pipe_lines(written, stdin, stdout), &emit),
         };
         let (lines, history) = match opened {
             Ok(opened) => opened,
@@ -507,14 +543,28 @@ impl ChatMap {
         let server = Server::connect(stdout, password)?;
         let conversation = server.open(&args.session_id, &args.cwd, || stop_in_service(args))?;
         let lines = server.run(requests, stdin)?;
-        let mut inner = self.lock();
-        let session = inner.sessions.get_mut(&args.id).filter(|s| s.generation == generation);
-        let session = session.ok_or("The session was closed while it started")?;
         let mut chat = OpenCodeChat::new(&args.session_id, &args.cwd);
         let step = chat.begin(&conversation.session);
-        session.chat = Box::new(chat);
-        session.apply(&args.id, step, emit);
+        self.take_over(args, generation, Box::new(chat), step, emit)?;
         Ok((Box::new(lines), newest(chat_opencode::history_events(&conversation.messages))))
+    }
+
+    fn open_pi(&self, args: &ChatStartArgs, generation: u64, mut lines: Lines, emit: &Emit) -> Result<(Lines, Vec<ChatEvent>), String> {
+        let input = self.lock().sessions.get(&args.id).filter(|s| s.generation == generation).map(|s| s.input.clone());
+        let input = input.ok_or(CLOSED_AT_START)?;
+        let mut chat = PiChat::new(&args.session_id, &args.cwd);
+        let (step, history) = chat.open(&mut lines, |write| drop(input.send(write.to_string())))?;
+        self.take_over(args, generation, Box::new(chat), step, emit)?;
+        Ok((lines, newest(history)))
+    }
+
+    /// Puts the agent that is ready in the place of the one that only started.
+    fn take_over(&self, args: &ChatStartArgs, generation: u64, chat: Box<dyn ChatAgent>, step: Step, emit: &Emit) -> Result<(), String> {
+        let mut inner = self.lock();
+        let session = inner.sessions.get_mut(&args.id).filter(|s| s.generation == generation).ok_or(CLOSED_AT_START)?;
+        session.chat = chat;
+        session.apply(&args.id, step, emit);
+        Ok(())
     }
 
     fn with_session(
@@ -605,8 +655,11 @@ pub async fn chat_start(app: AppHandle, mut args: ChatStartArgs) -> Result<ChatS
     let emit = emitter(&app);
     tauri::async_runtime::spawn_blocking(move || {
         validate_session(&args.session_id)?;
-        if args.agent == Agent::OpenCode && args.remote_host.is_some() {
-            return Err("An OpenCode chat runs on this machine only, for now. Open this session in a terminal.".into());
+        if args.agent != Agent::Claude && args.remote_host.is_some() {
+            return Err(format!("A chat with {} runs on this machine only, for now. Open this session in a terminal.", args.agent.label()));
+        }
+        if args.agent == Agent::Pi {
+            args.approvals = write_approvals(&app.path().app_data_dir().map_err(|e| e.to_string())?)?;
         }
         // The pane does not know yet of a conversation whose first turn still ran.
         let (untrusted, history) = thread::scope(|s| {

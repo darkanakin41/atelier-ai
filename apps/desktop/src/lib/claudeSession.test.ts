@@ -7,6 +7,10 @@ function makeSession(overrides?: Partial<Session>): Session {
 }
 
 describe("resolveClaudeSessionArg", () => {
+  it("is undefined for an older Pi pane, whose conversation has another id", () => {
+    expect(resolveClaudeSessionArg(makeSession({ kind: "agent", claudeSessionId: "a", agentSessionStarted: true }))).toBeUndefined();
+  });
+
   it("returns undefined for a non-agent session", () => {
     expect(resolveClaudeSessionArg(makeSession({ kind: "terminal" }))).toBeUndefined();
   });
